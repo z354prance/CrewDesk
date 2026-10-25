@@ -1,0 +1,15 @@
+services:
+  absence-tracker:
+    build: .
+    image: absence-tracker:latest
+    container_name: absence-tracker
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8087:8080"   # only reachable on the Pi itself; Pangolin/newt forwards to it
+    volumes:
+      - ./data:/data            # database + nightly backups live here
+      - /etc/localtime:/etc/localtime:ro   # use the Pi's time zone for "today" and the 2:15 AM backup
+    environment:
+      COOKIE_SECURE: "true"     # site is served over https through Pangolin
+      TRUST_PROXY: "true"
+      BACKUP_KEEP_DAYS: "30"

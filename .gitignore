@@ -1,0 +1,11 @@
+# Never commit the database, backups or local data
+data/
+*.db
+*.db-wal
+*.db-shm
+backups/
+*.tgz
+node_modules/
+
+# Local setup notes stay on this PC only
+SETUP.txt

@@ -1,0 +1,717 @@
+'use strict';
+// Absence Tracker server: Node built-ins only (http, crypto, node:sqlite).
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const PORT = +(process.env.PORT || 8080);
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';   // behind Pangolin = https
+const TRUST_PROXY = process.env.TRUST_PROXY !== 'false';
+const SESSION_IDLE_MS = 8 * 3600e3;          // signed out after 8 h without activity
+const SESSION_REMEMBER_MS = 30 * 86400e3;    // "keep me signed in"
+const BACKUP_KEEP_DAYS = +(process.env.BACKUP_KEEP_DAYS || 30);
+
+fs.mkdirSync(path.join(DATA_DIR, 'backups'), { recursive: true });
+const db = new DatabaseSync(path.join(DATA_DIR, 'absence.db'));
+db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+db.exec(`
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
+  pass_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('agent','manager','admin')),
+  totp_secret TEXT, totp_enabled INTEGER NOT NULL DEFAULT 0, totp_last_step INTEGER NOT NULL DEFAULT 0,
+  backup_codes TEXT NOT NULL DEFAULT '[]', disabled INTEGER NOT NULL DEFAULT 0, must_change INTEGER NOT NULL DEFAULT 0,
+  person_id INTEGER, failed INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, last_login INTEGER);
+CREATE TABLE IF NOT EXISTS sessions(
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  stage TEXT NOT NULL, remember INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, last_seen INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS teams(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, owner_id INTEGER REFERENCES users(id), created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS team_access(
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  level TEXT NOT NULL CHECK(level IN ('view','edit')), until TEXT, PRIMARY KEY(team_id,user_id));
+CREATE TABLE IF NOT EXISTS people(
+  id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams(id), name TEXT NOT NULL,
+  settings TEXT NOT NULL DEFAULT '{}', deleted INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS entries(
+  id INTEGER PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id), date TEXT NOT NULL, hours REAL NOT NULL,
+  cat TEXT NOT NULL CHECK(cat IN ('absent','planned')), type TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+  deleted INTEGER NOT NULL DEFAULT 0, agent_touched INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER, created_at INTEGER NOT NULL, updated_by INTEGER, updated_at INTEGER);
+CREATE INDEX IF NOT EXISTS entries_person ON entries(person_id, date);
+CREATE TABLE IF NOT EXISTS holidays(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('fixed','nth','once')),
+  month INTEGER, day INTEGER, nth INTEGER, weekday INTEGER, date TEXT, hours REAL NOT NULL DEFAULT 8,
+  shift INTEGER NOT NULL DEFAULT 1, active_from TEXT NOT NULL DEFAULT '2000-01-01', active_until TEXT);
+CREATE TABLE IF NOT EXISTS audit(
+  id INTEGER PRIMARY KEY, at INTEGER NOT NULL, user_id INTEGER, action TEXT NOT NULL,
+  person_id INTEGER, team_id INTEGER, entry_id INTEGER, detail TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS audit_person ON audit(person_id, at);
+CREATE INDEX IF NOT EXISTS audit_team ON audit(team_id, at);
+CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+`);
+if (!db.prepare('SELECT COUNT(*) c FROM holidays').get().c) {
+  const ins = db.prepare('INSERT INTO holidays(name,kind,month,day,nth,weekday,hours,shift) VALUES(?,?,?,?,?,?,?,?)');
+  ins.run("New Year's Day", 'fixed', 1, 1, null, null, 8, 1);
+  ins.run('July 4th', 'fixed', 7, 4, null, null, 8, 1);
+  ins.run('Thanksgiving', 'nth', 11, null, 4, 4, 8, 0);
+  ins.run('Christmas', 'fixed', 12, 25, null, null, 8, 1);
+}
+const q = (sql) => db.prepare(sql);
+const now = () => Date.now();
+const tx = (fn) => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
+
+// ---------- crypto helpers ----------
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  const h = crypto.scryptSync(pw, salt, 64, { N: 16384, r: 8, p: 1 });
+  return 'scrypt$' + salt.toString('base64') + '$' + h.toString('base64');
+}
+function checkPassword(pw, stored) {
+  const [k, s, h] = String(stored).split('$');
+  if (k !== 'scrypt') return false;
+  const want = Buffer.from(h, 'base64');
+  const got = crypto.scryptSync(String(pw), Buffer.from(s, 'base64'), want.length, { N: 16384, r: 8, p: 1 });
+  return crypto.timingSafeEqual(want, got);
+}
+const DUMMY_HASH = hashPassword(crypto.randomBytes(12).toString('hex'));
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32encode(buf) { let bits = '', out = ''; for (const b of buf) bits += b.toString(2).padStart(8, '0'); for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)]; return out; }
+function b32decode(s) { let bits = ''; for (const c of s.replace(/=+$/, '').toUpperCase()) { const v = B32.indexOf(c); if (v < 0) continue; bits += v.toString(2).padStart(5, '0'); } const out = []; for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2)); return Buffer.from(out); }
+function totpAt(secret, step) {
+  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', b32decode(secret)).update(msg).digest();
+  const o = h[h.length - 1] & 15;
+  return String(((h.readUInt32BE(o) & 0x7fffffff) % 1e6)).padStart(6, '0');
+}
+// returns the matched time step, or 0
+function verifyTotp(secret, code, lastStep) {
+  code = String(code || '').replace(/\D/g, '');
+  if (code.length !== 6) return 0;
+  const cur = Math.floor(now() / 30000);
+  for (const d of [0, -1, 1]) { const st = cur + d; if (st > lastStep && totpAt(secret, st) === code) return st; }
+  return 0;
+}
+function tempPassword() {
+  const w = ['amber', 'birch', 'cedar', 'delta', 'ember', 'falcon', 'garnet', 'harbor', 'indigo', 'juniper', 'kestrel', 'lumen', 'maple', 'nectar', 'onyx', 'pebble', 'quartz', 'river', 'sable', 'tundra', 'umber', 'violet', 'willow', 'zephyr'];
+  const r = () => w[crypto.randomInt(w.length)];
+  return r() + '-' + r() + '-' + crypto.randomInt(10, 99);
+}
+
+// ---------- audit ----------
+function audit(userId, action, o = {}) {
+  q('INSERT INTO audit(at,user_id,action,person_id,team_id,entry_id,detail) VALUES(?,?,?,?,?,?,?)')
+    .run(now(), userId ?? null, action, o.person ?? null, o.team ?? null, o.entry ?? null, JSON.stringify(o.detail || {}));
+}
+
+// ---------- permissions ----------
+const today = () => new Date().toISOString().slice(0, 10);
+function teamLevel(user, teamId) {
+  if (user && user.role === 'admin') return 'admin';
+  if (!user || teamId == null) return null;
+  const t = q('SELECT owner_id FROM teams WHERE id=?').get(teamId);
+  if (!t) return null;
+  if (user.role === 'manager' && t.owner_id === user.id) return 'owner';
+  if (user.role !== 'manager') return null;
+  const a = q('SELECT level, until FROM team_access WHERE team_id=? AND user_id=?').get(teamId, user.id);
+  if (a && (!a.until || a.until >= today())) return a.level;
+  return null;
+}
+const canManageTeam = (lvl) => lvl === 'admin' || lvl === 'owner' || lvl === 'edit';
+function personAccess(user, personId) {
+  const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(personId);
+  if (!p) return { p: null, view: false, edit: false };
+  const own = user.person_id === p.id;
+  const lvl = teamLevel(user, p.team_id);
+  return { p, own, lvl, view: own || !!lvl, edit: own || canManageTeam(lvl) };
+}
+function visibleTeams(user) {
+  const rows = user.role === 'admin' ? q('SELECT * FROM teams ORDER BY name').all()
+    : user.role === 'manager' ? q(`SELECT t.* FROM teams t LEFT JOIN team_access a ON a.team_id=t.id AND a.user_id=?
+        WHERE t.owner_id=? OR (a.user_id IS NOT NULL AND (a.until IS NULL OR a.until>=?)) ORDER BY t.name`).all(user.id, user.id, today())
+    : [];
+  return rows.map((t) => ({ ...t, level: teamLevel(user, t.id) }));
+}
+
+// ---------- validation ----------
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const bad = (msg) => { throw new HttpError(400, msg); };
+const deny = () => { throw new HttpError(403, "You don't have access to that."); };
+const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
+const str = (v, max, name) => { v = String(v ?? '').trim(); if (!v) bad(name + ' is required.'); if (v.length > max) bad(name + ' is too long.'); return v; };
+function cleanEntry(b) {
+  if (!isDate(b.date)) bad('Enter a valid date.');
+  const hours = +b.hours; if (!(hours > 0 && hours <= 24)) bad('Hours must be between 0 and 24.');
+  if (!['absent', 'planned'].includes(b.cat)) bad('Choose Absent or Pre-planned.');
+  return { date: b.date, hours: Math.round(hours * 100) / 100, cat: b.cat, type: str(b.type, 40, 'Type'), note: String(b.note ?? '').trim().slice(0, 200) };
+}
+const SETTING_KEYS = { weeks: [1, 104], days: [1, 7], hours: [0.25, 24], months: [1, 24] };
+function cleanSettings(s) {
+  const out = {};
+  for (const k of Object.keys(SETTING_KEYS)) if (s && s[k] != null) { const v = +s[k]; if (v >= SETTING_KEYS[k][0] && v <= SETTING_KEYS[k][1]) out[k] = v; }
+  if (s && typeof s.includeFuture === 'boolean') out.includeFuture = s.includeFuture;
+  return out;
+}
+function pwProblem(pw) { if (typeof pw !== 'string' || pw.length < 10) return 'Use at least 10 characters.'; if (pw.length > 200) return 'That password is too long.'; return ''; }
+
+// ---------- sessions ----------
+function parseCookies(h) { const o = {}; (h || '').split(';').forEach((p) => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); }); return o; }
+function setCookie(res, token, maxAgeMs) {
+  const parts = ['at_session=' + (token || ''), 'Path=/', 'HttpOnly', 'SameSite=Strict'];
+  if (COOKIE_SECURE) parts.push('Secure');
+  parts.push(token ? 'Max-Age=' + Math.floor(maxAgeMs / 1000) : 'Max-Age=0');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+function newSession(res, userId, stage, remember) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const life = stage === 'totp' ? 5 * 60e3 : remember ? SESSION_REMEMBER_MS : SESSION_IDLE_MS;
+  q('INSERT INTO sessions(token_hash,user_id,stage,remember,created,last_seen,expires) VALUES(?,?,?,?,?,?,?)').run(sha256(token), userId, stage, remember ? 1 : 0, now(), now(), now() + life);
+  setCookie(res, token, life);
+}
+function getSession(req) {
+  const tok = parseCookies(req.headers.cookie).at_session; if (!tok) return null;
+  const s = q('SELECT * FROM sessions WHERE token_hash=?').get(sha256(tok));
+  if (!s || s.expires < now()) { if (s) q('DELETE FROM sessions WHERE token_hash=?').run(s.token_hash); return null; }
+  const u = q('SELECT * FROM users WHERE id=?').get(s.user_id);
+  if (!u || u.disabled) return null;
+  if (s.stage === 'full') {   // sliding expiry
+    const life = s.remember ? SESSION_REMEMBER_MS : SESSION_IDLE_MS;
+    if (now() - s.last_seen > 60e3) q('UPDATE sessions SET last_seen=?, expires=? WHERE token_hash=?').run(now(), now() + life, s.token_hash);
+  }
+  return { s, u };
+}
+const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, personId: u.person_id });
+
+// ---------- rate limiting (per client address) ----------
+const hits = new Map();
+function rateLimit(key, max, windowMs) {
+  const t = now(), arr = (hits.get(key) || []).filter((x) => t - x < windowMs);
+  arr.push(t); hits.set(key, arr);
+  if (arr.length > max) throw new HttpError(429, 'Too many attempts. Wait a few minutes and try again.');
+}
+setInterval(() => { const t = now(); for (const [k, v] of hits) if (!v.some((x) => t - x < 15 * 60e3)) hits.delete(k); q('DELETE FROM sessions WHERE expires<?').run(t); }, 10 * 60e3).unref();
+function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?'; }
+
+// ---------- backups: nightly copy of the database ----------
+function backupNow(tag) {
+  const name = 'absence-' + today() + (tag ? '-' + tag : '') + '.db', file = path.join(DATA_DIR, 'backups', name);
+  try { fs.rmSync(file, { force: true }); } catch {}
+  db.exec("VACUUM INTO '" + file.replace(/'/g, "''") + "'");
+  const cutoff = now() - BACKUP_KEEP_DAYS * 86400e3;
+  for (const f of fs.readdirSync(path.join(DATA_DIR, 'backups'))) {
+    const full = path.join(DATA_DIR, 'backups', f);
+    if (/^absence-.*\.db$/.test(f) && fs.statSync(full).mtimeMs < cutoff) fs.rmSync(full);
+  }
+  return file;
+}
+let lastBackupDay = '';
+setInterval(() => { const d = new Date(); if (d.getHours() === 2 && d.getMinutes() >= 15 && lastBackupDay !== today()) { lastBackupDay = today(); try { backupNow(); } catch (e) { console.error('backup failed', e); } } }, 60e3).unref();
+
+// ---------- routing ----------
+const routes = [];
+const route = (method, pattern, opts, fn) => { if (typeof opts === 'function') { fn = opts; opts = {}; } routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[0-9]+)') + '$'), opts, fn }); };
+
+// --- setup & sign-in ---
+const getSetting = (k, d) => { const r = db.prepare('SELECT value FROM app_settings WHERE key=?').get(k); return r ? r.value : d; };
+const setSetting = (k, v) => db.prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
+const signupOpen = () => getSetting('signup', '1') === '1';
+route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) c FROM users').get().c === 0, signup: signupOpen() }));
+route('POST', '/api/signup', { auth: false }, ({ body, req, res }) => {
+  if (!q('SELECT COUNT(*) c FROM users').get().c) bad('Set up the admin account first.');
+  if (!signupOpen()) throw new HttpError(403, 'New accounts are turned off. Ask your manager or admin for one.');
+  rateLimit('signup:' + clientIp(req), 5, 15 * 60e3);
+  const name = str(body.name, 80, 'Name'), username = str(body.username, 40, 'Username');
+  if (!/^[A-Za-z0-9._-]+$/.test(username)) bad('Usernames can use letters, numbers, dots, dashes and underscores.');
+  if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
+  const pp = pwProblem(body.password); if (pp) bad(pp);
+  const id = tx(() => {
+    const pid = q('INSERT INTO people(team_id,name,settings,created_at) VALUES(NULL,?,?,?)').run(name, '{}', now()).lastInsertRowid;
+    const uid = q('INSERT INTO users(username,name,pass_hash,role,person_id,created_at,last_login) VALUES(?,?,?,?,?,?,?)').run(username, name, hashPassword(body.password), 'agent', pid, now(), now()).lastInsertRowid;
+    audit(uid, 'user.signed_up', { person: pid, detail: { username } });
+    return uid;
+  });
+  newSession(res, id, 'full', false);
+  return { ok: true };
+});
+route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen() }; });
+route('PATCH', '/api/admin/settings', ({ user, body }) => {
+  requireAdmin(user);
+  if (body.signup != null) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
+  return { signup: signupOpen() };
+});
+route('GET', '/api/unassigned', ({ user }) => {
+  if (user.role === 'agent') deny();
+  return { people: q(`SELECT p.id, p.name, p.created_at, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id AND u.disabled=0
+    WHERE p.team_id IS NULL AND p.deleted=0 ORDER BY p.created_at DESC`).all() };
+});
+route('POST', '/api/people/:id/claim', ({ user, params, body }) => {
+  if (user.role === 'agent') deny();
+  const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+params.id); if (!p) deny();
+  if (p.team_id != null && user.role !== 'admin') bad('That person is already on a team.');
+  const t = q('SELECT * FROM teams WHERE id=?').get(+body.teamId); if (!t) bad('Choose a team.');
+  if (!canManageTeam(teamLevel(user, t.id))) deny();
+  q('UPDATE people SET team_id=? WHERE id=?').run(t.id, p.id);
+  audit(user.id, 'person.assigned', { person: p.id, team: t.id, detail: { name: p.name, team: t.name } });
+  return { ok: true };
+});
+route('POST', '/api/setup', { auth: false }, ({ body, res }) => {
+  if (q('SELECT COUNT(*) c FROM users').get().c) throw new HttpError(409, 'Setup is already done.');
+  const pp = pwProblem(body.password); if (pp) bad(pp);
+  const r = q('INSERT INTO users(username,name,pass_hash,role,created_at,last_login) VALUES(?,?,?,?,?,?)').run(str(body.username, 40, 'Username'), str(body.name, 80, 'Name'), hashPassword(body.password), 'admin', now(), now());
+  audit(r.lastInsertRowid, 'setup.admin_created');
+  newSession(res, r.lastInsertRowid, 'full', false);
+  return { ok: true };
+});
+route('POST', '/api/login', { auth: false }, ({ body, req, res }) => {
+  rateLimit('login:' + clientIp(req), 20, 15 * 60e3);
+  const u = q('SELECT * FROM users WHERE username=?').get(String(body.username || '').trim());
+  const ok = checkPassword(body.password || '', u ? u.pass_hash : DUMMY_HASH);
+  const fail = 'That username and password don’t match.';
+  if (!u) throw new HttpError(401, fail);
+  if (u.locked_until > now()) throw new HttpError(423, 'Too many wrong passwords. This account is locked for 15 minutes, or until an admin resets it.');
+  if (!ok) {
+    const f = u.failed + 1;
+    q('UPDATE users SET failed=?, locked_until=? WHERE id=?').run(f >= 5 ? 0 : f, f >= 5 ? now() + 15 * 60e3 : 0, u.id);
+    if (f >= 5) audit(u.id, 'login.locked');
+    throw new HttpError(401, fail);
+  }
+  if (u.disabled) throw new HttpError(403, 'This account has been disabled. Contact an admin.');
+  q('UPDATE users SET failed=0, locked_until=0 WHERE id=?').run(u.id);
+  if (u.totp_enabled) { newSession(res, u.id, 'totp', !!body.remember); return { next: 'totp' }; }
+  newSession(res, u.id, 'full', !!body.remember);
+  q('UPDATE users SET last_login=? WHERE id=?').run(now(), u.id);
+  audit(u.id, 'login');
+  return { next: u.must_change ? 'change-password' : 'app' };
+});
+route('POST', '/api/login/totp', { auth: 'totp' }, ({ body, sess, req, res }) => {
+  rateLimit('totp:' + sess.u.id, 8, 15 * 60e3);
+  const u = sess.u; let ok = false;
+  const st = verifyTotp(u.totp_secret, body.code, u.totp_last_step);
+  if (st) { q('UPDATE users SET totp_last_step=? WHERE id=?').run(st, u.id); ok = true; }
+  else if (body.code && /[a-z]/i.test(body.code)) {     // a backup code
+    const codes = JSON.parse(u.backup_codes), h = sha256(String(body.code).trim().toLowerCase());
+    if (codes.includes(h)) { q('UPDATE users SET backup_codes=? WHERE id=?').run(JSON.stringify(codes.filter((c) => c !== h)), u.id); ok = true; audit(u.id, 'login.backup_code_used', { detail: { left: codes.length - 1 } }); }
+  }
+  if (!ok) throw new HttpError(401, 'That code didn’t work. Check the time on your phone and try the newest code.');
+  q('DELETE FROM sessions WHERE token_hash=?').run(sess.s.token_hash);
+  newSession(res, u.id, 'full', !!sess.s.remember);
+  q('UPDATE users SET last_login=? WHERE id=?').run(now(), u.id);
+  audit(u.id, 'login');
+  return { next: u.must_change ? 'change-password' : 'app' };
+});
+route('POST', '/api/logout', { auth: 'any' }, ({ sess, res }) => { if (sess) q('DELETE FROM sessions WHERE token_hash=?').run(sess.s.token_hash); setCookie(res, '', 0); return { ok: true }; });
+
+// --- my account ---
+route('GET', '/api/me', ({ user }) => ({ user: publicUser(user) }));
+route('POST', '/api/me/password', { allowMustChange: true }, ({ user, body, sess, res }) => {
+  if (!checkPassword(body.current || '', user.pass_hash)) bad('Your current password is incorrect.');
+  const pp = pwProblem(body.password); if (pp) bad(pp);
+  if (body.password === body.current) bad('Choose a password different from the current one.');
+  q('UPDATE users SET pass_hash=?, must_change=0 WHERE id=?').run(hashPassword(body.password), user.id);
+  q('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').run(user.id, sess.s.token_hash);  // sign out other devices
+  audit(user.id, 'account.password_changed');
+  return { ok: true };
+});
+route('POST', '/api/me/totp/start', ({ user }) => {
+  if (user.totp_enabled) bad('Two-step sign-in is already on.');
+  const secret = b32encode(crypto.randomBytes(20));
+  q('UPDATE users SET totp_secret=? WHERE id=?').run(secret, user.id);
+  return { secret, uri: 'otpauth://totp/' + encodeURIComponent('Absence Tracker:' + user.username) + '?secret=' + secret + '&issuer=' + encodeURIComponent('Absence Tracker') };
+});
+route('POST', '/api/me/totp/confirm', ({ user, body }) => {
+  if (user.totp_enabled || !user.totp_secret) bad('Start the setup first.');
+  const st = verifyTotp(user.totp_secret, body.code, 0);
+  if (!st) bad('That code didn’t match. Check the time on your phone and try the newest code.');
+  const codes = Array.from({ length: 8 }, () => crypto.randomBytes(5).toString('hex').replace(/(.{5})/, '$1-'));
+  q('UPDATE users SET totp_enabled=1, totp_last_step=?, backup_codes=? WHERE id=?').run(st, JSON.stringify(codes.map((c) => sha256(c))), user.id);
+  audit(user.id, 'account.totp_on');
+  return { backupCodes: codes };
+});
+route('POST', '/api/me/totp/disable', ({ user, body }) => {
+  if (!checkPassword(body.password || '', user.pass_hash)) bad('Your password is incorrect.');
+  q("UPDATE users SET totp_enabled=0, totp_secret=NULL, backup_codes='[]' WHERE id=?").run(user.id);
+  audit(user.id, 'account.totp_off');
+  return { ok: true };
+});
+
+// --- reference data ---
+route('GET', '/api/holidays', () => ({ holidays: q('SELECT * FROM holidays ORDER BY month, day, id').all() }));
+
+// --- teams & people ---
+route('GET', '/api/teams', ({ user }) => ({
+  teams: visibleTeams(user).map((t) => ({ id: t.id, name: t.name, level: t.level, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name : null,
+    count: q('SELECT COUNT(*) c FROM people WHERE team_id=? AND deleted=0').get(t.id).c,
+    grant: t.level === 'view' || t.level === 'edit' ? q('SELECT level, until FROM team_access WHERE team_id=? AND user_id=?').get(t.id, user.id) : null })),
+}));
+function entriesFor(personIds, since) {
+  if (!personIds.length) return [];
+  return q(`SELECT id, person_id, date, hours, cat, type, note, agent_touched FROM entries WHERE deleted=0 AND date>=? AND person_id IN (${personIds.map(() => '?').join(',')}) ORDER BY date DESC`).all(since, ...personIds);
+}
+const sinceDate = (months) => { const d = new Date(); d.setMonth(d.getMonth() - months); return d.toISOString().slice(0, 10); };
+route('GET', '/api/teams/:id', ({ user, params }) => {
+  const lvl = teamLevel(user, +params.id); if (!lvl) deny();
+  const t = q('SELECT * FROM teams WHERE id=?').get(+params.id);
+  const people = q(`SELECT p.id, p.name, p.settings, u.username, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 ORDER BY p.name`).all(t.id);
+  const ents = entriesFor(people.map((p) => p.id), sinceDate(38));
+  return { team: { id: t.id, name: t.name, level: lvl }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: ents.filter((e) => e.person_id === p.id) })) };
+});
+route('POST', '/api/teams/:id/people', ({ user, params, body }) => {
+  const lvl = teamLevel(user, +params.id); if (!canManageTeam(lvl)) deny();
+  const name = str(body.name, 80, 'Name');
+  const r = q('INSERT INTO people(team_id,name,settings,created_at) VALUES(?,?,?,?)').run(+params.id, name, JSON.stringify(cleanSettings(body.settings)), now());
+  audit(user.id, 'person.created', { person: r.lastInsertRowid, team: +params.id, detail: { name } });
+  return { id: r.lastInsertRowid };
+});
+route('GET', '/api/people/:id', ({ user, params }) => {
+  const a = personAccess(user, +params.id); if (!a.view) deny();
+  const team = a.p.team_id ? q('SELECT id, name FROM teams WHERE id=?').get(a.p.team_id) : null;
+  const linked = q('SELECT username FROM users WHERE person_id=?').get(a.p.id);
+  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, username: linked ? linked.username : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own },
+    entries: entriesFor([a.p.id], sinceDate(38)) };
+});
+route('PATCH', '/api/people/:id', ({ user, params, body }) => {
+  const a = personAccess(user, +params.id); if (!a.p || !canManageTeam(a.lvl)) deny();
+  if (body.name != null) q('UPDATE people SET name=? WHERE id=?').run(str(body.name, 80, 'Name'), a.p.id);
+  if (body.settings) q('UPDATE people SET settings=? WHERE id=?').run(JSON.stringify(cleanSettings(body.settings)), a.p.id);
+  audit(user.id, 'person.updated', { person: a.p.id, team: a.p.team_id, detail: { name: body.name, settings: body.settings ? cleanSettings(body.settings) : undefined } });
+  return { ok: true };
+});
+route('DELETE', '/api/people/:id', ({ user, params }) => {
+  const a = personAccess(user, +params.id); if (!a.p || !canManageTeam(a.lvl)) deny();
+  q('UPDATE people SET deleted=1 WHERE id=?').run(a.p.id);
+  audit(user.id, 'person.removed', { person: a.p.id, team: a.p.team_id, detail: { name: a.p.name } });
+  return { ok: true };
+});
+route('POST', '/api/people/:id/move', ({ user, params, body }) => {
+  if (user.role !== 'admin') deny();
+  const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+params.id); if (!p) deny();
+  const t = body.teamId ? q('SELECT * FROM teams WHERE id=?').get(+body.teamId) : null; if (body.teamId && !t) bad('Choose a team.');
+  q('UPDATE people SET team_id=? WHERE id=?').run(t ? t.id : null, p.id);
+  audit(user.id, 'person.moved', { person: p.id, team: t ? t.id : null, detail: { from: p.team_id, to: t ? t.id : null } });
+  return { ok: true };
+});
+
+// --- entries ---
+function entryDetail(e) { return { date: e.date, hours: e.hours, cat: e.cat, type: e.type, note: e.note }; }
+route('POST', '/api/people/:id/entries', ({ user, params, body }) => {
+  const a = personAccess(user, +params.id); if (!a.edit) deny();
+  const e = cleanEntry(body);
+  const r = q('INSERT INTO entries(person_id,date,hours,cat,type,note,agent_touched,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run(a.p.id, e.date, e.hours, e.cat, e.type, e.note, a.own && user.role === 'agent' ? 1 : a.own ? 1 : 0, user.id, now());
+  audit(user.id, 'entry.added', { person: a.p.id, team: a.p.team_id, entry: r.lastInsertRowid, detail: { after: e, byOwner: !!a.own } });
+  return { id: r.lastInsertRowid };
+});
+route('POST', '/api/people/:id/entries/bulk', ({ user, params, body }) => {
+  const a = personAccess(user, +params.id); if (!a.edit) deny();
+  const list = Array.isArray(body.entries) ? body.entries : [];
+  if (!list.length) bad('No days to add.'); if (list.length > 62) bad('Add at most 62 days at a time.');
+  const clean = list.map(cleanEntry);
+  const ids = tx(() => clean.map((e) => {
+    const r = q('INSERT INTO entries(person_id,date,hours,cat,type,note,agent_touched,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run(a.p.id, e.date, e.hours, e.cat, e.type, e.note, a.own ? 1 : 0, user.id, now());
+    audit(user.id, 'entry.added', { person: a.p.id, team: a.p.team_id, entry: r.lastInsertRowid, detail: { after: e, byOwner: !!a.own } });
+    return r.lastInsertRowid;
+  }));
+  return { ids };
+});
+route('POST', '/api/people/:id/merge', ({ user, params, body }) => {
+  requireAdmin(user);
+  const into = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+params.id), from = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+body.fromId);
+  if (!into || !from) bad('Choose the duplicate record.'); if (into.id === from.id) bad('Choose a different record.');
+  const iu = q('SELECT id FROM users WHERE person_id=?').get(into.id), fu = q('SELECT id FROM users WHERE person_id=?').get(from.id);
+  if (iu && fu) bad('Both records have their own sign-in. Disable one of the accounts first, then merge.');
+  const res = tx(() => {
+    const have = new Set(q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0').all(into.id).map((e) => [e.date, e.hours, e.cat, e.type].join('|')));
+    let moved = 0, dup = 0;
+    for (const e of q('SELECT * FROM entries WHERE person_id=? AND deleted=0').all(from.id)) {
+      const k = [e.date, e.hours, e.cat, e.type].join('|');
+      if (have.has(k)) { q('UPDATE entries SET deleted=1 WHERE id=?').run(e.id); dup++; } else { q('UPDATE entries SET person_id=? WHERE id=?').run(into.id, e.id); have.add(k); moved++; }
+    }
+    if (fu) q('UPDATE users SET person_id=? WHERE id=?').run(into.id, fu.id);
+    if (into.team_id == null && from.team_id != null) q('UPDATE people SET team_id=? WHERE id=?').run(from.team_id, into.id);
+    q('UPDATE people SET deleted=1 WHERE id=?').run(from.id);
+    audit(user.id, 'person.merged', { person: into.id, team: into.team_id, detail: { from: from.name, fromId: from.id, moved, dup } });
+    return { moved, dup };
+  });
+  return res;
+});
+function entryAccess(user, id) {
+  const e = q('SELECT * FROM entries WHERE id=?').get(+id); if (!e) deny();
+  const a = personAccess(user, e.person_id); if (!a.edit) deny();
+  return { e, a };
+}
+route('PATCH', '/api/entries/:id', ({ user, params, body }) => {
+  const { e, a } = entryAccess(user, params.id); if (e.deleted) bad('That entry was removed.');
+  const n = cleanEntry({ ...entryDetail(e), ...body });
+  q('UPDATE entries SET date=?, hours=?, cat=?, type=?, note=?, updated_by=?, updated_at=?, agent_touched=CASE WHEN ? THEN 1 ELSE agent_touched END WHERE id=?')
+    .run(n.date, n.hours, n.cat, n.type, n.note, user.id, now(), a.own ? 1 : 0, e.id);
+  audit(user.id, 'entry.changed', { person: e.person_id, team: a.p.team_id, entry: e.id, detail: { before: entryDetail(e), after: n, byOwner: !!a.own } });
+  return { ok: true };
+});
+route('DELETE', '/api/entries/:id', ({ user, params }) => {
+  const { e, a } = entryAccess(user, params.id);
+  q('UPDATE entries SET deleted=1, updated_by=?, updated_at=? WHERE id=?').run(user.id, now(), e.id);
+  audit(user.id, 'entry.removed', { person: e.person_id, team: a.p.team_id, entry: e.id, detail: { before: entryDetail(e), byOwner: !!a.own } });
+  return { ok: true };
+});
+route('POST', '/api/entries/:id/restore', ({ user, params }) => {
+  const { e, a } = entryAccess(user, params.id);
+  q('UPDATE entries SET deleted=0, updated_by=?, updated_at=? WHERE id=?').run(user.id, now(), e.id);
+  audit(user.id, 'entry.restored', { person: e.person_id, team: a.p.team_id, entry: e.id, detail: { after: entryDetail(e), byOwner: !!a.own } });
+  return { ok: true };
+});
+function historyRows(where, args, limit) {
+  return q(`SELECT a.id, a.at, a.action, a.person_id, a.entry_id, a.detail, u.name AS who, p.name AS person, e.deleted AS entry_deleted
+    FROM audit a LEFT JOIN users u ON u.id=a.user_id LEFT JOIN people p ON p.id=a.person_id LEFT JOIN entries e ON e.id=a.entry_id
+    WHERE ${where} ORDER BY a.at DESC, a.id DESC LIMIT ${limit}`).all(...args).map((r) => ({ ...r, detail: JSON.parse(r.detail) }));
+}
+route('GET', '/api/people/:id/history', ({ user, params }) => {
+  const a = personAccess(user, +params.id); if (!a.view) deny();
+  return { history: historyRows('a.person_id=?', [a.p.id], 200) };
+});
+route('GET', '/api/changes', ({ user }) => {
+  const ids = visibleTeams(user).map((t) => t.id); if (!ids.length) return { changes: [] };
+  return { changes: historyRows(`a.team_id IN (${ids.map(() => '?').join(',')}) AND a.action LIKE 'entry.%' AND json_extract(a.detail,'$.byOwner')=1`, ids, 15) };
+});
+
+// --- import (CSV or backup, parsed in the browser) ---
+route('POST', '/api/teams/:id/import', ({ user, params, body }) => {
+  const lvl = teamLevel(user, +params.id); if (!canManageTeam(lvl)) deny();
+  const list = Array.isArray(body.people) ? body.people.slice(0, 2000) : bad('Nothing to import.');
+  let created = 0, added = 0, dup = 0, skipped = 0;
+  tx(() => {
+    for (const pp of list) {
+      const name = String(pp.name || '').trim().slice(0, 80); if (!name) { skipped++; continue; }
+      let p = q('SELECT * FROM people WHERE team_id=? AND deleted=0 AND name=? COLLATE NOCASE').get(+params.id, name);
+      if (!p) { const r = q('INSERT INTO people(team_id,name,settings,created_at) VALUES(?,?,?,?)').run(+params.id, name, JSON.stringify(cleanSettings(pp.settings)), now()); p = { id: r.lastInsertRowid }; created++; }
+      for (const raw of (pp.entries || []).slice(0, 5000)) {
+        let e; try { e = cleanEntry(raw); } catch { skipped++; continue; }
+        if (q('SELECT 1 FROM entries WHERE person_id=? AND deleted=0 AND date=? AND hours=? AND cat=? AND type=?').get(p.id, e.date, e.hours, e.cat, e.type)) { dup++; continue; }
+        q('INSERT INTO entries(person_id,date,hours,cat,type,note,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)').run(p.id, e.date, e.hours, e.cat, e.type, e.note, user.id, now());
+        added++;
+      }
+    }
+    audit(user.id, 'team.imported', { team: +params.id, detail: { created, added, dup, skipped, source: String(body.source || '').slice(0, 120) } });
+  });
+  return { created, added, dup, skipped };
+});
+
+// --- admin: users ---
+const requireAdmin = (user) => { if (user.role !== 'admin') deny(); };
+const activeAdmins = () => q("SELECT COUNT(*) c FROM users WHERE role='admin' AND disabled=0").get().c;
+route('GET', '/api/admin/users', ({ user }) => {
+  requireAdmin(user);
+  return { users: q(`SELECT u.id, u.username, u.name, u.role, u.totp_enabled, u.disabled, u.must_change, u.last_login, u.locked_until, u.person_id, t.name AS team
+    FROM users u LEFT JOIN people p ON p.id=u.person_id AND p.deleted=0 LEFT JOIN teams t ON t.id=p.team_id ORDER BY u.name`).all()
+    .map((u) => ({ ...u, locked: u.locked_until > now() })) };
+});
+route('POST', '/api/admin/users', ({ user, body }) => {
+  const role = ['agent', 'manager', 'admin'].includes(body.role) ? body.role : bad('Choose a role.');
+  const teamId = body.teamId ? +body.teamId : null;
+  if (user.role !== 'admin') { if (role !== 'agent' || !canManageTeam(teamLevel(user, teamId))) deny(); }
+  const username = str(body.username, 40, 'Username'); if (!/^[A-Za-z0-9._-]+$/.test(username)) bad('Usernames can use letters, numbers, dots, dashes and underscores.');
+  if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
+  const name = str(body.name, 80, 'Name'), temp = tempPassword();
+  const id = tx(() => {
+    let personId = body.personId ? +body.personId : null;
+    if (personId && !personAccess(user, personId).p) bad('That person wasn’t found.');
+    if (!personId && (role === 'agent' || body.createPerson)) personId = q('INSERT INTO people(team_id,name,settings,created_at) VALUES(?,?,?,?)').run(teamId, name, '{}', now()).lastInsertRowid;
+    const r = q('INSERT INTO users(username,name,pass_hash,role,must_change,person_id,created_at) VALUES(?,?,?,?,1,?,?)').run(username, name, hashPassword(temp), role, personId, now());
+    audit(user.id, 'user.created', { person: personId, team: teamId, detail: { username, role } });
+    return r.lastInsertRowid;
+  });
+  return { id, tempPassword: temp };
+});
+route('PATCH', '/api/admin/users/:id', ({ user, params, body }) => {
+  requireAdmin(user);
+  const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) deny();
+  const lastAdmin = u.role === 'admin' && !u.disabled && activeAdmins() <= 1;
+  if (body.role != null) {
+    if (!['agent', 'manager', 'admin'].includes(body.role)) bad('Choose a role.');
+    if (lastAdmin && body.role !== 'admin') bad(u.name + ' is the last admin. Make someone else an admin first.');
+    q('UPDATE users SET role=? WHERE id=?').run(body.role, u.id);
+    if (body.role === 'agent') q('UPDATE teams SET owner_id=NULL WHERE owner_id=?').run(u.id);
+    audit(user.id, 'user.role_changed', { detail: { user: u.username, from: u.role, to: body.role } });
+  }
+  if (body.disabled != null) {
+    if (body.disabled && lastAdmin) bad('The last remaining admin can’t be disabled.');
+    if (body.disabled && u.id === user.id) bad('You can’t disable your own account.');
+    q('UPDATE users SET disabled=? WHERE id=?').run(body.disabled ? 1 : 0, u.id);
+    if (body.disabled) { q('DELETE FROM sessions WHERE user_id=?').run(u.id); q('UPDATE teams SET owner_id=NULL WHERE owner_id=?').run(u.id); q('DELETE FROM team_access WHERE user_id=?').run(u.id); }
+    audit(user.id, body.disabled ? 'user.disabled' : 'user.enabled', { detail: { user: u.username } });
+  }
+  if (body.name != null) q('UPDATE users SET name=? WHERE id=?').run(str(body.name, 80, 'Name'), u.id);
+  if (body.personId !== undefined) {
+    const pid = body.personId ? +body.personId : null;
+    if (pid && !q('SELECT 1 FROM people WHERE id=? AND deleted=0').get(pid)) bad('That person wasn’t found.');
+    q('UPDATE users SET person_id=? WHERE id=?').run(pid, u.id);
+    audit(user.id, 'user.linked', { person: pid, detail: { user: u.username } });
+  }
+  return { ok: true };
+});
+route('POST', '/api/admin/users/:id/reset-password', ({ user, params }) => {
+  requireAdmin(user);
+  const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) deny();
+  const temp = tempPassword();
+  q('UPDATE users SET pass_hash=?, must_change=1, failed=0, locked_until=0 WHERE id=?').run(hashPassword(temp), u.id);
+  q('DELETE FROM sessions WHERE user_id=?').run(u.id);
+  audit(user.id, 'user.password_reset', { detail: { user: u.username } });
+  return { tempPassword: temp };
+});
+route('POST', '/api/admin/users/:id/reset-totp', ({ user, params }) => {
+  requireAdmin(user);
+  const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) deny();
+  q("UPDATE users SET totp_enabled=0, totp_secret=NULL, backup_codes='[]' WHERE id=?").run(u.id);
+  audit(user.id, 'user.totp_reset', { detail: { user: u.username } });
+  return { ok: true };
+});
+
+// --- admin: teams & access ---
+route('GET', '/api/admin/teams', ({ user }) => {
+  requireAdmin(user);
+  return { teams: q('SELECT t.id, t.name, t.owner_id, u.name AS owner FROM teams t LEFT JOIN users u ON u.id=t.owner_id ORDER BY t.name').all().map((t) => ({ ...t,
+    people: q('SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 ORDER BY p.name').all(t.id),
+    access: q('SELECT a.user_id, a.level, a.until, u.name FROM team_access a JOIN users u ON u.id=a.user_id WHERE a.team_id=? ORDER BY u.name').all(t.id) })),
+    managers: q("SELECT id, name, role FROM users WHERE role IN ('manager','admin') AND disabled=0 ORDER BY name").all(),
+    unassigned: q('SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id IS NULL AND p.deleted=0 ORDER BY p.name').all() };
+});
+route('DELETE', '/api/admin/teams/:id', ({ user, params }) => {
+  requireAdmin(user);
+  const t = q('SELECT * FROM teams WHERE id=?').get(+params.id); if (!t) deny();
+  const n = tx(() => {
+    const moved = q('SELECT COUNT(*) c FROM people WHERE team_id=? AND deleted=0').get(t.id).c;
+    q('UPDATE people SET team_id=NULL WHERE team_id=?').run(t.id);
+    q('DELETE FROM team_access WHERE team_id=?').run(t.id);
+    q('DELETE FROM teams WHERE id=?').run(t.id);
+    audit(user.id, 'team.deleted', { team: t.id, detail: { name: t.name, moved } });
+    return moved;
+  });
+  return { moved: n };
+});
+route('POST', '/api/admin/teams', ({ user, body }) => {
+  requireAdmin(user);
+  const name = str(body.name, 80, 'Team name');
+  if (q('SELECT 1 FROM teams WHERE name=?').get(name)) bad('A team with that name already exists.');
+  const r = q('INSERT INTO teams(name,owner_id,created_at) VALUES(?,?,?)').run(name, body.ownerId ? +body.ownerId : null, now());
+  audit(user.id, 'team.created', { team: r.lastInsertRowid, detail: { name } });
+  return { id: r.lastInsertRowid };
+});
+route('PATCH', '/api/teams/:id', ({ user, params, body }) => {
+  const lvl = teamLevel(user, +params.id); if (lvl !== 'admin' && lvl !== 'owner') deny();
+  const t = q('SELECT * FROM teams WHERE id=?').get(+params.id);
+  if (body.name != null) { q('UPDATE teams SET name=? WHERE id=?').run(str(body.name, 80, 'Team name'), t.id); audit(user.id, 'team.renamed', { team: t.id, detail: { from: t.name, to: body.name } }); }
+  if (body.ownerId !== undefined) {
+    const o = body.ownerId ? q("SELECT * FROM users WHERE id=? AND role IN ('manager','admin') AND disabled=0").get(+body.ownerId) : null;
+    if (body.ownerId && !o) bad('Choose an active manager.');
+    q('UPDATE teams SET owner_id=? WHERE id=?').run(o ? o.id : null, t.id);
+    audit(user.id, 'team.handed_over', { team: t.id, detail: { from: t.owner_id, to: o ? o.id : null, toName: o ? o.name : null } });
+  }
+  return { ok: true };
+});
+route('POST', '/api/teams/:id/access', ({ user, params, body }) => {
+  const lvl = teamLevel(user, +params.id); if (lvl !== 'admin' && lvl !== 'owner') deny();
+  const m = q("SELECT * FROM users WHERE id=? AND role IN ('manager','admin') AND disabled=0").get(+body.userId); if (!m) bad('Choose a manager.');
+  if (!['view', 'edit'].includes(body.level)) bad('Choose view or edit.');
+  if (body.until && !isDate(body.until)) bad('Enter a valid end date.');
+  q('INSERT INTO team_access(team_id,user_id,level,until) VALUES(?,?,?,?) ON CONFLICT(team_id,user_id) DO UPDATE SET level=excluded.level, until=excluded.until').run(+params.id, m.id, body.level, body.until || null);
+  audit(user.id, 'team.access_granted', { team: +params.id, detail: { to: m.name, level: body.level, until: body.until || null } });
+  return { ok: true };
+});
+route('DELETE', '/api/teams/:id/access/:uid', ({ user, params }) => {
+  const lvl = teamLevel(user, +params.id); if (lvl !== 'admin' && lvl !== 'owner') deny();
+  q('DELETE FROM team_access WHERE team_id=? AND user_id=?').run(+params.id, +params.uid);
+  audit(user.id, 'team.access_removed', { team: +params.id, detail: { user: +params.uid } });
+  return { ok: true };
+});
+
+// --- admin: holidays ---
+function cleanHoliday(b) {
+  const h = { name: str(b.name, 60, 'Name'), kind: ['fixed', 'nth', 'once'].includes(b.kind) ? b.kind : bad('Choose how the date is set.'),
+    hours: +b.hours > 0 && +b.hours <= 24 ? +b.hours : bad('Hours must be between 0 and 24.'), shift: b.shift ? 1 : 0,
+    active_from: isDate(b.active_from) ? b.active_from : '2000-01-01', active_until: b.active_until ? (isDate(b.active_until) ? b.active_until : bad('Enter a valid end date.')) : null,
+    month: null, day: null, nth: null, weekday: null, date: null };
+  if (h.kind === 'fixed') { h.month = +b.month; h.day = +b.day; if (!(h.month >= 1 && h.month <= 12 && h.day >= 1 && h.day <= 31)) bad('Choose a month and day.'); }
+  if (h.kind === 'nth') { h.month = +b.month; h.nth = +b.nth; h.weekday = +b.weekday; if (!(h.month >= 1 && h.month <= 12 && h.nth >= 1 && h.nth <= 5 && h.weekday >= 0 && h.weekday <= 6)) bad('Choose which weekday.'); }
+  if (h.kind === 'once') { if (!isDate(b.date)) bad('Choose the date.'); h.date = b.date; h.shift = 0; }
+  return h;
+}
+const H_COLS = ['name', 'kind', 'month', 'day', 'nth', 'weekday', 'date', 'hours', 'shift', 'active_from', 'active_until'];
+route('POST', '/api/admin/holidays', ({ user, body }) => {
+  requireAdmin(user); const h = cleanHoliday(body);
+  const r = q(`INSERT INTO holidays(${H_COLS.join(',')}) VALUES(${H_COLS.map(() => '?').join(',')})`).run(...H_COLS.map((k) => h[k]));
+  audit(user.id, 'holiday.added', { detail: h }); return { id: r.lastInsertRowid };
+});
+route('PATCH', '/api/admin/holidays/:id', ({ user, params, body }) => {
+  requireAdmin(user); const old = q('SELECT * FROM holidays WHERE id=?').get(+params.id); if (!old) deny();
+  const h = cleanHoliday({ ...old, ...body });
+  q(`UPDATE holidays SET ${H_COLS.map((k) => k + '=?').join(',')} WHERE id=?`).run(...H_COLS.map((k) => h[k]), old.id);
+  audit(user.id, 'holiday.changed', { detail: { before: old, after: h } }); return { ok: true };
+});
+route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
+  requireAdmin(user); const old = q('SELECT * FROM holidays WHERE id=?').get(+params.id); if (!old) deny();
+  q('DELETE FROM holidays WHERE id=?').run(old.id); audit(user.id, 'holiday.deleted', { detail: old }); return { ok: true };
+});
+
+// --- admin: audit & backup ---
+route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows('1=1', [], 300) }; });
+route('GET', '/api/admin/backup', { raw: true }, ({ user, res }) => {
+  requireAdmin(user);
+  const file = backupNow('download');
+  audit(user.id, 'admin.backup_downloaded');
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="absence-tracker-' + today() + '.db"', 'Cache-Control': 'no-store' });
+  fs.createReadStream(file).pipe(res);
+});
+
+// ---------- HTTP server ----------
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+const SEC_HEADERS = {
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+function sendJson(res, status, obj) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC_HEADERS }); res.end(JSON.stringify(obj)); }
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > 5e6) { reject(new HttpError(413, 'That upload is too large.')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { if (!chunks.length) return resolve({}); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new HttpError(400, 'Bad request.')); } });
+    req.on('error', reject);
+  });
+}
+function serveStatic(req, res, url) {
+  let p = decodeURIComponent(url.pathname); if (p === '/' || !path.extname(p)) p = '/index.html';
+  const file = path.join(PUBLIC_DIR, path.normalize(p).replace(/^(\.\.[/\\])+/, ''));
+  if (!file.startsWith(PUBLIC_DIR) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404, SEC_HEADERS); return res.end('Not found'); }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': p === '/index.html' ? 'no-cache' : 'public, max-age=300', ...SEC_HEADERS });
+  fs.createReadStream(file).pipe(res);
+}
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname === '/healthz') { q('SELECT 1').get(); res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+    if (!url.pathname.startsWith('/api/')) { if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed'); return serveStatic(req, res, url); }
+    const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
+    if (!r) throw new HttpError(404, 'Not found.');
+    if (req.method !== 'GET') {   // protect against cross-site requests
+      if (req.headers['x-requested-with'] !== 'AbsenceTracker') throw new HttpError(403, 'Bad request origin.');
+      const origin = req.headers.origin, hosts = [req.headers.host].concat(TRUST_PROXY ? String(req.headers['x-forwarded-host'] || '').split(',').map((h) => h.trim()) : []); if (origin && !hosts.includes(new URL(origin).host)) throw new HttpError(403, 'Bad request origin.');
+    }
+    const sess = getSession(req), auth = r.opts.auth === undefined ? true : r.opts.auth;
+    if (auth === true) {
+      if (!sess || sess.s.stage !== 'full') throw new HttpError(401, 'Please sign in.');
+      if (sess.u.must_change && !r.opts.allowMustChange && !(req.method === 'GET' && url.pathname === '/api/me')) throw new HttpError(403, 'Choose a new password first.');
+    }
+    if (auth === 'totp' && (!sess || sess.s.stage !== 'totp')) throw new HttpError(401, 'Please sign in again.');
+    const body = req.method === 'GET' ? {} : await readBody(req);
+    const ctx = { req, res, url, body, sess, user: sess && sess.u, params: url.pathname.match(r.re).groups || {} };
+    const out = await r.fn(ctx);
+    if (!r.opts.raw) sendJson(res, 200, out ?? { ok: true });
+  } catch (e) {
+    if (!(e instanceof HttpError)) { console.error(e); e = new HttpError(500, 'Something went wrong on the server.'); }
+    if (!res.headersSent) sendJson(res, e.status, { error: e.message });
+  }
+});
+if (require.main === module) server.listen(PORT, () => console.log('Absence Tracker listening on ' + PORT + ', data in ' + DATA_DIR));
+module.exports = { server, db, totpAt, b32decode };
