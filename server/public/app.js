@@ -104,23 +104,23 @@ const trend = (settings, entries) => trendPoints(settings, entries).map((p) => p
 function trendChart(pts) {
   const W = 1000, H = 230, L = 70, R = 30, T = 24, B = 34, max = Math.max(7, Math.ceil(Math.max(...pts.map((p) => p.v)) + 1));
   const x = (i) => L + i * ((W - L - R) / (pts.length - 1)), y = (v) => T + (H - T - B) * (1 - v / max);
-  const col = ['#15803D', '#A16207', '#C2410C', '#B91C1C'];
+  const col = ['var(--c0)', 'var(--c1)', 'var(--c2)', 'var(--c3)'];
   let g = '';
-  for (let v = 0; v <= max; v += max > 10 ? 2 : 1) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#F1F5F9"/><text x="' + (L - 10) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="12" fill="#94A3B8">' + v + '%</text>';
-  g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(6) + '" y2="' + y(6) + '" stroke="#DC2626" stroke-dasharray="5 5"/><text x="' + (L + 6) + '" y="' + (y(6) - 6) + '" text-anchor="start" font-size="11" font-weight="600" fill="#B91C1C">Critical 6%</text>';
+  for (let v = 0; v <= max; v += max > 10 ? 2 : 1) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" style="stroke:var(--line2)"/><text x="' + (L - 10) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="12" style="fill:var(--faint)">' + v + '%</text>';
+  g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(6) + '" y2="' + y(6) + '" style="stroke:var(--c3)" stroke-dasharray="5 5"/><text x="' + (L + 6) + '" y="' + (y(6) - 6) + '" text-anchor="start" font-size="11" font-weight="600" style="fill:var(--c3)">Critical 6%</text>';
   const line = pts.map((p, i) => x(i).toFixed(1) + ',' + y(p.v).toFixed(1)).join(' ');
-  g += '<polygon points="' + x(0) + ',' + y(0) + ' ' + line + ' ' + x(pts.length - 1) + ',' + y(0) + '" fill="#2F5BEA" opacity=".06"/><polyline points="' + line + '" fill="none" stroke="#2F5BEA" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+  g += '<polygon points="' + x(0) + ',' + y(0) + ' ' + line + ' ' + x(pts.length - 1) + ',' + y(0) + '" style="fill:var(--accent)" opacity=".08"/><polyline points="' + line + '" fill="none" style="stroke:var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
   pts.forEach((p, i) => {
-    g += '<circle cx="' + x(i) + '" cy="' + y(p.v) + '" r="5" fill="#fff" stroke="' + col[lv(p.v / 100)] + '" stroke-width="2.5"/>' +
-      '<text x="' + (i === 0 ? x(i) + 8 : x(i)) + '" y="' + (y(p.v) - 11) + '" text-anchor="' + (i === 0 ? 'start' : 'middle') + '" font-size="12" font-weight="600" fill="' + col[lv(p.v / 100)] + '">' + p.v.toFixed(2) + '%</text>' +
-      '<text x="' + x(i) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" fill="#64748B">' + (i === pts.length - 1 ? 'Today' : MON[p.d.getMonth()]) + '</text>';
+    g += '<circle cx="' + x(i) + '" cy="' + y(p.v) + '" r="5" stroke-width="2.5" style="fill:var(--panel);stroke:' + col[lv(p.v / 100)] + '"/>' +
+      '<text x="' + (i === 0 ? x(i) + 8 : x(i)) + '" y="' + (y(p.v) - 11) + '" text-anchor="' + (i === 0 ? 'start' : 'middle') + '" font-size="12" font-weight="600" style="fill:' + col[lv(p.v / 100)] + '">' + p.v.toFixed(2) + '%</text>' +
+      '<text x="' + x(i) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" style="fill:var(--faint)">' + (i === pts.length - 1 ? 'Today' : MON[p.d.getMonth()]) + '</text>';
   });
   return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Absent by month: ' + pts.map((p, i) => (i === pts.length - 1 ? 'today' : MON[p.d.getMonth()]) + ' ' + p.v.toFixed(2) + '%').join(', ') + '">' + g + '</svg>';
 }
 function spark(vals) {
   const max = Math.max(7, ...vals);
   return '<svg width="120" height="28" viewBox="0 0 120 28" role="img" aria-label="6-month trend ' + vals.map((v) => v.toFixed(1)).join(', ') + '%"><polyline points="' +
-    vals.map((v, i) => (4 + i * 22.4).toFixed(1) + ',' + (26 - (v / max) * 24).toFixed(1)).join(' ') + '" fill="none" stroke="#2F5BEA" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+    vals.map((v, i) => (4 + i * 22.4).toFixed(1) + ',' + (26 - (v / max) * 24).toFixed(1)).join(' ') + '" fill="none" style="stroke:var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
 }
 const TYPES = { absent: ['UPTO', 'Sick', 'Tardy', 'Left early', 'No call/no show', 'Other'], planned: ['PTO', 'Birthday', 'FMLA/ADA', 'Vacation', 'Appointment', 'Bereavement', 'Jury duty', 'Other'] };
 
@@ -133,12 +133,15 @@ function shell(active, inner) {
   $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><img src="/logo-dark.svg" alt="Absence Tracker">' +
     '<div class="grp"><p>' + (isMgr() ? 'Manage' : 'Me') + '</p>' + (isMgr() ? a('#/home', 'Home', 'home') : '') + (S.me.personId ? a('#/me', 'My own record', 'me') : '') + a('#/account', 'Account', 'account') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays') + a('#/admin/activity', 'Activity &amp; backups', 'activity') + '</div>' : '') +
-    '<div class="me"><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span><button data-act="logout">Sign out</button></div></nav>' +
+    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span><button data-act="logout">Sign out</button></div></nav>' +
     '<main class="content" id="main">' + inner + '</main></div>';
 }
 ACT.logout = async () => { await api('POST', '/api/logout').catch(() => {}); S.me = null; location.hash = '#/login'; };
+const themeNow = () => (window.AT_THEME ? AT_THEME.get() : 'light');
+const themeLabel = () => (themeNow() === 'dark' ? '\u2600\ufe0e Light mode' : '\u263e Dark mode');
+ACT.theme = () => { AT_THEME.set(themeNow() === 'dark' ? 'light' : 'dark'); document.querySelectorAll('[data-act=theme]').forEach((x) => { x.textContent = themeLabel(); x.setAttribute('aria-pressed', themeNow() === 'dark'); }); };
 function authPage(inner) {
-  $('#app').innerHTML = '<div class="auth"><section class="brand"><img src="/logo-dark.svg" alt="Absence Tracker"><div><h1>Attendance, kept current.</h1><p>A rolling six-month view of absent and pre-planned time for every agent, with the company’s holidays already counted.</p></div><p style="font-size:13px">Access is limited to your company’s accounts.</p></section><main class="formside"><div class="box">' + inner + '</div></main></div>';
+  $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth"><section class="brand"><img src="/logo-dark.svg" alt="Absence Tracker"><div><h1>Attendance, kept current.</h1><p>A rolling six-month view of absent and pre-planned time for every agent, with the company’s holidays already counted.</p></div><p style="font-size:13px">Access is limited to your company’s accounts.</p></section><main class="formside"><div class="box">' + inner + '</div></main></div>';
   const f = $('#app input'); if (f) f.focus();
 }
 
@@ -202,7 +205,7 @@ async function viewHome(teamId) {
     (team.grant ? '<p class="banner info" style="margin:0">Shared with you by <b>' + esc(team.owner || 'its manager') + '</b> · ' + (team.grant.level === 'edit' ? 'edit' : 'view-only') + ' access' + (team.grant.until ? ' until ' + fmt(team.grant.until) : '') + '.</p>' : '') +
     '<section class="stats" style="--n:5">' +
       stat('Agents', rows.length, esc(team.name)) +
-      stat('At risk', '<span style="color:' + (rows.some((r) => r.v >= 0.04 && r.v < 0.06) ? '#C2410C' : 'inherit') + '">' + rows.filter((r) => r.v >= 0.04 && r.v < 0.06).length + '</span>', '4% up to 6%') +
+      stat('At risk', '<span style="color:' + (rows.some((r) => r.v >= 0.04 && r.v < 0.06) ? 'var(--c2)' : 'inherit') + '">' + rows.filter((r) => r.v >= 0.04 && r.v < 0.06).length + '</span>', '4% up to 6%') +
       stat('Critical', '<span style="color:' + (rows.some((r) => r.v >= 0.06) ? 'var(--red)' : 'inherit') + '">' + rows.filter((r) => r.v >= 0.06).length + '</span>', '6% or higher') +
       stat('Team average absent', pct(avg), S.showTrue ? 'true (missed ÷ scheduled)' : 'as reported') + stat('Hours scheduled', any ? hrs(any.scheduled) : '—', any ? '(' + any.s.weeks + '×' + any.s.days + '×' + any.s.hours + ') − ' + hrs(any.holHrs) + ' holiday' : '') +
     '</section>' +
@@ -247,7 +250,7 @@ function attentionCard(rows) {
   if (!up.length && !down.length) return '';
   const link = (r) => '<a href="#/person/' + r.p.id + '" style="color:inherit;font-weight:600;text-decoration:none">' + esc(r.p.name) + '</a>';
   return '<section class="card pad"><h2 style="margin-bottom:8px">Needs attention</h2><div class="list">' +
-    up.map((r) => '<div>' + link(r) + ' moved into <b style="color:' + (band(r.v) === 2 ? 'var(--red)' : '#C2410C') + '">' + BAND[band(r.v)] + '</b><div class="muted" style="font-size:12px">' + pct(r.was) + ' two weeks ago → ' + pct(r.v) + ' now</div></div>').join('') +
+    up.map((r) => '<div>' + link(r) + ' moved into <b style="color:' + (band(r.v) === 2 ? 'var(--red)' : 'var(--c2)') + '">' + BAND[band(r.v)] + '</b><div class="muted" style="font-size:12px">' + pct(r.was) + ' two weeks ago → ' + pct(r.v) + ' now</div></div>').join('') +
     down.map(({ r, o }) => '<div>' + link(r) + ' drops under ' + Math.round(o.th * 100) + '% on ' + nice(o.date) + '<div class="muted" style="font-size:12px">' + (o.th === 0.06 ? 'Leaves Critical' : 'Leaves At risk') + ' if no more time is missed</div></div>').join('') +
     '</div></section>';
 }
@@ -470,7 +473,7 @@ ACT.paycomRead = async () => {
     '<div class="scroll" style="max-height:50vh;overflow:auto;margin:10px -24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><table><thead><tr><th class="chk"><span class="sr">Include</span></th><th>Date</th><th>From Paycom</th><th class="num">Hours</th><th>Add as</th></tr></thead><tbody>' +
     rows.map((r, i) => '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="pcOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + fmt(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + esc(r.what) +
       (r.dupe ? '<span class="tag new">already entered</span>' : r.overlap ? '<span class="tag warn">you have other ' + (r.cat === 'absent' ? 'absent' : 'pre-planned') + ' time this day</span>' : '') + (!r.known ? '<span class="tag warn">unknown code</span>' : '') + '</td><td class="num">' + hrs(r.hours) + '</td>' +
-      '<td><label class="sr" for="pcc' + i + '">Add as</label><select id="pcc' + i + '" data-change="pcCat" data-i="' + i + '" style="height:32px' + (r.cat === 'ask' ? ';border-color:#F59E0B;background:#FFFBEB' : '') + '">' + (r.cat === 'ask' ? '<option value="ask" selected>Choose\u2026</option>' : '') + '<option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent \u00b7 ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned \u00b7 ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip"' + (r.cat === 'skip' ? ' selected' : '') + '>Don\u2019t track</option></select></td></tr>').join('') +
+      '<td><label class="sr" for="pcc' + i + '">Add as</label><select id="pcc' + i + '" data-change="pcCat" data-i="' + i + '" style="height:32px' + (r.cat === 'ask' ? ';border-color:var(--c1);background:var(--warnbg)' : '') + '">' + (r.cat === 'ask' ? '<option value="ask" selected>Choose\u2026</option>' : '') + '<option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent \u00b7 ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned \u00b7 ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip"' + (r.cat === 'skip' ? ' selected' : '') + '>Don\u2019t track</option></select></td></tr>').join('') +
     '</tbody></table></div><div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="paycomAdd" id="pcAdd"></button></div>', true);
   pcCount();
 };
@@ -658,13 +661,13 @@ async function viewTeams(sel) {
   const mgrOpts = (cur) => at.managers.map((m) => '<option value="' + m.id + '"' + (m.id === cur ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
   shell('teams', '<header class="between"><div><h1>Teams &amp; access</h1><p class="sub">Hand teams over, share them with other managers, and move people between teams. History always moves with the person.</p></div><button class="btn primary" data-act="newTeam">New team</button></header>' +
     (at.teams.length ? '<div class="cols"><section class="aside" style="flex:1 1 280px" aria-label="Teams">' + at.teams.map((x) => '<button class="card pad" style="text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;font:inherit;' + (x.id === t.id ? 'border:2px solid var(--accent)' : '') + '" data-act="selTeam" data-id="' + x.id + '"><span class="between" style="align-items:center;width:100%"><b>' + esc(x.name) + '</b><span class="muted" style="font-size:13px">' + x.people.length + ' people</span></span>' +
-      '<span style="font-size:13px;' + (x.owner ? '' : 'color:#B45309') + '">' + (x.owner ? 'Owner: ' + esc(x.owner) : 'No owner') + '</span><span class="muted" style="font-size:12px">' + (x.access.length ? 'Shared with ' + x.access.map((a) => esc(a.name)).join(', ') : 'Not shared') + '</span></button>').join('') + '</section>' +
+      '<span style="font-size:13px;' + (x.owner ? '' : 'color:var(--c2)') + '">' + (x.owner ? 'Owner: ' + esc(x.owner) : 'No owner') + '</span><span class="muted" style="font-size:12px">' + (x.access.length ? 'Shared with ' + x.access.map((a) => esc(a.name)).join(', ') : 'Not shared') + '</span></button>').join('') + '</section>' +
     '<section class="main" style="display:flex;flex-direction:column;gap:16px">' +
       '<form class="card pad between" data-form="teamOwner"><input type="hidden" name="id" value="' + t.id + '"><div><span class="stat" style="border:0;padding:0"><span class="l">Team</span></span><h2 style="font-size:22px">' + esc(t.name) + ' <button type="button" class="linkbtn" style="font-size:13px;font-weight:500" data-act="renameTeam" data-id="' + t.id + '">Rename</button> <button type="button" class="linkbtn" style="font-size:13px;font-weight:500;color:var(--red)" data-act="deleteTeam" data-id="' + t.id + '">Delete team</button></h2></div>' +
         '<div class="row"><label class="f">Owner<select name="ownerId" style="min-width:200px"><option value="">No owner</option>' + mgrOpts(t.owner_id) + '</select></label><button class="btn dark" type="submit">Hand over team</button></div><div class="err" style="flex-basis:100%"></div></form>' +
       '<div class="card"><div class="cardhead"><h2>Shared with</h2><span class="muted" style="font-size:12px">Access can end on a date by itself</span></div>' +
         (t.access.length ? t.access.map((a) => '<div class="between" style="align-items:center;padding:12px 20px;border-top:1px solid var(--line2)"><span><b>' + esc(a.name) + '</b> · ' + (a.level === 'edit' ? 'Can edit' : 'Can view') + ' · ' + (a.until ? (a.until < iso(todayD()) ? 'Ended ' : 'Until ') + fmt(a.until) : 'No end date') + '</span><button class="btn sm danger" data-act="revoke" data-team="' + t.id + '" data-id="' + a.user_id + '">Remove access</button></div>').join('') : '<p class="empty">Not shared with anyone.</p>') +
-        '<form class="row" data-form="grant" style="padding:14px 20px;background:#F8FAFC;border-top:1px solid var(--line)"><input type="hidden" name="team" value="' + t.id + '"><label class="f">Manager<select name="userId">' + mgrOpts() + '</select></label><label class="f">Access<select name="level"><option value="view">Can view</option><option value="edit">Can edit</option></select></label><label class="f">Until (optional)<input type="date" name="until"></label><button class="btn primary" type="submit">Grant access</button><div class="err" style="flex-basis:100%"></div></form></div>' +
+        '<form class="row" data-form="grant" style="padding:14px 20px;background:var(--panel2);border-top:1px solid var(--line)"><input type="hidden" name="team" value="' + t.id + '"><label class="f">Manager<select name="userId">' + mgrOpts() + '</select></label><label class="f">Access<select name="level"><option value="view">Can view</option><option value="edit">Can edit</option></select></label><label class="f">Until (optional)<input type="date" name="until"></label><button class="btn primary" type="submit">Grant access</button><div class="err" style="flex-basis:100%"></div></form></div>' +
       '<div class="card"><div class="cardhead"><h2>People on this team</h2></div>' + (t.people.length ? t.people.map((p) => moveRow(p, at.teams.filter((x) => x.id !== t.id), true)).join('') : '<p class="empty">No one yet.</p>') + '</div>' +
     '</section></div>' : '<div class="card pad"><p class="sub">No teams yet. Create the first one.</p></div>') +
     (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false)).join('') + '</div>' : ''));
