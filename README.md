@@ -12,6 +12,7 @@ A small self-hosted web app for tracking attendance on a rolling six-month windo
 - Roles: **agent** (own record), **manager** (own teams + teams shared with them), **admin** (everything).
 - Teams are optional: people can track on their own; managers add them to a team when needed.
 - Per-person page: entries, history with restore, 6-month trend chart, "when you'll be under 6% / 4%" outlook, what-if preview, date-range (bulk) entry.
+- Paycom timesheet import: read a Web Time Sheet printed to PDF (or pasted) in the browser, review, then add; PTO is marked Absent or Pre-planned per day.
 - Manager dashboard: At risk / Critical counts, needs-attention list, monthly report (print + CSV), bulk settings editor.
 - Admin: users & roles, teams & sharing (with end dates), delete teams, merge duplicate records, company holidays, activity log, database download.
 - Nightly database backup at 2:15 AM, kept 30 days.

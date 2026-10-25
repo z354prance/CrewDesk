@@ -19,7 +19,7 @@ function toast(msg, action) {
   ACT.toastAction = () => { t.hidden = true; action && action.fn(); };
   t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 7000 : 4000);
 }
-function modal(html) { $('#modalBody').innerHTML = html; $('#modal').hidden = false; const f = $('#modalBody').querySelector('input,select,button'); if (f) f.focus(); }
+function modal(html, wide) { $('#modal .modal').style.maxWidth = wide ? '820px' : ''; $('#modalBody').innerHTML = html; $('#modal').hidden = false; const f = $('#modalBody').querySelector('input,select,button'); if (f) f.focus(); }
 function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; }
 ACT.closeModal = closeModal;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
@@ -317,7 +317,7 @@ async function viewPerson(id) {
   shell(person.own ? 'me' : 'home',
     (person.team && isMgr() && !person.own ? '<a href="#/team/' + person.team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(person.team.name) + '</a>' : '') +
     '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away and your manager can see them. ' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you. ') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b> · ' : 'No sign-in yet · ') + (person.team ? '' : 'Not on a team · ')) + 'window ' + fmt(c.start) + ' – ' + fmt(c.end) + '</p></div>' +
-    '<div class="row noprint"><button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + '</div></header>' +
+    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + '</div></header>' +
     '<section class="stats" style="--n:5">' + stat('Hours scheduled', hrs(c.scheduled), '(' + c.s.weeks + '×' + c.s.days + '×' + c.s.hours + ') − ' + hrs(c.holHrs) + ' holiday') +
       stat('Holidays in window', hrs(c.holHrs) + ' hrs', c.hol.length ? c.hol.map((h) => esc(h.name)).join(', ') : 'None') +
       stat('Hours missed', '<span style="color:var(--red)">' + hrs(c.missed) + '</span>', 'Absent time in window') + stat('Pre-planned', '<span style="color:var(--green)">' + hrs(c.pto) + '</span>', 'PTO and planned') +
@@ -412,6 +412,84 @@ ACT.exportCsv = () => {
   download(person.name.replace(/[^\w\- ]/g, '') + ' absence ' + iso(todayD()) + '.csv', lines.map((r) => r.map((v) => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n'), 'text/csv');
 };
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+
+// ---------- Paycom timesheet import ----------
+const PAYCOM = {
+  PTO: ['ask', 'PTO'], BIR: ['planned', 'Birthday'], VAC: ['ask', 'Vacation'], FML: ['planned', 'FMLA/ADA'], FMLA: ['planned', 'FMLA/ADA'], ADA: ['planned', 'FMLA/ADA'],
+  BRV: ['planned', 'Bereavement'], BER: ['planned', 'Bereavement'], BRE: ['planned', 'Bereavement'], JRY: ['planned', 'Jury duty'], JUR: ['planned', 'Jury duty'], JURY: ['planned', 'Jury duty'],
+  UPP: ['ask', 'UPTO'],
+  WLN: ['planned', null],
+  HOL: ['skip', 'Holiday']
+};
+ACT.paycom = () => {
+  modal('<h2>Import from Paycom</h2><p class="sub" style="font-size:13px;margin-bottom:6px">What to get from Paycom:</p><ol class="sub" style="font-size:13px;margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px">' +
+    '<li>In Paycom, open your <b>Web Time Sheet</b>. Not the time-off history; it only shows payroll dates.</li>' +
+    '<li>Pick a <b>pay period</b> from the Selected Pay Period list.</li>' +
+    '<li>Press <b>Ctrl+P</b>, choose <b>Microsoft Print to PDF</b> and save it. Repeat for each pay period you want, all into one folder.</li>' +
+    '<li>Drop all the PDFs below. They\u2019re read on this computer and never uploaded.</li></ol>' +
+    '<label class="drop" id="pcDrop"><input type="file" accept=".pdf,application/pdf" multiple id="pcFiles" data-change="pcPick"><b>Drop timesheet PDFs here</b><span>or click to choose (Ctrl+A selects every file in a folder)</span><em id="pcPicked"></em></label>' +
+    '<label class="f" style="margin-top:10px">or paste the timesheet<textarea id="pcText" rows="4" style="font:12px ui-monospace,monospace;border:1px solid var(--input);border-radius:8px;padding:8px" placeholder="Selected Pay Period 03/29/2026 - 04/11/2026&#10;Mon 03/30   12:00 PM ... 8.00"></textarea></label>' +
+    '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="pcGaps" checked>Count scheduled hours with no punches or pay code as Absent (UPTO)</label>' +
+    '<div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="paycomRead">Read timesheet</button></div>');
+};
+CHANGE.pcPick = (el) => { const n = el.files.length; $('#pcPicked').textContent = n ? n + ' file' + (n === 1 ? '' : 's') + ' selected' : ''; };
+['dragover', 'dragleave', 'drop'].forEach((ev) => document.addEventListener(ev, (e) => {
+  const z = e.target.closest && e.target.closest('#pcDrop'); if (!z) return; e.preventDefault();
+  z.classList.toggle('over', ev === 'dragover');
+  if (ev === 'drop') { const inp = $('#pcFiles'), dt = new DataTransfer(); [...e.dataTransfer.files].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf').forEach((f) => dt.items.add(f)); inp.files = dt.files; CHANGE.pcPick(inp); }
+}));
+ACT.paycomRead = async () => {
+  const files = [...($('#pcFiles').files || [])], text = $('#pcText').value.trim(), gaps = $('#pcGaps').checked, err = $('#modalBody .err');
+  if (!files.length && !text) { err.textContent = 'Choose a PDF or paste the timesheet first.'; return; }
+  if (files.length && typeof DecompressionStream === 'undefined') { err.textContent = 'This browser can\u2019t read PDFs here. Use Chrome or Edge, or paste the table instead.'; return; }
+  err.textContent = 'Reading\u2026';
+  const sheets = [], failed = [];
+  for (let i = 0; i < files.length; i++) {
+    err.textContent = 'Reading ' + (i + 1) + ' of ' + files.length + '\u2026';
+    try { const sh = await Paycom.readPdf(await files[i].arrayBuffer()); if (sh.days.length) sheets.push(sh); else failed.push(files[i].name); } catch { failed.push(files[i].name); }
+  }
+  if (text) { const sh = Paycom.readText(text); if (sh.days.length) sheets.push(sh); else failed.push('pasted text'); }
+  sheets.sort((a, b) => ((a.days[0] || {}).date < (b.days[0] || {}).date ? -1 : 1));
+  const { person, entries } = S.person, st = Object.assign({}, DEFAULTS, person.settings), today = iso(todayD()), rows = [], seen = new Set();
+  sheets.forEach((sh) => sh.days.forEach((d) => {
+    if (seen.has(d.date)) return; seen.add(d.date);
+    let paid = 0;
+    d.codes.forEach((c) => { paid += c.hours; const m = PAYCOM[c.code] || ['skip', c.name || c.code]; rows.push({ date: d.date, hours: c.hours, cat: m[0], type: m[1] || c.name || c.code, what: '[' + c.code + '] ' + c.name, known: !!PAYCOM[c.code] }); });
+    if (gaps && d.date < today && workdays(d.date, d.date, st).length) { const miss = Math.round((st.hours - d.worked - paid) * 100) / 100; if (miss >= 0.25) rows.push({ date: d.date, hours: miss, cat: 'absent', type: 'UPTO', what: d.worked || paid ? 'Short day: ' + hrs(d.worked + paid) + ' of ' + hrs(st.hours) + ' hrs' : 'No punches or pay code', known: true, gap: true }); }
+  }));
+  if (!rows.length) { err.textContent = sheets.length ? 'No time off or missing time found in ' + (sheets.length === 1 ? 'that timesheet' : 'those ' + sheets.length + ' timesheets') + '.' + (failed.length ? ' Couldn\u2019t read: ' + failed.join(', ') : '') : 'No timesheet days found. Make sure these are Paycom Web Time Sheets printed to PDF.'; return; }
+  rows.sort((a, b) => (a.date < b.date ? -1 : 1));
+  rows.forEach((r) => { r.dupe = entries.some((e) => e.date === r.date && e.cat === r.cat && Math.abs(e.hours - r.hours) < 0.01); r.overlap = !r.dupe && entries.some((e) => e.date === r.date && e.cat === r.cat); r.on = r.cat !== 'skip' && r.cat !== 'ask' && !r.dupe && !r.overlap; });
+  const asks = rows.filter((r) => r.cat === 'ask').length;
+  S.pc = rows;
+  const ps = [...new Set(sheets.map((x) => x.period && x.period.from + '|' + x.period.to).filter(Boolean))].sort(), dupP = sheets.filter((x) => x.period).length - ps.length;
+  const span = ps.length ? fmt(ps[0].split('|')[0]) + ' \u2013 ' + fmt(ps[ps.length - 1].split('|')[1]) : '';
+  modal('<h2>Review Paycom import</h2><p class="sub" style="font-size:13px">' + (ps.length ? '<b>' + ps.length + ' pay period' + (ps.length === 1 ? '' : 's') + '</b>, ' + span + (dupP ? ' (' + dupP + ' repeated file' + (dupP === 1 ? '' : 's') + ' ignored)' : '') + '. ' : '') + 'Uncheck anything you don\u2019t want. Rows you already have are unchecked.</p>' +
+    (failed.length ? '<div class="banner err" style="margin:8px 0">Couldn\u2019t read ' + failed.length + ' file' + (failed.length === 1 ? '' : 's') + ': ' + failed.map(esc).join(', ') + '. Everything else is below.</div>' : '') +
+    (asks ? '<div class="banner warn" style="margin:8px 0">Paycom codes PTO (and UPP, unpaid time when PTO runs short) the same whether the time was approved ahead or was a call-out. Choose <b>Absent</b> or <b>Pre-planned</b> for the ' + asks + ' ' + (asks === 1 ? 'row' : 'rows') + ' marked <b>Choose\u2026</b>. <span style="white-space:nowrap">Set all: <button class="linkbtn" data-act="pcAll" data-v="planned">Pre-planned</button> \u00b7 <button class="linkbtn" data-act="pcAll" data-v="absent">Absent</button></span></div>' : '') +
+    '<div class="scroll" style="max-height:50vh;overflow:auto;margin:10px -24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><table><thead><tr><th class="chk"><span class="sr">Include</span></th><th>Date</th><th>From Paycom</th><th class="num">Hours</th><th>Add as</th></tr></thead><tbody>' +
+    rows.map((r, i) => '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="pcOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + fmt(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + esc(r.what) +
+      (r.dupe ? '<span class="tag new">already entered</span>' : r.overlap ? '<span class="tag warn">you have other ' + (r.cat === 'absent' ? 'absent' : 'pre-planned') + ' time this day</span>' : '') + (!r.known ? '<span class="tag warn">unknown code</span>' : '') + '</td><td class="num">' + hrs(r.hours) + '</td>' +
+      '<td><label class="sr" for="pcc' + i + '">Add as</label><select id="pcc' + i + '" data-change="pcCat" data-i="' + i + '" style="height:32px' + (r.cat === 'ask' ? ';border-color:#F59E0B;background:#FFFBEB' : '') + '">' + (r.cat === 'ask' ? '<option value="ask" selected>Choose\u2026</option>' : '') + '<option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent \u00b7 ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned \u00b7 ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip"' + (r.cat === 'skip' ? ' selected' : '') + '>Don\u2019t track</option></select></td></tr>').join('') +
+    '</tbody></table></div><div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="paycomAdd" id="pcAdd"></button></div>', true);
+  pcCount();
+};
+function pcCount() { const n = S.pc.filter((r) => r.on && r.cat !== 'skip' && r.cat !== 'ask'), left = S.pc.filter((r) => r.cat === 'ask').length; const b = $('#pcAdd'); if (b) { b.textContent = n.length ? 'Add ' + n.length + ' ' + (n.length === 1 ? 'entry' : 'entries') + ' (' + hrs(n.reduce((a, r) => a + r.hours, 0)) + ' hrs)' : 'Nothing to add'; if (left) b.textContent += ' \u00b7 ' + left + ' still to choose'; b.disabled = !n.length; } }
+CHANGE.pcOn = (el) => { const r = S.pc[+el.dataset.i]; if (el.checked && r.cat === 'ask') { el.checked = false; toast('Choose Absent or Pre-planned for that row first.'); return; } r.on = el.checked; el.closest('tr').style.color = el.checked ? '' : 'var(--faint)'; pcCount(); };
+function pcSet(i, v) {
+  const r = S.pc[i], wasAsk = r.cat === 'ask';
+  if (v !== 'skip' && v !== 'ask' && v !== r.cat && !wasAsk) r.type = v === 'absent' ? 'UPTO' : 'PTO';
+  r.cat = v; r.on = v !== 'skip' && v !== 'ask' && !r.dupe && !r.overlap ? true : v === 'skip' || v === 'ask' ? false : r.on;
+  const sel = $('#pcc' + i); if (sel) { sel.value = v; if (v !== 'ask') { sel.style.borderColor = ''; sel.style.background = ''; const o = sel.querySelector('option[value=ask]'); if (o) o.remove(); } const tr = sel.closest('tr'); tr.querySelector('input').checked = r.on; tr.style.color = r.on ? '' : 'var(--faint)'; }
+}
+CHANGE.pcCat = (el) => { pcSet(+el.dataset.i, el.value); pcCount(); };
+ACT.pcAll = (b) => { S.pc.forEach((r, i) => { if (r.cat === 'ask') pcSet(i, b.dataset.v); }); pcCount(); };
+ACT.paycomAdd = async () => {
+  const add = S.pc.filter((r) => r.on && r.cat !== 'skip' && r.cat !== 'ask').map((r) => ({ date: r.date, hours: r.hours, cat: r.cat, type: r.type, note: 'From Paycom' + (r.gap ? ' (not worked)' : '') }));
+  if (!add.length) return; const pid = S.person.person.id;
+  for (let i = 0; i < add.length; i += 60) await api('POST', '/api/people/' + pid + '/entries/bulk', { entries: add.slice(i, i + 60) });
+  closeModal(); toast('Added ' + add.length + ' ' + (add.length === 1 ? 'entry' : 'entries') + ' from Paycom.'); route();
+};
 
 // history wording
 const when = (t) => { const d = new Date(t), td = todayD(); const day = d >= td ? 'Today' : d >= addDays(td, -1) ? 'Yesterday' : MON[d.getMonth()] + ' ' + d.getDate(); return day + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
