@@ -16,6 +16,7 @@ A small self-hosted web app for tracking attendance on a rolling six-month windo
 - Manager dashboard: At risk / Critical counts, needs-attention list, monthly report (print + CSV), bulk settings editor.
 - Admin: users & roles, teams & sharing (with end dates), delete teams, merge duplicate records, company holidays, activity log, database download.
 - Nightly database backup at 2:15 AM, kept 30 days.
+- **Planner** (sidebar, everyone): a private calendar and notes for each sign-in. Repeating events (daily / weekly / monthly / yearly, every N, chosen weekdays, end date; edit one day or the whole series), up to 5 alerts per event with their own sound and optional pop-up notifications, a note per day, Markdown notes with search, pinning and checklists. Your own absences and company holidays show on the calendar read-only. Managers and admins can't see anyone else's planner in the app (it isn't in the activity log), but it is part of the database file admins can download.
 
 ## Tech
 

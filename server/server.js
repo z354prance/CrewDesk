@@ -665,6 +665,134 @@ route('GET', '/api/admin/backup', { raw: true }, ({ user, res }) => {
   fs.createReadStream(file).pipe(res);
 });
 
+// ---------- planner: personal calendar + notes ----------
+// Private to each sign-in: every query is limited to the signed-in user's own rows.
+// Nothing here is written to the audit log, so admins and managers never see the contents in the app.
+db.exec(`
+CREATE TABLE IF NOT EXISTS cal_events(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, date TEXT NOT NULL, start_time TEXT, end_time TEXT, color TEXT NOT NULL DEFAULT 'blue',
+  repeat TEXT NOT NULL DEFAULT 'none', interval INTEGER NOT NULL DEFAULT 1, weekdays TEXT NOT NULL DEFAULT '[]',
+  until TEXT, exceptions TEXT NOT NULL DEFAULT '[]', alerts TEXT NOT NULL DEFAULT '[]', details TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS cal_events_user ON cal_events(user_id, date);
+CREATE TABLE IF NOT EXISTS notes(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', date TEXT, pinned INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, updated_at);
+`);
+const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly'];
+const COLORS = ['blue', 'green', 'red', 'orange', 'purple', 'gray'];
+const SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
+const isTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+const jsonArr = (s) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v : []; } catch { return []; } };
+function cleanEvent(b) {
+  const e = { title: str(b.title, 200, 'Title'), date: isDate(b.date) ? b.date : bad('Choose a date.') };
+  e.start_time = b.start_time ? (isTime(b.start_time) ? b.start_time : bad('Enter a valid start time.')) : null;
+  e.end_time = b.end_time ? (isTime(b.end_time) ? b.end_time : bad('Enter a valid end time.')) : null;
+  e.color = COLORS.includes(b.color) ? b.color : 'blue';
+  e.repeat = REPEATS.includes(b.repeat || 'none') ? (b.repeat || 'none') : bad('Choose how it repeats.');
+  const n = Math.round(+(b.interval || 1)); if (!(n >= 1 && n <= 365)) bad('Repeat every 1 to 365.'); e.interval = n;
+  const wd = Array.isArray(b.weekdays) ? [...new Set(b.weekdays.map(Number))].sort() : [];
+  if (wd.some((x) => !(x >= 0 && x <= 6))) bad('Choose weekdays Sunday to Saturday.'); e.weekdays = JSON.stringify(wd);
+  e.until = b.until ? (isDate(b.until) ? b.until : bad('Enter a valid end date.')) : null;
+  if (e.until && e.until < e.date) bad('The repeat end date is before the start date.');
+  const ex = Array.isArray(b.exceptions) ? b.exceptions : [];
+  if (ex.some((d) => !isDate(d))) bad('Bad skipped date.'); e.exceptions = JSON.stringify([...new Set(ex)].sort().slice(-2000));
+  const al = Array.isArray(b.alerts) ? b.alerts : []; if (al.length > 5) bad('Up to 5 alerts per event.');
+  e.alerts = JSON.stringify(al.map((a) => {
+    const m = Math.round(+a.minutes); if (!(m >= 0 && m <= 40320)) bad('Alerts can be up to 4 weeks before.');
+    return { minutes: m, sound: SOUNDS.includes(a.sound) ? a.sound : bad('Choose an alert sound.') };
+  }));
+  e.details = String(b.details ?? '').slice(0, 10000);
+  return e;
+}
+const EV_COLS = ['title', 'date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details'];
+const eventOut = (r) => ({ ...r, weekdays: jsonArr(r.weekdays), exceptions: jsonArr(r.exceptions), alerts: jsonArr(r.alerts) });
+// dates are handled as UTC midnight so daylight-saving changes never shift a day
+const D = (s) => new Date(s + 'T00:00:00Z'), ds = (d) => d.toISOString().slice(0, 10);
+const plusDays = (d, n) => new Date(d.getTime() + n * 86400e3);
+function plusMonths(d, n) {
+  const y = d.getUTCFullYear(), m = d.getUTCMonth() + n, last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), last)));
+}
+function occurrences(ev, from, to) {
+  const first = D(ev.date), skip = new Set(ev.exceptions), out = [];
+  let end = D(to); const start = D(from);
+  if (ev.repeat === 'none') { if (ev.date >= from && ev.date <= to && !skip.has(ev.date)) out.push(ev.date); return out; }
+  if (ev.until && ev.until < to) end = D(ev.until);
+  if (first > end || start > end) return out;
+  const n = ev.interval || 1, ok = (d) => d >= start && d <= end && d >= first && !skip.has(ds(d));
+  if (ev.repeat === 'daily') {
+    const k = Math.max(0, Math.floor((start - first) / 86400e3 / n));
+    for (let d = plusDays(first, k * n); d <= end; d = plusDays(d, n)) if (ok(d)) out.push(ds(d));
+  } else if (ev.repeat === 'weekly') {
+    const days = ev.weekdays.length ? ev.weekdays : [first.getUTCDay()];
+    const week0 = plusDays(first, -first.getUTCDay()), k = Math.max(0, Math.floor((start - week0) / 86400e3 / 7 / n));
+    for (let ws = plusDays(week0, k * 7 * n); ws <= end; ws = plusDays(ws, 7 * n)) for (const wd of days) { const d = plusDays(ws, wd); if (ok(d)) out.push(ds(d)); }
+  } else {
+    const step = ev.repeat === 'monthly' ? n : 12 * n;
+    const months = (start.getUTCFullYear() - first.getUTCFullYear()) * 12 + start.getUTCMonth() - first.getUTCMonth();
+    for (let k = Math.max(0, Math.floor(months / step) - 1); ; k++) { const d = plusMonths(first, k * step); if (d > end) break; if (ok(d)) out.push(ds(d)); }
+  }
+  return out;
+}
+const ownEvent = (user, id) => q('SELECT * FROM cal_events WHERE id=? AND user_id=?').get(+id, user.id) || deny();
+route('GET', '/api/cal', ({ user, url }) => {
+  const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+  if (!isDate(from) || !isDate(to) || to < from) bad('Choose a date range.');
+  if ((D(to) - D(from)) / 86400e3 > 400) bad('That range is too long.');
+  const events = [];
+  for (const r of q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR date>=?)").all(user.id, to, from)) {
+    const ev = eventOut(r); for (const d of occurrences(ev, from, to)) events.push({ ...ev, occurs: d });
+  }
+  events.sort((a, b) => (a.occurs + (a.start_time || '') + a.title).localeCompare(b.occurs + (b.start_time || '') + b.title));
+  // the person's own absence entries, read-only
+  const absences = user.person_id ? q('SELECT id, date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date').all(user.person_id, from, to) : [];
+  const dayNotes = q('SELECT id, title, body, date FROM notes WHERE user_id=? AND date BETWEEN ? AND ? ORDER BY updated_at DESC').all(user.id, from, to);
+  return { events, absences, dayNotes };
+});
+route('POST', '/api/cal/events', ({ user, body }) => {
+  const e = cleanEvent(body);
+  const r = q(`INSERT INTO cal_events(user_id,${EV_COLS.join(',')},created_at,updated_at) VALUES(?,${EV_COLS.map(() => '?').join(',')},?,?)`).run(user.id, ...EV_COLS.map((k) => e[k]), now(), now());
+  return { event: eventOut(q('SELECT * FROM cal_events WHERE id=?').get(r.lastInsertRowid)) };
+});
+route('PATCH', '/api/cal/events/:id', ({ user, params, body }) => {
+  const old = eventOut(ownEvent(user, params.id));
+  const e = cleanEvent({ ...old, ...body });
+  q(`UPDATE cal_events SET ${EV_COLS.map((k) => k + '=?').join(',')}, updated_at=? WHERE id=? AND user_id=?`).run(...EV_COLS.map((k) => e[k]), now(), old.id, user.id);
+  return { event: eventOut(q('SELECT * FROM cal_events WHERE id=?').get(old.id)) };
+});
+route('DELETE', '/api/cal/events/:id', ({ user, params }) => {
+  const ev = ownEvent(user, params.id); q('DELETE FROM cal_events WHERE id=? AND user_id=?').run(ev.id, user.id); return { ok: true };
+});
+function cleanNote(b) {
+  if (b.date && !isDate(b.date)) bad('Enter a valid date.');
+  return { title: String(b.title ?? '').trim().slice(0, 200), body: String(b.body ?? '').slice(0, 200000), date: b.date || null, pinned: b.pinned ? 1 : 0 };
+}
+const ownNote = (user, id) => q('SELECT * FROM notes WHERE id=? AND user_id=?').get(+id, user.id) || deny();
+route('GET', '/api/notes', ({ user, url }) => {
+  const s = (url.searchParams.get('q') || '').trim().slice(0, 100);
+  const like = '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+  return { notes: (s ? q("SELECT * FROM notes WHERE user_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY pinned DESC, updated_at DESC").all(user.id, like, like)
+    : q('SELECT * FROM notes WHERE user_id=? ORDER BY pinned DESC, updated_at DESC').all(user.id)) };
+});
+route('POST', '/api/notes', ({ user, body }) => {
+  if (q('SELECT COUNT(*) c FROM notes WHERE user_id=?').get(user.id).c >= 5000) bad('You have reached the limit of 5,000 notes.');
+  const n = cleanNote(body);
+  const r = q('INSERT INTO notes(user_id,title,body,date,pinned,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(user.id, n.title, n.body, n.date, n.pinned, now(), now());
+  return { note: q('SELECT * FROM notes WHERE id=?').get(r.lastInsertRowid) };
+});
+route('PATCH', '/api/notes/:id', ({ user, params, body }) => {
+  const old = ownNote(user, params.id), n = cleanNote({ ...old, ...body });
+  q('UPDATE notes SET title=?, body=?, date=?, pinned=?, updated_at=? WHERE id=? AND user_id=?').run(n.title, n.body, n.date, n.pinned, now(), old.id, user.id);
+  return { note: q('SELECT * FROM notes WHERE id=?').get(old.id) };
+});
+route('DELETE', '/api/notes/:id', ({ user, params }) => {
+  const n = ownNote(user, params.id); q('DELETE FROM notes WHERE id=? AND user_id=?').run(n.id, user.id); return { ok: true };
+});
+
 // ---------- HTTP server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const SEC_HEADERS = {
