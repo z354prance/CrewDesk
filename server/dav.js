@@ -114,7 +114,9 @@ module.exports = function setupDav(x) {
     for (let n = Math.min(3, segs.length); n >= 1; n--) { const z = segs.slice(-n).join('/'); if ((n > 1 || z === 'UTC') && validZone(z)) return z; }
     return null;
   }
-  const localOf = (ms) => { const d = new Date(ms); return { date: d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()), time: pad(d.getHours()) + ':' + pad(d.getMinutes()) }; };
+  // the tracker's own time zone, worked out with Node's built-in zone data (doesn't depend on the container having tzdata)
+  const HOME_TZ = validZone(process.env.TZ || '') ? process.env.TZ : 'America/Chicago';
+  const localOf = (ms) => { const d = new Date(ms + zoneOffsetMs(HOME_TZ, ms)); return { date: ds(d), time: pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) }; };
   // DATE or DATE-TIME (UTC, with TZID, or floating) -> this server's local date + time
   function readDT(p) {
     if (!p) return null;
