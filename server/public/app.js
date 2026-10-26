@@ -779,12 +779,12 @@ const soundOpts = (sel) => SOUND_NAMES.map((s) => '<option value="' + s + '"' + 
 
 // --- alert engine: runs on every page while signed in ---
 const ALLDAY_AT = '09:00';   // all-day events alert at 9:00 AM
-let alertEvents = [], alertTimers = null, fired = {};
+let alertEvents = [], alertCats = [], alertTimers = null, fired = {};
 try { fired = JSON.parse(lsGet('at.fired', '{}')) || {}; } catch { fired = {}; }
 function saveFired() { const cut = Date.now() - 3 * 86400e3; for (const k in fired) if (fired[k] < cut) delete fired[k]; lsSet('at.fired', JSON.stringify(fired)); }
 async function refreshAlerts() {
   if (!S.me || S.me.mustChange) return;
-  try { const d = await api('GET', '/api/cal?from=' + iso(addDays(todayD(), -1)) + '&to=' + iso(addDays(todayD(), 29))); alertEvents = d.events; } catch {}
+  try { const d = await api('GET', '/api/cal?from=' + iso(addDays(todayD(), -1)) + '&to=' + iso(addDays(todayD(), 29))); alertEvents = d.events; alertCats = d.categories || []; } catch {}
 }
 const evStart = (ev) => { const [h, m] = (ev.start_time || ALLDAY_AT).split(':').map(Number), d = parse(ev.occurs); d.setHours(h, m, 0, 0); return d; };
 function checkAlerts() {
@@ -813,7 +813,7 @@ function whenText(ev) {
 }
 function ring(ev, a) {
   let box = $('#ring'); if (!box) { box = document.createElement('div'); box.id = 'ring'; box.setAttribute('aria-live', 'assertive'); document.body.appendChild(box); }
-  const card = document.createElement('div'); card.className = 'ringcard ev-' + ev.color;
+  const card = document.createElement('div'); card.className = 'ringcard'; card.style.setProperty('--ev', (alertCats.find((c) => c.id === ev.category_id) || { color: '#2F5BEA' }).color);
   card.innerHTML = '<div class="muted" style="font-size:12px">🔔 Reminder</div><b>' + esc(ev.title) + '</b><div class="muted">' + esc(whenText(ev)) + '</div>' + (a.sound !== 'none' && !soundReady() ? '<div class="muted" style="font-size:12px">Click anywhere to hear the alert sound.</div>' : '') +
     '<div class="acts"><button class="btn sm" data-r="snooze">Snooze 5 min</button><button class="btn sm primary" data-r="ok">Dismiss</button></div>';
   box.appendChild(card);
@@ -844,6 +844,47 @@ CHANGE.plSound = (el) => { PL.sound = el.value; lsSet('at.sound', PL.sound); pla
 ACT.plTest = () => playSound(PL.sound);
 ACT.plNotify = async () => { if ('Notification' in window) await Notification.requestPermission(); route(); };
 
+// --- categories (each one is its own calendar in calendar apps) ---
+PL.cats = [];
+const catOf = (e) => PL.cats.find((c) => c.id === e.category_id) || PL.cats[0] || { name: '', color: '#2F5BEA' };
+const evStyle = (e) => ' style="--ev:' + esc(catOf(e).color) + '"';
+const hiddenKey = () => 'at.hiddenCats.' + (S.me ? S.me.id : '');
+const hiddenCats = () => { try { return JSON.parse(lsGet(hiddenKey(), '[]')) || []; } catch { return []; } };
+const visible = (e) => !hiddenCats().includes(catOf(e).id);
+function catBar() {
+  const h = hiddenCats();
+  return '<div class="catbar noprint" role="group" aria-label="Show categories">' + PL.cats.map((c) => '<label class="catchip' + (h.includes(c.id) ? ' off' : '') + '" style="--ev:' + esc(c.color) + '"><input type="checkbox" data-change="catShow" value="' + c.id + '"' + (h.includes(c.id) ? '' : ' checked') + '><span class="dot"></span>' + esc(c.name) + '</label>').join('') +
+    '<button class="btn sm" data-act="catManage">Categories…</button></div>';
+}
+CHANGE.catShow = (el) => {
+  const h = hiddenCats().filter((x) => x !== +el.value); if (!el.checked) h.push(+el.value);
+  lsSet(hiddenKey(), JSON.stringify(h)); el.closest('.catchip').classList.toggle('off', !el.checked); renderCalGrid(); renderCalDay();
+};
+function catModal() {
+  modal('<h2>Categories</h2><p class="sub" style="margin-bottom:12px">Each category is its own calendar in connected calendar apps. Changes save as you make them.</p>' +
+    '<div class="catlist">' + PL.cats.map((c) => '<div class="catrow"><input type="color" value="' + esc(c.color) + '" data-change="catColor" data-id="' + c.id + '" aria-label="Color for ' + esc(c.name) + '">' +
+      '<input value="' + esc(c.name) + '" data-change="catName" data-id="' + c.id + '" maxlength="60" aria-label="Name">' +
+      (PL.cats.length > 1 ? '<button type="button" class="ibtn del" data-act="catDelete" data-id="' + c.id + '" aria-label="Delete ' + esc(c.name) + '">✕</button>' : '<span style="width:32px"></span>') + '</div>').join('') + '</div>' +
+    '<form data-form="catAdd" class="catrow" style="margin-top:12px"><input type="color" name="color" value="' + (['#15803D', '#B91C1C', '#C2410C', '#7C3AED', '#0E7490', '#BE185D', '#64748B', '#2F5BEA'].find((x) => !PL.cats.some((c) => c.color.toUpperCase() === x)) || '#0E7490') + '" aria-label="Color"><input name="name" placeholder="New category, e.g. Work" maxlength="60" required aria-label="New category name"><button class="btn sm primary" type="submit">Add</button></form><div class="err"></div>' +
+    '<div class="acts"><button type="button" class="btn primary" data-act="catDone">Done</button></div>');
+}
+ACT.catManage = () => catModal();
+ACT.catDone = () => { closeModal(); route(); };
+FORM.catAdd = async (d) => { const r = await api('POST', '/api/cal/categories', { name: d.name, color: d.color }); PL.cats.push(r.category); catModal(); };
+CHANGE.catName = async (el) => { try { const r = await api('PATCH', '/api/cal/categories/' + el.dataset.id, { name: el.value }); Object.assign(PL.cats.find((c) => c.id === r.category.id), r.category); toast('Saved.'); } catch (e) { toast(e.message); el.value = PL.cats.find((c) => c.id === +el.dataset.id).name; } };
+CHANGE.catColor = async (el) => { const r = await api('PATCH', '/api/cal/categories/' + el.dataset.id, { color: el.value }); Object.assign(PL.cats.find((c) => c.id === r.category.id), r.category); };
+ACT.catDelete = (b) => {
+  const c = PL.cats.find((x) => x.id === +b.dataset.id), others = PL.cats.filter((x) => x.id !== c.id);
+  modal('<h2>Delete ' + esc(c.name) + '?</h2><form data-form="catDel"><input type="hidden" name="id" value="' + c.id + '">' +
+    '<p class="sub">Its events move to another category, so nothing is lost. Calendar apps drop this calendar on their next sync.</p>' +
+    '<label class="f">Move its events to<select name="moveTo">' + others.map((o) => '<option value="' + o.id + '">' + esc(o.name) + '</option>').join('') + '</select></label><div class="err"></div>' +
+    '<div class="acts"><button type="button" class="btn" data-act="catManage">Cancel</button><button class="btn danger" type="submit">Delete category</button></div></form>');
+};
+FORM.catDel = async (d) => {
+  const r = await api('DELETE', '/api/cal/categories/' + d.id + '?moveTo=' + d.moveTo); PL.cats = PL.cats.filter((c) => c.id !== +d.id);
+  toast(r.moved ? 'Deleted. ' + r.moved + ' event' + (r.moved === 1 ? '' : 's') + ' moved.' : 'Deleted.'); catModal();
+};
+
 // --- calendar ---
 function calRange() {
   const first = PL.month, start = addDays(first, -first.getDay());
@@ -853,11 +894,11 @@ async function viewCalendar() {
   flushNote();
   if (!PL.month) { const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); }
   const [a, b] = calRange();
-  PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b));
+  PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories;
   shell('calendar', '<header class="between"><div><h1>Calendar</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.</p></div>' +
     '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
     '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">+ Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button></div></header>' +
-    alertSettings() +
+    alertSettings() + catBar() +
     '<div class="calwrap"><section class="card calmain"><div class="caldow">' + WD.map((w) => '<div>' + w.slice(0, 3) + '</div>').join('') + '</div><div class="calgrid" id="calGrid"></div></section>' +
     '<aside class="card pad calday" id="calDay"></aside></div>');
   renderCalGrid(); renderCalDay();
@@ -867,7 +908,7 @@ function dayItems(k) {
   return {
     hol: holidaysBetween(a, b).filter((h) => iso(h.date) === k),
     abs: d.absences.filter((x) => x.date === k),
-    evs: d.events.filter((x) => x.occurs === k),
+    evs: d.events.filter((x) => x.occurs === k && visible(x)),
     note: d.dayNotes.find((n) => n.date === k),
   };
 }
@@ -877,7 +918,7 @@ function renderCalGrid() {
     const d = addDays(s, i), k = iso(d), it = dayItems(k);
     const chips = it.hol.map((x) => '<div class="chip hol">' + esc(x.name) + '</div>')
       .concat(it.abs.map((x) => '<div class="chip ' + x.cat + '">' + esc(x.type) + ' ' + hrs(x.hours) + 'h</div>'))
-      .concat(it.evs.map((e) => '<div class="chip ev-' + e.color + '">' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</div>'));
+      .concat(it.evs.map((e) => '<div class="chip"' + evStyle(e) + '>' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</div>'));
     h += '<button class="calcell' + (d.getMonth() !== PL.month.getMonth() ? ' other' : '') + (k === td ? ' today' : '') + (k === PL.sel ? ' sel' : '') + '" data-act="calPick" data-d="' + k + '" aria-label="' + nice(d) + (chips.length ? ', ' + chips.length + ' items' : '') + '">' +
       '<span class="n">' + d.getDate() + '</span>' + chips.slice(0, 3).join('') + (chips.length > 3 ? '<span class="more">+' + (chips.length - 3) + ' more</span>' : '') +
       (it.note && it.note.body.trim() ? '<span class="chip note">📝 ' + esc(it.note.title || it.note.body.split('\n')[0]) + '</span>' : '') + '</button>';
@@ -892,7 +933,7 @@ function renderCalDay() {
       it.abs.map((x) => '<div><span class="pill ' + x.cat + '">' + (x.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</span> ' + esc(x.type) + ' <span class="muted">· ' + hrs(x.hours) + ' hrs' + (x.note ? ' · ' + esc(x.note) : '') + '</span></div>').join('') +
       (it.abs.length ? '<div style="font-size:13px"><a href="#/me">Change these on My own record</a></div>' : '') + '</div>' : '') +
     '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:8px 0">Events</h2>' +
-    (it.evs.length ? it.evs.map((e) => '<button class="evrow ev-' + e.color + '" data-act="calEdit" data-id="' + e.id + '" data-o="' + e.occurs + '"><b>' + esc(e.title) + '</b><span class="muted">' +
+    (it.evs.length ? it.evs.map((e) => '<button class="evrow"' + evStyle(e) + ' data-act="calEdit" data-id="' + e.id + '" data-o="' + e.occurs + '"><b>' + esc(e.title) + '</b><span class="muted">' + esc(catOf(e).name) + ' · ' +
       (e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + repeatText(e) + (e.alerts.length ? ' · 🔔 ' + e.alerts.length : '') + '</span>' +
       (e.details ? '<span class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</span>' : '') + '</button>').join('') : '<p class="muted" style="margin:0 0 8px">Nothing scheduled.</p>') +
     '<button class="btn sm" data-act="calNew" style="margin-top:4px">+ Add event on this day</button>' +
@@ -953,7 +994,7 @@ ACT.davCopy = (b) => { const el = $('#' + b.dataset.id); el.select(); try { navi
 // --- event form (modal) ---
 function eventForm(ev, date) {
   const series = !!ev && ev.repeat !== 'none';
-  PL.ev = { ev, alerts: ev ? ev.alerts.map((a) => ({ ...a })) : [{ minutes: 10, sound: PL.sound }], weekdays: ev ? ev.weekdays.slice() : [], color: ev ? ev.color : 'blue' };
+  PL.ev = { ev, alerts: ev ? ev.alerts.map((a) => ({ ...a })) : [{ minutes: 10, sound: PL.sound }], weekdays: ev ? ev.weekdays.slice() : [], category: ev ? ev.category_id : (PL.lastCat && PL.cats.some((c) => c.id === PL.lastCat) ? PL.lastCat : PL.cats[0] && PL.cats[0].id) };
   const o = (arr, cur) => arr.map(([v, l]) => '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + l + '</option>').join('');
   modal('<h2>' + (ev ? 'Edit event' : 'New event') + '</h2><form data-form="calEvent" id="evForm">' +
     (series ? '<div class="banner info" style="font-size:13px">This event repeats. Change:<label class="radio"><input type="radio" name="scope" value="one" data-change="evScope" checked> Only ' + nice(parse(ev.occurs)) + '</label>' +
@@ -969,13 +1010,13 @@ function eventForm(ev, date) {
     '<div class="row"><label class="f">Start time (optional)<input type="time" name="start_time" value="' + (ev && ev.start_time || '') + '"></label><label class="f">End time<input type="time" name="end_time" value="' + (ev && ev.end_time || '') + '"></label></div>' +
     '<div class="fgrp">Alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">+ Add alert</button>' +
       '<span class="fhelp">All-day events alert from 9:00 AM. Alerts ring while the Absence Tracker is open in a browser tab.</span></div>' +
-    '<div class="fgrp">Color<div class="swatches">' + EV_COLORS.map((c) => '<button type="button" class="sw ev-' + c + '" data-act="evColor" data-v="' + c + '" aria-label="' + c + '"></button>').join('') + '</div></div>' +
+    '<label class="f">Category<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><span class="dot big" id="evCatDot"></span><select name="category_id" data-change="evCat" style="flex:1">' + PL.cats.map((c) => '<option value="' + c.id + '"' + (c.id === PL.ev.category ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="new">+ New category…</option></select></span></label>' +
     '<label class="f">Details<textarea name="details" rows="2" class="ta">' + esc(ev ? ev.details : '') + '</textarea></label><div class="err"></div>' +
     '<div class="acts" style="justify-content:space-between">' + (ev ? '<button type="button" class="btn danger" data-act="evDelete">Delete</button>' : '<span></span>') +
     '<span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
   const f = $('#evForm');
   ['interval', 'until', 'date'].forEach((n) => f.elements[n].addEventListener('input', evRepeatUI));
-  renderEvAlerts(); setEvColor(PL.ev.color); evRepeatUI(); f.elements.title.focus();
+  renderEvAlerts(); evCatDot(); evRepeatUI(); f.elements.title.focus();
 }
 function evRepeatUI() {
   const f = $('#evForm'); if (!f) return;
@@ -985,10 +1026,15 @@ function evRepeatUI() {
   $('#evEndF').hidden = r !== 'none' || one; if (r !== 'none') f.elements.end_date.value = '';
   if (r === 'none') return;
   $('#evUnit').textContent = UNIT[r] + (n > 1 ? 's' : '');
-  $('#evWdRow').hidden = r !== 'weekly'; f.elements.until.hidden = f.elements.ends.value !== 'on';
-  document.querySelectorAll('[data-act=evWd]').forEach((b) => { const on = PL.ev.weekdays.includes(+b.dataset.v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  $('#evWdRow').hidden = r !== 'weekly' && r !== 'daily'; f.elements.until.hidden = f.elements.ends.value !== 'on';
+  const allOn = r === 'daily' && !PL.ev.weekdays.length;
+  document.querySelectorAll('[data-act=evWd]').forEach((b) => { const on = allOn || PL.ev.weekdays.includes(+b.dataset.v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   const d = f.elements.date.value ? parse(f.elements.date.value) : todayD();
   let s = n === 1 ? { daily: 'Every day', weekly: 'Every week', monthly: 'Every month', yearly: 'Every year' }[r] : 'Every ' + n + ' ' + UNIT[r] + 's';
+  if (r === 'daily' && PL.ev.weekdays.length) {
+    const w = PL.ev.weekdays.slice().sort(), off = [0, 1, 2, 3, 4, 5, 6].filter((i) => !w.includes(i));
+    s += w.join() === '1,2,3,4,5' ? ', Monday to Friday' : off.length <= 3 ? ' except ' + off.map((i) => WD[i].slice(0, 3)).join(', ') : ' on ' + w.map((i) => WD[i].slice(0, 3)).join(', ');
+  }
   if (r === 'weekly') s += ' on ' + (PL.ev.weekdays.length ? PL.ev.weekdays.slice().sort().map((i) => WD[i].slice(0, 3)).join(', ') : WD[d.getDay()]);
   if (r === 'monthly') s += ' on day ' + d.getDate() + (d.getDate() > 28 ? ' (or the last day of shorter months)' : '');
   if (r === 'yearly') s += ' on ' + MONTHS[d.getMonth()] + ' ' + d.getDate();
@@ -997,9 +1043,24 @@ function evRepeatUI() {
 }
 CHANGE.evRepeat = evRepeatUI;
 CHANGE.evScope = (el) => { const f = $('#evForm'); f.elements.date.value = el.value === 'one' ? PL.ev.ev.occurs : PL.ev.ev.date; evRepeatUI(); };
-ACT.evWd = (b) => { const v = +b.dataset.v, w = PL.ev.weekdays; const i = w.indexOf(v); if (i >= 0) w.splice(i, 1); else w.push(v); evRepeatUI(); };
-function setEvColor(c) { PL.ev.color = c; document.querySelectorAll('[data-act=evColor]').forEach((b) => b.classList.toggle('on', b.dataset.v === c)); }
-ACT.evColor = (b) => setEvColor(b.dataset.v);
+ACT.evWd = (b) => {
+  const v = +b.dataset.v, daily = $('#evForm').elements.repeat.value === 'daily';
+  if (daily && !PL.ev.weekdays.length) PL.ev.weekdays = [0, 1, 2, 3, 4, 5, 6];   // daily starts with every day on; tap days to turn them off
+  const w = PL.ev.weekdays, i = w.indexOf(v);
+  if (i >= 0) { if (daily && w.length === 1) { toast('Keep at least one day.'); return; } w.splice(i, 1); } else w.push(v);
+  if (daily && w.length === 7) PL.ev.weekdays = [];
+  evRepeatUI();
+};
+function evCatDot() { const c = PL.cats.find((x) => x.id === PL.ev.category); if (c) $('#evCatDot').style.background = c.color; }
+CHANGE.evCat = async (el) => {
+  if (el.value !== 'new') { PL.ev.category = +el.value; evCatDot(); return; }
+  const name = (prompt('Name for the new category (for example Work, Personal, Medical):') || '').trim();
+  if (!name) { el.value = String(PL.ev.category); return; }
+  try {
+    const r = await api('POST', '/api/cal/categories', { name }); PL.cats.push(r.category); PL.ev.category = r.category.id;
+    const o = document.createElement('option'); o.value = r.category.id; o.textContent = r.category.name; el.insertBefore(o, el.querySelector('option[value=new]')); el.value = String(r.category.id); evCatDot();
+  } catch (e) { toast(e.message); el.value = String(PL.ev.category); }
+};
 function renderEvAlerts() {
   const al = PL.ev.alerts;
   $('#evAlerts').innerHTML = al.length ? al.map((a, i) => '<div class="arow"><select data-change="evAlert" data-i="' + i + '" data-k="minutes" aria-label="When">' +
@@ -1018,7 +1079,8 @@ FORM.calEvent = async (d) => {
   const st = PL.ev, ev = st.ev, one = ev && ev.repeat !== 'none' && d.scope === 'one';
   if (d.end_date && d.end_date < d.date) throw new Error('The event ends before it starts.');
   const body = { title: d.title, date: d.date, end_date: d.repeat === 'none' && d.end_date && d.end_date !== d.date ? d.end_date : null, start_time: d.start_time || null, end_time: d.end_time || null, repeat: d.repeat, interval: +d.interval || 1, weekdays: st.weekdays,
-    until: d.ends === 'on' && d.until ? d.until : null, details: d.details, color: st.color, alerts: st.alerts };
+    until: d.ends === 'on' && d.until ? d.until : null, details: d.details, category_id: st.category, alerts: st.alerts };
+  PL.lastCat = st.category;
   if (one) {   // split this one day off the series: skip it there, save it as its own event
     await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
     await api('POST', '/api/cal/events', { ...body, repeat: 'none', interval: 1, weekdays: [], until: null, end_date: null });

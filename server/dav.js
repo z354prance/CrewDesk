@@ -13,16 +13,21 @@
 const crypto = require('node:crypto');
 
 module.exports = function setupDav(x) {
-  const { q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate } = x;
+  const { q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate, categories, addCategory, HEX } = x;
   const PRODID = '-//junq.cc//Absence Tracker//EN';
   const ALLDAY_AT = 9 * 60;   // the tracker rings all-day alerts at 9:00 AM
   const SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
   const COLORS = { blue: '#2F5BEA', green: '#15803D', red: '#B91C1C', orange: '#C2410C', purple: '#7C3AED', gray: '#64748B' };
-  const CALS = {
-    planner: { name: 'Planner', desc: 'Your events from the Absence Tracker', color: '#2F5BEA', write: true },
+  const FIXED = {
     absences: { name: 'Absences', desc: 'Your absent and pre-planned time (read-only; change it in the Absence Tracker)', color: '#B91C1C', write: false },
     holidays: { name: 'Company holidays', desc: 'Company holidays (read-only)', color: '#64748B', write: false },
   };
+  // the person's calendars: one per category (read + write), then absences and holidays (read-only)
+  function calList(user) {
+    const out = {};
+    for (const c of categories(user.id)) out[c.slug] = { name: c.name, desc: 'Absence Tracker category: ' + c.name, color: c.color, write: true, catId: c.id };
+    return Object.assign(out, FIXED);
+  }
   class DavError extends Error { constructor(status, msg, cond) { super(msg); this.status = status; this.cond = cond; } }
 
   // ---------- small helpers ----------
@@ -61,14 +66,12 @@ module.exports = function setupDav(x) {
     if (ev.repeat !== 'none') {
       let r = 'RRULE:FREQ=' + ev.repeat.toUpperCase();
       if (ev.interval > 1) r += ';INTERVAL=' + ev.interval;
-      if (ev.repeat === 'weekly' && ev.weekdays.length) r += ';BYDAY=' + ev.weekdays.map((i) => WDC[i]).join(',');
+      if ((ev.repeat === 'weekly' || ev.repeat === 'daily') && ev.weekdays.length) r += ';BYDAY=' + ev.weekdays.map((i) => WDC[i]).join(',');
       if (ev.until) r += ';UNTIL=' + compact(ev.until) + (allDay ? '' : 'T235959');
       L.push(r);
       if (ev.exceptions.length) L.push('EXDATE' + (allDay ? ';VALUE=DATE:' + ev.exceptions.map(compact).join(',') : ':' + ev.exceptions.map((d) => compact(d) + 'T' + ev.start_time.replace(':', '') + '00').join(',')));
     }
     if (ev.details) L.push('DESCRIPTION:' + icsText(ev.details));
-    L.push('X-AT-COLOR:' + ev.color);
-    if (COLORS[ev.color]) L.push('COLOR:' + ({ blue: 'royalblue', green: 'forestgreen', red: 'firebrick', orange: 'chocolate', purple: 'blueviolet', gray: 'slategray' }[ev.color]));
     for (const a of ev.alerts) {   // all-day alerts ring at 9:00 AM, i.e. 9 hours after the start of the day
       L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(ev.title), 'TRIGGER:' + trigger(allDay ? ALLDAY_AT - a.minutes : -a.minutes), 'X-AT-SOUND:' + a.sound, 'END:VALARM');
     }
@@ -154,7 +157,7 @@ module.exports = function setupDav(x) {
     else if (en) { if (en.date > st.date) { e.end_date = en.date; e.end_time = en.time; } else if (en.time > st.time) e.end_time = en.time; }
     const loc = prop(ve, 'LOCATION'), desc = unText(prop(ve, 'DESCRIPTION') && prop(ve, 'DESCRIPTION').value);
     e.details = (loc && loc.value.trim() && !desc.includes(unText(loc.value)) ? 'Location: ' + unText(loc.value) + (desc ? '\n' : '') : '') + desc;
-    const col = prop(ve, 'X-AT-COLOR'); e.color = col && COLORS[col.value.trim()] ? col.value.trim() : existing ? existing.color : 'blue';
+    e.color = existing ? existing.color : 'blue';
     // repeats
     e.repeat = 'none'; e.interval = 1; e.weekdays = []; e.until = null;
     if (props(ve, 'RDATE').length) unsupported('extra one-off dates in a repeating event (RDATE)');
@@ -169,10 +172,8 @@ module.exports = function setupDav(x) {
       if (r.BYDAY) {
         const days = r.BYDAY.split(',');
         if (freq === 'weekly' && days.every((d) => WDC.includes(d))) e.weekdays = days.map((d) => WDC.indexOf(d));
-        else if (freq === 'daily' && days.every((d) => WDC.includes(d))) {   // "every weekday" is sent as DAILY;BYDAY=MO,TU,..
-          if (e.interval !== 1) unsupported('repeats every few days on chosen weekdays');
-          e.repeat = 'weekly'; e.weekdays = days.map((d) => WDC.indexOf(d));
-        } else unsupported('repeats like \u201c2nd Tuesday of the month\u201d');
+        else if (freq === 'daily' && days.every((d) => WDC.includes(d))) e.weekdays = days.map((d) => WDC.indexOf(d));   // e.g. every day except weekends
+        else unsupported('repeats like \u201c2nd Tuesday of the month\u201d');
       }
       if (r.BYMONTHDAY && (freq === 'monthly' || freq === 'yearly') && r.BYMONTHDAY !== String(startDay)) unsupported('a monthly repeat on a different day than the start date');
       if (r.BYMONTHDAY && freq !== 'monthly' && freq !== 'yearly') unsupported('repeats using BYMONTHDAY');
@@ -217,9 +218,10 @@ module.exports = function setupDav(x) {
   }
 
   // ---------- the three collections ----------
-  function listResources(user, calName) {
-    if (calName === 'planner') {
-      return q('SELECT * FROM cal_events WHERE user_id=? ORDER BY id').all(user.id).map((r) => {
+  function listResources(user, calName, cals) {
+    const cat = (cals || calList(user))[calName];
+    if (cat && cat.catId) {
+      return q('SELECT * FROM cal_events WHERE user_id=? AND category_id=? ORDER BY id').all(user.id, cat.catId).map((r) => {
         const ev = eventOut(r), body = eventIcs(ev);
         return { href: r.href, body, etag: etagOf(body), modified: r.updated_at, id: r.id };
       });
@@ -300,7 +302,7 @@ module.exports = function setupDav(x) {
     });
   }
   const DAV_HDR = '1, 3, calendar-access';
-  const ALLOW = 'OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, PROPPATCH, REPORT';
+  const ALLOW = 'OPTIONS, GET, HEAD, PUT, DELETE, MOVE, PROPFIND, PROPPATCH, REPORT, MKCALENDAR';
   function send(res, status, body, headers) {
     res.writeHead(status, { DAV: DAV_HDR, 'Cache-Control': 'no-store', ...(body != null ? { 'Content-Length': Buffer.byteLength(body) } : {}), ...headers });
     res.end(body == null ? undefined : body);
@@ -325,6 +327,7 @@ module.exports = function setupDav(x) {
       const user = authUser(req);
       if (!user) return send(res, 401, 'Sign in with your tracker username and a calendar app password (Absence Tracker > Calendar > Connect a calendar app).', { 'WWW-Authenticate': 'Basic realm="Absence Tracker calendar", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' });
       const parts = p.replace(/^\/dav\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+      const CALS = calList(user);
       const me = user.username, base = '/dav/', principal = '/dav/principals/' + encodeURIComponent(me) + '/', home = '/dav/calendars/' + encodeURIComponent(me) + '/';
       // which resource is this?
       let kind;
@@ -335,9 +338,10 @@ module.exports = function setupDav(x) {
       else if (parts[0] === 'calendars' && parts.length === 2) kind = { t: 'home', href: home, who: parts[1] };
       else if (parts[0] === 'calendars' && parts.length === 3 && CALS[parts[2]]) kind = { t: 'cal', href: home + parts[2] + '/', who: parts[1], cal: parts[2] };
       else if (parts[0] === 'calendars' && parts.length === 4 && CALS[parts[2]]) kind = { t: 'item', href: home + parts[2] + '/' + encodeURIComponent(parts[3]), who: parts[1], cal: parts[2], name: parts[3] };
+      else if (parts[0] === 'calendars' && parts.length === 3 && ['MKCALENDAR', 'MKCOL'].includes(req.method)) kind = { t: 'newcal', href: home + encodeURIComponent(parts[2]) + '/', who: parts[1], slug: parts[2] };
       else return send(res, 404, 'Not found.', { 'Content-Type': 'text/plain' });
       if (kind.who && kind.who.toLowerCase() !== me.toLowerCase()) return send(res, 403, 'That calendar belongs to someone else.', { 'Content-Type': 'text/plain' });
-      const body = ['PROPFIND', 'REPORT', 'PUT', 'PROPPATCH'].includes(req.method) ? await readRaw(req, 2e6) : '';
+      const body = ['PROPFIND', 'REPORT', 'PUT', 'PROPPATCH', 'MKCALENDAR', 'MKCOL'].includes(req.method) ? await readRaw(req, 2e6) : '';
 
       const principalProps = { 'd:current-user-principal': hrefXml(principal), 'd:principal-URL': hrefXml(principal), 'c:calendar-home-set': hrefXml(home),
         'c:calendar-user-address-set': hrefXml(principal), 'd:displayname': xmlEsc(user.name), 'd:owner': hrefXml(principal) };
@@ -346,7 +350,7 @@ module.exports = function setupDav(x) {
         if (k.t === 'principal') return { ...principalProps, 'd:resourcetype': '<d:collection/><d:principal/>', 'd:current-user-privilege-set': READ_PRIVS };
         if (k.t === 'home') return { 'd:resourcetype': '<d:collection/>', 'd:displayname': 'Calendars', 'd:current-user-principal': hrefXml(principal), 'd:owner': hrefXml(principal), 'd:current-user-privilege-set': READ_PRIVS };
         if (k.t === 'cal') {
-          const c = CALS[k.cal], list = listResources(user, k.cal);
+          const c = CALS[k.cal], list = listResources(user, k.cal, CALS);
           return { 'd:resourcetype': '<d:collection/><c:calendar/>', 'd:displayname': xmlEsc(c.name), 'c:calendar-description': xmlEsc(c.desc), 'ic:calendar-color': c.color,
             'c:supported-calendar-component-set': '<c:comp name="VEVENT"/>', 'c:supported-calendar-data': '<c:calendar-data content-type="text/calendar" version="2.0"/>',
             'cs:getctag': xmlEsc(ctagOf(list)), 'd:getetag': xmlEsc(ctagOf(list)), 'd:current-user-principal': hrefXml(principal), 'd:owner': hrefXml(principal),
@@ -357,7 +361,7 @@ module.exports = function setupDav(x) {
       };
       const itemProps = (r, withData) => ({ 'd:getetag': xmlEsc(r.etag), 'd:getcontenttype': 'text/calendar; charset=utf-8; component=vevent', 'd:resourcetype': '',
         'd:getlastmodified': httpDate(r.modified || 0), 'd:getcontentlength': String(Buffer.byteLength(r.body)), ...(withData ? { 'c:calendar-data': xmlEsc(r.body) } : {}) });
-      const findItem = (k) => { const list = listResources(user, k.cal); return { list, item: list.find((r) => r.href === k.name) } };
+      const findItem = (k) => { const list = listResources(user, k.cal, CALS); return { list, item: list.find((r) => r.href === k.name) } };
 
       switch (req.method) {
         case 'PROPFIND': {
@@ -373,13 +377,13 @@ module.exports = function setupDav(x) {
             if (kind.t === 'principals') out.push(response(principal, propsFor({ t: 'principal' }), wanted));
             if (kind.t === 'calendars') out.push(response(home, propsFor({ t: 'home' }), wanted));
             if (kind.t === 'home') for (const c of Object.keys(CALS)) out.push(response(home + c + '/', propsFor({ t: 'cal', cal: c }), wanted));
-            if (kind.t === 'cal') for (const r of listResources(user, kind.cal)) out.push(response(kind.href + encodeURIComponent(r.href), itemProps(r, wantsData), wanted));
+            if (kind.t === 'cal') for (const r of listResources(user, kind.cal, CALS)) out.push(response(kind.href + encodeURIComponent(r.href), itemProps(r, wantsData), wanted));
           }
           return sendXml(res, 207, multistatus(out));
         }
         case 'REPORT': {
           if (kind.t !== 'cal') return sendXml(res, 207, multistatus([]));
-          const wanted = requestedProps(body), list = listResources(user, kind.cal);
+          const wanted = requestedProps(body), list = listResources(user, kind.cal, CALS);
           const withData = (r) => itemProps(r, true);
           if (/calendar-multiget/.test(body)) {
             const hrefs = []; body.replace(/<(?:[\w-]+:)?href>\s*([^<]+?)\s*<\/(?:[\w-]+:)?href>/g, (_, h) => { hrefs.push(h.replace(/&amp;/g, '&')); return ''; });
@@ -393,7 +397,7 @@ module.exports = function setupDav(x) {
           // calendar-query: honor a time-range filter loosely (keep anything that could overlap), otherwise return everything
           let items = list;
           const tr = body.match(/<(?:[\w-]+:)?time-range\b([^>]*)>/);
-          if (tr && kind.cal !== 'planner') {
+          if (tr && !CALS[kind.cal].catId) {
             const s = (tr[1].match(/start="(\d{8})/) || [])[1], e = (tr[1].match(/end="(\d{8})/) || [])[1];
             items = list.filter((r) => { const d = (r.body.match(/DTSTART;VALUE=DATE:(\d{8})/) || [])[1]; return !d || ((!s || d >= s) && (!e || d <= e)); });
           }
@@ -419,7 +423,8 @@ module.exports = function setupDav(x) {
           const uid = (prop(master, 'UID') || {}).value || crypto.randomUUID();
           const existingRow = item ? q('SELECT * FROM cal_events WHERE user_id=? AND href=?').get(user.id, kind.name) : null;
           const existing = existingRow ? eventOut(existingRow) : null;
-          let fields = fromVevent(master, existing);
+          const moving = existingRow ? null : q('SELECT * FROM cal_events WHERE user_id=? AND uid=?').get(user.id, uid);   // moved here from another calendar
+          let fields = { ...fromVevent(master, existing || (moving && eventOut(moving))), category_id: CALS[kind.cal].catId };
           // "this occurrence only" changes arrive as extra VEVENTs with RECURRENCE-ID: skip that day in the series
           // and store the changed day as its own event (cancelled ones are just skipped)
           const overrides = evs.filter((v) => v !== master && prop(v, 'RECURRENCE-ID'));
@@ -429,34 +434,72 @@ module.exports = function setupDav(x) {
           try { e = cleanEvent({ ...fields, exceptions: [...new Set(fields.exceptions)] }); }
           catch (err) { throw new DavError(403, err.message, 'valid-calendar-object-resource'); }
           if (existingRow) updateEvent(user.id, existingRow.id, e);
-          else {
-            if (q('SELECT 1 FROM cal_events WHERE user_id=? AND uid=?').get(user.id, uid)) throw new DavError(403, 'An event with that UID already exists.', 'no-uid-conflict');
-            insertEvent(user.id, e, uid, kind.name);
-          }
+          else if (moving) {
+            if (q('SELECT 1 FROM cal_events WHERE user_id=? AND href=? AND id<>?').get(user.id, kind.name, moving.id)) throw new DavError(409, 'Another event already uses that name.');
+            updateEvent(user.id, moving.id, e); q('UPDATE cal_events SET href=? WHERE id=?').run(kind.name, moving.id);
+          } else insertEvent(user.id, e, uid, kind.name);
           for (const ov of overrides) {
             if ((prop(ov, 'STATUS') || {}).value === 'CANCELLED') continue;
             const ouid = uid + '-' + compact(readDT(prop(ov, 'RECURRENCE-ID')).date);
-            let oe; try { oe = cleanEvent({ ...fromVevent(ov, existing), repeat: 'none', interval: 1, weekdays: [], until: null, exceptions: [] }); } catch (err) { throw new DavError(403, err.message, 'valid-calendar-object-resource'); }
+            let oe; try { oe = cleanEvent({ ...fromVevent(ov, existing), category_id: CALS[kind.cal].catId, repeat: 'none', interval: 1, weekdays: [], until: null, exceptions: [] }); } catch (err) { throw new DavError(403, err.message, 'valid-calendar-object-resource'); }
             const prev = q('SELECT id FROM cal_events WHERE user_id=? AND uid=?').get(user.id, ouid);
             if (prev) updateEvent(user.id, prev.id, oe); else insertEvent(user.id, oe, ouid, ouid + '.ics');
           }
           // no ETag on purpose: the stored event may differ slightly from what was sent, so the app re-reads it
-          return send(res, existingRow ? 204 : 201, null);
+          return send(res, existingRow || moving ? 204 : 201, null);
         }
         case 'DELETE': {
-          if (kind.t !== 'item') throw new DavError(403, 'Calendars can\u2019t be deleted from here.', 'need-privileges');
+          if (kind.t === 'cal' && CALS[kind.cal].catId) {   // removing a whole calendar = deleting an empty category
+            const n = listResources(user, kind.cal, CALS).length;
+            if (n) throw new DavError(403, CALS[kind.cal].name + ' still has ' + n + ' events. Move or delete them first, or delete the category in the Absence Tracker.', 'need-privileges');
+            if (Object.values(CALS).filter((c) => c.catId).length === 1) throw new DavError(403, 'You need at least one category.', 'need-privileges');
+            q('DELETE FROM cal_categories WHERE id=? AND user_id=?').run(CALS[kind.cal].catId, user.id);
+            return send(res, 204, null);
+          }
+          if (kind.t !== 'item') throw new DavError(403, 'That can\u2019t be deleted from here.', 'need-privileges');
           if (!CALS[kind.cal].write) throw new DavError(403, CALS[kind.cal].name + ' is read-only. Change it in the Absence Tracker.', 'need-privileges');
-          const { item } = findItem(kind); if (!item) return send(res, 404, 'Not found.');
+          const { item } = findItem(kind); if (!item) return send(res, 204, null);   // already gone (e.g. moved to another calendar)
           const ifMatch = req.headers['if-match'];
           if (ifMatch && ifMatch !== '*' && !ifMatch.split(',').map((s) => s.trim()).includes(item.etag)) throw new DavError(412, 'The event changed on the server.');
           q('DELETE FROM cal_events WHERE id=? AND user_id=?').run(item.id, user.id);
           return send(res, 204, null);
         }
-        case 'PROPPATCH': {   // apps set colors and names; accept and ignore so they don't complain
+        case 'PROPPATCH': {   // renaming or recoloring a category calendar is saved; other settings are accepted and ignored
+          const cat = kind.t === 'cal' && CALS[kind.cal].catId ? CALS[kind.cal] : null;
+          if (cat) {
+            const set = (body.match(/<(?:[\w-]+:)?set\b[\s\S]*?<\/(?:[\w-]+:)?set>/) || [''])[0];
+            const dn = set.match(/<(?:[\w-]+:)?displayname[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?displayname>/), col = set.match(/<(?:[\w-]+:)?calendar-color[^>]*>\s*(#[0-9A-Fa-f]{6})/);
+            const name = dn && dn[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim().slice(0, 60);
+            if (name && !q('SELECT 1 FROM cal_categories WHERE user_id=? AND name=? COLLATE NOCASE AND id<>?').get(user.id, name, cat.catId)) q('UPDATE cal_categories SET name=? WHERE id=? AND user_id=?').run(name, cat.catId, user.id);
+            if (col) q('UPDATE cal_categories SET color=? WHERE id=? AND user_id=?').run(col[1].toUpperCase(), cat.catId, user.id);
+          }
           const names = []; body.replace(/<(?:([\w-]+):)?([\w-]+)\b[^>]*?\/?>/g, (m0, pfx, local) => { if (!['propertyupdate', 'set', 'remove', 'prop'].includes(local) && !m0.startsWith('</')) names.push(local); return ''; });
           return sendXml(res, 207, multistatus(['<d:response>' + hrefXml(kind.href) + '<d:propstat><d:prop>' + [...new Set(names)].map((n) => '<x:' + n + ' xmlns:x="DAV:"/>').join('') + '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>']));
         }
-        case 'MKCALENDAR': case 'MKCOL': throw new DavError(403, 'New calendars can\u2019t be made here. Use the Planner calendar.', 'need-privileges');
+        case 'MKCALENDAR': case 'MKCOL': {   // a new calendar made in the app becomes a new category
+          if (kind.t === 'cal') throw new DavError(405, 'That calendar already exists.');
+          if (kind.t !== 'newcal') throw new DavError(403, 'Calendars can only be made in your calendar home.', 'need-privileges');
+          if (!/^[A-Za-z0-9._-]{1,80}$/.test(kind.slug) || FIXED[kind.slug]) throw new DavError(403, 'Choose a different calendar name.', 'need-privileges');
+          if (req.method === 'MKCOL' && !/calendar/.test(body)) throw new DavError(403, 'Only calendars can be made here.', 'need-privileges');
+          const dn = body.match(/<(?:[\w-]+:)?displayname[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?displayname>/), col = body.match(/<(?:[\w-]+:)?calendar-color[^>]*>\s*(#[0-9A-Fa-f]{6})/);
+          let name = (dn ? dn[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim() : '') || kind.slug;
+          name = name.slice(0, 60);
+          if (q('SELECT 1 FROM cal_categories WHERE user_id=? AND name=? COLLATE NOCASE').get(user.id, name)) name = (name + ' (' + kind.slug + ')').slice(0, 60);
+          try { addCategory(user.id, name, col ? col[1] : null, kind.slug); } catch (err) { throw new DavError(403, err.message, 'need-privileges'); }
+          return send(res, 201, null);
+        }
+        case 'MOVE': {   // moving an event to another calendar
+          if (kind.t !== 'item' || !CALS[kind.cal].catId) throw new DavError(403, 'Only events can be moved.', 'need-privileges');
+          const { item } = findItem(kind); if (!item) return send(res, 404, 'Not found.');
+          let dest; try { dest = decodeURIComponent(new URL(req.headers.destination || '', 'http://x').pathname); } catch { dest = ''; }
+          const dp = dest.replace(/^\/dav\/?/, '').split('/').filter(Boolean);
+          if (dp.length !== 4 || dp[0] !== 'calendars' || dp[1].toLowerCase() !== me.toLowerCase() || !CALS[dp[2]] || !CALS[dp[2]].catId) throw new DavError(403, 'Events can only move into your own category calendars.', 'need-privileges');
+          const clash = q('SELECT id FROM cal_events WHERE user_id=? AND href=? AND id<>?').get(user.id, dp[3], item.id);
+          if (clash && req.headers.overwrite === 'F') throw new DavError(412, 'An event with that name is already there.');
+          if (clash) q('DELETE FROM cal_events WHERE id=?').run(clash.id);
+          q('UPDATE cal_events SET category_id=?, href=?, updated_at=? WHERE id=? AND user_id=?').run(CALS[dp[2]].catId, dp[3], now(), item.id, user.id);
+          return send(res, clash ? 204 : 201, null);
+        }
         default: return send(res, 405, 'Method not allowed.', { Allow: ALLOW });
       }
     } catch (e) { if (!res.headersSent) sendError(res, e); }

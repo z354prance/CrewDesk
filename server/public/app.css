@@ -263,3 +263,17 @@ td.chk input,th.chk input{vertical-align:middle}
 .fhelp{font-weight:400;font-size:12px;color:var(--faint)}
 .copyrow{display:flex;gap:6px}.copyrow input{flex:1;min-width:0;font-family:Consolas,"Cascadia Mono",Menlo,monospace;font-size:13px}
 .steps{margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--muted)}
+/* categories */
+.chip{background:var(--ev,var(--ev-blue))}
+.catbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.catchip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:13px;font-weight:600;cursor:pointer;user-select:none}
+.catchip input{position:absolute;opacity:0;width:0;height:0}
+.catchip.off{color:var(--faint);background:transparent}.catchip.off .dot{background:transparent;box-shadow:inset 0 0 0 2px var(--ev)}
+.catchip:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--ev);flex:none}
+.dot.big{width:16px;height:16px}
+.catlist{display:flex;flex-direction:column;gap:8px}
+.catrow{display:flex;gap:8px;align-items:center}
+.catrow input[type=color]{width:40px;height:36px;padding:2px;border-radius:8px;cursor:pointer;flex:none}
+.catrow input:not([type=color]){flex:1;min-width:0;height:36px}
+.modal form.catrow{flex-direction:row;gap:8px}

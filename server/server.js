@@ -693,6 +693,35 @@ for (const r of q('SELECT id FROM cal_events WHERE uid IS NULL OR href IS NULL')
   const uid = crypto.randomUUID(); q('UPDATE cal_events SET uid=?, href=? WHERE id=?').run(uid, uid + '.ics', r.id);
 }
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS cal_events_href ON cal_events(user_id, href)');
+// categories: each is its own calendar in calendar apps. The first one ("Planner") keeps the address calendar apps already use.
+db.exec(`CREATE TABLE IF NOT EXISTS cal_categories(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, color TEXT NOT NULL, slug TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS cal_categories_slug ON cal_categories(user_id, slug);`);
+addCol('cal_events', 'category_id', 'INTEGER');
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+const CAT_COLORS = ['#2F5BEA', '#15803D', '#B91C1C', '#C2410C', '#7C3AED', '#0E7490', '#BE185D', '#64748B'];
+function categories(userId) {   // every person always has at least one category
+  let list = q('SELECT * FROM cal_categories WHERE user_id=? ORDER BY sort, id').all(userId);
+  if (!list.length) {
+    q('INSERT INTO cal_categories(user_id,name,color,slug,sort,created_at) VALUES(?,?,?,?,0,?)').run(userId, 'Planner', CAT_COLORS[0], 'planner', now());
+    list = q('SELECT * FROM cal_categories WHERE user_id=? ORDER BY sort, id').all(userId);
+  }
+  q('UPDATE cal_events SET category_id=? WHERE user_id=? AND (category_id IS NULL OR category_id NOT IN (SELECT id FROM cal_categories WHERE user_id=?))').run(list[0].id, userId, userId);
+  return list;
+}
+const catOut = (c) => ({ id: c.id, name: c.name, color: c.color, slug: c.slug });
+function addCategory(userId, name, color, slug) {
+  name = str(name, 60, 'Category name');
+  if (q('SELECT COUNT(*) c FROM cal_categories WHERE user_id=?').get(userId).c >= 30) bad('You can have up to 30 categories.');
+  if (q('SELECT 1 FROM cal_categories WHERE user_id=? AND name=? COLLATE NOCASE').get(userId, name)) bad('You already have a category called ' + name + '.');
+  const used = q('SELECT color FROM cal_categories WHERE user_id=?').all(userId).map((c) => c.color.toUpperCase());
+  color = HEX.test(color || '') ? color.toUpperCase() : CAT_COLORS.find((c) => !used.includes(c)) || CAT_COLORS[used.length % CAT_COLORS.length];
+  const sort = (q('SELECT MAX(sort) m FROM cal_categories WHERE user_id=?').get(userId).m || 0) + 1;
+  const r = q('INSERT INTO cal_categories(user_id,name,color,slug,sort,created_at) VALUES(?,?,?,?,?,?)').run(userId, name, color, slug || 'tmp-' + crypto.randomUUID(), sort, now());
+  if (!slug) q('UPDATE cal_categories SET slug=? WHERE id=?').run('c' + r.lastInsertRowid, r.lastInsertRowid);
+  return q('SELECT * FROM cal_categories WHERE id=?').get(r.lastInsertRowid);
+}
 const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly'];
 const COLORS = ['blue', 'green', 'red', 'orange', 'purple', 'gray'];
 const SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
@@ -706,7 +735,11 @@ function cleanEvent(b) {
   e.repeat = REPEATS.includes(b.repeat || 'none') ? (b.repeat || 'none') : bad('Choose how it repeats.');
   const n = Math.round(+(b.interval || 1)); if (!(n >= 1 && n <= 365)) bad('Repeat every 1 to 365.'); e.interval = n;
   const wd = Array.isArray(b.weekdays) ? [...new Set(b.weekdays.map(Number))].sort() : [];
-  if (wd.some((x) => !(x >= 0 && x <= 6))) bad('Choose weekdays Sunday to Saturday.'); e.weekdays = JSON.stringify(wd);
+  if (wd.some((x) => !(x >= 0 && x <= 6))) bad('Choose weekdays Sunday to Saturday.');
+  if (e.repeat === 'daily' && wd.length === 7) wd.length = 0;          // every day of the week = no filter
+  if (!['daily', 'weekly'].includes(e.repeat)) wd.length = 0;
+  e.weekdays = JSON.stringify(wd);
+  e.category_id = b.category_id ? +b.category_id : null;
   e.end_date = b.end_date && b.end_date !== e.date ? (isDate(b.end_date) ? b.end_date : bad('Enter a valid end date.')) : null;
   if (e.end_date && e.end_date < e.date) bad('The event ends before it starts.');
   if (e.end_date && e.repeat !== 'none') bad('Events that last several days can\u2019t repeat.');
@@ -723,7 +756,7 @@ function cleanEvent(b) {
   e.details = String(b.details ?? '').slice(0, 10000);
   return e;
 }
-const EV_COLS = ['title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details'];
+const EV_COLS = ['category_id', 'title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details'];
 const eventOut = (r) => ({ ...r, weekdays: jsonArr(r.weekdays), exceptions: jsonArr(r.exceptions), alerts: jsonArr(r.alerts) });
 // dates are handled as UTC midnight so daylight-saving changes never shift a day
 const D = (s) => new Date(s + 'T00:00:00Z'), ds = (d) => d.toISOString().slice(0, 10);
@@ -743,9 +776,9 @@ function occurrences(ev, from, to) {
   if (ev.until && ev.until < to) end = D(ev.until);
   if (first > end || start > end) return out;
   const n = ev.interval || 1, ok = (d) => d >= start && d <= end && d >= first && !skip.has(ds(d));
-  if (ev.repeat === 'daily') {
-    const k = Math.max(0, Math.floor((start - first) / 86400e3 / n));
-    for (let d = plusDays(first, k * n); d <= end; d = plusDays(d, n)) if (ok(d)) out.push(ds(d));
+  if (ev.repeat === 'daily') {   // optional weekday filter, e.g. every day except Sat and Sun
+    const k = Math.max(0, Math.floor((start - first) / 86400e3 / n)), wd = ev.weekdays.length ? new Set(ev.weekdays) : null;
+    for (let d = plusDays(first, k * n); d <= end; d = plusDays(d, n)) if (ok(d) && (!wd || wd.has(d.getUTCDay()))) out.push(ds(d));
   } else if (ev.repeat === 'weekly') {
     const days = ev.weekdays.length ? ev.weekdays : [first.getUTCDay()];
     const week0 = plusDays(first, -first.getUTCDay()), k = Math.max(0, Math.floor((start - week0) / 86400e3 / 7 / n));
@@ -762,7 +795,7 @@ route('GET', '/api/cal', ({ user, url }) => {
   const from = url.searchParams.get('from'), to = url.searchParams.get('to');
   if (!isDate(from) || !isDate(to) || to < from) bad('Choose a date range.');
   if ((D(to) - D(from)) / 86400e3 > 400) bad('That range is too long.');
-  const events = [];
+  const cats = categories(user.id), events = [];
   for (const r of q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR COALESCE(end_date,date)>=?)").all(user.id, to, from)) {
     const ev = eventOut(r); for (const d of occurrences(ev, from, to)) events.push({ ...ev, occurs: d });
   }
@@ -770,14 +803,16 @@ route('GET', '/api/cal', ({ user, url }) => {
   // the person's own absence entries, read-only
   const absences = user.person_id ? q('SELECT id, date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date').all(user.person_id, from, to) : [];
   const dayNotes = q('SELECT id, title, body, date FROM notes WHERE user_id=? AND date BETWEEN ? AND ? ORDER BY updated_at DESC').all(user.id, from, to);
-  return { events, absences, dayNotes };
+  return { events, absences, dayNotes, categories: cats.map(catOut) };
 });
+const ownCat = (userId, id) => { const list = categories(userId); return (list.find((c) => c.id === +id) || list[0]).id; };
 function insertEvent(userId, e, uid, href) {
-  uid = uid || crypto.randomUUID();
+  uid = uid || crypto.randomUUID(); e = { ...e, category_id: ownCat(userId, e.category_id) };
   const r = q(`INSERT INTO cal_events(user_id,uid,href,${EV_COLS.join(',')},created_at,updated_at) VALUES(?,?,?,${EV_COLS.map(() => '?').join(',')},?,?)`).run(userId, uid, href || uid + '.ics', ...EV_COLS.map((k) => e[k]), now(), now());
   return r.lastInsertRowid;
 }
 function updateEvent(userId, id, e) {
+  e = { ...e, category_id: ownCat(userId, e.category_id) };
   q(`UPDATE cal_events SET ${EV_COLS.map((k) => k + '=?').join(',')}, updated_at=? WHERE id=? AND user_id=?`).run(...EV_COLS.map((k) => e[k]), now(), id, userId);
 }
 route('POST', '/api/cal/events', ({ user, body }) => {
@@ -791,6 +826,30 @@ route('PATCH', '/api/cal/events/:id', ({ user, params, body }) => {
 });
 route('DELETE', '/api/cal/events/:id', ({ user, params }) => {
   const ev = ownEvent(user, params.id); q('DELETE FROM cal_events WHERE id=? AND user_id=?').run(ev.id, user.id); return { ok: true };
+});
+route('GET', '/api/cal/categories', ({ user }) => ({ categories: categories(user.id).map(catOut) }));
+route('POST', '/api/cal/categories', ({ user, body }) => { categories(user.id); return { category: catOut(addCategory(user.id, body.name, body.color)) }; });
+route('PATCH', '/api/cal/categories/:id', ({ user, params, body }) => {
+  const c = categories(user.id).find((x) => x.id === +params.id) || deny();
+  if (body.name != null) {
+    const name = str(body.name, 60, 'Category name');
+    if (q('SELECT 1 FROM cal_categories WHERE user_id=? AND name=? COLLATE NOCASE AND id<>?').get(user.id, name, c.id)) bad('You already have a category called ' + name + '.');
+    q('UPDATE cal_categories SET name=? WHERE id=?').run(name, c.id);
+  }
+  if (body.color != null) { if (!HEX.test(body.color)) bad('Choose a color.'); q('UPDATE cal_categories SET color=? WHERE id=?').run(body.color.toUpperCase(), c.id); }
+  return { category: catOut(q('SELECT * FROM cal_categories WHERE id=?').get(c.id)) };
+});
+route('DELETE', '/api/cal/categories/:id', ({ user, params, url }) => {
+  const list = categories(user.id), c = list.find((x) => x.id === +params.id) || deny();
+  if (list.length === 1) bad('You need at least one category.');
+  const n = q('SELECT COUNT(*) c FROM cal_events WHERE user_id=? AND category_id=?').get(user.id, c.id).c;
+  if (n) {
+    const to = list.find((x) => x.id === +url.searchParams.get('moveTo') && x.id !== c.id);
+    if (!to) bad('Choose where its ' + n + ' events should go.');
+    q('UPDATE cal_events SET category_id=?, updated_at=? WHERE user_id=? AND category_id=?').run(to.id, now(), user.id, c.id);
+  }
+  q('DELETE FROM cal_categories WHERE id=? AND user_id=?').run(c.id, user.id);
+  return { ok: true, moved: n };
 });
 function cleanNote(b) {
   if (b.date && !isDate(b.date)) bad('Enter a valid date.');
@@ -831,7 +890,7 @@ route('DELETE', '/api/me/dav', ({ user }) => {
   audit(user.id, 'account.calendar_app_password_removed');
   return { ok: true };
 });
-const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate });
+const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 
 // ---------- HTTP server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
