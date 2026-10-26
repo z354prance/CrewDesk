@@ -1,0 +1,463 @@
+'use strict';
+// CalDAV for the Absence Tracker planner (RFC 4791 subset), Node built-ins only.
+//
+//   /.well-known/caldav                      -> redirects to /dav/
+//   /dav/                                    root (tells the app who you are)
+//   /dav/principals/<user>/                  you
+//   /dav/calendars/<user>/                   your calendars
+//   /dav/calendars/<user>/planner/           your events: read + write
+//   /dav/calendars/<user>/absences/          your absence entries: read-only
+//   /dav/calendars/<user>/holidays/          company holidays: read-only
+//
+// Sign-in is HTTP Basic with the tracker username and a calendar app password (never the real password).
+const crypto = require('node:crypto');
+
+module.exports = function setupDav(x) {
+  const { q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate } = x;
+  const PRODID = '-//junq.cc//Absence Tracker//EN';
+  const ALLDAY_AT = 9 * 60;   // the tracker rings all-day alerts at 9:00 AM
+  const SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
+  const COLORS = { blue: '#2F5BEA', green: '#15803D', red: '#B91C1C', orange: '#C2410C', purple: '#7C3AED', gray: '#64748B' };
+  const CALS = {
+    planner: { name: 'Planner', desc: 'Your events from the Absence Tracker', color: '#2F5BEA', write: true },
+    absences: { name: 'Absences', desc: 'Your absent and pre-planned time (read-only; change it in the Absence Tracker)', color: '#B91C1C', write: false },
+    holidays: { name: 'Company holidays', desc: 'Company holidays (read-only)', color: '#64748B', write: false },
+  };
+  class DavError extends Error { constructor(status, msg, cond) { super(msg); this.status = status; this.cond = cond; } }
+
+  // ---------- small helpers ----------
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  const xmlEsc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
+  const D = (s) => new Date(s + 'T00:00:00Z');
+  const ds = (d) => d.toISOString().slice(0, 10);
+  const addDays = (s, n) => ds(new Date(D(s).getTime() + n * 86400e3));
+  const httpDate = (ms) => new Date(ms).toUTCString();
+  const stamp = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const compact = (s) => s.replace(/-/g, '');
+  const etagOf = (text) => '"' + crypto.createHash('sha1').update(text).digest('hex') + '"';
+
+  // ---------- iCalendar writing ----------
+  const icsText = (s) => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  function fold(line) {   // lines longer than 75 bytes continue on the next line after a space
+    const b = Buffer.from(line, 'utf8'); if (b.length <= 75) return line;
+    const out = []; let cur = '', len = 0;
+    for (const ch of line) { const l = Buffer.byteLength(ch); if (len + l > (out.length ? 74 : 75)) { out.push(cur); cur = ''; len = 0; } cur += ch; len += l; }
+    out.push(cur); return out.join('\r\n ');
+  }
+  const cal = (lines) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:' + PRODID, 'CALSCALE:GREGORIAN', ...lines, 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
+  const WDC = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  function trigger(min) {   // minutes relative to start -> iCalendar duration
+    const neg = min < 0, m = Math.abs(min);
+    if (m === 0) return 'PT0S';
+    const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+    return (neg ? '-' : '') + 'P' + (d ? d + 'D' : '') + (h || mm ? 'T' + (h ? h + 'H' : '') + (mm ? mm + 'M' : '') : '');
+  }
+  function eventIcs(ev) {
+    const allDay = !ev.start_time, dt = (date, time) => (allDay ? ';VALUE=DATE:' + compact(date) : ':' + compact(date) + 'T' + time.replace(':', '') + '00');
+    const L = ['BEGIN:VEVENT', 'UID:' + ev.uid, 'DTSTAMP:' + stamp(ev.updated_at), 'CREATED:' + stamp(ev.created_at), 'LAST-MODIFIED:' + stamp(ev.updated_at),
+      'SUMMARY:' + icsText(ev.title), 'DTSTART' + dt(ev.date, ev.start_time)];
+    if (allDay) L.push('DTEND;VALUE=DATE:' + compact(addDays(ev.end_date || ev.date, 1)));
+    else if (ev.end_time || ev.end_date) L.push('DTEND' + dt(ev.end_date || ev.date, ev.end_time || ev.start_time));
+    if (ev.repeat !== 'none') {
+      let r = 'RRULE:FREQ=' + ev.repeat.toUpperCase();
+      if (ev.interval > 1) r += ';INTERVAL=' + ev.interval;
+      if (ev.repeat === 'weekly' && ev.weekdays.length) r += ';BYDAY=' + ev.weekdays.map((i) => WDC[i]).join(',');
+      if (ev.until) r += ';UNTIL=' + compact(ev.until) + (allDay ? '' : 'T235959');
+      L.push(r);
+      if (ev.exceptions.length) L.push('EXDATE' + (allDay ? ';VALUE=DATE:' + ev.exceptions.map(compact).join(',') : ':' + ev.exceptions.map((d) => compact(d) + 'T' + ev.start_time.replace(':', '') + '00').join(',')));
+    }
+    if (ev.details) L.push('DESCRIPTION:' + icsText(ev.details));
+    L.push('X-AT-COLOR:' + ev.color);
+    if (COLORS[ev.color]) L.push('COLOR:' + ({ blue: 'royalblue', green: 'forestgreen', red: 'firebrick', orange: 'chocolate', purple: 'blueviolet', gray: 'slategray' }[ev.color]));
+    for (const a of ev.alerts) {   // all-day alerts ring at 9:00 AM, i.e. 9 hours after the start of the day
+      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(ev.title), 'TRIGGER:' + trigger(allDay ? ALLDAY_AT - a.minutes : -a.minutes), 'X-AT-SOUND:' + a.sound, 'END:VALARM');
+    }
+    L.push('END:VEVENT');
+    return cal(L);
+  }
+  function simpleIcs(uid, date, endExcl, summary, desc, cats, updated) {
+    return cal(['BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:' + stamp(updated), 'SUMMARY:' + icsText(summary), 'DTSTART;VALUE=DATE:' + compact(date), 'DTEND;VALUE=DATE:' + compact(endExcl),
+      'TRANSP:TRANSPARENT', ...(desc ? ['DESCRIPTION:' + icsText(desc)] : []), 'CATEGORIES:' + cats, 'CLASS:PRIVATE', 'END:VEVENT']);
+  }
+
+  // ---------- iCalendar reading ----------
+  function parseIcs(text) {
+    const lines = String(text).replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+    const root = { name: 'ROOT', props: [], comps: [] }, stack = [root];
+    for (const raw of lines) {
+      if (!raw.trim()) continue;
+      let i = 0, inQ = false; for (; i < raw.length; i++) { const c = raw[i]; if (c === '"') inQ = !inQ; else if (c === ':' && !inQ) break; }
+      const head = raw.slice(0, i), value = raw.slice(i + 1);
+      const parts = head.match(/(?:[^;"]|"[^"]*")+/g) || [''];
+      const name = parts[0].toUpperCase(), params = {};
+      for (const p of parts.slice(1)) { const j = p.indexOf('='); if (j > 0) params[p.slice(0, j).toUpperCase()] = p.slice(j + 1).replace(/^"|"$/g, ''); }
+      if (name === 'BEGIN') { const c = { name: value.toUpperCase(), props: [], comps: [] }; stack[stack.length - 1].comps.push(c); stack.push(c); }
+      else if (name === 'END') { if (stack.length > 1) stack.pop(); }
+      else stack[stack.length - 1].props.push({ name, params, value });
+    }
+    return root;
+  }
+  const prop = (c, n) => c.props.find((p) => p.name === n);
+  const props = (c, n) => c.props.filter((p) => p.name === n);
+  const unText = (s) => String(s || '').replace(/\\n|\\N/g, '\n').replace(/\\([\\;,])/g, '$1');
+  // time-zone math with the built-in Intl data
+  function zoneOffsetMs(tz, utcMs) {
+    const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const o = {}; for (const p of f.formatToParts(new Date(utcMs))) o[p.type] = p.value;
+    return Date.UTC(+o.year, +o.month - 1, +o.day, +o.hour, +o.minute, +o.second) - utcMs;
+  }
+  const validZone = (tz) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
+  // "America/Chicago", or GNOME's "/freeassociation.sourceforge.net/America/Chicago", or "/mozilla.org/.../America/Chicago"
+  function zoneName(tzid) {
+    if (!tzid) return null;
+    const segs = String(tzid).split('/').filter(Boolean);
+    for (let n = Math.min(3, segs.length); n >= 1; n--) { const z = segs.slice(-n).join('/'); if ((n > 1 || z === 'UTC') && validZone(z)) return z; }
+    return null;
+  }
+  const localOf = (ms) => { const d = new Date(ms); return { date: d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()), time: pad(d.getHours()) + ':' + pad(d.getMinutes()) }; };
+  // DATE or DATE-TIME (UTC, with TZID, or floating) -> this server's local date + time
+  function readDT(p) {
+    if (!p) return null;
+    const v = p.value.trim().split(',')[0], m = v.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/);
+    if (!m) throw new DavError(400, 'Unreadable date: ' + v);
+    const date = m[1] + '-' + m[2] + '-' + m[3];
+    if (!m[4] || (p.params.VALUE || '').toUpperCase() === 'DATE') return { date, time: null, allDay: true };
+    const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+    if (m[7]) return { ...localOf(wall), allDay: false };
+    const tz = zoneName(p.params.TZID);
+    if (tz) { let ms = wall - zoneOffsetMs(tz, wall); ms = wall - zoneOffsetMs(tz, ms); return { ...localOf(ms), allDay: false }; }
+    return { date, time: m[4] + ':' + m[5], allDay: false };   // floating, or a zone name we don't know: take the clock time as written
+  }
+  function dateList(c, name) {
+    const out = [];
+    for (const p of props(c, name)) for (const v of p.value.split(',')) { const d = readDT({ value: v, params: p.params }); if (d) out.push(d.date); }
+    return out;
+  }
+  function durMinutes(s) {   // -P1DT2H30M -> -1590
+    const m = String(s).trim().match(/^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/);
+    if (!m) return null;
+    const v = (+(m[2] || 0)) * 10080 + (+(m[3] || 0)) * 1440 + (+(m[4] || 0)) * 60 + (+(m[5] || 0)) + Math.round((+(m[6] || 0)) / 60);
+    return m[1] === '-' ? -v : v;
+  }
+  const unsupported = (what) => { throw new DavError(403, 'The Absence Tracker calendar can\u2019t store ' + what + '. Change it in the calendar app, or set it up in the tracker.', 'valid-calendar-object-resource'); };
+
+  // VEVENT -> tracker event fields (validated by the same rules as the web app)
+  function fromVevent(ve, existing) {
+    const st = readDT(prop(ve, 'DTSTART')); if (!st) throw new DavError(400, 'The event has no start date.');
+    let en = readDT(prop(ve, 'DTEND'));
+    const dur = prop(ve, 'DURATION');
+    if (!en && dur) { const m = durMinutes(dur.value); if (m != null) { if (st.allDay) en = { date: addDays(st.date, Math.max(1, Math.round(m / 1440))), allDay: true }; else { const t = new Date(D(st.date).getTime() + (+st.time.slice(0, 2) * 60 + +st.time.slice(3)) * 60e3 + m * 60e3); en = { date: ds(t), time: pad(t.getUTCHours()) + ':' + pad(t.getUTCMinutes()), allDay: false }; } } }
+    const e = { title: unText(prop(ve, 'SUMMARY') && prop(ve, 'SUMMARY').value).trim() || '(No title)', date: st.date, start_time: st.allDay ? null : st.time, end_time: null, end_date: null };
+    if (st.allDay) { if (en && en.date > addDays(st.date, 1)) e.end_date = addDays(en.date, -1); }
+    else if (en) { if (en.date > st.date) { e.end_date = en.date; e.end_time = en.time; } else if (en.time > st.time) e.end_time = en.time; }
+    const loc = prop(ve, 'LOCATION'), desc = unText(prop(ve, 'DESCRIPTION') && prop(ve, 'DESCRIPTION').value);
+    e.details = (loc && loc.value.trim() && !desc.includes(unText(loc.value)) ? 'Location: ' + unText(loc.value) + (desc ? '\n' : '') : '') + desc;
+    const col = prop(ve, 'X-AT-COLOR'); e.color = col && COLORS[col.value.trim()] ? col.value.trim() : existing ? existing.color : 'blue';
+    // repeats
+    e.repeat = 'none'; e.interval = 1; e.weekdays = []; e.until = null;
+    if (props(ve, 'RDATE').length) unsupported('extra one-off dates in a repeating event (RDATE)');
+    const rr = prop(ve, 'RRULE');
+    if (rr) {
+      const r = {}; for (const kv of rr.value.split(';')) { const j = kv.indexOf('='); if (j > 0) r[kv.slice(0, j).toUpperCase()] = kv.slice(j + 1).toUpperCase(); }
+      const freq = { DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' }[r.FREQ];
+      if (!freq) unsupported('this kind of repeat (' + (r.FREQ || '?') + ')');
+      for (const k of Object.keys(r)) if (!['FREQ', 'INTERVAL', 'UNTIL', 'COUNT', 'BYDAY', 'WKST', 'BYMONTHDAY', 'BYMONTH'].includes(k)) unsupported('repeats using ' + k);
+      e.repeat = freq; e.interval = r.INTERVAL ? +r.INTERVAL : 1;
+      const startDay = +st.date.slice(8), startMonth = +st.date.slice(5, 7), startWd = D(st.date).getUTCDay();
+      if (r.BYDAY) {
+        const days = r.BYDAY.split(',');
+        if (freq === 'weekly' && days.every((d) => WDC.includes(d))) e.weekdays = days.map((d) => WDC.indexOf(d));
+        else if (freq === 'daily' && days.every((d) => WDC.includes(d))) {   // "every weekday" is sent as DAILY;BYDAY=MO,TU,..
+          if (e.interval !== 1) unsupported('repeats every few days on chosen weekdays');
+          e.repeat = 'weekly'; e.weekdays = days.map((d) => WDC.indexOf(d));
+        } else unsupported('repeats like \u201c2nd Tuesday of the month\u201d');
+      }
+      if (r.BYMONTHDAY && (freq === 'monthly' || freq === 'yearly') && r.BYMONTHDAY !== String(startDay)) unsupported('a monthly repeat on a different day than the start date');
+      if (r.BYMONTHDAY && freq !== 'monthly' && freq !== 'yearly') unsupported('repeats using BYMONTHDAY');
+      if (r.BYMONTH && !(freq === 'yearly' && r.BYMONTH === String(startMonth))) unsupported('repeats using BYMONTH');
+      if (e.repeat === 'weekly' && e.weekdays.length === 1 && e.weekdays[0] === startWd) e.weekdays = [];
+      if (r.UNTIL) e.until = readDT({ value: r.UNTIL, params: {} }).date;
+      if (r.COUNT) {   // "ends after N times" -> the date of the Nth time
+        const n = +r.COUNT; if (!(n >= 1 && n <= 5000)) unsupported('that many repeats');
+        const probe = { ...e, exceptions: [], until: null, weekdays: e.weekdays };
+        let d = e.date, got = []; for (let span = 400; got.length < n && span < 400 * 60; span += 400) { got = occurrences(probe, e.date, addDays(e.date, span)); }
+        e.until = got[Math.min(n, got.length) - 1] || e.date;
+      }
+    }
+    e.exceptions = dateList(ve, 'EXDATE');
+    // alerts: minutes before the start (all-day: before 9:00 AM), sounds kept from the tracker when known
+    e.alerts = [];
+    for (const al of ve.comps.filter((c) => c.name === 'VALARM')) {
+      const tr = prop(al, 'TRIGGER'); if (!tr) continue;
+      let rel = null;
+      if ((tr.params.VALUE || '').toUpperCase() === 'DATE-TIME') { const at = readDT(tr); const startMs = D(st.date).getTime() + (st.allDay ? 0 : (+st.time.slice(0, 2) * 60 + +st.time.slice(3)) * 60e3); rel = Math.round((D(at.date).getTime() + (+(at.time || '00:00').slice(0, 2) * 60 + +(at.time || '00:00').slice(3)) * 60e3 - startMs) / 60e3); }
+      else rel = durMinutes(tr.value);
+      if (rel == null) continue;
+      let before = st.allDay ? ALLDAY_AT - rel : -rel;
+      before = Math.max(0, Math.min(40320, before));
+      const snd = prop(al, 'X-AT-SOUND'), known = existing && existing.alerts.find((a) => a.minutes === before);
+      const sound = snd && SOUNDS.includes(snd.value.trim()) ? snd.value.trim() : known ? known.sound : 'chime';
+      if (!e.alerts.some((a) => a.minutes === before) && e.alerts.length < 5) e.alerts.push({ minutes: before, sound });
+    }
+    return e;
+  }
+
+  // ---------- holidays (same rules as the web app) ----------
+  function holidayDate(h, y) {
+    let d;
+    if (h.kind === 'fixed') d = new Date(Date.UTC(y, h.month - 1, h.day));
+    else if (h.kind === 'nth') {
+      if (h.nth === 5) { d = new Date(Date.UTC(y, h.month, 0)); while (d.getUTCDay() !== h.weekday) d = new Date(d.getTime() - 86400e3); }
+      else { d = new Date(Date.UTC(y, h.month - 1, 1)); while (d.getUTCDay() !== h.weekday) d = new Date(d.getTime() + 86400e3); d = new Date(d.getTime() + 7 * (h.nth - 1) * 86400e3); }
+    } else { if (+h.date.slice(0, 4) !== y) return null; d = D(h.date); }
+    if (h.shift) { const w = d.getUTCDay(); if (w === 6) d = new Date(d.getTime() - 86400e3); else if (w === 0) d = new Date(d.getTime() + 86400e3); }
+    return ds(d);
+  }
+
+  // ---------- the three collections ----------
+  function listResources(user, calName) {
+    if (calName === 'planner') {
+      return q('SELECT * FROM cal_events WHERE user_id=? ORDER BY id').all(user.id).map((r) => {
+        const ev = eventOut(r), body = eventIcs(ev);
+        return { href: r.href, body, etag: etagOf(body), modified: r.updated_at, id: r.id };
+      });
+    }
+    if (calName === 'absences') {
+      if (!user.person_id) return [];
+      return q('SELECT * FROM entries WHERE person_id=? AND deleted=0 AND date>=? ORDER BY date').all(user.person_id, ds(new Date(Date.now() - 1100 * 86400e3))).map((e) => {
+        const body = simpleIcs('absence-' + e.id + '@absence-tracker', e.date, addDays(e.date, 1), (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + ': ' + e.type + ' (' + e.hours + ' h)', e.note, e.cat === 'absent' ? 'Absent' : 'Pre-planned', e.updated_at || e.created_at);
+        return { href: 'absence-' + e.id + '.ics', body, etag: etagOf(body), modified: e.updated_at || e.created_at };
+      });
+    }
+    if (calName === 'holidays') {
+      const y = new Date().getFullYear(), out = [];
+      for (const h of q('SELECT * FROM holidays ORDER BY id').all()) for (let yy = y - 1; yy <= y + 2; yy++) {
+        const d = holidayDate(h, yy); if (!d || d < h.active_from || (h.active_until && d > h.active_until)) continue;
+        const body = simpleIcs('holiday-' + h.id + '-' + yy + '@absence-tracker', d, addDays(d, 1), h.name, h.hours + ' holiday hours', 'Holiday', Date.UTC(yy, 0, 1));
+        out.push({ href: 'holiday-' + h.id + '-' + yy + '.ics', body, etag: etagOf(body), modified: Date.UTC(yy, 0, 1) });
+      }
+      return out;
+    }
+    return null;
+  }
+  const ctagOf = (list) => '"' + crypto.createHash('sha1').update(list.map((r) => r.href + r.etag).join('|')).digest('hex') + '"';
+
+  // ---------- XML ----------
+  const NS = { 'DAV:': 'd', 'urn:ietf:params:xml:ns:caldav': 'c', 'http://calendarserver.org/ns/': 'cs', 'http://apple.com/ns/ical/': 'ic' };
+  const NSDECL = Object.entries(NS).map(([u, p]) => 'xmlns:' + p + '="' + u + '"').join(' ');
+  // which properties the client asked for: [{ ns, local }]  (null = everything)
+  function requestedProps(xml) {
+    if (!xml || !xml.trim() || /<([\w-]+:)?allprop\b/.test(xml)) return null;
+    const ns = { '': '' }; xml.replace(/xmlns(?::([\w-]+))?\s*=\s*["']([^"']*)["']/g, (_, p, u) => { ns[p || ''] = u; return ''; });
+    // walk the tags; the requested properties are the direct children of the first <prop>
+    const re = /<(\/)?(?:([\w-]+):)?([\w-]+)\b[^>]*?(\/)?>/g, out = []; let t, depth = -1;
+    while ((t = re.exec(xml))) {
+      const [, close, pfx, local, self] = t;
+      if (depth < 0) { if (!close && local === 'prop') { if (self) return []; depth = 0; } continue; }
+      if (close) { if (depth === 0) break; depth--; continue; }
+      if (depth === 0) out.push({ ns: ns[pfx || ''] ?? '', local });
+      if (!self) depth++;
+    }
+    return depth < 0 ? null : out;
+  }
+  function response(href, have, wanted) {
+    const ok = [], missing = [];
+    if (wanted === null) for (const [k, v] of Object.entries(have)) ok.push(v === '' ? '<' + k + '/>' : '<' + k + '>' + v + '</' + k + '>');
+    else for (const w of wanted) {
+      const key = (NS[w.ns] || '') + ':' + w.local;
+      if (NS[w.ns] && key in have) ok.push(have[key] === '' ? '<' + key + '/>' : '<' + key + '>' + have[key] + '</' + key + '>');
+      else missing.push('<x:' + w.local + ' xmlns:x="' + xmlEsc(w.ns) + '"/>');
+    }
+    return '<d:response><d:href>' + xmlEsc(href) + '</d:href>' +
+      (ok.length || !missing.length ? '<d:propstat><d:prop>' + ok.join('') + '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>' : '') +
+      (missing.length ? '<d:propstat><d:prop>' + missing.join('') + '</d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>' : '') + '</d:response>';
+  }
+  const multistatus = (parts) => '<?xml version="1.0" encoding="utf-8"?>\n<d:multistatus ' + NSDECL + '>' + parts.join('') + '</d:multistatus>';
+  const hrefXml = (h) => '<d:href>' + xmlEsc(h) + '</d:href>';
+  const READ_PRIVS = '<d:privilege><d:read/></d:privilege><d:privilege><d:read-current-user-privilege-set/></d:privilege>';
+  const WRITE_PRIVS = READ_PRIVS + '<d:privilege><d:write/></d:privilege><d:privilege><d:write-content/></d:privilege><d:privilege><d:write-properties/></d:privilege><d:privilege><d:bind/></d:privilege><d:privilege><d:unbind/></d:privilege>';
+
+  // ---------- auth ----------
+  function authUser(req) {
+    const h = req.headers.authorization || '', m = h.match(/^Basic\s+(.+)$/i); if (!m) return null;
+    const raw = Buffer.from(m[1], 'base64').toString('utf8'), i = raw.indexOf(':'); if (i < 1) return null;
+    const username = raw.slice(0, i), pw = raw.slice(i + 1).trim().toLowerCase();
+    const u = q('SELECT * FROM users WHERE username=?').get(username);
+    const want = Buffer.from(u && u.dav_hash ? u.dav_hash : sha256('x' + crypto.randomBytes(8).toString('hex'))), got = Buffer.from(sha256(pw));
+    const ok = crypto.timingSafeEqual(want, got) && u && u.dav_hash && !u.disabled;
+    if (!ok) { rateLimit('dav:' + clientIp(req), 30, 15 * 60e3); return null; }
+    return u;
+  }
+
+  // ---------- request handling ----------
+  function readRaw(req, max) {
+    return new Promise((resolve, reject) => {
+      let size = 0; const chunks = [];
+      req.on('data', (c) => { size += c.length; if (size > max) { reject(new DavError(413, 'Too large.')); req.destroy(); } else chunks.push(c); });
+      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8'))); req.on('error', reject);
+    });
+  }
+  const DAV_HDR = '1, 3, calendar-access';
+  const ALLOW = 'OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, PROPPATCH, REPORT';
+  function send(res, status, body, headers) {
+    res.writeHead(status, { DAV: DAV_HDR, 'Cache-Control': 'no-store', ...(body != null ? { 'Content-Length': Buffer.byteLength(body) } : {}), ...headers });
+    res.end(body == null ? undefined : body);
+  }
+  const sendXml = (res, status, xml) => send(res, status, xml, { 'Content-Type': 'application/xml; charset=utf-8' });
+  function sendError(res, e) {
+    if (e instanceof HttpError && e.status === 429) return send(res, 429, 'Too many failed sign-ins. Wait a few minutes.', { 'Content-Type': 'text/plain' });
+    if (!(e instanceof DavError)) { if (e instanceof HttpError) e = new DavError(e.status, e.message); else { console.error(e); e = new DavError(500, 'Server error.'); } }
+    if (e.cond) return sendXml(res, e.status, '<?xml version="1.0" encoding="utf-8"?>\n<d:error ' + NSDECL + '><c:' + e.cond + '/><d:responsedescription>' + xmlEsc(e.message) + '</d:responsedescription></d:error>');
+    send(res, e.status, e.message, { 'Content-Type': 'text/plain; charset=utf-8' });
+  }
+
+  function handles(p) { return p === '/dav' || p.startsWith('/dav/') || p === '/.well-known/caldav' || p === '/.well-known/carddav'; }
+  async function handle(req, res, url) {
+    try {
+      const p = url.pathname;
+      if (p.startsWith('/.well-known/')) {
+        if (p === '/.well-known/carddav') return send(res, 404, 'No contacts here.', { 'Content-Type': 'text/plain' });
+        return send(res, 301, '', { Location: '/dav/' });
+      }
+      if (req.method === 'OPTIONS') return send(res, 200, '', { Allow: ALLOW });
+      const user = authUser(req);
+      if (!user) return send(res, 401, 'Sign in with your tracker username and a calendar app password (Absence Tracker > Calendar > Connect a calendar app).', { 'WWW-Authenticate': 'Basic realm="Absence Tracker calendar", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' });
+      const parts = p.replace(/^\/dav\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+      const me = user.username, base = '/dav/', principal = '/dav/principals/' + encodeURIComponent(me) + '/', home = '/dav/calendars/' + encodeURIComponent(me) + '/';
+      // which resource is this?
+      let kind;
+      if (!parts.length) kind = { t: 'root', href: base };
+      else if (parts[0] === 'principals' && parts.length === 1) kind = { t: 'principals', href: '/dav/principals/' };
+      else if (parts[0] === 'principals' && parts.length === 2) kind = { t: 'principal', href: principal, who: parts[1] };
+      else if (parts[0] === 'calendars' && parts.length === 1) kind = { t: 'calendars', href: '/dav/calendars/' };
+      else if (parts[0] === 'calendars' && parts.length === 2) kind = { t: 'home', href: home, who: parts[1] };
+      else if (parts[0] === 'calendars' && parts.length === 3 && CALS[parts[2]]) kind = { t: 'cal', href: home + parts[2] + '/', who: parts[1], cal: parts[2] };
+      else if (parts[0] === 'calendars' && parts.length === 4 && CALS[parts[2]]) kind = { t: 'item', href: home + parts[2] + '/' + encodeURIComponent(parts[3]), who: parts[1], cal: parts[2], name: parts[3] };
+      else return send(res, 404, 'Not found.', { 'Content-Type': 'text/plain' });
+      if (kind.who && kind.who.toLowerCase() !== me.toLowerCase()) return send(res, 403, 'That calendar belongs to someone else.', { 'Content-Type': 'text/plain' });
+      const body = ['PROPFIND', 'REPORT', 'PUT', 'PROPPATCH'].includes(req.method) ? await readRaw(req, 2e6) : '';
+
+      const principalProps = { 'd:current-user-principal': hrefXml(principal), 'd:principal-URL': hrefXml(principal), 'c:calendar-home-set': hrefXml(home),
+        'c:calendar-user-address-set': hrefXml(principal), 'd:displayname': xmlEsc(user.name), 'd:owner': hrefXml(principal) };
+      const propsFor = (k) => {
+        if (k.t === 'root' || k.t === 'principals' || k.t === 'calendars') return { ...principalProps, 'd:resourcetype': '<d:collection/>', 'd:displayname': 'Absence Tracker', 'd:current-user-privilege-set': READ_PRIVS };
+        if (k.t === 'principal') return { ...principalProps, 'd:resourcetype': '<d:collection/><d:principal/>', 'd:current-user-privilege-set': READ_PRIVS };
+        if (k.t === 'home') return { 'd:resourcetype': '<d:collection/>', 'd:displayname': 'Calendars', 'd:current-user-principal': hrefXml(principal), 'd:owner': hrefXml(principal), 'd:current-user-privilege-set': READ_PRIVS };
+        if (k.t === 'cal') {
+          const c = CALS[k.cal], list = listResources(user, k.cal);
+          return { 'd:resourcetype': '<d:collection/><c:calendar/>', 'd:displayname': xmlEsc(c.name), 'c:calendar-description': xmlEsc(c.desc), 'ic:calendar-color': c.color,
+            'c:supported-calendar-component-set': '<c:comp name="VEVENT"/>', 'c:supported-calendar-data': '<c:calendar-data content-type="text/calendar" version="2.0"/>',
+            'cs:getctag': xmlEsc(ctagOf(list)), 'd:getetag': xmlEsc(ctagOf(list)), 'd:current-user-principal': hrefXml(principal), 'd:owner': hrefXml(principal),
+            'd:current-user-privilege-set': c.write ? WRITE_PRIVS : READ_PRIVS, 'c:max-resource-size': '2000000',
+            'd:supported-report-set': '<d:supported-report><d:report><c:calendar-multiget/></d:report></d:supported-report><d:supported-report><d:report><c:calendar-query/></d:report></d:supported-report>' };
+        }
+        return null;
+      };
+      const itemProps = (r, withData) => ({ 'd:getetag': xmlEsc(r.etag), 'd:getcontenttype': 'text/calendar; charset=utf-8; component=vevent', 'd:resourcetype': '',
+        'd:getlastmodified': httpDate(r.modified || 0), 'd:getcontentlength': String(Buffer.byteLength(r.body)), ...(withData ? { 'c:calendar-data': xmlEsc(r.body) } : {}) });
+      const findItem = (k) => { const list = listResources(user, k.cal); return { list, item: list.find((r) => r.href === k.name) } };
+
+      switch (req.method) {
+        case 'PROPFIND': {
+          const depth = req.headers.depth === '0' ? 0 : 1, wanted = requestedProps(body);
+          const wantsData = wanted && wanted.some((w) => w.local === 'calendar-data');
+          if (kind.t === 'item') {
+            const { item } = findItem(kind); if (!item) return send(res, 404, 'Not found.');
+            return sendXml(res, 207, multistatus([response(kind.href, itemProps(item, wantsData), wanted)]));
+          }
+          const out = [response(kind.href, propsFor(kind), wanted)];
+          if (depth === 1) {
+            if (kind.t === 'root') out.push(response(principal, propsFor({ t: 'principal' }), wanted));
+            if (kind.t === 'principals') out.push(response(principal, propsFor({ t: 'principal' }), wanted));
+            if (kind.t === 'calendars') out.push(response(home, propsFor({ t: 'home' }), wanted));
+            if (kind.t === 'home') for (const c of Object.keys(CALS)) out.push(response(home + c + '/', propsFor({ t: 'cal', cal: c }), wanted));
+            if (kind.t === 'cal') for (const r of listResources(user, kind.cal)) out.push(response(kind.href + encodeURIComponent(r.href), itemProps(r, wantsData), wanted));
+          }
+          return sendXml(res, 207, multistatus(out));
+        }
+        case 'REPORT': {
+          if (kind.t !== 'cal') return sendXml(res, 207, multistatus([]));
+          const wanted = requestedProps(body), list = listResources(user, kind.cal);
+          const withData = (r) => itemProps(r, true);
+          if (/calendar-multiget/.test(body)) {
+            const hrefs = []; body.replace(/<(?:[\w-]+:)?href>\s*([^<]+?)\s*<\/(?:[\w-]+:)?href>/g, (_, h) => { hrefs.push(h.replace(/&amp;/g, '&')); return ''; });
+            return sendXml(res, 207, multistatus(hrefs.map((h) => {
+              let path = h; try { path = new URL(h, 'http://x').pathname; } catch {}
+              const name = decodeURIComponent(path.split('/').pop()), r = list.find((x) => x.href === name);
+              return r ? response(h, withData(r), wanted) : '<d:response>' + hrefXml(h) + '<d:status>HTTP/1.1 404 Not Found</d:status></d:response>';
+            })));
+          }
+          if (/sync-collection/.test(body)) return sendXml(res, 403, '<?xml version="1.0" encoding="utf-8"?>\n<d:error ' + NSDECL + '><d:valid-sync-token/></d:error>');
+          // calendar-query: honor a time-range filter loosely (keep anything that could overlap), otherwise return everything
+          let items = list;
+          const tr = body.match(/<(?:[\w-]+:)?time-range\b([^>]*)>/);
+          if (tr && kind.cal !== 'planner') {
+            const s = (tr[1].match(/start="(\d{8})/) || [])[1], e = (tr[1].match(/end="(\d{8})/) || [])[1];
+            items = list.filter((r) => { const d = (r.body.match(/DTSTART;VALUE=DATE:(\d{8})/) || [])[1]; return !d || ((!s || d >= s) && (!e || d <= e)); });
+          }
+          return sendXml(res, 207, multistatus(items.map((r) => response(kind.href + encodeURIComponent(r.href), withData(r), wanted))));
+        }
+        case 'GET': case 'HEAD': {
+          if (kind.t !== 'item') return send(res, 200, req.method === 'HEAD' ? null : 'Absence Tracker calendar. Add https://' + (req.headers.host || '') + '/dav/ to your calendar app.', { 'Content-Type': 'text/plain; charset=utf-8' });
+          const { item } = findItem(kind); if (!item) return send(res, 404, 'Not found.');
+          res.writeHead(200, { DAV: DAV_HDR, 'Content-Type': 'text/calendar; charset=utf-8', ETag: item.etag, 'Last-Modified': httpDate(item.modified || 0), 'Content-Length': Buffer.byteLength(item.body), 'Cache-Control': 'no-store' });
+          return res.end(req.method === 'HEAD' ? undefined : item.body);
+        }
+        case 'PUT': {
+          if (kind.t !== 'item') throw new DavError(405, 'Put events inside a calendar.');
+          if (!CALS[kind.cal].write) throw new DavError(403, CALS[kind.cal].name + ' is read-only. Change it in the Absence Tracker.', 'need-privileges');
+          const { item } = findItem(kind);
+          const ifMatch = req.headers['if-match'], ifNone = req.headers['if-none-match'];
+          if (ifNone === '*' && item) throw new DavError(412, 'That event already exists.');
+          if (ifMatch && (!item || (ifMatch !== '*' && !ifMatch.split(',').map((s) => s.trim()).includes(item.etag)))) throw new DavError(412, 'The event changed on the server. Refresh and try again.');
+          const root = parseIcs(body), vcal = root.comps.find((c) => c.name === 'VCALENDAR');
+          const evs = vcal ? vcal.comps.filter((c) => c.name === 'VEVENT') : [];
+          if (!evs.length) throw new DavError(415, 'Only events (VEVENT) can be stored here.', 'supported-calendar-component');
+          const master = evs.find((v) => !prop(v, 'RECURRENCE-ID')) || evs[0];
+          const uid = (prop(master, 'UID') || {}).value || crypto.randomUUID();
+          const existingRow = item ? q('SELECT * FROM cal_events WHERE user_id=? AND href=?').get(user.id, kind.name) : null;
+          const existing = existingRow ? eventOut(existingRow) : null;
+          let fields = fromVevent(master, existing);
+          // "this occurrence only" changes arrive as extra VEVENTs with RECURRENCE-ID: skip that day in the series
+          // and store the changed day as its own event (cancelled ones are just skipped)
+          const overrides = evs.filter((v) => v !== master && prop(v, 'RECURRENCE-ID'));
+          for (const ov of overrides) fields.exceptions.push(readDT(prop(ov, 'RECURRENCE-ID')).date);
+          if (prop(master, 'RECURRENCE-ID') && !evs.some((v) => !prop(v, 'RECURRENCE-ID'))) unsupported('a single changed day without its repeating event');
+          let e;
+          try { e = cleanEvent({ ...fields, exceptions: [...new Set(fields.exceptions)] }); }
+          catch (err) { throw new DavError(403, err.message, 'valid-calendar-object-resource'); }
+          if (existingRow) updateEvent(user.id, existingRow.id, e);
+          else {
+            if (q('SELECT 1 FROM cal_events WHERE user_id=? AND uid=?').get(user.id, uid)) throw new DavError(403, 'An event with that UID already exists.', 'no-uid-conflict');
+            insertEvent(user.id, e, uid, kind.name);
+          }
+          for (const ov of overrides) {
+            if ((prop(ov, 'STATUS') || {}).value === 'CANCELLED') continue;
+            const ouid = uid + '-' + compact(readDT(prop(ov, 'RECURRENCE-ID')).date);
+            let oe; try { oe = cleanEvent({ ...fromVevent(ov, existing), repeat: 'none', interval: 1, weekdays: [], until: null, exceptions: [] }); } catch (err) { throw new DavError(403, err.message, 'valid-calendar-object-resource'); }
+            const prev = q('SELECT id FROM cal_events WHERE user_id=? AND uid=?').get(user.id, ouid);
+            if (prev) updateEvent(user.id, prev.id, oe); else insertEvent(user.id, oe, ouid, ouid + '.ics');
+          }
+          // no ETag on purpose: the stored event may differ slightly from what was sent, so the app re-reads it
+          return send(res, existingRow ? 204 : 201, null);
+        }
+        case 'DELETE': {
+          if (kind.t !== 'item') throw new DavError(403, 'Calendars can\u2019t be deleted from here.', 'need-privileges');
+          if (!CALS[kind.cal].write) throw new DavError(403, CALS[kind.cal].name + ' is read-only. Change it in the Absence Tracker.', 'need-privileges');
+          const { item } = findItem(kind); if (!item) return send(res, 404, 'Not found.');
+          const ifMatch = req.headers['if-match'];
+          if (ifMatch && ifMatch !== '*' && !ifMatch.split(',').map((s) => s.trim()).includes(item.etag)) throw new DavError(412, 'The event changed on the server.');
+          q('DELETE FROM cal_events WHERE id=? AND user_id=?').run(item.id, user.id);
+          return send(res, 204, null);
+        }
+        case 'PROPPATCH': {   // apps set colors and names; accept and ignore so they don't complain
+          const names = []; body.replace(/<(?:([\w-]+):)?([\w-]+)\b[^>]*?\/?>/g, (m0, pfx, local) => { if (!['propertyupdate', 'set', 'remove', 'prop'].includes(local) && !m0.startsWith('</')) names.push(local); return ''; });
+          return sendXml(res, 207, multistatus(['<d:response>' + hrefXml(kind.href) + '<d:propstat><d:prop>' + [...new Set(names)].map((n) => '<x:' + n + ' xmlns:x="DAV:"/>').join('') + '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>']));
+        }
+        case 'MKCALENDAR': case 'MKCOL': throw new DavError(403, 'New calendars can\u2019t be made here. Use the Planner calendar.', 'need-privileges');
+        default: return send(res, 405, 'Method not allowed.', { Allow: ALLOW });
+      }
+    } catch (e) { if (!res.headersSent) sendError(res, e); }
+  }
+  return { handles, handle, _test: { parseIcs, fromVevent, eventIcs, readDT, durMinutes } };
+};

@@ -261,3 +261,5 @@ td.chk input,th.chk input{vertical-align:middle}
 @media print{#ring{display:none}}
 .fgrp{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted)}
 .fhelp{font-weight:400;font-size:12px;color:var(--faint)}
+.copyrow{display:flex;gap:6px}.copyrow input{flex:1;min-width:0;font-family:Consolas,"Cascadia Mono",Menlo,monospace;font-size:13px}
+.steps{margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--muted)}

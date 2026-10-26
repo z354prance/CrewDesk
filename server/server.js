@@ -185,7 +185,7 @@ function getSession(req) {
   }
   return { s, u };
 }
-const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, personId: u.person_id });
+const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null });
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -682,6 +682,17 @@ CREATE TABLE IF NOT EXISTS notes(
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, updated_at);
 `);
+// columns added later (CalDAV sync, multi-day events, calendar app passwords)
+const addCol = (table, col, ddl) => { if (!q(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`); };
+addCol('cal_events', 'end_date', 'TEXT');
+addCol('cal_events', 'uid', 'TEXT');
+addCol('cal_events', 'href', 'TEXT');
+addCol('users', 'dav_hash', 'TEXT');
+addCol('users', 'dav_created', 'INTEGER');
+for (const r of q('SELECT id FROM cal_events WHERE uid IS NULL OR href IS NULL').all()) {
+  const uid = crypto.randomUUID(); q('UPDATE cal_events SET uid=?, href=? WHERE id=?').run(uid, uid + '.ics', r.id);
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS cal_events_href ON cal_events(user_id, href)');
 const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly'];
 const COLORS = ['blue', 'green', 'red', 'orange', 'purple', 'gray'];
 const SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
@@ -696,6 +707,10 @@ function cleanEvent(b) {
   const n = Math.round(+(b.interval || 1)); if (!(n >= 1 && n <= 365)) bad('Repeat every 1 to 365.'); e.interval = n;
   const wd = Array.isArray(b.weekdays) ? [...new Set(b.weekdays.map(Number))].sort() : [];
   if (wd.some((x) => !(x >= 0 && x <= 6))) bad('Choose weekdays Sunday to Saturday.'); e.weekdays = JSON.stringify(wd);
+  e.end_date = b.end_date && b.end_date !== e.date ? (isDate(b.end_date) ? b.end_date : bad('Enter a valid end date.')) : null;
+  if (e.end_date && e.end_date < e.date) bad('The event ends before it starts.');
+  if (e.end_date && e.repeat !== 'none') bad('Events that last several days can\u2019t repeat.');
+  if (e.end_date && (D(e.end_date) - D(e.date)) / 86400e3 > 366) bad('Events can last at most a year.');
   e.until = b.until ? (isDate(b.until) ? b.until : bad('Enter a valid end date.')) : null;
   if (e.until && e.until < e.date) bad('The repeat end date is before the start date.');
   const ex = Array.isArray(b.exceptions) ? b.exceptions : [];
@@ -708,7 +723,7 @@ function cleanEvent(b) {
   e.details = String(b.details ?? '').slice(0, 10000);
   return e;
 }
-const EV_COLS = ['title', 'date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details'];
+const EV_COLS = ['title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details'];
 const eventOut = (r) => ({ ...r, weekdays: jsonArr(r.weekdays), exceptions: jsonArr(r.exceptions), alerts: jsonArr(r.alerts) });
 // dates are handled as UTC midnight so daylight-saving changes never shift a day
 const D = (s) => new Date(s + 'T00:00:00Z'), ds = (d) => d.toISOString().slice(0, 10);
@@ -720,7 +735,11 @@ function plusMonths(d, n) {
 function occurrences(ev, from, to) {
   const first = D(ev.date), skip = new Set(ev.exceptions), out = [];
   let end = D(to); const start = D(from);
-  if (ev.repeat === 'none') { if (ev.date >= from && ev.date <= to && !skip.has(ev.date)) out.push(ev.date); return out; }
+  if (ev.repeat === 'none') {
+    const last = ev.end_date || ev.date;
+    for (let d = D(ev.date > from ? ev.date : from); d <= D(last < to ? last : to); d = plusDays(d, 1)) if (!skip.has(ds(d))) out.push(ds(d));
+    return out;
+  }
   if (ev.until && ev.until < to) end = D(ev.until);
   if (first > end || start > end) return out;
   const n = ev.interval || 1, ok = (d) => d >= start && d <= end && d >= first && !skip.has(ds(d));
@@ -744,7 +763,7 @@ route('GET', '/api/cal', ({ user, url }) => {
   if (!isDate(from) || !isDate(to) || to < from) bad('Choose a date range.');
   if ((D(to) - D(from)) / 86400e3 > 400) bad('That range is too long.');
   const events = [];
-  for (const r of q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR date>=?)").all(user.id, to, from)) {
+  for (const r of q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR COALESCE(end_date,date)>=?)").all(user.id, to, from)) {
     const ev = eventOut(r); for (const d of occurrences(ev, from, to)) events.push({ ...ev, occurs: d });
   }
   events.sort((a, b) => (a.occurs + (a.start_time || '') + a.title).localeCompare(b.occurs + (b.start_time || '') + b.title));
@@ -753,15 +772,21 @@ route('GET', '/api/cal', ({ user, url }) => {
   const dayNotes = q('SELECT id, title, body, date FROM notes WHERE user_id=? AND date BETWEEN ? AND ? ORDER BY updated_at DESC').all(user.id, from, to);
   return { events, absences, dayNotes };
 });
+function insertEvent(userId, e, uid, href) {
+  uid = uid || crypto.randomUUID();
+  const r = q(`INSERT INTO cal_events(user_id,uid,href,${EV_COLS.join(',')},created_at,updated_at) VALUES(?,?,?,${EV_COLS.map(() => '?').join(',')},?,?)`).run(userId, uid, href || uid + '.ics', ...EV_COLS.map((k) => e[k]), now(), now());
+  return r.lastInsertRowid;
+}
+function updateEvent(userId, id, e) {
+  q(`UPDATE cal_events SET ${EV_COLS.map((k) => k + '=?').join(',')}, updated_at=? WHERE id=? AND user_id=?`).run(...EV_COLS.map((k) => e[k]), now(), id, userId);
+}
 route('POST', '/api/cal/events', ({ user, body }) => {
-  const e = cleanEvent(body);
-  const r = q(`INSERT INTO cal_events(user_id,${EV_COLS.join(',')},created_at,updated_at) VALUES(?,${EV_COLS.map(() => '?').join(',')},?,?)`).run(user.id, ...EV_COLS.map((k) => e[k]), now(), now());
-  return { event: eventOut(q('SELECT * FROM cal_events WHERE id=?').get(r.lastInsertRowid)) };
+  const id = insertEvent(user.id, cleanEvent(body));
+  return { event: eventOut(q('SELECT * FROM cal_events WHERE id=?').get(id)) };
 });
 route('PATCH', '/api/cal/events/:id', ({ user, params, body }) => {
   const old = eventOut(ownEvent(user, params.id));
-  const e = cleanEvent({ ...old, ...body });
-  q(`UPDATE cal_events SET ${EV_COLS.map((k) => k + '=?').join(',')}, updated_at=? WHERE id=? AND user_id=?`).run(...EV_COLS.map((k) => e[k]), now(), old.id, user.id);
+  updateEvent(user.id, old.id, cleanEvent({ ...old, ...body }));
   return { event: eventOut(q('SELECT * FROM cal_events WHERE id=?').get(old.id)) };
 });
 route('DELETE', '/api/cal/events/:id', ({ user, params }) => {
@@ -793,6 +818,21 @@ route('DELETE', '/api/notes/:id', ({ user, params }) => {
   const n = ownNote(user, params.id); q('DELETE FROM notes WHERE id=? AND user_id=?').run(n.id, user.id); return { ok: true };
 });
 
+// ---------- calendar apps (CalDAV) ----------
+// A separate, random "app password" per person; their real password and two-step codes are never used by calendar apps.
+route('POST', '/api/me/dav', ({ user }) => {
+  const pw = Array.from({ length: 4 }, () => b32encode(crypto.randomBytes(5)).toLowerCase()).join('-');
+  q('UPDATE users SET dav_hash=?, dav_created=? WHERE id=?').run(sha256(pw), now(), user.id);
+  audit(user.id, 'account.calendar_app_password_created');
+  return { password: pw };
+});
+route('DELETE', '/api/me/dav', ({ user }) => {
+  q('UPDATE users SET dav_hash=NULL, dav_created=NULL WHERE id=?').run(user.id);
+  audit(user.id, 'account.calendar_app_password_removed');
+  return { ok: true };
+});
+const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate });
+
 // ---------- HTTP server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 const SEC_HEADERS = {
@@ -819,6 +859,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname === '/healthz') { q('SELECT 1').get(); res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+    if (dav.handles(url.pathname)) return await dav.handle(req, res, url);
     if (!url.pathname.startsWith('/api/')) { if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed'); return serveStatic(req, res, url); }
     const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
     if (!r) throw new HttpError(404, 'Not found.');

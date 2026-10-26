@@ -791,6 +791,7 @@ function checkAlerts() {
   if (!S.me) return;
   const t = Date.now();
   for (const ev of alertEvents) {
+    if (ev.end_date && ev.occurs !== ev.date) continue;   // several-day events alert on their first day only
     const st = evStart(ev).getTime();
     (ev.alerts || []).forEach((a) => {
       const at = st - a.minutes * 60e3, key = ev.id + '|' + ev.occurs + '|' + a.minutes;
@@ -855,7 +856,7 @@ async function viewCalendar() {
   PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b));
   shell('calendar', '<header class="between"><div><h1>Calendar</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.</p></div>' +
     '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
-    '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">+ Event</button></div></header>' +
+    '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">+ Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button></div></header>' +
     alertSettings() +
     '<div class="calwrap"><section class="card calmain"><div class="caldow">' + WD.map((w) => '<div>' + w.slice(0, 3) + '</div>').join('') + '</div><div class="calgrid" id="calGrid"></div></section>' +
     '<aside class="card pad calday" id="calDay"></aside></div>');
@@ -892,7 +893,7 @@ function renderCalDay() {
       (it.abs.length ? '<div style="font-size:13px"><a href="#/me">Change these on My own record</a></div>' : '') + '</div>' : '') +
     '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:8px 0">Events</h2>' +
     (it.evs.length ? it.evs.map((e) => '<button class="evrow ev-' + e.color + '" data-act="calEdit" data-id="' + e.id + '" data-o="' + e.occurs + '"><b>' + esc(e.title) + '</b><span class="muted">' +
-      (e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + repeatText(e) + (e.alerts.length ? ' · 🔔 ' + e.alerts.length : '') + '</span>' +
+      (e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + repeatText(e) + (e.alerts.length ? ' · 🔔 ' + e.alerts.length : '') + '</span>' +
       (e.details ? '<span class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</span>' : '') + '</button>').join('') : '<p class="muted" style="margin:0 0 8px">Nothing scheduled.</p>') +
     '<button class="btn sm" data-act="calNew" style="margin-top:4px">+ Add event on this day</button>' +
     '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:18px 0 8px">Day note</h2>' +
@@ -924,6 +925,31 @@ ACT.calToday = () => { flushDayNote(); const t = todayD(); PL.month = new Date(t
 ACT.calNew = () => eventForm(null, PL.sel);
 ACT.calEdit = (b) => eventForm(PL.data.events.find((e) => e.id === +b.dataset.id && e.occurs === b.dataset.o));
 
+// --- calendar apps (CalDAV) ---
+function davModal(pw) {
+  const url = location.origin + '/dav/', u = S.me.username;
+  const field = (label, v, id) => '<label class="f">' + label + '<span class="copyrow"><input readonly value="' + esc(v) + '" id="' + id + '"><button type="button" class="btn sm" data-act="davCopy" data-id="' + id + '">Copy</button></span></label>';
+  modal('<h2>Connect a calendar app</h2><p class="sub" style="margin-bottom:12px">Your Planner shows up in calendar apps that support CalDAV, like the calendar built into Linux (GNOME or KDE), Thunderbird, Apple Calendar and DAVx5 on Android. ' +
+    'Changes go both ways for <b>Planner</b>; <b>Absences</b> and <b>Company holidays</b> show up read-only.</p>' +
+    '<div style="display:flex;flex-direction:column;gap:10px">' + field('Server address', url, 'davUrl') + field('Username', u, 'davUser') +
+    (pw ? field('App password (shown once: copy it now)', pw, 'davPw') + '<div class="banner warn" style="font-size:13px">This password only works for calendar apps. You can turn it off here at any time.</div>'
+      : S.me.dav ? '<div class="banner ok" style="font-size:13px">A calendar app password is set up' + (S.me.davCreated ? ' (made ' + when(S.me.davCreated) + ')' : '') + '. Lost it? Make a new one; the old one stops working.</div>'
+      : '<div class="banner info" style="font-size:13px">Calendar apps sign in with a separate app password, not your tracker password.</div>') + '</div>' +
+    '<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Steps for the Linux calendar</summary><ol class="steps">' +
+      '<li><b>GNOME</b> (Ubuntu, Fedora): open <b>Settings \u203a Online Accounts</b>, choose <b>Calendar, Contacts and Files</b> (or <b>WebDAV</b>), enter the server address, username and app password, and leave only <b>Calendar</b> turned on. The calendars appear in the Calendar app.</li>' +
+      '<li>If your GNOME has no WebDAV option: open <b>Evolution</b> \u203a <b>File \u203a New \u203a Calendar</b>, type <b>CalDAV</b>, paste the server address, click <b>Find Calendars</b> and sign in. GNOME Calendar shows them too.</li>' +
+      '<li><b>KDE</b>: in <b>Merkuro</b> or <b>KOrganizer</b>, add a calendar source \u203a <b>DAV groupware resource</b> \u203a <b>CalDAV</b>, then enter the same three details.</li></ol></details>' +
+    '<div class="acts" style="justify-content:space-between;margin-top:14px">' + (S.me.dav ? '<button type="button" class="btn danger" data-act="davOff">Turn off</button>' : '<span></span>') +
+    '<span><button type="button" class="btn" data-act="closeModal">Close</button> <button type="button" class="btn primary" data-act="davNew">' + (S.me.dav ? 'Make a new app password' : 'Make an app password') + '</button></span></div>');
+}
+ACT.davSetup = () => davModal();
+ACT.davNew = async () => {
+  if (S.me.dav && !confirm('Make a new app password? Calendar apps using the old one will need the new one.')) return;
+  const r = await api('POST', '/api/me/dav'); S.me.dav = true; S.me.davCreated = Date.now(); davModal(r.password);
+};
+ACT.davOff = async () => { if (!confirm('Turn off calendar app sync? Connected calendar apps will stop updating.')) return; await api('DELETE', '/api/me/dav'); S.me.dav = false; davModal(); toast('Calendar app sync is off.'); };
+ACT.davCopy = (b) => { const el = $('#' + b.dataset.id); el.select(); try { navigator.clipboard.writeText(el.value); } catch { document.execCommand('copy'); } b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); };
+
 // --- event form (modal) ---
 function eventForm(ev, date) {
   const series = !!ev && ev.repeat !== 'none';
@@ -934,6 +960,7 @@ function eventForm(ev, date) {
       '<label class="radio"><input type="radio" name="scope" value="all" data-change="evScope"> Every event in the series</label></div>' : '') +
     '<label class="f">Title<input name="title" required maxlength="200" value="' + esc(ev ? ev.title : '') + '"></label>' +
     '<div class="row"><label class="f">Date<input type="date" name="date" required value="' + (series ? ev.occurs : ev ? ev.date : date || iso(todayD())) + '"></label>' +
+    '<label class="f" id="evEndF">Ends on (optional)<input type="date" name="end_date" value="' + (ev && ev.end_date || '') + '"></label>' +
     '<label class="f" id="evRepeatF">Repeats<select name="repeat" data-change="evRepeat">' + o([['none', 'Never'], ['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']], ev ? ev.repeat : 'none') + '</select></label></div>' +
     '<div class="repbox" id="evRep"><div class="row" style="align-items:center">Every<input type="number" name="interval" min="1" max="365" value="' + (ev ? ev.interval : 1) + '" style="width:72px;height:34px"><span id="evUnit"></span></div>' +
       '<div class="row" id="evWdRow" style="align-items:center">On<span class="wdpick">' + WD.map((w, i) => '<button type="button" data-act="evWd" data-v="' + i + '" title="' + w + '" aria-pressed="false">' + w[0] + '</button>').join('') + '</span></div>' +
@@ -955,6 +982,7 @@ function evRepeatUI() {
   const one = PL.ev.ev && PL.ev.ev.repeat !== 'none' && f.elements.scope && f.elements.scope.value === 'one';
   const r = f.elements.repeat.value, n = Math.max(1, +f.elements.interval.value || 1);
   $('#evRepeatF').hidden = one; $('#evRep').hidden = one || r === 'none';
+  $('#evEndF').hidden = r !== 'none' || one; if (r !== 'none') f.elements.end_date.value = '';
   if (r === 'none') return;
   $('#evUnit').textContent = UNIT[r] + (n > 1 ? 's' : '');
   $('#evWdRow').hidden = r !== 'weekly'; f.elements.until.hidden = f.elements.ends.value !== 'on';
@@ -988,11 +1016,12 @@ ACT.evAlertDel = (b) => { PL.ev.alerts.splice(+b.dataset.i, 1); renderEvAlerts()
 ACT.evAlertPlay = (b) => playSound(PL.ev.alerts[+b.dataset.i].sound);
 FORM.calEvent = async (d) => {
   const st = PL.ev, ev = st.ev, one = ev && ev.repeat !== 'none' && d.scope === 'one';
-  const body = { title: d.title, date: d.date, start_time: d.start_time || null, end_time: d.end_time || null, repeat: d.repeat, interval: +d.interval || 1, weekdays: st.weekdays,
+  if (d.end_date && d.end_date < d.date) throw new Error('The event ends before it starts.');
+  const body = { title: d.title, date: d.date, end_date: d.repeat === 'none' && d.end_date && d.end_date !== d.date ? d.end_date : null, start_time: d.start_time || null, end_time: d.end_time || null, repeat: d.repeat, interval: +d.interval || 1, weekdays: st.weekdays,
     until: d.ends === 'on' && d.until ? d.until : null, details: d.details, color: st.color, alerts: st.alerts };
   if (one) {   // split this one day off the series: skip it there, save it as its own event
     await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
-    await api('POST', '/api/cal/events', { ...body, repeat: 'none', interval: 1, weekdays: [], until: null });
+    await api('POST', '/api/cal/events', { ...body, repeat: 'none', interval: 1, weekdays: [], until: null, end_date: null });
   } else if (ev) await api('PATCH', '/api/cal/events/' + ev.id, body);
   else await api('POST', '/api/cal/events', body);
   PL.sel = d.date; const dd = parse(d.date); PL.month = new Date(dd.getFullYear(), dd.getMonth(), 1);
