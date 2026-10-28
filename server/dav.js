@@ -15,8 +15,15 @@ const crypto = require('node:crypto');
 module.exports = function setupDav(x) {
   const { q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate, categories, addCategory, HEX } = x;
   const PRODID = '-//junq.cc//Absence Tracker//EN';
+  const fs = require('node:fs'), path = require('node:path'), DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+  // Troubleshooting log of what calendar apps send: on while data/dav-debug-on exists (tools\20/21 switch it), or with DAV_DEBUG_LOG set.
+  const debugLog = () => process.env.DAV_DEBUG_LOG || (fs.existsSync(path.join(DATA_DIR, 'dav-debug-on')) ? path.join(DATA_DIR, 'dav-debug.log') : '');
+  const dlog = (text) => { const f = debugLog(); if (f) try { fs.appendFileSync(f, text); } catch {} };
   const ALLDAY_AT = 9 * 60;   // the tracker rings all-day alerts at 9:00 AM
   const SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
+  // closest match in the freedesktop sound theme that Linux desktops ship (/usr/share/sounds/freedesktop/stereo)
+  const SOUND_FILE = { chime: 'complete', bell: 'bell', marimba: 'message-new-instant', beep: 'dialog-warning', digital: 'phone-incoming-call', alarm: 'alarm-clock-elapsed' };
+  const soundUri = (s) => 'file:///usr/share/sounds/freedesktop/stereo/' + SOUND_FILE[s] + '.oga';
   const COLORS = { blue: '#2F5BEA', green: '#15803D', red: '#B91C1C', orange: '#C2410C', purple: '#7C3AED', gray: '#64748B' };
   const FIXED = {
     absences: { name: 'Absences', desc: 'Your absent and pre-planned time (read-only; change it in the Absence Tracker)', color: '#B91C1C', write: false },
@@ -109,7 +116,9 @@ module.exports = function setupDav(x) {
     }
     if (ev.details) L.push('DESCRIPTION:' + icsText(ev.details));
     for (const a of ev.alerts) {   // all-day alerts ring at 9:00 AM, i.e. 9 hours after the start of the day
-      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(ev.title), 'TRIGGER:' + trigger(allDay ? ALLDAY_AT - a.minutes : -a.minutes), 'X-AT-SOUND:' + a.sound, 'END:VALARM');
+      const trig = 'TRIGGER:' + trigger(allDay ? ALLDAY_AT - a.minutes : -a.minutes);
+      if (SOUND_FILE[a.sound]) L.push('BEGIN:VALARM', 'ACTION:AUDIO', trig, 'ATTACH;FMTTYPE=audio/ogg:' + soundUri(a.sound), 'X-AT-SOUND:' + a.sound, 'END:VALARM');
+      else L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(ev.title), trig, 'X-AT-SOUND:' + a.sound, 'END:VALARM');
     }
     L.push('END:VEVENT');
     return cal(allDay ? L : [...vtimezone(), ...L]);
@@ -234,8 +243,11 @@ module.exports = function setupDav(x) {
       if (rel == null) continue;
       let before = st.allDay ? ALLDAY_AT - rel : -rel;
       before = Math.max(0, Math.min(40320, before));
-      const snd = prop(al, 'X-AT-SOUND'), known = existing && existing.alerts.find((a) => a.minutes === before);
-      const sound = snd && SOUNDS.includes(snd.value.trim()) ? snd.value.trim() : known ? known.sound : 'chime';
+      // which sound: ours if the app kept it, else the sound file the app chose, else what this alert (or the one in its place) had
+      const snd = prop(al, 'X-AT-SOUND'), att = prop(al, 'ATTACH'), act = ((prop(al, 'ACTION') || {}).value || '').toUpperCase();
+      const fromFile = att && Object.keys(SOUND_FILE).find((k) => att.value.trim().endsWith('/' + SOUND_FILE[k] + '.oga'));
+      const prior = existing && (existing.alerts.find((a) => a.minutes === before) || existing.alerts[e.alerts.length]);
+      const sound = snd && SOUNDS.includes(snd.value.trim()) ? snd.value.trim() : fromFile || (prior ? prior.sound : act === 'AUDIO' ? 'chime' : 'chime');
       if (!e.alerts.some((a) => a.minutes === before) && e.alerts.length < 5) e.alerts.push({ minutes: before, sound });
     }
     return e;
@@ -361,6 +373,7 @@ module.exports = function setupDav(x) {
       }
       if (req.method === 'OPTIONS') return send(res, 200, '', { Allow: ALLOW });
       const user = authUser(req);
+      if (!user) dlog('-- 401 ' + req.method + ' ' + p + '\n');
       if (!user) return send(res, 401, 'Sign in with your tracker username and a calendar app password (Absence Tracker > Calendar > Connect a calendar app).', { 'WWW-Authenticate': 'Basic realm="Absence Tracker calendar", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' });
       const parts = p.replace(/^\/dav\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
       const CALS = calList(user);
@@ -378,6 +391,8 @@ module.exports = function setupDav(x) {
       else return send(res, 404, 'Not found.', { 'Content-Type': 'text/plain' });
       if (kind.who && kind.who.toLowerCase() !== me.toLowerCase()) return send(res, 403, 'That calendar belongs to someone else.', { 'Content-Type': 'text/plain' });
       const body = ['PROPFIND', 'REPORT', 'PUT', 'PROPPATCH', 'MKCALENDAR', 'MKCOL'].includes(req.method) ? await readRaw(req, 2e6) : '';
+      { const write = ['PUT', 'DELETE', 'MOVE', 'PROPPATCH', 'MKCALENDAR'].includes(req.method);
+        dlog((write ? '==== ' : '-- ') + new Date().toISOString() + ' ' + req.method + ' ' + p + ' (' + (req.headers['user-agent'] || '?') + ')\n' + (write ? body + '\n' : '')); }
 
       const principalProps = { 'd:current-user-principal': hrefXml(principal), 'd:principal-URL': hrefXml(principal), 'c:calendar-home-set': hrefXml(home),
         'c:calendar-user-address-set': hrefXml(principal), 'd:displayname': xmlEsc(user.name), 'd:owner': hrefXml(principal) };
@@ -469,6 +484,7 @@ module.exports = function setupDav(x) {
           let e;
           try { e = cleanEvent({ ...fields, exceptions: [...new Set(fields.exceptions)] }); }
           catch (err) { throw new DavError(403, err.message, 'valid-calendar-object-resource'); }
+          dlog('   stored as: ' + e.date + (e.end_date ? '..' + e.end_date : '') + ' ' + (e.start_time || 'all day') + (e.end_time ? '-' + e.end_time : '') + ' repeat=' + e.repeat + ' alerts=' + e.alerts + '\n');
           if (existingRow) updateEvent(user.id, existingRow.id, e);
           else if (moving) {
             if (q('SELECT 1 FROM cal_events WHERE user_id=? AND href=? AND id<>?').get(user.id, kind.name, moving.id)) throw new DavError(409, 'Another event already uses that name.');
