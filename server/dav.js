@@ -57,8 +57,44 @@ module.exports = function setupDav(x) {
     const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
     return (neg ? '-' : '') + 'P' + (d ? d + 'D' : '') + (h || mm ? 'T' + (h ? h + 'H' : '') + (mm ? mm + 'M' : '') : '');
   }
+  // A VTIMEZONE block for the tracker's own zone (with its daylight-saving rules), built from Node's zone data.
+  // Timed events name this zone; some calendar apps read times without a zone as UTC.
+  let tzCache = null;
+  function vtimezone() {
+    if (tzCache) return tzCache;
+    const tz = HOME_TZ, y = new Date().getUTCFullYear(), off = (ms) => zoneOffsetMs(tz, ms);
+    const fmtOff = (ms) => { const m = Math.round(ms / 60e3), a = Math.abs(m); return (m < 0 ? '-' : '+') + pad(Math.floor(a / 60)) + pad(a % 60); };
+    const abbr = (ms) => { try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date(ms)).find((x) => x.type === 'timeZoneName').value; } catch { return tz; } };
+    const changes = []; let prev = off(Date.UTC(y, 0, 1));
+    for (let d = 1; d <= 366; d++) {
+      const t = Date.UTC(y, 0, 1) + d * 86400e3, o = off(t);
+      if (o !== prev) {   // find the exact minute of the change
+        let lo = t - 86400e3, hi = t;
+        while (hi - lo > 60e3) { const mid = lo + Math.floor((hi - lo) / 120e3) * 60e3; if (off(mid) === prev) lo = mid; else hi = mid; }
+        changes.push({ at: hi, from: prev, to: o }); prev = o;
+      }
+    }
+    const L = ['BEGIN:VTIMEZONE', 'TZID:' + tz];
+    if (!changes.length) L.push('BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:' + fmtOff(prev), 'TZOFFSETTO:' + fmtOff(prev), 'TZNAME:' + abbr(Date.UTC(y, 0, 1)), 'END:STANDARD');
+    for (const c of changes) {
+      const w = new Date(c.at + c.from), mon = w.getUTCMonth(), day = w.getUTCDate(), wd = w.getUTCDay();
+      const last = new Date(Date.UTC(y, mon + 1, 0)).getUTCDate(), nth = day + 7 > last ? -1 : Math.ceil(day / 7);
+      // the same rule's date in 1970, as DTSTART
+      let d70; if (nth === -1) { d70 = new Date(Date.UTC(1970, mon + 1, 0)); while (d70.getUTCDay() !== wd) d70 = new Date(d70.getTime() - 86400e3); }
+      else { d70 = new Date(Date.UTC(1970, mon, 1)); while (d70.getUTCDay() !== wd) d70 = new Date(d70.getTime() + 86400e3); d70 = new Date(d70.getTime() + (nth - 1) * 7 * 86400e3); }
+      const kind = c.to > c.from ? 'DAYLIGHT' : 'STANDARD';
+      L.push('BEGIN:' + kind, 'DTSTART:' + compact(ds(d70)) + 'T' + pad(w.getUTCHours()) + pad(w.getUTCMinutes()) + '00', 'TZOFFSETFROM:' + fmtOff(c.from), 'TZOFFSETTO:' + fmtOff(c.to),
+        'TZNAME:' + abbr(c.at + 3600e3), 'RRULE:FREQ=YEARLY;BYMONTH=' + (mon + 1) + ';BYDAY=' + nth + WDC[wd], 'END:' + kind);
+    }
+    L.push('END:VTIMEZONE');
+    return (tzCache = L);
+  }
+  const utcStamp = (date, time) => {   // local wall time in the home zone -> UTC "Z" stamp
+    const wall = Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), +time.slice(0, 2), +time.slice(3, 5), +(time.slice(6, 8) || 0));
+    let ms = wall - zoneOffsetMs(HOME_TZ, wall); ms = wall - zoneOffsetMs(HOME_TZ, ms); return stamp(ms);
+  };
   function eventIcs(ev) {
-    const allDay = !ev.start_time, dt = (date, time) => (allDay ? ';VALUE=DATE:' + compact(date) : ':' + compact(date) + 'T' + time.replace(':', '') + '00');
+    const allDay = !ev.start_time, dt = (date, time) => (allDay ? ';VALUE=DATE:' + compact(date) : ';TZID=' + HOME_TZ + ':' + compact(date) + 'T' + time.replace(':', '') + '00');
     const L = ['BEGIN:VEVENT', 'UID:' + ev.uid, 'DTSTAMP:' + stamp(ev.updated_at), 'CREATED:' + stamp(ev.created_at), 'LAST-MODIFIED:' + stamp(ev.updated_at),
       'SUMMARY:' + icsText(ev.title), 'DTSTART' + dt(ev.date, ev.start_time)];
     if (allDay) L.push('DTEND;VALUE=DATE:' + compact(addDays(ev.end_date || ev.date, 1)));
@@ -67,16 +103,16 @@ module.exports = function setupDav(x) {
       let r = 'RRULE:FREQ=' + ev.repeat.toUpperCase();
       if (ev.interval > 1) r += ';INTERVAL=' + ev.interval;
       if ((ev.repeat === 'weekly' || ev.repeat === 'daily') && ev.weekdays.length) r += ';BYDAY=' + ev.weekdays.map((i) => WDC[i]).join(',');
-      if (ev.until) r += ';UNTIL=' + compact(ev.until) + (allDay ? '' : 'T235959');
+      if (ev.until) r += ';UNTIL=' + (allDay ? compact(ev.until) : utcStamp(ev.until, '23:59:59'));   // with a zone, UNTIL must be UTC
       L.push(r);
-      if (ev.exceptions.length) L.push('EXDATE' + (allDay ? ';VALUE=DATE:' + ev.exceptions.map(compact).join(',') : ':' + ev.exceptions.map((d) => compact(d) + 'T' + ev.start_time.replace(':', '') + '00').join(',')));
+      if (ev.exceptions.length) L.push('EXDATE' + (allDay ? ';VALUE=DATE:' + ev.exceptions.map(compact).join(',') : ';TZID=' + HOME_TZ + ':' + ev.exceptions.map((d) => compact(d) + 'T' + ev.start_time.replace(':', '') + '00').join(',')));
     }
     if (ev.details) L.push('DESCRIPTION:' + icsText(ev.details));
     for (const a of ev.alerts) {   // all-day alerts ring at 9:00 AM, i.e. 9 hours after the start of the day
       L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(ev.title), 'TRIGGER:' + trigger(allDay ? ALLDAY_AT - a.minutes : -a.minutes), 'X-AT-SOUND:' + a.sound, 'END:VALARM');
     }
     L.push('END:VEVENT');
-    return cal(L);
+    return cal(allDay ? L : [...vtimezone(), ...L]);
   }
   function simpleIcs(uid, date, endExcl, summary, desc, cats, updated) {
     return cal(['BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:' + stamp(updated), 'SUMMARY:' + icsText(summary), 'DTSTART;VALUE=DATE:' + compact(date), 'DTEND;VALUE=DATE:' + compact(endExcl),
