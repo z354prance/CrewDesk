@@ -1,6 +1,8 @@
-# Absence Tracker
+# Crewdesk
 
-A small self-hosted web app for tracking attendance on a rolling six-month window.
+A small self-hosted web app for a support crew: attendance on a rolling six-month window, daily team notes, private 1x1s, and a personal calendar and notes for everyone. (Formerly Absence Tracker.)
+
+Attendance math:
 
 - **Absent %** = hours missed ÷ (hours scheduled − pre-planned), the reported number; the "true" number (missed ÷ scheduled) is one click away.
 - Scheduled hours = weeks × days × hours, minus company holiday hours in the window.
@@ -15,17 +17,21 @@ A small self-hosted web app for tracking attendance on a rolling six-month windo
 - Paycom timesheet import: read a Web Time Sheet printed to PDF (or pasted) in the browser, review, then add; PTO is marked Absent or Pre-planned per day.
 - Manager dashboard: At risk / Critical counts, needs-attention list, monthly report (print + CSV), bulk settings editor.
 - Admin: users & roles, teams & sharing (with end dates), delete teams, merge duplicate records, company holidays, activity log, database download.
+- **Home dashboard**: today's events, your attendance, unread team notes and 1x1s, upcoming holidays; managers also see their teams at a glance.
+- **Team notes**: one shared page per team with a static header (logo + blurb) and one rich entry per day (colors, emoji, stat pills, @mentions). Managers write and pick agents as note takers; everyone on the team reads. Seen-by, reactions, "new" badges, expiring reminders, search, jump to date, and a printable month.
+- **1x1s**: notes between a manager and one agent, in the same editor. Only those two can see them; the agent's view is read-only.
+- **Planner** (private to each person): calendar with recurring events (including daily on chosen weekdays), multi-day events, categories, and alerts with selectable sounds; plus notes. Absences and company holidays show read-only.
+- **Calendar sync (CalDAV)**: two-way with GNOME Calendar/Evolution, Thunderbird, DAVx5 and others, using a separate app password. Each category is its own calendar; Absences and Company holidays are read-only calendars.
 - Nightly database backup at 2:15 AM, kept 30 days.
-- **Planner** (sidebar, everyone): a private calendar and notes for each sign-in. Repeating events (daily / weekly / monthly / yearly, every N, chosen weekdays, end date; edit one day or the whole series), up to 5 alerts per event with their own sound and optional pop-up notifications, a note per day, Markdown notes with search, pinning and checklists. Your own absences and company holidays show on the calendar read-only. Managers and admins can't see anyone else's planner in the app (it isn't in the activity log), but it is part of the database file admins can download.
-- **Categories**: Calendar > *Categories…* (name + color, show/hide on the calendar). Each category is its own calendar in calendar apps; a calendar made or renamed in the app becomes or updates a category. Daily repeats can skip weekdays (e.g. Monday to Friday only).
-- **Calendar app sync (CalDAV)**: Calendar > *Connect a calendar app* makes a separate app password. Server address `https://<your site>/dav/` (apps find it from the site address too). Planner syncs both ways; Absences and Company holidays are read-only. Not supported from calendar apps: repeats like “2nd Tuesday of the month”, extra one-off dates in a series, and several-day events that repeat (the app shows an error instead of saving).
 
 ## Tech
 
 Plain Node.js 24 with **no npm dependencies** — built-in `node:http`, `node:crypto`, and `node:sqlite`. Front end is one vanilla JS file with a strict Content Security Policy.
 
 ```
-server/server.js        API, auth, database
+server/server.js        API, auth, database, planner
+server/teamnotes.js     team notes and 1x1s
+server/dav.js           CalDAV calendar sync
 server/public/          app.js, app.css, index.html, logos
 Dockerfile, docker-compose.yml
 branding/               logo SVGs
@@ -56,5 +62,6 @@ The first visit creates the admin account. Data lives in `data/absence.db` (igno
 | `COOKIE_SECURE` | true | Set false only for plain-http testing |
 | `TRUST_PROXY` | true | Trust X-Forwarded-* from the reverse proxy |
 | `BACKUP_KEEP_DAYS` | 30 | Nightly backups to keep |
+| `TZ` | America/Chicago | Home time zone for calendar times and sync |
 
 See [DEPLOY.md](DEPLOY.md) for the full guide.

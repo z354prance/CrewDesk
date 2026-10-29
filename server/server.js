@@ -1,5 +1,5 @@
 'use strict';
-// Absence Tracker server: Node built-ins only (http, crypto, node:sqlite).
+// Crewdesk server: Node built-ins only (http, crypto, node:sqlite).
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -321,7 +321,7 @@ route('POST', '/api/me/totp/start', ({ user }) => {
   if (user.totp_enabled) bad('Two-step sign-in is already on.');
   const secret = b32encode(crypto.randomBytes(20));
   q('UPDATE users SET totp_secret=? WHERE id=?').run(secret, user.id);
-  return { secret, uri: 'otpauth://totp/' + encodeURIComponent('Absence Tracker:' + user.username) + '?secret=' + secret + '&issuer=' + encodeURIComponent('Absence Tracker') };
+  return { secret, uri: 'otpauth://totp/' + encodeURIComponent('Crewdesk:' + user.username) + '?secret=' + secret + '&issuer=' + encodeURIComponent('Crewdesk') };
 });
 route('POST', '/api/me/totp/confirm', ({ user, body }) => {
   if (user.totp_enabled || !user.totp_secret) bad('Start the setup first.');
@@ -661,7 +661,7 @@ route('GET', '/api/admin/backup', { raw: true }, ({ user, res }) => {
   requireAdmin(user);
   const file = backupNow('download');
   audit(user.id, 'admin.backup_downloaded');
-  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="absence-tracker-' + today() + '.db"', 'Cache-Control': 'no-store' });
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="crewdesk-' + today() + '.db"', 'Cache-Control': 'no-store' });
   fs.createReadStream(file).pipe(res);
 });
 
@@ -890,6 +890,7 @@ route('DELETE', '/api/me/dav', ({ user }) => {
   audit(user.id, 'account.calendar_app_password_removed');
   return { ok: true };
 });
+require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, audit, bad, deny, isDate, HttpError });
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 
 // ---------- HTTP server ----------
@@ -938,8 +939,8 @@ const server = http.createServer(async (req, res) => {
     if (!r.opts.raw) sendJson(res, 200, out ?? { ok: true });
   } catch (e) {
     if (!(e instanceof HttpError)) { console.error(e); e = new HttpError(500, 'Something went wrong on the server.'); }
-    if (!res.headersSent) sendJson(res, e.status, { error: e.message });
+    if (!res.headersSent) sendJson(res, e.status, { ...(e.extra || {}), error: e.message });
   }
 });
-if (require.main === module) server.listen(PORT, () => console.log('Absence Tracker listening on ' + PORT + ', data in ' + DATA_DIR));
+if (require.main === module) server.listen(PORT, () => console.log('Crewdesk listening on ' + PORT + ', data in ' + DATA_DIR));
 module.exports = { server, db, totpAt, b32decode };

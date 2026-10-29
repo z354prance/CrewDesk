@@ -10,7 +10,7 @@ async function api(method, path, body) {
   const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AbsenceTracker' }, body: body ? JSON.stringify(body) : undefined });
   let j = {}; try { j = await r.json(); } catch {}
   if (r.status === 401 && !/^\/api\/(login|setup)/.test(path)) { S.me = null; location.hash = '#/login'; throw new Error(j.error || 'Please sign in.'); }
-  if (!r.ok) throw new Error(j.error || 'Something went wrong.');
+  if (!r.ok) { const err = new Error(j.error || 'Something went wrong.'); Object.assign(err, j, { message: j.error || 'Something went wrong.' }); throw err; }
   return j;
 }
 let toastTimer;
@@ -130,19 +130,20 @@ const isMgr = () => S.me && (S.me.role === 'manager' || S.me.role === 'admin');
 function shell(active, inner) {
   const a = (href, label, key) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + '>' + label + '</a>';
   const roleName = { agent: 'Agent', manager: 'Manager', admin: 'Admin' }[S.me.role];
-  $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><img src="/logo-dark.svg" alt="Absence Tracker">' +
-    '<div class="grp"><p>' + (isMgr() ? 'Manage' : 'Me') + '</p>' + (isMgr() ? a('#/home', 'Home', 'home') : '') + (S.me.personId ? a('#/me', 'My own record', 'me') : '') + a('#/account', 'Account', 'account') + '</div>' +
-    '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar') + a('#/notes', 'Notes', 'notes') + '</div>' +
+  $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><img src="/logo-dark.svg" alt="Crewdesk">' +
+    '<div class="grp"><p>' + (isMgr() ? 'Manage' : 'Me') + '</p>' + a('#/home', 'Home', 'home') + (isMgr() ? a('#/attendance', 'Attendance', 'attendance') : '') + (S.me.personId ? a('#/me', 'My own record', 'me') : '') + a('#/account', 'Account', 'account') + '</div>' +
+    '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar') + a('#/notes', 'Notes', 'notes') + '</div>' + navNotesLinks(a) +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays') + a('#/admin/activity', 'Activity &amp; backups', 'activity') + '</div>' : '') +
     '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span><button data-act="logout">Sign out</button></div></nav>' +
     '<main class="content" id="main">' + inner + '</main></div>';
+  paintBadges();
 }
 ACT.logout = async () => { await api('POST', '/api/logout').catch(() => {}); S.me = null; location.hash = '#/login'; };
 const themeNow = () => (window.AT_THEME ? AT_THEME.get() : 'light');
 const themeLabel = () => (themeNow() === 'dark' ? '\u2600\ufe0e Light mode' : '\u263e Dark mode');
 ACT.theme = () => { AT_THEME.set(themeNow() === 'dark' ? 'light' : 'dark'); document.querySelectorAll('[data-act=theme]').forEach((x) => { x.textContent = themeLabel(); x.setAttribute('aria-pressed', themeNow() === 'dark'); }); };
 function authPage(inner) {
-  $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth"><section class="brand"><img src="/logo-dark.svg" alt="Absence Tracker"><div><h1>Attendance, kept current.</h1><p>A rolling six-month view of absent and pre-planned time for every agent, with the company’s holidays already counted.</p></div><p style="font-size:13px">Access is limited to your company’s accounts.</p></section><main class="formside"><div class="box">' + inner + '</div></main></div>';
+  $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth"><section class="brand"><img src="/logo-dark.svg" alt="Crewdesk"><div><h1>Your crew’s desk.</h1><p>Attendance, team notes, 1x1s and everyone’s calendar in one place, with the company’s holidays already counted.</p></div><p style="font-size:13px">Access is limited to your company’s accounts.</p></section><main class="formside"><div class="box">' + inner + '</div></main></div>';
   const f = $('#app input'); if (f) f.focus();
 }
 
@@ -186,10 +187,10 @@ function viewChangePassword() {
 FORM.mustChange = async (d) => { if (d.password !== d.password2) throw new Error('The passwords don’t match.'); await api('POST', '/api/me/password', d); await loadMe(); toast('Password saved.'); location.hash = homeHash(); route(); };
 
 // ---------- home (managers) ----------
-const homeHash = () => (isMgr() ? '#/home' : S.me.personId ? '#/me' : '#/account');
+const homeHash = () => '#/home';
 async function viewHome(teamId) {
   const [{ teams }, un] = await Promise.all([api('GET', '/api/teams'), api('GET', '/api/unassigned')]); S.teams = teams; S.unassigned = un.people;
-  if (!teams.length) return shell('home', '<h1>Welcome, ' + esc(S.me.name.split(' ')[0]) + '</h1><div class="card pad"><p class="sub">You don’t have any teams yet. ' + (isAdmin() ? 'Create one under <a href="#/admin/teams">Teams &amp; access</a>.' : 'An admin can assign you a team, or another manager can share theirs with you.') + '</p></div>' +
+  if (!teams.length) return shell('attendance', '<h1>Welcome, ' + esc(S.me.name.split(' ')[0]) + '</h1><div class="card pad"><p class="sub">You don’t have any teams yet. ' + (isAdmin() ? 'Create one under <a href="#/admin/teams">Teams &amp; access</a>.' : 'An admin can assign you a team, or another manager can share theirs with you.') + '</p></div>' +
     (S.unassigned.length ? '<div class="card pad"><p class="sub">' + S.unassigned.length + ' ' + (S.unassigned.length === 1 ? 'person is' : 'people are') + ' tracking without a team. Once you have a team you can add them from here.</p></div>' : ''));
   const team = teams.find((t) => t.id === +teamId) || teams.find((t) => t.level === 'owner') || teams[0];
   const [{ people }, { changes }] = await Promise.all([api('GET', '/api/teams/' + team.id), api('GET', '/api/changes')]);
@@ -199,7 +200,7 @@ async function viewHome(teamId) {
   const any = calc({}, []), avg = rows.length ? rows.reduce((a, r) => a + r.v, 0) / rows.length : 0, canManage = ['admin', 'owner', 'edit'].includes(team.level);
   const upcoming = holidaysBetween(todayD(), addDays(todayD(), 120)).slice(0, 4);
   const hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening';
-  shell('home',
+  shell('attendance',
     '<header class="between"><div><h1>' + hello + ', ' + esc(S.me.name.split(' ')[0]) + '</h1><p class="sub">' + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
     '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/report/' + team.id + '">Monthly report</a>' + (canManage ? '<button class="btn" data-act="importTeam" data-id="' + team.id + '">Import</button><button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
     '<div class="teamtabs" role="tablist" aria-label="Teams">' + teams.map((t) => '<button role="tab" aria-selected="' + (t.id === team.id) + '" class="' + (t.id === team.id ? 'on' : '') + '" data-act="pickTeam" data-id="' + t.id + '">' + esc(t.name) + '<small>' + ({ owner: 'Yours', admin: 'Admin', edit: 'Shared · edit', view: 'Shared · view' }[t.level]) + '</small></button>').join('') + '</div>' +
@@ -293,7 +294,7 @@ async function viewReport(teamId, ym) {
   const avg = (f) => rows.length ? rows.reduce((a, r) => a + f(r), 0) / rows.length : 0, title = esc(team.name) + ' · ' + MONTHS[m - 1] + ' ' + y;
   const delta = (r) => { const d = (r.v - r.pv) * 100; return Math.abs(d) < 0.005 ? '<span class="muted">—</span>' : '<span style="color:' + (d > 0 ? 'var(--red)' : 'var(--green)') + ';font-weight:600">' + (d > 0 ? '▲ +' : '▼ ') + d.toFixed(2) + '</span>'; };
   S.report = { title: team.name + ' ' + MONTHS[m - 1] + ' ' + y, rows, end };
-  shell('home', '<a href="#/team/' + team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(team.name) + '</a>' +
+  shell('attendance', '<a href="#/team/' + team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(team.name) + '</a>' +
     '<header class="between"><div><h1>Monthly report</h1><p class="sub">' + title + ' · as of ' + fmt(end) + (end < last ? ' (month in progress)' : '') + '</p></div><div class="row noprint">' +
     '<label class="sr" for="repMonth">Month</label><select id="repMonth" data-change="repMonth" data-team="' + team.id + '" style="height:40px">' + months.map((x) => { const [yy, mm] = x.split('-'); return '<option value="' + x + '"' + (x === ym ? ' selected' : '') + '>' + MONTHS[mm - 1] + ' ' + yy + '</option>'; }).join('') + '</select>' +
     '<button class="btn" data-act="reportCsv">Export CSV</button><button class="btn primary" data-act="print">Print</button></div></header>' +
@@ -408,7 +409,7 @@ ACT.personSettings = () => {
     '<div class="acts" style="justify-content:space-between"><button type="button" class="btn danger" data-act="removePerson">Remove person</button><span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
 };
 FORM.personSettings = async (d) => { await api('PATCH', '/api/people/' + S.person.person.id, { name: d.name, settings: { weeks: +d.weeks, days: +d.days, hours: +d.hours, months: +d.months, includeFuture: d.includeFuture } }); closeModal(); toast('Settings saved.'); route(); };
-ACT.removePerson = async () => { const p = S.person.person; if (!confirm('Remove ' + p.name + ' from the team? Their history is kept and an admin can still see it in the activity log.')) return; await api('DELETE', '/api/people/' + p.id); closeModal(); toast(p.name + ' removed.'); location.hash = p.team ? '#/team/' + p.team.id : '#/home'; };
+ACT.removePerson = async () => { const p = S.person.person; if (!confirm('Remove ' + p.name + ' from the team? Their history is kept and an admin can still see it in the activity log.')) return; await api('DELETE', '/api/people/' + p.id); closeModal(); toast(p.name + ' removed.'); location.hash = p.team ? '#/team/' + p.team.id : '#/attendance'; };
 ACT.exportCsv = () => {
   const { person, entries, c } = S.person;
   const lines = [['Person', person.name], ['Window', fmt(c.start) + ' - ' + fmt(c.end)], ['Hours Scheduled', c.scheduled], ['Hours Missed', c.missed], ['PTO Taken', c.pto], ['Absent', pct(c.rv)], [], ['Date', 'Category', 'Hours', 'Type', 'Note', 'Falls Off']];
@@ -825,7 +826,7 @@ function ring(ev, a) {
     card._t = setTimeout(loop, (d + 1.5) * 1000);
   };
   loop();
-  const stop = () => { clearTimeout(card._t); card.remove(); document.title = 'Absence Tracker'; };
+  const stop = () => { clearTimeout(card._t); card.remove(); document.title = 'Crewdesk'; };
   card.addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (!b) return; stop(); if (b.dataset.r === 'snooze') setTimeout(() => ring(ev, a), 5 * 60e3); });
   if ('Notification' in window && Notification.permission === 'granted' && (document.hidden || !document.hasFocus())) {
     try { const n = new Notification(ev.title, { body: whenText(ev), tag: ev.id + '|' + ev.occurs + '|' + a.minutes, requireInteraction: true }); n.onclick = () => { window.focus(); n.close(); }; } catch {}
@@ -1009,7 +1010,7 @@ function eventForm(ev, date) {
       '<div class="muted" id="evHint" style="font-size:12px"></div></div>' +
     '<div class="row"><label class="f">Start time (optional)<input type="time" name="start_time" value="' + (ev && ev.start_time || '') + '"></label><label class="f">End time<input type="time" name="end_time" value="' + (ev && ev.end_time || '') + '"></label></div>' +
     '<div class="fgrp">Alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">+ Add alert</button>' +
-      '<span class="fhelp">All-day events alert from 9:00 AM. Alerts ring while the Absence Tracker is open in a browser tab.</span></div>' +
+      '<span class="fhelp">All-day events alert from 9:00 AM. Alerts ring while Crewdesk is open in a browser tab.</span></div>' +
     '<label class="f">Category<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><span class="dot big" id="evCatDot"></span><select name="category_id" data-change="evCat" style="flex:1">' + PL.cats.map((c) => '<option value="' + c.id + '"' + (c.id === PL.ev.category ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="new">+ New category…</option></select></span></label>' +
     '<label class="f">Details<textarea name="details" rows="2" class="ta">' + esc(ev ? ev.details : '') + '</textarea></label><div class="err"></div>' +
     '<div class="acts" style="justify-content:space-between">' + (ev ? '<button type="button" class="btn danger" data-act="evDelete">Delete</button>' : '<span></span>') +
@@ -1172,11 +1173,457 @@ function md(src) {
   return out || '<p class="muted">Nothing to preview.</p>';
 }
 window.addEventListener('hashchange', () => { flushNote(); flushDayNote(); });
-{ const signOut = ACT.logout; ACT.logout = async () => { flushNote(); flushDayNote(); alertEvents = []; Object.assign(PL, { month: null, sel: null, data: null, notes: [], cur: null, nq: '' }); const r = $('#ring'); if (r) r.innerHTML = ''; document.title = 'Absence Tracker'; await signOut(); }; }
+{ const signOut = ACT.logout; ACT.logout = async () => { flushNote(); flushDayNote(); alertEvents = []; Object.assign(PL, { month: null, sel: null, data: null, notes: [], cur: null, nq: '' }); S.nav = { teams: [], oneones: false, unread: { team: { count: 0, mention: false }, oneone: 0 } }; dropComposer(); TN.team = null; OO.cur = null; const r = $('#ring'); if (r) r.innerHTML = ''; document.title = 'Crewdesk'; await signOut(); }; }
 window.addEventListener('beforeunload', () => { flushNote(); flushDayNote(); });
 
+// ---------- shared rich-text editor (team notes, team header, reminders, 1x1s) ----------
+const EMOJI = ['😀', '😄', '😅', '😂', '🙂', '😉', '😍', '🥳', '😎', '🤠', '🤔', '😬', '😴', '🙏', '👍', '👏', '🙌', '💪', '🎉', '🎊', '🏆', '⭐', '🌟', '🔥', '💯', '✅', '❌', '⚠️', '❗', '❓', '📣', '📌', '📅', '🕑', '☕', '🍕', '📞', '☎️', '📬', '✉️', '📊', '📈', '📉', '🎯', '💡', '🛠️', '🚫', '🚨', '❤️', '💙', '💚', '💜', '🧡', '🤝', '👀', '🗓️', '🏖️', '🎂', '🌮', '🎃'];
+const TXT_COLORS = [['#B91C1C', 'Red'], ['#C2410C', 'Orange'], ['#15803D', 'Green'], ['#2F5BEA', 'Blue'], ['#7C3AED', 'Purple'], ['#BE185D', 'Pink'], ['#0F172A', 'Black']];
+const HL_COLORS = [['#FEF3C7', 'Yellow'], ['#DCFCE7', 'Green'], ['#DBEAFE', 'Blue'], ['#FCE7F3', 'Pink'], ['#EDE9FE', 'Purple'], ['#FEE2E2', 'Red']];
+const PILL_COLORS = [['', 'Plain'], ['green', 'Green'], ['blue', 'Blue'], ['orange', 'Orange'], ['red', 'Red'], ['purple', 'Purple'], ['gray', 'Gray']];
+const ED = {};   // editors by id
+// a client-side copy of the server's cleaner, used for pasted content (the server cleans again on save)
+function cleanPaste(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html'), OK = { P: 1, DIV: 1, BR: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, UL: 1, OL: 1, LI: 1, H2: 1, H3: 1, BLOCKQUOTE: 1, A: 1, SPAN: 1, MARK: 1 };
+  const walk = (node) => {
+    for (const ch of [...node.childNodes]) {
+      if (ch.nodeType === 8) { ch.remove(); continue; }
+      if (ch.nodeType !== 1) continue;
+      if (['SCRIPT', 'STYLE', 'META', 'LINK', 'TITLE', 'XML', 'O:P'].includes(ch.tagName)) { ch.remove(); continue; }
+      walk(ch);
+      if (!OK[ch.tagName]) { ch.replaceWith(...ch.childNodes); continue; }
+      const keep = { color: ch.style.color, backgroundColor: ch.style.backgroundColor, fontWeight: ch.style.fontWeight };
+      const href = ch.tagName === 'A' ? ch.getAttribute('href') : null;
+      for (const at of [...ch.attributes]) ch.removeAttribute(at.name);
+      Object.entries(keep).forEach(([k, v]) => { if (v) ch.style[k] = v; });
+      if (href && /^(https?:|mailto:)/i.test(href)) ch.setAttribute('href', href);
+    }
+  };
+  walk(doc.body); return doc.body.innerHTML;
+}
+function editorHtml(id, opts) {
+  const b = (cmd, label, title, extra) => '<button type="button" class="tbtn" data-act="edCmd" data-ed="' + id + '" data-cmd="' + cmd + '" title="' + title + '" aria-label="' + title + '"' + (extra || '') + '>' + label + '</button>';
+  const menu = (name, label, title, body) => '<span class="tmenu"><button type="button" class="tbtn" data-act="edMenu" data-ed="' + id + '" data-menu="' + name + '" title="' + title + '" aria-label="' + title + '" aria-haspopup="true">' + label + '</button><span class="tpop" data-pop="' + name + '" hidden>' + body + '</span></span>';
+  return '<div class="rte" id="' + id + '">' +
+    '<div class="rtb" role="toolbar" aria-label="Formatting">' + b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + b('strikeThrough', '<s>S</s>', 'Strikethrough') + '<span class="tsep"></span>' +
+      menu('color', '<span class="tcolor">A</span>', 'Text color', TXT_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="foreColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' text"></button>').join('')) +
+      menu('hl', '<span class="thl">▮</span>', 'Highlight', HL_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' highlight"></button>').join('') + '<button type="button" class="tbtn sm2" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="transparent">None</button>') +
+      '<span class="tsep"></span>' + b('insertUnorderedList', '• List', 'Bulleted list') + b('insertOrderedList', '1. List', 'Numbered list') + b('h3', 'H', 'Heading') + b('blockquote', '❝', 'Quote') + b('link', '🔗', 'Link') + '<span class="tsep"></span>' +
+      (opts.pills === false ? '' : menu('pill', '📊 Stat', 'Stat pill', '<span class="tpoptitle">Stat pill color</span>' + PILL_COLORS.map(([c, n]) => '<button type="button" class="pillbtn stat' + (c ? ' stat-' + c : '') + '" data-act="edPill" data-ed="' + id + '" data-v="' + c + '">' + n + '</button>').join(''))) +
+      menu('emoji', '😀', 'Emoji', '<span class="emgrid">' + EMOJI.map((e) => '<button type="button" data-act="edEmoji" data-ed="' + id + '" data-v="' + e + '">' + e + '</button>').join('') + '</span>') +
+      (opts.members && opts.members.length ? menu('mention', '@', 'Mention someone', opts.members.map((m) => '<button type="button" class="mlist" data-act="edMention" data-ed="' + id + '" data-id="' + m.id + '" data-u="' + esc(m.username) + '">' + esc(m.name) + ' <span class="muted">@' + esc(m.username) + '</span></button>').join('')) : '') +
+      b('removeFormat', '✕̲', 'Clear formatting') + (opts.help === false ? '' : b('help', '?', 'How to format')) + '</div>' +
+    (opts.help === false ? '' : '<div class="rhelp" data-help="' + id + '"' + (lsGet('at.edHelpHidden', '') ? ' hidden' : '') + '><b>How to make it pretty</b><ul>' +
+      '<li><b>📊 Stat pills:</b> type something like <i>Answer rate 96%</i>, select it, then click <b>📊 Stat</b> and pick a color. Click 📊 with nothing selected to add an empty pill to type into. Bold the number inside with <b>B</b> to make it pop.</li>' +
+      '<li><b>Colors:</b> select text, then <span class="tcolor">A</span> for text color or <span class="thl">▮</span> to highlight it, like the colored boxes in the team header.</li>' +
+      '<li><b>Shout-outs:</b> type <b>@</b> (or click @) to mention a teammate; it’s highlighted for them.</li>' +
+      '<li><b>Emoji:</b> 😀 in the toolbar, or your keyboard’s emoji panel (Windows key + period).</li></ul><button type="button" class="linkbtn" data-act="edHelpHide" data-ed="' + id + '">Hide tips</button></div>') +
+    '<div class="rbody" contenteditable="true" role="textbox" aria-multiline="true" aria-label="' + esc(opts.label || 'Notes') + '" data-ph="' + esc(opts.placeholder || 'Write here…') + '"></div></div>';
+}
+function mountEditor(id, opts) {
+  const root = $('#' + id), body = root.querySelector('.rbody');
+  ED[id] = { root, body, opts, range: null };
+  setEditorHtml(id, opts.html || '');
+  try { document.execCommand('styleWithCSS', false, true); } catch {}
+  const saveRange = () => { const s = window.getSelection(); if (s.rangeCount && body.contains(s.anchorNode)) ED[id].range = s.getRangeAt(0).cloneRange(); };
+  ['keyup', 'mouseup', 'input', 'focus'].forEach((t) => body.addEventListener(t, saveRange));
+  body.addEventListener('input', () => { body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img')); opts.onChange && opts.onChange(); });
+  body.addEventListener('paste', (e) => {
+    const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain');
+    e.preventDefault(); document.execCommand('insertHTML', false, html ? cleanPaste(html) : esc(text).replace(/\n/g, '<br>'));
+  });
+  body.addEventListener('keydown', (e) => {
+    if (e.key === '@' && opts.members && opts.members.length) { setTimeout(() => { saveRange(); openMenu(id, 'mention'); }, 0); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); opts.onSubmit && opts.onSubmit(); }
+  });
+  body.classList.toggle('empty', !body.textContent.trim());
+}
+function setEditorHtml(id, html) {
+  const ed = ED[id]; ed.body.innerHTML = html || '';
+  ed.body.querySelectorAll('.mention').forEach((m) => m.setAttribute('contenteditable', 'false'));
+  ed.body.classList.toggle('empty', !ed.body.textContent.trim());
+}
+const editorValue = (id) => { const b = ED[id].body.cloneNode(true); b.querySelectorAll('[contenteditable]').forEach((m) => m.removeAttribute('contenteditable')); return b.innerHTML.replace(/^(<br>|\s)+$/, ''); };
+function restoreRange(id) {
+  const ed = ED[id]; ed.body.focus();
+  if (ed.range) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(ed.range); }
+}
+function closeMenus(except) { document.querySelectorAll('.tpop').forEach((p) => { if (p !== except) p.hidden = true; }); }
+function openMenu(id, name) { const p = ED[id].root.querySelector('[data-pop="' + name + '"]'); closeMenus(p); p.hidden = !p.hidden; }
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('.tmenu')) closeMenus(); });
+ACT.edMenu = (b) => openMenu(b.dataset.ed, b.dataset.menu);
+ACT.edCmd = (b) => {
+  const id = b.dataset.ed, cmd = b.dataset.cmd; closeMenus();
+  if (cmd === 'help') { const h = ED[id].root.querySelector('.rhelp'); h.hidden = !h.hidden; lsSet('at.edHelpHidden', h.hidden ? '1' : ''); return; }
+  restoreRange(id);
+  if (cmd === 'h3') document.execCommand('formatBlock', false, document.queryCommandValue('formatBlock').toLowerCase() === 'h3' ? 'p' : 'h3');
+  else if (cmd === 'blockquote') document.execCommand('formatBlock', false, 'blockquote');
+  else if (cmd === 'link') { const u = prompt('Link address (https://…)'); if (u && /^(https?:\/\/|mailto:)/i.test(u.trim())) document.execCommand('createLink', false, u.trim()); else if (u) toast('Links need to start with https://'); }
+  else if (cmd === 'hiliteColor') { if (!document.execCommand('hiliteColor', false, b.dataset.v)) document.execCommand('backColor', false, b.dataset.v); }
+  else document.execCommand(cmd, false, b.dataset.v || null);
+  ED[id].body.dispatchEvent(new Event('input'));
+};
+ACT.edHelpHide = (b) => { ED[b.dataset.ed].root.querySelector('.rhelp').hidden = true; lsSet('at.edHelpHidden', '1'); };
+ACT.edEmoji = (b) => { closeMenus(); restoreRange(b.dataset.ed); document.execCommand('insertText', false, b.dataset.v); };
+ACT.edMention = (b) => {
+  const id = b.dataset.ed; closeMenus(); restoreRange(id);
+  const s = window.getSelection();   // drop the "@" the person just typed, if any
+  if (s.rangeCount && s.anchorNode.nodeType === 3 && s.anchorOffset > 0 && s.anchorNode.textContent[s.anchorOffset - 1] === '@') { const r = document.createRange(); r.setStart(s.anchorNode, s.anchorOffset - 1); r.setEnd(s.anchorNode, s.anchorOffset); r.deleteContents(); }
+  // insert the mention as a real element (the browser's insertHTML strips classes from spans)
+  const sel = window.getSelection(); if (!sel.rangeCount) return;
+  const rg = sel.getRangeAt(0); rg.deleteContents();
+  const span = document.createElement('span'); span.className = 'mention'; span.dataset.user = b.dataset.id; span.setAttribute('contenteditable', 'false'); span.textContent = '@' + b.dataset.u;
+  const after = document.createTextNode('\u00a0');
+  rg.insertNode(after); rg.insertNode(span);
+  const nr = document.createRange(); nr.setStartAfter(after); nr.collapse(true); sel.removeAllRanges(); sel.addRange(nr);
+  ED[id].range = nr.cloneRange(); ED[id].body.dispatchEvent(new Event('input'));
+};
+ACT.edPill = (b) => {
+  const id = b.dataset.ed, cls = 'stat' + (b.dataset.v ? ' stat-' + b.dataset.v : ''); closeMenus(); restoreRange(id);
+  const s = window.getSelection(), text = s.rangeCount ? s.toString() : '';
+  const inPill = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement).closest('.stat');
+  if (inPill && ED[id].body.contains(inPill)) { inPill.className = cls; }   // recolor the pill the cursor is in
+  else if (text.trim()) {
+    const frag = s.getRangeAt(0).cloneContents(), tmp = document.createElement('div'); tmp.appendChild(frag);
+    document.execCommand('insertHTML', false, '<span class="' + cls + '">' + tmp.innerHTML + '</span>&nbsp;');
+  } else document.execCommand('insertHTML', false, '<span class="' + cls + '">Label <b>0</b></span>&nbsp;');
+  ED[id].body.dispatchEvent(new Event('input'));
+};
+
+// ---------- floating composer: one per page, for a team's or a 1x1's day ----------
+// scope = { key, title, load(date) -> {note, previous}, save(date, html, version, force) -> saved, members, after() }
+const CP = { scope: null, date: null, version: null, dirty: false, timer: null };
+const cpPos = () => { try { return JSON.parse(lsGet('at.cpPos', 'null')); } catch { return null; } };
+function composerShell() {
+  let el = $('#composer'); if (el) return el;
+  el = document.createElement('section'); el.id = 'composer'; el.className = 'composer noprint'; el.hidden = true; el.setAttribute('aria-label', 'Notes editor');
+  document.body.appendChild(el); return el;
+}
+function cpPill(show) {
+  let p = $('#cpPill');
+  if (!p) { p = document.createElement('button'); p.id = 'cpPill'; p.className = 'cppill noprint'; p.setAttribute('data-act', 'cpOpen'); document.body.appendChild(p); }
+  p.hidden = !show; if (CP.scope) p.innerHTML = '✏️ ' + esc(CP.scope.pill || 'Today’s notes') + (CP.dirty ? ' <span class="dotdirty" title="Unsaved draft"></span>' : '');
+}
+function closeComposer(keepPill) { const el = $('#composer'); if (el) el.hidden = true; cpPill(!!keepPill && !!CP.scope); }
+function setComposerScope(scope) {   // called by the page; shows the pill only
+  if (CP.scope && CP.scope.key !== scope.key) { closeComposer(); CP.date = null; }
+  CP.scope = scope; cpPill(true);
+}
+function dropComposer() { CP.scope = null; closeComposer(); cpPill(false); }
+const draftKey = (date) => 'at.draft.' + CP.scope.key + '.' + date;
+async function openComposer(date) {
+  const sc = CP.scope; if (!sc) return;
+  date = date || CP.date || sc.today;
+  const el = composerShell(), r = await sc.load(date);
+  CP.date = date; CP.version = r.note ? r.note.version : null; CP.dirty = false; CP.previous = r.previous;
+  let draft = null; try { draft = JSON.parse(lsGet(draftKey(date), 'null')); } catch {}
+  el.innerHTML = '<header class="cph" data-drag="1"><span aria-hidden="true">✏️</span><label class="sr" for="cpDate">Date</label><input type="date" id="cpDate" value="' + date + '" data-change="cpDate">' +
+    '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + fmt(r.previous.date) + ' notes">Start from last notes</button>' : '') +
+    '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
+    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) +
+    '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + fmt(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + fmt(date)) + '</span>' +
+    '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>';
+  mountEditor('cpEd', { html: r.note ? r.note.html : '', members: sc.members, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
+  if (draft && draft.html && draft.html !== (r.note ? r.note.html : '')) {
+    const warn = $('#cpWarn'); warn.hidden = false;
+    warn.innerHTML = 'You have an unsaved draft for this day from ' + when(draft.at) + '. <button class="linkbtn" data-act="cpDraft">Restore it</button> · <button class="linkbtn" data-act="cpDraftDrop">Discard</button>';
+    CP.draft = draft;
+  }
+  const pos = cpPos(); if (pos && window.innerWidth > 760) { el.style.left = Math.min(pos.x, window.innerWidth - 120) + 'px'; el.style.top = Math.min(pos.y, window.innerHeight - 80) + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
+  el.hidden = false; cpPill(false); ED.cpEd.body.focus();
+}
+function saveDraft() { if (!CP.scope || !ED.cpEd) return; lsSet(draftKey(CP.date), JSON.stringify({ html: editorValue('cpEd'), base: CP.version, at: Date.now() })); const st = $('#cpState'); if (st) st.textContent = 'Draft saved on this device'; }
+ACT.cpOpen = () => openComposer();
+ACT.cpMin = () => { saveDraft(); closeComposer(true); };
+ACT.cpCancel = () => { if (CP.dirty) saveDraft(); closeComposer(true); };
+ACT.cpDraft = () => { setEditorHtml('cpEd', CP.draft.html); CP.dirty = true; $('#cpWarn').hidden = true; };
+ACT.cpDraftDrop = () => { lsSet(draftKey(CP.date), ''); $('#cpWarn').hidden = true; };
+CHANGE.cpDate = async (el) => { if (!el.value) return; if (CP.dirty) saveDraft(); await openComposer(el.value); };
+ACT.cpYesterday = () => {
+  if (!CP.previous) return;
+  if (editorValue('cpEd') && !confirm('Replace what’s in the box with the layout from ' + fmt(CP.previous.date) + '?')) return;
+  const tmp = document.createElement('div'); tmp.innerHTML = CP.previous.html;
+  tmp.querySelectorAll('.stat b, .stat strong').forEach((n) => { n.textContent = '__'; });   // numbers in stat pills are blanked so they're easy to fill in
+  setEditorHtml('cpEd', tmp.innerHTML); CP.dirty = true; toast('Copied the layout. Stat numbers are blank (__) and ready to fill in.');
+};
+ACT.cpSave = async (force) => {
+  const html = editorValue('cpEd');
+  try {
+    await CP.scope.save(CP.date, html, CP.version, force === true);
+    lsSet(draftKey(CP.date), ''); CP.dirty = false; closeComposer(true); toast('Saved.'); CP.scope.after && CP.scope.after(CP.date);
+  } catch (e) {
+    if (e.current) {   // someone else saved first
+      CP.theirs = e.current; const w = $('#cpWarn'); w.hidden = false;
+      w.innerHTML = esc(e.message) + ' <button class="linkbtn" data-act="cpTheirs">Load their version</button> · <button class="linkbtn" data-act="cpForce">Save mine over it</button>';
+    } else toast(e.message);
+  }
+};
+ACT.cpTheirs = () => { saveDraft(); setEditorHtml('cpEd', CP.theirs.html); CP.version = CP.theirs.version; $('#cpWarn').innerHTML = 'Loaded ' + esc(CP.theirs.updated_by) + '’s version. Your text is kept as a draft on this device.'; };
+ACT.cpForce = () => ACT.cpSave(true);
+// drag the composer by its header
+document.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('#composer [data-drag]'); if (!h || e.target.closest('button,input') || window.innerWidth <= 760) return;
+  const el = $('#composer'), r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  const move = (ev) => { el.style.left = Math.max(0, Math.min(window.innerWidth - 120, ev.clientX - dx)) + 'px'; el.style.top = Math.max(0, Math.min(window.innerHeight - 60, ev.clientY - dy)) + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; };
+  const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); lsSet('at.cpPos', JSON.stringify({ x: parseInt(el.style.left, 10), y: parseInt(el.style.top, 10) })); };
+  document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+});
+window.addEventListener('beforeunload', (e) => { if (CP.dirty) { saveDraft(); } });
+
+// ---------- badges in the sidebar (unread team notes / 1x1s) ----------
+S.nav = { teams: [], oneones: false, unread: { team: { count: 0, mention: false }, oneone: 0 } };
+async function loadNav() {
+  try {
+    const none = { teams: [], unread: { count: 0, mention: false } };
+    const [t, o] = await Promise.all([api('GET', '/api/team-notes').catch(() => none), api('GET', '/api/oneones').catch(() => ({ threads: [], canStart: [] }))]);
+    S.nav.teams = t.teams; S.nav.oneones = o.threads.length > 0 || o.canStart.length > 0; S.nav.unread.team = t.unread;
+    S.nav.unread.oneone = o.threads.reduce((n, x) => n + x.unread, 0);
+  } catch {}
+}
+function paintBadges() {
+  const u = S.nav.unread, t = $('#bTeam'), o = $('#bOne');
+  if (t) { t.textContent = u.team.count ? (u.team.mention ? '@ ' : '') + u.team.count : ''; t.hidden = !u.team.count; }
+  if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
+}
+async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = r; paintBadges(); } catch {} }
+setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
+const navNotesLinks = (a) => (S.nav.teams.length || S.nav.oneones ? '<div class="grp"><p>Team</p>' +
+  (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes') : '') +
+  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones') : '') + '</div>' : '');
+
+// ---------- team notes page ----------
+const TN = { team: null, data: null, q: '', around: null };
+const meMention = (html) => html.replace(new RegExp('class="mention" data-user="' + S.me.id + '"|data-user="' + S.me.id + '" class="mention"', 'g'), 'class="mention me" data-user="' + S.me.id + '"');
+async function viewTeamNotes(teamId, extra) {
+  if (!S.nav.teams.length) await loadNav();
+  if (!S.nav.teams.length) return shell('teamnotes', '<h1>Team notes</h1><div class="card pad"><p class="sub">You’re not on a team yet.</p></div>');
+  const id = +(teamId || TN.team || lsGet('at.tnTeam', '') || S.nav.teams[0].id), team = S.nav.teams.find((t) => t.id === id) || S.nav.teams[0];
+  if (team.id !== TN.team) { TN.q = ''; TN.around = null; }
+  TN.team = team.id; lsSet('at.tnTeam', String(team.id));
+  const qs = TN.q ? '?q=' + encodeURIComponent(TN.q) : TN.around ? '?around=' + TN.around : '';
+  const d = TN.data = await api('GET', '/api/teams/' + team.id + '/notes' + qs);
+  if (extra && extra.print) return printMonth(d, extra.print);
+  const A = d.access, today = d.today;
+  shell('teamnotes', '<header class="between"><div><h1>Team notes</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>. Only people on this team can see them.</p></div>' +
+    '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button>' : '') +
+    (A.write ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
+    (S.nav.teams.length > 1 ? '<div class="teamtabs noprint">' + S.nav.teams.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
+    teamHeader(d) + remindersBox(d) +
+    '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="🔎 Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
+    '<label class="sr" for="tnJump">Jump to date</label><input type="date" id="tnJump" data-change="tnJump" value="' + (TN.around || '') + '" title="Jump to a date">' +
+    '<button class="btn" data-act="tnPrint">Print a month</button></div>' +
+    (TN.q ? '<p class="sub">' + d.notes.length + ' day' + (d.notes.length === 1 ? '' : 's') + ' matching “' + esc(TN.q) + '”</p>' : '') +
+    '<div id="tnList">' + (d.notes.length ? d.notes.map((n) => noteCard(n, d)).join('') : '<div class="card pad"><p class="sub">' + (TN.q ? 'Nothing matches.' : 'No notes yet.' + (A.write ? ' Click <b>Add today’s notes</b> to post the first one.' : '')) + '</p></div>') + '</div>' +
+    (d.older && !TN.q ? '<button class="btn noprint" data-act="tnOlder" style="align-self:flex-start">Load older notes</button>' : ''));
+  paintBadges();
+  if (A.write) setComposerScope({ key: 'team' + team.id, title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
+    load: (date) => api('GET', '/api/teams/' + team.id + '/notes/day?date=' + date),
+    save: (date, html, version, force) => api('PUT', '/api/teams/' + team.id + '/notes/day', { date, html, version, force }),
+    after: () => route() });
+  else dropComposer();
+  markSeen('/api/teams/' + team.id + '/notes/seen', d.notes);
+}
+async function markSeen(path, list) {
+  const ids = list.filter((n) => n.unseen).map((n) => n.id); if (!ids.length) return;
+  try { const r = await api('POST', path, { ids }); if (r.unread != null) { if (typeof r.unread === 'number') S.nav.unread.oneone = r.unread; else S.nav.unread.team = r.unread; } paintBadges(); } catch {}
+}
+function teamHeader(d) {
+  const b = d.board; if (!b.logo && !b.blurb) return d.access.manage ? '<div class="banner info noprint">Add your team’s logo and a welcome blurb with <b>Edit team header</b>. It stays at the top of this page.</div>' : '';
+  return '<section class="card tn-head' + (b.logo ? '' : ' nologo') + '">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="' + esc(d.team.name) + ' logo">' : '') + '<div class="tn-blurb rich">' + b.blurb + '</div></section>';
+}
+function remindersBox(d) {
+  if (!d.reminders.length && !d.access.write) return '';
+  return '<section class="reminders"><div class="between" style="align-items:center"><h2>📌 Reminders</h2>' + (d.access.write ? '<button class="btn sm noprint" data-act="tnRemNew">+ Reminder</button>' : '') + '</div>' +
+    (d.reminders.length ? d.reminders.map((r) => '<div class="remrow"><div class="rich">' + meMention(r.html) + '</div><span class="muted remmeta">until ' + nice(parse(r.until)) + (d.access.manage || r.created_by === S.me.id ? ' <button class="ibtn del noprint" data-act="tnRemDel" data-id="' + r.id + '" aria-label="Remove reminder">✕</button>' : '') + '</span></div>').join('')
+      : '<p class="muted" style="margin:4px 0 0;font-size:13px">Pin short reminders here (“Daylight savings this weekend!”). They disappear on the date you pick.</p>') + '</section>';
+}
+function noteCard(n, d) {
+  const dt = parse(n.date), mgr = d.access.manage;
+  return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') +
+    (n.unseen ? '<span class="new-flag">' + (n.mentionsMe ? '@ you' : 'New') + '</span>' : '') + '</div>' +
+    '<article class="card tn-post' + (n.unseen ? ' unseen' : '') + '"><div class="tn-meta"><span><b>' + esc(n.contributors.join(', ') || n.updated_by || '') + '</b>' +
+      (n.updated_by ? ' · last edited by ' + esc(n.updated_by) + ' ' + when(n.updated_at) : '') + '</span><span class="noprint">' +
+      (d.access.write ? '<button class="btn sm" data-act="tnEdit" data-date="' + n.date + '">Edit</button> ' : '') + (mgr ? '<button class="ibtn del" data-act="tnDel" data-id="' + n.id + '" aria-label="Delete this day’s notes">✕</button>' : '') + '</span></div>' +
+    '<div class="tn-body rich">' + meMention(n.html) + '</div>' +
+    '<div class="reacts noprint">' + d.reactions.map((e) => { const r = n.reactions.find((x) => x.emoji === e); return r ? '<button class="react' + (r.mine ? ' on' : '') + '" data-act="tnReact" data-id="' + n.id + '" data-e="' + e + '" title="' + esc(r.names.join(', ')) + '">' + e + ' ' + r.count + '</button>' : ''; }).join('') +
+      '<span class="tmenu"><button class="react add" data-act="tnReactMenu" data-id="' + n.id + '" aria-label="Add a reaction">☺+</button><span class="tpop" id="rp' + n.id + '" hidden>' + d.reactions.map((e) => '<button data-act="tnReact" data-id="' + n.id + '" data-e="' + e + '">' + e + '</button>').join('') + '</span></span>' +
+      (mgr ? '<button class="seen linkbtn" data-act="tnSeen" data-id="' + n.id + '">Seen by ' + n.seenCount + ' of ' + Math.max(0, d.memberCount - 1) + '</button>' : '<span class="seen">Seen by ' + n.seenCount + '</span>') + '</div></article>';
+}
+ACT.tnTeam = (b) => { location.hash = '#/team-notes/' + b.dataset.id; };
+ACT.tnEdit = (b) => openComposer(b.dataset.date);
+FORM.tnSearch = (d) => { TN.q = d.q.trim(); TN.around = null; route(); };
+ACT.tnClear = () => { TN.q = ''; TN.around = null; route(); };
+CHANGE.tnJump = (el) => { TN.q = ''; TN.around = el.value || null; route(); };
+ACT.tnOlder = async (b) => {
+  const last = TN.data.notes[TN.data.notes.length - 1]; b.disabled = true;
+  const d = await api('GET', '/api/teams/' + TN.team + '/notes?before=' + last.date);
+  TN.data.notes = TN.data.notes.concat(d.notes); $('#tnList').insertAdjacentHTML('beforeend', d.notes.map((n) => noteCard(n, TN.data)).join(''));
+  if (!d.older) b.remove(); else b.disabled = false; markSeen('/api/teams/' + TN.team + '/notes/seen', d.notes);
+};
+ACT.tnReactMenu = (b) => { const p = $('#rp' + b.dataset.id); closeMenus(p); p.hidden = !p.hidden; };
+ACT.tnReact = async (b) => {
+  closeMenus(); const r = await api('POST', '/api/teams/' + TN.team + '/notes/' + b.dataset.id + '/react', { emoji: b.dataset.e });
+  const i = TN.data.notes.findIndex((n) => n.id === r.note.id); TN.data.notes[i] = r.note;
+  const card = b.closest('article'); const tmp = document.createElement('div'); tmp.innerHTML = noteCard(r.note, TN.data);
+  card.replaceWith(tmp.querySelector('article'));
+};
+ACT.tnSeen = (b) => {
+  const n = TN.data.notes.find((x) => x.id === +b.dataset.id), seen = new Map(n.seen.map((s) => [s.name, s]));
+  const rows = TN.data.members.map((m) => { const s = seen.get(m.name); return '<div class="between" style="align-items:center"><span>' + esc(m.name) + '</span><span class="muted">' + (s ? (s.current ? '✅ Seen ' : '🔄 Saw an earlier version ') + when(s.at) : '— Not yet') + '</span></div>'; });
+  modal('<h2>Who has seen these notes</h2><p class="sub" style="margin-bottom:10px">' + nice(parse(n.date)) + '. “Earlier version” means they looked before the last edit.</p><div class="list">' + rows.join('') + '</div><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+};
+ACT.tnDel = async (b) => { if (!confirm('Delete this day’s notes for everyone? This can’t be undone.')) return; await api('DELETE', '/api/teams/' + TN.team + '/notes/' + b.dataset.id); toast('Deleted.'); route(); };
+ACT.tnTakers = () => {
+  const d = TN.data, agents = d.members.filter((m) => m.id !== S.me.id);
+  modal('<h2>Note takers</h2><p class="sub" style="margin-bottom:10px">Managers can always add notes. Pick the agents on ' + esc(d.team.name) + ' who can add and edit them too.</p><form data-form="tnTakers"><div class="list">' +
+    (agents.length ? agents.map((m) => '<div><label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="u' + m.id + '"' + (d.takers.includes(m.id) ? ' checked' : '') + '>' + esc(m.name) + ' <span class="muted">@' + esc(m.username) + '</span></label></div>').join('') : '<div class="muted">Nobody on this team has a sign-in yet.</div>') +
+    '</div><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
+};
+FORM.tnTakers = async (d) => { const ids = Object.keys(d).filter((k) => k.startsWith('u') && d[k]).map((k) => +k.slice(1)); await api('PUT', '/api/teams/' + TN.team + '/note-takers', { userIds: ids }); closeModal(); toast('Note takers saved.'); route(); };
+ACT.tnHeader = () => {
+  const b = TN.data.board;
+  modal('<h2>Team header</h2><p class="sub" style="margin-bottom:10px">Shown at the top of the notes page. Only managers can change it.</p>' +
+    '<div class="logorow"><div class="logoprev" id="logoPrev">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="">' : '<span class="muted">No logo</span>') + '</div>' +
+    '<div style="display:flex;flex-direction:column;gap:6px"><label class="btn sm" style="display:inline-flex;align-items:center;cursor:pointer">Upload logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-change="tnLogo" hidden></label>' +
+    (b.logo ? '<button class="btn sm danger" data-act="tnLogoDel">Remove logo</button>' : '') + '<span class="muted" style="font-size:12px">PNG, JPEG, WebP or GIF. Large images are shrunk automatically.</span></div></div>' +
+    '<div style="margin-top:12px">' + editorHtml('hdrEd', { label: 'Team blurb', placeholder: 'Welcome message, contact info, break rules…', pills: true }) + '</div>' +
+    '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnHeaderSave">Save header</button></div>', true);
+  mountEditor('hdrEd', { html: b.blurb });
+};
+ACT.tnHeaderSave = async () => { await api('PUT', '/api/teams/' + TN.team + '/board', { blurb: editorValue('hdrEd') }); closeModal(); toast('Header saved.'); route(); };
+ACT.tnLogoDel = async () => { if (!confirm('Remove the logo?')) return; await api('PUT', '/api/teams/' + TN.team + '/board', { logo: null }); TN.data.board.logo = null; $('#logoPrev').innerHTML = '<span class="muted">No logo</span>'; toast('Logo removed.'); };
+CHANGE.tnLogo = async (el) => {   // shrink in the browser (max 1200 px wide) before uploading
+  const f = el.files[0]; if (!f) return;
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(f); });
+    const scale = Math.min(1, 1200 / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const data = c.toDataURL(f.type === 'image/png' || f.type === 'image/gif' ? 'image/png' : 'image/jpeg', 0.88);
+    await api('PUT', '/api/teams/' + TN.team + '/board', { logo: data });
+    $('#logoPrev').innerHTML = '<img src="' + data + '" alt="">'; toast('Logo saved.');
+    const d = await api('GET', '/api/teams/' + TN.team + '/notes'); TN.data.board = d.board;
+  } catch (e) { toast(e.message || 'That image couldn’t be read.'); }
+};
+ACT.tnRemNew = () => {
+  const until = iso(addDays(todayD(), 7));
+  modal('<h2>New reminder</h2><p class="sub" style="margin-bottom:10px">Pinned above the notes until the date you pick, then it disappears on its own.</p>' + editorHtml('remEd', { label: 'Reminder', placeholder: 'e.g. 🕑 Daylight savings this weekend!', members: TN.data.members, help: false, pills: false }) +
+    '<label class="f" style="margin-top:10px">Show until (the last day it appears)<input type="date" id="remUntil" value="' + until + '" min="' + TN.data.today + '"></label>' +
+    '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnRemSave">Pin reminder</button></div>');
+  mountEditor('remEd', { members: TN.data.members });
+};
+ACT.tnRemSave = async () => { await api('POST', '/api/teams/' + TN.team + '/reminders', { html: editorValue('remEd'), until: $('#remUntil').value }); closeModal(); toast('Reminder pinned.'); route(); };
+ACT.tnRemDel = async (b) => { if (!confirm('Remove this reminder?')) return; await api('DELETE', '/api/teams/' + TN.team + '/reminders/' + b.dataset.id); route(); };
+ACT.tnPrint = () => {
+  const ym = prompt('Which month? (YYYY-MM)', TN.data.today.slice(0, 7)); if (!ym) return;
+  if (!/^\d{4}-\d{2}$/.test(ym)) return toast('Use the form 2026-10.');
+  location.hash = '#/team-notes/' + TN.team + '/print/' + ym;
+};
+async function printMonth(d, ym) {
+  const m = await api('GET', '/api/teams/' + d.team.id + '/notes?month=' + ym), [y, mo] = ym.split('-').map(Number);
+  shell('teamnotes', '<div class="noprint row"><a class="btn" href="#/team-notes/' + d.team.id + '" style="display:inline-flex;align-items:center;text-decoration:none">← Back</a><button class="btn primary" data-act="doPrint">Print</button></div>' +
+    '<h1>' + esc(d.team.name) + ' notes · ' + MONTHS[mo - 1] + ' ' + y + '</h1>' + teamHeader(m) +
+    (m.notes.length ? m.notes.map((n) => { const dt = parse(n.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + '</div><article class="card tn-post"><div class="tn-body rich">' + n.html + '</div></article>'; }).join('') : '<p class="sub">No notes that month.</p>'));
+  setTimeout(() => window.print(), 400);
+}
+ACT.doPrint = () => window.print();
+
+// ---------- 1x1s ----------
+const OO = { list: null, cur: null, q: '' };
+async function viewOneOnes(threadId) {
+  OO.list = await api('GET', '/api/oneones');
+  const L = OO.list, id = +(threadId || 0) || (OO.cur && L.threads.some((t) => t.id === OO.cur) ? OO.cur : L.threads[0] && L.threads[0].id);
+  OO.cur = id || null;
+  const th = id ? await api('GET', '/api/oneones/' + id + (OO.q ? '?q=' + encodeURIComponent(OO.q) : '')) : null;
+  const t = th && th.thread, other = t ? t.with : null;
+  shell('oneones', '<header class="between"><div><h1>1x1s</h1><p class="sub">' + (L.canStart.length ? 'Private notes you keep for each of your agents. Only you and that agent can see them (read-only for them); nobody else can, admins included.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
+    (L.canStart.length ? '<form data-form="ooStart" class="row noprint" style="gap:8px"><label class="sr" for="ooWho">Start a 1x1 with</label><select id="ooWho" name="agentId"><option value="">Start a 1x1 with…</option>' +
+      L.canStart.filter((a) => !L.threads.some((x) => x.role === 'manager' && x.with.id === a.id)).map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.team) + ')</option>').join('') + '</select><button class="btn primary" type="submit">Start</button></form>' : '') + '</header>' +
+    (L.threads.length ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '"><b>' + esc(x.with.name) + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? 'Your agent' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></button>').join('') + '</section>' +
+      '<section class="oothread">' + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">1x1 with ' + esc(other.name) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '<span class="pill">Read-only</span>') + '</span></div>' +
+        (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen ? '<span class="new-flag">New</span>' : '') + '</div>' +
+          '<article class="card tn-post"><div class="tn-meta"><span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">✅ Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
+          (t.role === 'manager' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">✕</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>'; }).join('')
+          : '<div class="card pad"><p class="sub">' + (OO.q ? 'Nothing matches.' : (t.role === 'manager' ? 'No notes yet. Use <b>Add today’s notes</b> to start: goals, wins, things to work on, follow-ups. ' + esc(other.name.split(' ')[0]) + ' can read them but not change them.' : 'No notes yet. Your manager\u2019s notes from your 1x1s will show up here.')) + '</p></div>') : '') + '</section></div>'
+      : '<div class="card pad"><p class="sub">' + (L.canStart.length ? 'No 1x1s yet. Pick someone above to start one.' : 'No 1x1s yet. When your manager starts one with you, it shows up here.') + '</p></div>'));
+  paintBadges();
+  if (t && t.role === 'manager') {
+    setComposerScope({ key: 'oo' + t.id, title: '1x1 with ' + other.name, pill: '1x1 notes', today: th.today, members: [{ id: other.id, name: other.name, username: other.username }],
+      load: (date) => api('GET', '/api/oneones/' + t.id + '/day?date=' + date),
+      save: (date, html, version, force) => api('PUT', '/api/oneones/' + t.id + '/day', { date, html, version, force }), after: () => route() });
+  } else dropComposer();
+  if (t) markSeen('/api/oneones/' + t.id + '/seen', th.entries);
+}
+ACT.ooOpen = (b) => { OO.q = ''; location.hash = '#/oneones/' + b.dataset.id; };
+FORM.ooStart = async (d) => { if (!d.agentId) throw new Error('Choose someone.'); const r = await api('POST', '/api/oneones', { agentId: +d.agentId }); location.hash = '#/oneones/' + r.id; };
+FORM.ooSearch = (d) => { OO.q = d.q.trim(); route(); };
+ACT.ooDel = async (b) => { if (!confirm('Delete this day’s 1x1 notes? This can’t be undone.')) return; await api('DELETE', '/api/oneones/' + OO.cur + '/entries/' + b.dataset.id); route(); };
+window.addEventListener('hashchange', () => { if (!/^#\/(team-notes|oneones)/.test(location.hash)) { if (CP.dirty) saveDraft(); dropComposer(); } });
+
+// ---------- home dashboard ----------
+const snippet = (html, n) => { const d = document.createElement('div'); d.innerHTML = html; return (d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, n || 160); };
+async function viewDashboard() {
+  const t = todayD(), first = S.me.name.split(' ')[0], hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening';
+  const jobs = {
+    mine: S.me.personId ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,
+    teams: isMgr() ? api('GET', '/api/teams').then(async (r) => Promise.all(r.teams.slice(0, 6).map(async (tm) => ({ tm, d: await api('GET', '/api/teams/' + tm.id).catch(() => null) })))).catch(() => []) : null,
+    cal: api('GET', '/api/cal?from=' + iso(t) + '&to=' + iso(addDays(t, 7))).catch(() => null),
+    notes: S.nav.teams.length ? Promise.all(S.nav.teams.slice(0, 4).map((tm) => api('GET', '/api/teams/' + tm.id + '/notes').catch(() => null))) : null,
+    oo: S.nav.oneones ? api('GET', '/api/oneones').catch(() => null) : null,
+  };
+  const R = {}; for (const [k, p] of Object.entries(jobs)) R[k] = await p;
+  const cards = [];
+  // today + this week (planner)
+  if (R.cal) {
+    const ev = R.cal.events, cats = R.cal.categories || [], col = (e) => (cats.find((c) => c.id === e.category_id) || { color: '#2F5BEA' }).color;
+    const today = ev.filter((e) => e.occurs === iso(t)), soon = ev.filter((e) => e.occurs > iso(t)).slice(0, 5);
+    const row = (e, showDay) => '<a class="dashev" style="--ev:' + esc(col(e)) + '" href="#/calendar"><b>' + esc(e.title) + '</b><span class="muted">' + (showDay ? nice(parse(e.occurs)) + ' · ' : '') + (e.start_time ? tfmt(e.start_time) : 'All day') + (e.alerts.length ? ' · 🔔' : '') + '</span></a>';
+    const note = R.cal.dayNotes.find((n) => n.date === iso(t));
+    cards.push('<section class="card pad dash"><div class="between"><h2>📅 Today</h2><a href="#/calendar" class="dashlink">Calendar →</a></div>' +
+      (today.length ? today.map((e) => row(e)).join('') : '<p class="muted">Nothing on your calendar today.</p>') +
+      (note && note.body.trim() ? '<div class="dashnote">📝 ' + esc(note.body.slice(0, 200)) + '</div>' : '') +
+      (soon.length ? '<h3 class="dashsub">Coming up</h3>' + soon.map((e) => row(e, true)).join('') : '') + '</section>');
+  }
+  // my attendance
+  if (R.mine) {
+    const p = R.mine.person, c = calc(p.settings, R.mine.entries), v = S.showTrue ? c.tv : c.rv, pr = projection(p.settings, R.mine.entries, 400);
+    const nxt = pr.out.find((o) => o.th === 0.04) || pr.out[0];
+    cards.push('<section class="card pad dash"><div class="between"><h2>📊 My attendance</h2><a href="#/me" class="dashlink">My record →</a></div>' +
+      '<div class="dashbig"><span class="badge lv' + lv(v) + '" style="font-size:20px;padding:6px 14px">' + pct(v) + '</span><span class="muted">absent · ' + (band(v) ? BAND[band(v)] : 'under 4%') + '</span></div>' +
+      '<p class="muted" style="margin:8px 0 0;font-size:13px">' + hrs(c.missed) + ' hrs missed, ' + hrs(c.pto) + ' hrs pre-planned since ' + fmt(c.start) + '.' + (nxt ? ' Drops under ' + Math.round(nxt.th * 100) + '% on ' + nice(nxt.date) + ' if no more time is missed.' : c.next ? ' Next entry falls off ' + nice(c.next) + '.' : '') + '</p></section>');
+  }
+  // teams I manage (attendance)
+  if (R.teams && R.teams.length) {
+    cards.push('<section class="card pad dash"><div class="between"><h2>👥 My teams</h2><a href="#/attendance" class="dashlink">Attendance →</a></div>' + R.teams.filter((x) => x.d).map(({ tm, d }) => {
+      const vals = d.people.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; });
+      const crit = vals.filter((v) => v >= 0.06).length, risk = vals.filter((v) => v >= 0.04 && v < 0.06).length;
+      return '<a class="dashteam" href="#/team/' + tm.id + '"><b>' + esc(tm.name) + '</b><span class="muted">' + vals.length + ' agents</span><span>' + (crit ? '<span class="pill bad">' + crit + ' critical</span> ' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under 4%</span>' : '') + '</span></a>';
+    }).join('') + '</section>');
+  }
+  // team notes
+  if (R.notes) {
+    cards.push('<section class="card pad dash dashwide"><div class="between"><h2>🗒️ Team notes</h2><a href="#/team-notes" class="dashlink">Team notes →</a></div>' + R.notes.filter(Boolean).map((d) => {
+      const n = d.notes[0], unread = d.notes.filter((x) => x.unseen).length;
+      return '<a class="dashnotes" href="#/team-notes/' + d.team.id + '"><div class="between" style="align-items:center"><b>' + esc(d.team.name) + '</b>' + (unread ? '<span class="new-flag">' + unread + ' new' + (d.notes.some((x) => x.unseen && x.mentionsMe) ? ' · @ you' : '') + '</span>' : '') + '</div>' +
+        (d.reminders.length ? d.reminders.slice(0, 3).map((r) => '<div class="dashrem">📌 ' + esc(snippet(r.html, 120)) + '</div>').join('') : '') +
+        (n ? '<div class="muted" style="font-size:13px">' + nice(parse(n.date)) + ': ' + esc(snippet(n.html)) + '…</div>' : '<div class="muted" style="font-size:13px">No notes yet.</div>') + '</a>';
+    }).join('') + '</section>');
+  }
+  // 1x1s
+  if (R.oo) {
+    const th = R.oo.threads, stale = th.filter((x) => x.role === 'manager' && (!x.last || (t - parse(x.last)) / 86400e3 > 14));
+    cards.push('<section class="card pad dash"><div class="between"><h2>🤝 1x1s</h2><a href="#/oneones" class="dashlink">1x1s →</a></div>' +
+      (th.length ? th.slice(0, 5).map((x) => '<a class="dashteam" href="#/oneones/' + x.id + '"><b>' + esc(x.with.name) + '</b><span class="muted">' + (x.last ? 'last ' + nice(parse(x.last)) : 'no notes yet') + '</span><span>' + (x.unread ? '<span class="new-flag">' + x.unread + ' new</span>' : '') + '</span></a>').join('') : '<p class="muted">No 1x1s yet.</p>') +
+      (stale.length ? '<p class="muted" style="font-size:13px;margin:8px 0 0">⏰ Not met in over 2 weeks: ' + stale.map((x) => esc(x.with.name.split(' ')[0])).join(', ') + '</p>' : '') + '</section>');
+  }
+  // holidays
+  const hol = holidaysBetween(t, addDays(t, 120)).slice(0, 3);
+  if (hol.length) cards.push('<section class="card pad dash"><h2>🏖️ Upcoming holidays</h2>' + hol.map((h) => '<div class="between" style="align-items:center;padding:6px 0"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span></div>').join('') + '</section>');
+  shell('home', '<header><h1>' + hello + ', ' + esc(first) + '</h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></header>' +
+    (cards.length ? '<div class="dashgrid">' + cards.join('') + '</div>' : '<div class="card pad"><p class="sub">Nothing to show yet.</p></div>'));
+}
+
 // ---------- routing ----------
-async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); } }
+async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
 let routing = 0;
 async function route() {
   const h = location.hash || '', n = ++routing;
@@ -1188,6 +1635,8 @@ async function route() {
     if ((r = m(/^#\/person\/(\d+)/))) await viewPerson(r[1]);
     else if (h === '#/me' && S.me.personId) await viewPerson(S.me.personId);
     else if (h === '#/account') await viewAccount();
+    else if ((r = m(/^#\/team-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewTeamNotes(r[1], r[2] ? { print: r[2] } : null);
+    else if ((r = m(/^#\/oneones(?:\/(\d+))?$/))) await viewOneOnes(r[1]);
     else if (h === '#/calendar') await viewCalendar();
     else if (h === '#/notes') await viewNotes();
     else if (isAdmin() && h === '#/admin/users') await viewUsers();
@@ -1196,7 +1645,8 @@ async function route() {
     else if (isAdmin() && h === '#/admin/activity') await viewActivity();
     else if (isMgr() && (r = m(/^#\/report\/(\d+)(?:\/(\d{4}-\d{2}))?/))) await viewReport(r[1], r[2]);
     else if (isMgr() && (r = m(/^#\/team\/(\d+)/))) await viewHome(r[1]);
-    else if (isMgr() && h === '#/home') await viewHome(S.homeTeam);
+    else if (isMgr() && h === '#/attendance') await viewHome(S.homeTeam);
+    else if (h === '#/home') await viewDashboard();
     else { location.replace(homeHash()); return; }
   } catch (e) { if (n === routing && S.me) shell('', '<div class="banner err">' + esc(e.message) + '</div>'); }
   if (n === routing) window.scrollTo(0, 0);

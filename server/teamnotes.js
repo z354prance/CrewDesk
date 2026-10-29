@@ -1,0 +1,333 @@
+'use strict';
+// Team notes: a per-team page with a static header (logo + blurb), pinned reminders that expire,
+// and one shared entry per day. Readers: everyone on the team plus managers with access.
+// Writers: managers who can manage the team, plus agents they pick as note takers.
+module.exports = function setupTeamNotes(x) {
+  const { db, q, now, route, teamLevel, canManageTeam, audit, bad, deny, isDate, HttpError } = x;
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS team_board(team_id INTEGER PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE,
+    blurb TEXT NOT NULL DEFAULT '', logo BLOB, logo_type TEXT, logo_ver INTEGER NOT NULL DEFAULT 0, updated_by INTEGER, updated_at INTEGER);
+  CREATE TABLE IF NOT EXISTS team_notes(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, date TEXT NOT NULL,
+    html TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, contributors TEXT NOT NULL DEFAULT '[]',
+    created_by INTEGER, created_at INTEGER NOT NULL, updated_by INTEGER, updated_at INTEGER NOT NULL, UNIQUE(team_id, date));
+  CREATE TABLE IF NOT EXISTS team_note_takers(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    granted_by INTEGER, granted_at INTEGER NOT NULL, PRIMARY KEY(team_id, user_id));
+  CREATE TABLE IF NOT EXISTS team_note_seen(note_id INTEGER NOT NULL REFERENCES team_notes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, version INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(note_id, user_id));
+  CREATE TABLE IF NOT EXISTS team_note_reacts(note_id INTEGER NOT NULL REFERENCES team_notes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, emoji TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(note_id, user_id, emoji));
+  CREATE TABLE IF NOT EXISTS team_note_mentions(note_id INTEGER NOT NULL REFERENCES team_notes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, PRIMARY KEY(note_id, user_id));
+  CREATE TABLE IF NOT EXISTS team_reminders(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, html TEXT NOT NULL, until TEXT NOT NULL,
+    created_by INTEGER, created_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS team_notes_date ON team_notes(team_id, date);
+  `);
+  const REACTIONS = ['👍', '🎉', '✅', '❤️', '😂', '🙏'];
+  const pad = (n) => String(n).padStart(2, '0');
+  const localToday = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };   // container runs on America/Chicago
+
+  // ---------- who can do what ----------
+  function members(teamId) {   // people on the team who have a sign-in, plus the team's owner
+    const rows = q(`SELECT u.id, u.name, u.username FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name`).all(teamId);
+    const t = q('SELECT owner_id FROM teams WHERE id=?').get(teamId);
+    if (t && t.owner_id && !rows.some((r) => r.id === t.owner_id)) { const o = q('SELECT id, name, username FROM users WHERE id=? AND disabled=0').get(t.owner_id); if (o) rows.push(o); }
+    return rows;
+  }
+  function access(user, teamId) {
+    const team = q('SELECT id, name, owner_id FROM teams WHERE id=?').get(+teamId); if (!team) return { read: false };
+    const lvl = teamLevel(user, team.id);
+    const member = !!user.person_id && !!q('SELECT 1 FROM people WHERE id=? AND team_id=? AND deleted=0').get(user.person_id, team.id);
+    const manage = canManageTeam(lvl);
+    const taker = member && !!q('SELECT 1 FROM team_note_takers WHERE team_id=? AND user_id=?').get(team.id, user.id);
+    return { team, read: !!lvl || member, write: manage || taker, manage, taker, member };
+  }
+  const need = (user, teamId, what) => { const a = access(user, teamId); if (!a[what]) deny(); return a; };
+  function noteTeams(user) {   // teams whose notes this person can read
+    const ids = new Set();
+    if (user.role === 'admin') q('SELECT id FROM teams').all().forEach((t) => ids.add(t.id));
+    else if (user.role === 'manager') q(`SELECT t.id FROM teams t LEFT JOIN team_access a ON a.team_id=t.id AND a.user_id=? WHERE t.owner_id=? OR (a.user_id IS NOT NULL AND (a.until IS NULL OR a.until>=?))`).all(user.id, user.id, new Date().toISOString().slice(0, 10)).forEach((t) => ids.add(t.id));
+    if (user.person_id) { const p = q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id); if (p && p.team_id) ids.add(p.team_id); }
+    return [...ids].map((id) => q('SELECT id, name FROM teams WHERE id=?').get(id)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // ---------- safe HTML: keep formatting, drop everything else ----------
+  const TAGS = { p: 1, div: 1, br: 0, b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, strike: 1, ul: 1, ol: 1, li: 1, h2: 1, h3: 1, blockquote: 1, a: 1, span: 1, mark: 1, font: 1, hr: 0, sub: 1, sup: 1 };
+  const CSS_OK = { color: 1, 'background-color': 1, 'font-weight': 1, 'font-style': 1, 'text-decoration': 1, 'text-decoration-line': 1, 'text-align': 1 };
+  const COLOR_VALUE = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|[a-z]{3,20})$/i;
+  const decodeAttr = (v) => v.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const escAttr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function cleanStyle(style) {
+    const out = [];
+    for (const decl of String(style).split(';')) {
+      const i = decl.indexOf(':'); if (i < 0) continue;
+      const k = decl.slice(0, i).trim().toLowerCase(), v = decl.slice(i + 1).trim().replace(/\s*!important$/i, '');
+      if (!CSS_OK[k] || /[<>"'\\]|url\s*\(|expression|javascript/i.test(v)) continue;
+      if ((k === 'color' || k === 'background-color') && !COLOR_VALUE.test(v)) continue;
+      if (k === 'font-weight' && !/^(bold|bolder|normal|[1-9]00)$/i.test(v)) continue;
+      if (k === 'font-style' && !/^(italic|normal)$/i.test(v)) continue;
+      if (k.startsWith('text-decoration') && !/^(underline|line-through|none|underline line-through)$/i.test(v)) continue;
+      if (k === 'text-align' && !/^(left|right|center)$/i.test(v)) continue;
+      out.push(k + ':' + v);
+    }
+    return out.join(';');
+  }
+  function sanitize(html, memberIds) {
+    html = String(html || '').slice(0, 300000);
+    const out = [], stack = [], mentions = new Set();
+    const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>|([^<]+)|(<)/g;
+    let m, skip = 0;   // skip: inside <script>/<style> etc.
+    while ((m = re.exec(html))) {
+      if (m[0].startsWith('<!--')) continue;
+      if (m[5]) { if (!skip) out.push('&lt;'); continue; }
+      if (m[4] != null) { if (!skip) out.push(m[4].replace(/&(?!(?:[a-z]+|#\d+|#x[0-9a-f]+);)/gi, '&amp;').replace(/>/g, '&gt;')); continue; }
+      const close = !!m[1], tag = m[2].toLowerCase(), attrs = m[3] || '';
+      if (['script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'template', 'noscript', 'title', 'head', 'xml'].includes(tag)) { skip += close ? -1 : (/\/\s*$/.test(attrs) ? 0 : 1); if (skip < 0) skip = 0; continue; }
+      if (skip || !(tag in TAGS)) continue;
+      if (close) { const i = stack.lastIndexOf(tag); if (i >= 0) { while (stack.length > i) out.push('</' + stack.pop() + '>'); } continue; }
+      const a = {}; attrs.replace(/([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g, (_, k, __, v1, v2, v3) => { a[k.toLowerCase()] = decodeAttr(v1 ?? v2 ?? v3 ?? ''); return ''; });
+      let keep = '';
+      if (a.style) { const st = cleanStyle(a.style); if (st) keep += ' style="' + escAttr(st) + '"'; }
+      if (tag === 'font' && a.color && COLOR_VALUE.test(a.color)) keep += ' style="color:' + escAttr(a.color) + '"';
+      if (tag === 'a') { const h = (a.href || '').trim(); if (/^(https?:|mailto:)/i.test(h)) keep += ' href="' + escAttr(h) + '" target="_blank" rel="noopener noreferrer"'; }
+      if (tag === 'span' && a.class) {
+        const cls = a.class.split(/\s+/).filter((c) => ['stat', 'mention'].includes(c) || /^stat-(green|red|orange|blue|purple|gray)$/.test(c));
+        if (cls.includes('mention')) { const uid = +a['data-user']; if (memberIds && memberIds.has(uid)) { keep += ' data-user="' + uid + '"'; mentions.add(uid); } else cls.splice(cls.indexOf('mention'), 1); }
+        if (cls.length) keep += ' class="' + cls.join(' ') + '"';
+      }
+      const t = tag === 'font' ? 'span' : tag;
+      out.push('<' + t + keep + '>');
+      if (TAGS[tag]) stack.push(t);
+    }
+    while (stack.length) out.push('</' + stack.pop() + '>');
+    const clean = out.join('');
+    const text = clean.replace(/<(br|\/p|\/div|\/li|\/h\d)>/g, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/[ \t]+/g, ' ').trim();
+    return { html: clean, text, mentions: [...mentions] };
+  }
+
+  // ---------- data out ----------
+  const json = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
+  const nameOf = (id) => (q('SELECT name FROM users WHERE id=?').get(id) || {}).name || 'Someone';
+  function noteOut(n, user, canSeeList) {
+    const reacts = q('SELECT emoji, user_id FROM team_note_reacts WHERE note_id=? ORDER BY at').all(n.id);
+    const by = {}; for (const r of reacts) (by[r.emoji] ||= []).push(r.user_id);
+    const seen = q('SELECT s.user_id, s.at, s.version, u.name FROM team_note_seen s JOIN users u ON u.id=s.user_id WHERE s.note_id=?').all(n.id);
+    const mine = seen.find((s) => s.user_id === user.id);
+    return { id: n.id, date: n.date, html: n.html, version: n.version, created_at: n.created_at, updated_at: n.updated_at,
+      updated_by: n.updated_by ? nameOf(n.updated_by) : null, contributors: json(n.contributors, []).map(nameOf),
+      reactions: REACTIONS.filter((e) => by[e]).map((e) => ({ emoji: e, count: by[e].length, mine: by[e].includes(user.id), names: by[e].map(nameOf) })),
+      seenCount: seen.filter((s) => s.user_id !== n.updated_by).length,
+      seen: canSeeList ? seen.map((s) => ({ name: s.name, at: s.at, current: s.version >= n.version })) : undefined,
+      unseen: !mine || mine.version < n.version,
+      mentionsMe: !!q('SELECT 1 FROM team_note_mentions WHERE note_id=? AND user_id=?').get(n.id, user.id) };
+  }
+  function unreadFor(user) {   // for the sidebar badge: notes from the last 30 days not yet seen (or changed since)
+    const since = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
+    let count = 0, mention = false;
+    for (const t of noteTeams(user)) {
+      for (const n of q(`SELECT n.id, n.version, n.updated_by, s.version AS seen FROM team_notes n LEFT JOIN team_note_seen s ON s.note_id=n.id AND s.user_id=? WHERE n.team_id=? AND n.date>=? AND n.html<>''`).all(user.id, t.id, since)) {
+        if (n.updated_by === user.id) continue;
+        if (n.seen == null || n.seen < n.version) { count++; if (q('SELECT 1 FROM team_note_mentions WHERE note_id=? AND user_id=?').get(n.id, user.id)) mention = true; }
+      }
+    }
+    return { count, mention };
+  }
+
+  // ---------- routes ----------
+  route('GET', '/api/team-notes', ({ user }) => ({ teams: noteTeams(user), unread: unreadFor(user) }));
+  route('GET', '/api/teams/:id/notes', ({ user, params, url }) => {
+    const a = need(user, params.id, 'read'), t = a.team;
+    const board = q('SELECT blurb, logo_ver, logo IS NOT NULL AS has_logo, updated_at FROM team_board WHERE team_id=?').get(t.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
+    const today = localToday();
+    const reminders = q('SELECT id, html, until, created_by FROM team_reminders WHERE team_id=? AND until>=? ORDER BY until, id').all(t.id, today).map((r) => ({ ...r, by: nameOf(r.created_by) }));
+    const s = (url.searchParams.get('q') || '').trim().slice(0, 100), before = url.searchParams.get('before'), around = url.searchParams.get('around');
+    let notes;
+    if (s) {
+      const like = '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+      notes = q("SELECT * FROM team_notes WHERE team_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60").all(t.id, like);
+    } else if (around && isDate(around)) {
+      notes = q('SELECT * FROM team_notes WHERE team_id=? AND date<=? ORDER BY date DESC LIMIT 15').all(t.id, around).reverse()
+        .concat(q('SELECT * FROM team_notes WHERE team_id=? AND date>? ORDER BY date ASC LIMIT 5').all(t.id, around)).sort((x1, x2) => x2.date.localeCompare(x1.date));
+    } else if (/^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '')) {
+      const ym = url.searchParams.get('month'); notes = q("SELECT * FROM team_notes WHERE team_id=? AND substr(date,1,7)=? ORDER BY date").all(t.id, ym);
+    } else notes = q('SELECT * FROM team_notes WHERE team_id=? AND date<? ORDER BY date DESC LIMIT 20').all(t.id, before && isDate(before) ? before : '9999-12-31');
+    notes = notes.filter((n) => n.html);
+    const older = notes.length ? !!q('SELECT 1 FROM team_notes WHERE team_id=? AND date<? AND html<>\'\'').get(t.id, notes[notes.length - 1].date) : false;
+    const mem = members(t.id);
+    return { team: { id: t.id, name: t.name }, access: { write: a.write, manage: a.manage, taker: a.taker }, today,
+      board: { blurb: board.blurb, logo: board.has_logo ? '/api/teams/' + t.id + '/logo?v=' + board.logo_ver : null },
+      reminders, notes: notes.map((n) => noteOut(n, user, a.manage)), older, reactions: REACTIONS,
+      members: mem.map((m) => ({ id: m.id, name: m.name, username: m.username })), memberCount: mem.length,
+      takers: a.manage ? q('SELECT user_id FROM team_note_takers WHERE team_id=?').all(t.id).map((r) => r.user_id) : undefined };
+  });
+  route('GET', '/api/teams/:id/notes/day', ({ user, params, url }) => {   // one day's entry, for the editor
+    const a = need(user, params.id, 'write'), d = url.searchParams.get('date'); if (!isDate(d)) bad('Choose a date.');
+    const n = q('SELECT * FROM team_notes WHERE team_id=? AND date=?').get(a.team.id, d);
+    const prev = q("SELECT html, date FROM team_notes WHERE team_id=? AND date<? AND html<>'' ORDER BY date DESC LIMIT 1").get(a.team.id, d);
+    return { note: n ? { html: n.html, version: n.version, updated_by: n.updated_by ? nameOf(n.updated_by) : null, updated_at: n.updated_at } : null, previous: prev || null };
+  });
+  route('PUT', '/api/teams/:id/notes/day', ({ user, params, body }) => {
+    const a = need(user, params.id, 'write'), t = a.team;
+    if (!isDate(body.date)) bad('Choose a date.');
+    const ids = new Set(members(t.id).map((m) => m.id)), c = sanitize(body.html, ids);
+    const cur = q('SELECT * FROM team_notes WHERE team_id=? AND date=?').get(t.id, body.date);
+    // one shared entry per day: refuse to overwrite someone else's newer save unless asked to
+    if (cur && !body.force && +body.version !== cur.version) {
+      const e = new HttpError(409, (cur.updated_by ? nameOf(cur.updated_by) : 'Someone') + ' saved this day\u2019s notes while you were editing.'); e.extra = { current: { html: cur.html, version: cur.version, updated_by: nameOf(cur.updated_by) } }; throw e;
+    }
+    let id;
+    if (cur) {
+      const contrib = json(cur.contributors, []); if (!contrib.includes(user.id)) contrib.push(user.id);
+      q('UPDATE team_notes SET html=?, text=?, version=version+1, contributors=?, updated_by=?, updated_at=? WHERE id=?').run(c.html, c.text, JSON.stringify(contrib), user.id, now(), cur.id); id = cur.id;
+    } else id = q('INSERT INTO team_notes(team_id,date,html,text,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(t.id, body.date, c.html, c.text, JSON.stringify([user.id]), user.id, now(), user.id, now()).lastInsertRowid;
+    q('DELETE FROM team_note_mentions WHERE note_id=?').run(id);
+    for (const uid of c.mentions) q('INSERT OR IGNORE INTO team_note_mentions(note_id,user_id) VALUES(?,?)').run(id, uid);
+    const n = q('SELECT * FROM team_notes WHERE id=?').get(id);
+    q('INSERT INTO team_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, user.id, n.version, now());
+    audit(user.id, cur ? 'team.notes_edited' : 'team.notes_added', { team: t.id, detail: { date: body.date } });
+    return { note: noteOut(n, user, a.manage) };
+  });
+  route('DELETE', '/api/teams/:id/notes/:nid', ({ user, params }) => {
+    const a = need(user, params.id, 'manage'), n = q('SELECT * FROM team_notes WHERE id=? AND team_id=?').get(+params.nid, a.team.id) || deny();
+    q('DELETE FROM team_notes WHERE id=?').run(n.id); audit(user.id, 'team.notes_deleted', { team: a.team.id, detail: { date: n.date } }); return { ok: true };
+  });
+  route('POST', '/api/teams/:id/notes/seen', ({ user, params, body }) => {
+    const a = need(user, params.id, 'read');
+    for (const nid of (Array.isArray(body.ids) ? body.ids : []).slice(0, 100)) {
+      const n = q('SELECT id, version FROM team_notes WHERE id=? AND team_id=?').get(+nid, a.team.id); if (!n) continue;
+      q('INSERT INTO team_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=MAX(version,excluded.version), at=CASE WHEN version<excluded.version THEN excluded.at ELSE at END').run(n.id, user.id, n.version, now());
+    }
+    return { unread: unreadFor(user) };
+  });
+  route('POST', '/api/teams/:id/notes/:nid/react', ({ user, params, body }) => {
+    const a = need(user, params.id, 'read'), n = q('SELECT * FROM team_notes WHERE id=? AND team_id=?').get(+params.nid, a.team.id) || deny();
+    if (!REACTIONS.includes(body.emoji)) bad('Pick a reaction.');
+    if (q('SELECT 1 FROM team_note_reacts WHERE note_id=? AND user_id=? AND emoji=?').get(n.id, user.id, body.emoji)) q('DELETE FROM team_note_reacts WHERE note_id=? AND user_id=? AND emoji=?').run(n.id, user.id, body.emoji);
+    else q('INSERT INTO team_note_reacts(note_id,user_id,emoji,at) VALUES(?,?,?,?)').run(n.id, user.id, body.emoji, now());
+    return { note: noteOut(n, user, a.manage) };
+  });
+  // header: blurb + logo (managers only)
+  route('PUT', '/api/teams/:id/board', ({ user, params, body }) => {
+    const a = need(user, params.id, 'manage'), t = a.team;
+    q('INSERT INTO team_board(team_id) VALUES(?) ON CONFLICT(team_id) DO NOTHING').run(t.id);
+    if (body.blurb != null) q('UPDATE team_board SET blurb=?, updated_by=?, updated_at=? WHERE team_id=?').run(sanitize(body.blurb, new Set()).html, user.id, now(), t.id);
+    if (body.logo === null) q('UPDATE team_board SET logo=NULL, logo_type=NULL, logo_ver=logo_ver+1 WHERE team_id=?').run(t.id);
+    else if (typeof body.logo === 'string') {
+      const m = body.logo.match(/^data:(image\/(png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/); if (!m) bad('Upload a PNG, JPEG, WebP or GIF image.');
+      const buf = Buffer.from(m[3], 'base64'); if (buf.length > 2.5e6) bad('That image is too large (2.5 MB max).');
+      const magic = buf.subarray(0, 12).toString('hex');
+      const real = magic.startsWith('89504e47') ? 'image/png' : magic.startsWith('ffd8ff') ? 'image/jpeg' : magic.startsWith('47494638') ? 'image/gif' : (magic.startsWith('52494646') && buf.subarray(8, 12).toString() === 'WEBP') ? 'image/webp' : null;
+      if (!real) bad('That file isn\u2019t a supported image.');
+      q('UPDATE team_board SET logo=?, logo_type=?, logo_ver=logo_ver+1, updated_by=?, updated_at=? WHERE team_id=?').run(buf, real, user.id, now(), t.id);
+    }
+    audit(user.id, 'team.notes_header_changed', { team: t.id, detail: { logo: body.logo === undefined ? undefined : body.logo ? 'replaced' : 'removed' } });
+    return { ok: true };
+  });
+  route('GET', '/api/teams/:id/logo', { raw: true }, ({ user, params, res }) => {
+    const a = need(user, params.id, 'read'), b = q('SELECT logo, logo_type FROM team_board WHERE team_id=?').get(a.team.id);
+    if (!b || !b.logo) throw new HttpError(404, 'No logo.');
+    res.writeHead(200, { 'Content-Type': b.logo_type, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Length': b.logo.length });
+    res.end(Buffer.from(b.logo));
+  });
+  // note takers (managers pick agents on the team)
+  route('PUT', '/api/teams/:id/note-takers', ({ user, params, body }) => {
+    const a = need(user, params.id, 'manage'), t = a.team, mem = new Set(members(t.id).map((m) => m.id));
+    const want = (Array.isArray(body.userIds) ? body.userIds : []).map(Number).filter((id) => mem.has(id));
+    q('DELETE FROM team_note_takers WHERE team_id=?').run(t.id);
+    for (const id of want) q('INSERT INTO team_note_takers(team_id,user_id,granted_by,granted_at) VALUES(?,?,?,?)').run(t.id, id, user.id, now());
+    audit(user.id, 'team.note_takers_changed', { team: t.id, detail: { count: want.length } });
+    return { takers: want };
+  });
+  // reminders that expire (managers and note takers)
+  route('POST', '/api/teams/:id/reminders', ({ user, params, body }) => {
+    const a = need(user, params.id, 'write'), c = sanitize(body.html, new Set(members(a.team.id).map((m) => m.id)));
+    if (!c.text) bad('Write the reminder.'); if (c.html.length > 5000) bad('Keep reminders short.');
+    if (!isDate(body.until) || body.until < localToday()) bad('Choose when it should disappear (today or later).');
+    const r = q('INSERT INTO team_reminders(team_id,html,until,created_by,created_at) VALUES(?,?,?,?,?)').run(a.team.id, c.html, body.until, user.id, now());
+    audit(user.id, 'team.reminder_added', { team: a.team.id, detail: { until: body.until } });
+    return { id: r.lastInsertRowid };
+  });
+  route('DELETE', '/api/teams/:id/reminders/:rid', ({ user, params }) => {
+    const a = need(user, params.id, 'write'), r = q('SELECT * FROM team_reminders WHERE id=? AND team_id=?').get(+params.rid, a.team.id) || deny();
+    if (!a.manage && r.created_by !== user.id) deny();
+    q('DELETE FROM team_reminders WHERE id=?').run(r.id); return { ok: true };
+  });
+
+  // ---------- 1x1 notes: private between one manager and one agent ----------
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS oneone_threads(id INTEGER PRIMARY KEY, manager_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, agent_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL, UNIQUE(manager_id, agent_id));
+  CREATE TABLE IF NOT EXISTS oneone_entries(id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES oneone_threads(id) ON DELETE CASCADE, date TEXT NOT NULL,
+    html TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, contributors TEXT NOT NULL DEFAULT '[]',
+    created_by INTEGER, created_at INTEGER NOT NULL, updated_by INTEGER, updated_at INTEGER NOT NULL, UNIQUE(thread_id, date));
+  CREATE TABLE IF NOT EXISTS oneone_seen(entry_id INTEGER NOT NULL REFERENCES oneone_entries(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, version INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(entry_id, user_id));
+  `);
+  // agents a manager may start 1x1s with: people with a sign-in on teams the manager can manage
+  function myAgents(user) {
+    if (user.role === 'agent') return [];
+    const teams = user.role === 'admin' ? q('SELECT id FROM teams').all() : q(`SELECT t.id FROM teams t LEFT JOIN team_access a ON a.team_id=t.id AND a.user_id=? WHERE t.owner_id=? OR (a.user_id IS NOT NULL AND a.level='edit' AND (a.until IS NULL OR a.until>=?))`).all(user.id, user.id, new Date().toISOString().slice(0, 10));
+    const out = []; for (const t of teams) for (const m of q(`SELECT u.id, u.name, u.username, tm.name AS team FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 JOIN teams tm ON tm.id=p.team_id WHERE p.team_id=? AND p.deleted=0`).all(t.id)) if (m.id !== user.id && !out.some((o) => o.id === m.id)) out.push(m);
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const threadFor = (user, id) => { const t = q('SELECT * FROM oneone_threads WHERE id=?').get(+id); if (!t || (t.manager_id !== user.id && t.agent_id !== user.id)) deny(); return t; };   // only the two people, never anyone else
+  function threadSummary(t, user) {
+    const other = q('SELECT id, name, username FROM users WHERE id=?').get(t.manager_id === user.id ? t.agent_id : t.manager_id);
+    const last = q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id);
+    const unread = q(`SELECT COUNT(*) c FROM oneone_entries e LEFT JOIN oneone_seen s ON s.entry_id=e.id AND s.user_id=? WHERE e.thread_id=? AND e.html<>'' AND e.updated_by<>? AND (s.version IS NULL OR s.version<e.version)`).get(user.id, t.id, user.id).c;
+    return { id: t.id, role: t.manager_id === user.id ? 'manager' : 'agent', with: other, last: last ? last.date : null, unread };
+  }
+  function oneoneUnread(user) { return q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).reduce((n, t) => n + threadSummary(t, user).unread, 0); }
+  route('GET', '/api/oneones', ({ user }) => ({
+    threads: q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).map((t) => threadSummary(t, user)).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.with.name.localeCompare(b.with.name)),
+    canStart: myAgents(user).map((a) => ({ id: a.id, name: a.name, username: a.username, team: a.team })),
+  }));
+  route('POST', '/api/oneones', ({ user, body }) => {
+    const agent = myAgents(user).find((a) => a.id === +body.agentId); if (!agent) bad('Choose someone on a team you manage.');
+    q('INSERT OR IGNORE INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(user.id, agent.id, now());
+    const t = q('SELECT * FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, agent.id);
+    audit(user.id, 'oneone.started');   // no names: who has 1x1s with whom stays between them
+    return { id: t.id };
+  });
+  const entryOut = (e, user) => { const s = q('SELECT version FROM oneone_seen WHERE entry_id=? AND user_id=?').get(e.id, user.id);
+    return { id: e.id, date: e.date, html: e.html, version: e.version, updated_at: e.updated_at, updated_by: e.updated_by ? nameOf(e.updated_by) : null, contributors: json(e.contributors, []).map(nameOf),
+      unseen: e.updated_by !== user.id && (!s || s.version < e.version), otherSeen: !!q('SELECT 1 FROM oneone_seen WHERE entry_id=? AND user_id<>? AND version>=?').get(e.id, user.id, e.version) }; };
+  route('GET', '/api/oneones/:id', ({ user, params, url }) => {
+    const t = threadFor(user, params.id), sq = (url.searchParams.get('q') || '').trim().slice(0, 100);
+    const rows = sq ? q("SELECT * FROM oneone_entries WHERE thread_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60").all(t.id, '%' + sq.replace(/[\\%_]/g, (c) => '\\' + c) + '%')
+      : q("SELECT * FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 60").all(t.id);
+    return { thread: threadSummary(t, user), today: localToday(), entries: rows.filter((r) => r.html).map((e) => entryOut(e, user)) };
+  });
+  route('GET', '/api/oneones/:id/day', ({ user, params, url }) => {
+    const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();   // only the manager writes; the agent reads
+    const d = url.searchParams.get('date'); if (!isDate(d)) bad('Choose a date.');
+    const e = q('SELECT * FROM oneone_entries WHERE thread_id=? AND date=?').get(t.id, d);
+    const prev = q("SELECT html, date FROM oneone_entries WHERE thread_id=? AND date<? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id, d);
+    return { note: e ? { html: e.html, version: e.version, updated_by: e.updated_by ? nameOf(e.updated_by) : null } : null, previous: prev || null };
+  });
+  route('PUT', '/api/oneones/:id/day', ({ user, params, body }) => {
+    const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();   // read-only for the agent
+    if (!isDate(body.date)) bad('Choose a date.');
+    const c = sanitize(body.html, new Set([t.manager_id, t.agent_id]));
+    const cur = q('SELECT * FROM oneone_entries WHERE thread_id=? AND date=?').get(t.id, body.date);
+    if (cur && !body.force && +body.version !== cur.version) { const e = new HttpError(409, nameOf(cur.updated_by) + ' saved this day’s notes while you were editing.'); e.extra = { current: { html: cur.html, version: cur.version, updated_by: nameOf(cur.updated_by) } }; throw e; }
+    let id;
+    if (cur) { const contrib = json(cur.contributors, []); if (!contrib.includes(user.id)) contrib.push(user.id); q('UPDATE oneone_entries SET html=?, text=?, version=version+1, contributors=?, updated_by=?, updated_at=? WHERE id=?').run(c.html, c.text, JSON.stringify(contrib), user.id, now(), cur.id); id = cur.id; }
+    else id = q('INSERT INTO oneone_entries(thread_id,date,html,text,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(t.id, body.date, c.html, c.text, JSON.stringify([user.id]), user.id, now(), user.id, now()).lastInsertRowid;
+    const e = q('SELECT * FROM oneone_entries WHERE id=?').get(id);
+    q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, user.id, e.version, now());
+    audit(user.id, cur ? 'oneone.edited' : 'oneone.added', { detail: { date: body.date } });   // no content, no names: just that it happened
+    return { entry: entryOut(e, user) };
+  });
+  route('DELETE', '/api/oneones/:id/entries/:eid', ({ user, params }) => {
+    const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();
+    const e = q('SELECT * FROM oneone_entries WHERE id=? AND thread_id=?').get(+params.eid, t.id) || deny();
+    q('DELETE FROM oneone_entries WHERE id=?').run(e.id); return { ok: true };
+  });
+  route('POST', '/api/oneones/:id/seen', ({ user, params, body }) => {
+    const t = threadFor(user, params.id);
+    for (const eid of (Array.isArray(body.ids) ? body.ids : []).slice(0, 100)) {
+      const e = q('SELECT id, version FROM oneone_entries WHERE id=? AND thread_id=?').get(+eid, t.id); if (!e) continue;
+      q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=MAX(version,excluded.version), at=excluded.at').run(e.id, user.id, e.version, now());
+    }
+    return { unread: oneoneUnread(user) };
+  });
+  route('GET', '/api/notes-unread', ({ user }) => ({ team: unreadFor(user), oneone: oneoneUnread(user) }));
+
+  return { sanitize, access, unreadFor };
+};

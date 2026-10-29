@@ -1,5 +1,5 @@
 'use strict';
-// CalDAV for the Absence Tracker planner (RFC 4791 subset), Node built-ins only.
+// CalDAV for the Crewdesk planner (RFC 4791 subset), Node built-ins only.
 //
 //   /.well-known/caldav                      -> redirects to /dav/
 //   /dav/                                    root (tells the app who you are)
@@ -14,7 +14,7 @@ const crypto = require('node:crypto');
 
 module.exports = function setupDav(x) {
   const { q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate, categories, addCategory, HEX } = x;
-  const PRODID = '-//junq.cc//Absence Tracker//EN';
+  const PRODID = '-//junq.cc//Crewdesk//EN';
   const fs = require('node:fs'), path = require('node:path'), DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
   // Troubleshooting log of what calendar apps send: on while data/dav-debug-on exists (tools\20/21 switch it), or with DAV_DEBUG_LOG set.
   const debugLog = () => process.env.DAV_DEBUG_LOG || (fs.existsSync(path.join(DATA_DIR, 'dav-debug-on')) ? path.join(DATA_DIR, 'dav-debug.log') : '');
@@ -26,13 +26,13 @@ module.exports = function setupDav(x) {
   const soundUri = (s) => 'file:///usr/share/sounds/freedesktop/stereo/' + SOUND_FILE[s] + '.oga';
   const COLORS = { blue: '#2F5BEA', green: '#15803D', red: '#B91C1C', orange: '#C2410C', purple: '#7C3AED', gray: '#64748B' };
   const FIXED = {
-    absences: { name: 'Absences', desc: 'Your absent and pre-planned time (read-only; change it in the Absence Tracker)', color: '#B91C1C', write: false },
+    absences: { name: 'Absences', desc: 'Your absent and pre-planned time (read-only; change it in Crewdesk)', color: '#B91C1C', write: false },
     holidays: { name: 'Company holidays', desc: 'Company holidays (read-only)', color: '#64748B', write: false },
   };
   // the person's calendars: one per category (read + write), then absences and holidays (read-only)
   function calList(user) {
     const out = {};
-    for (const c of categories(user.id)) out[c.slug] = { name: c.name, desc: 'Absence Tracker category: ' + c.name, color: c.color, write: true, catId: c.id };
+    for (const c of categories(user.id)) out[c.slug] = { name: c.name, desc: 'Crewdesk category: ' + c.name, color: c.color, write: true, catId: c.id };
     return Object.assign(out, FIXED);
   }
   class DavError extends Error { constructor(status, msg, cond) { super(msg); this.status = status; this.cond = cond; } }
@@ -189,7 +189,7 @@ module.exports = function setupDav(x) {
     const v = (+(m[2] || 0)) * 10080 + (+(m[3] || 0)) * 1440 + (+(m[4] || 0)) * 60 + (+(m[5] || 0)) + Math.round((+(m[6] || 0)) / 60);
     return m[1] === '-' ? -v : v;
   }
-  const unsupported = (what) => { throw new DavError(403, 'The Absence Tracker calendar can\u2019t store ' + what + '. Change it in the calendar app, or set it up in the tracker.', 'valid-calendar-object-resource'); };
+  const unsupported = (what) => { throw new DavError(403, 'The Crewdesk calendar can\u2019t store ' + what + '. Change it in the calendar app, or set it up in the tracker.', 'valid-calendar-object-resource'); };
 
   // VEVENT -> tracker event fields (validated by the same rules as the web app)
   function fromVevent(ve, existing) {
@@ -374,7 +374,7 @@ module.exports = function setupDav(x) {
       if (req.method === 'OPTIONS') return send(res, 200, '', { Allow: ALLOW });
       const user = authUser(req);
       if (!user) dlog('-- 401 ' + req.method + ' ' + p + '\n');
-      if (!user) return send(res, 401, 'Sign in with your tracker username and a calendar app password (Absence Tracker > Calendar > Connect a calendar app).', { 'WWW-Authenticate': 'Basic realm="Absence Tracker calendar", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' });
+      if (!user) return send(res, 401, 'Sign in with your tracker username and a calendar app password (Crewdesk > Calendar > Connect a calendar app).', { 'WWW-Authenticate': 'Basic realm="Crewdesk calendar", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' });
       const parts = p.replace(/^\/dav\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
       const CALS = calList(user);
       const me = user.username, base = '/dav/', principal = '/dav/principals/' + encodeURIComponent(me) + '/', home = '/dav/calendars/' + encodeURIComponent(me) + '/';
@@ -397,7 +397,7 @@ module.exports = function setupDav(x) {
       const principalProps = { 'd:current-user-principal': hrefXml(principal), 'd:principal-URL': hrefXml(principal), 'c:calendar-home-set': hrefXml(home),
         'c:calendar-user-address-set': hrefXml(principal), 'd:displayname': xmlEsc(user.name), 'd:owner': hrefXml(principal) };
       const propsFor = (k) => {
-        if (k.t === 'root' || k.t === 'principals' || k.t === 'calendars') return { ...principalProps, 'd:resourcetype': '<d:collection/>', 'd:displayname': 'Absence Tracker', 'd:current-user-privilege-set': READ_PRIVS };
+        if (k.t === 'root' || k.t === 'principals' || k.t === 'calendars') return { ...principalProps, 'd:resourcetype': '<d:collection/>', 'd:displayname': 'Crewdesk', 'd:current-user-privilege-set': READ_PRIVS };
         if (k.t === 'principal') return { ...principalProps, 'd:resourcetype': '<d:collection/><d:principal/>', 'd:current-user-privilege-set': READ_PRIVS };
         if (k.t === 'home') return { 'd:resourcetype': '<d:collection/>', 'd:displayname': 'Calendars', 'd:current-user-principal': hrefXml(principal), 'd:owner': hrefXml(principal), 'd:current-user-privilege-set': READ_PRIVS };
         if (k.t === 'cal') {
@@ -455,14 +455,14 @@ module.exports = function setupDav(x) {
           return sendXml(res, 207, multistatus(items.map((r) => response(kind.href + encodeURIComponent(r.href), withData(r), wanted))));
         }
         case 'GET': case 'HEAD': {
-          if (kind.t !== 'item') return send(res, 200, req.method === 'HEAD' ? null : 'Absence Tracker calendar. Add https://' + (req.headers.host || '') + '/dav/ to your calendar app.', { 'Content-Type': 'text/plain; charset=utf-8' });
+          if (kind.t !== 'item') return send(res, 200, req.method === 'HEAD' ? null : 'Crewdesk calendar. Add https://' + (req.headers.host || '') + '/dav/ to your calendar app.', { 'Content-Type': 'text/plain; charset=utf-8' });
           const { item } = findItem(kind); if (!item) return send(res, 404, 'Not found.');
           res.writeHead(200, { DAV: DAV_HDR, 'Content-Type': 'text/calendar; charset=utf-8', ETag: item.etag, 'Last-Modified': httpDate(item.modified || 0), 'Content-Length': Buffer.byteLength(item.body), 'Cache-Control': 'no-store' });
           return res.end(req.method === 'HEAD' ? undefined : item.body);
         }
         case 'PUT': {
           if (kind.t !== 'item') throw new DavError(405, 'Put events inside a calendar.');
-          if (!CALS[kind.cal].write) throw new DavError(403, CALS[kind.cal].name + ' is read-only. Change it in the Absence Tracker.', 'need-privileges');
+          if (!CALS[kind.cal].write) throw new DavError(403, CALS[kind.cal].name + ' is read-only. Change it in Crewdesk.', 'need-privileges');
           const { item } = findItem(kind);
           const ifMatch = req.headers['if-match'], ifNone = req.headers['if-none-match'];
           if (ifNone === '*' && item) throw new DavError(412, 'That event already exists.');
@@ -503,13 +503,13 @@ module.exports = function setupDav(x) {
         case 'DELETE': {
           if (kind.t === 'cal' && CALS[kind.cal].catId) {   // removing a whole calendar = deleting an empty category
             const n = listResources(user, kind.cal, CALS).length;
-            if (n) throw new DavError(403, CALS[kind.cal].name + ' still has ' + n + ' events. Move or delete them first, or delete the category in the Absence Tracker.', 'need-privileges');
+            if (n) throw new DavError(403, CALS[kind.cal].name + ' still has ' + n + ' events. Move or delete them first, or delete the category in Crewdesk.', 'need-privileges');
             if (Object.values(CALS).filter((c) => c.catId).length === 1) throw new DavError(403, 'You need at least one category.', 'need-privileges');
             q('DELETE FROM cal_categories WHERE id=? AND user_id=?').run(CALS[kind.cal].catId, user.id);
             return send(res, 204, null);
           }
           if (kind.t !== 'item') throw new DavError(403, 'That can\u2019t be deleted from here.', 'need-privileges');
-          if (!CALS[kind.cal].write) throw new DavError(403, CALS[kind.cal].name + ' is read-only. Change it in the Absence Tracker.', 'need-privileges');
+          if (!CALS[kind.cal].write) throw new DavError(403, CALS[kind.cal].name + ' is read-only. Change it in Crewdesk.', 'need-privileges');
           const { item } = findItem(kind); if (!item) return send(res, 204, null);   // already gone (e.g. moved to another calendar)
           const ifMatch = req.headers['if-match'];
           if (ifMatch && ifMatch !== '*' && !ifMatch.split(',').map((s) => s.trim()).includes(item.etag)) throw new DavError(412, 'The event changed on the server.');
