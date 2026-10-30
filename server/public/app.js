@@ -193,7 +193,7 @@ const themeNow = () => (window.AT_THEME ? AT_THEME.get() : 'light');
 const themeLabel = () => (themeNow() === 'dark' ? '\u2600\ufe0e Light mode' : '\u263e Dark mode');
 ACT.theme = () => { AT_THEME.set(themeNow() === 'dark' ? 'light' : 'dark'); document.querySelectorAll('[data-act=theme]').forEach((x) => { x.textContent = themeLabel(); x.setAttribute('aria-pressed', themeNow() === 'dark'); }); };
 function authPage(inner) {
-  $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth"><section class="brand"><img src="/logo-dark.svg" alt="Crewdesk"><div><h1>Your crew’s desk.</h1><p>Attendance, team notes, 1x1s and everyone’s calendar in one place, with the company’s holidays already counted.</p></div><p style="font-size:13px">Access is limited to your company’s accounts.</p></section><main class="formside"><div class="box">' + inner + '</div></main></div>';
+  $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth"><main class="formside"><header class="brand"><img class="lg-light" src="/logo.svg" alt="Crewdesk"><img class="lg-dark" src="/logo-dark.svg" alt="Crewdesk"></header><div class="box">' + inner + '</div></main></div>';
   const f = $('#app input'); if (f) f.focus();
 }
 
