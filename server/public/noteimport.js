@@ -4,7 +4,7 @@
 // The file is split into days at lines that are just a date ("October 29th, 2026", "Thu 10/29/2026", "2026-10-29").
 // Text before the first date can become the team header; the first picture can become the team logo.
 (() => {
-const { ACT, CHANGE, TN, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays } = window.CD;
+const { ACT, CHANGE, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays } = window.CD;
 
 const NI = { blocks: null, preface: null, logo: null, days: [], source: '', kind: '' };
 
@@ -214,9 +214,13 @@ function niHtmlOf(blocks, pills) {
 }
 
 // ---------- the import window ----------
-ACT.tnImport = () => {
-  Object.assign(NI, { blocks: null, preface: null, logo: null, days: [], source: '', kind: '' });
-  modal('<h2>Import past team notes</h2><p class="sub" style="margin-bottom:12px">Pick the document your team’s notes are in. Crewdesk splits it into days wherever a line is just a date, like <b>October 29th, 2026</b> or <b>10/29/2026</b>, and shows you every day before anything is saved.</p>' +
+const niTitle = () => (NI.target.kind === 'oneone' ? 'Import past 1x1 notes with ' + esc(NI.target.name) : 'Import past team notes');
+ACT.tnImport = () => niOpen({ kind: 'team', id: TN.team });
+ACT.ooImport = (b) => niOpen({ kind: 'oneone', id: OO.cur, name: b.dataset.name || 'this agent' });
+ACT.niReopen = () => niOpen(NI.target);
+function niOpen(target) {
+  Object.assign(NI, { blocks: null, preface: null, logo: null, days: [], source: '', kind: '', target });
+  modal('<h2>' + niTitle() + '</h2><p class="sub" style="margin-bottom:12px">Pick the document ' + (target.kind === 'oneone' ? 'your 1x1 notes with ' + esc(target.name) + ' are in. Only the two of you will see what you import.' : 'your team’s notes are in.') + ' Crewdesk splits it into days wherever a line is just a date, like <b>October 29th, 2026</b> or <b>10/29/2026</b>, and shows you every day before anything is saved.</p>' +
     '<label class="nidrop" id="niDrop"><input type="file" accept=".docx,.doc,.htm,.html,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/html,text/plain" data-change="niFile" hidden>' +
     '<b>Choose a file</b><span>Word (.docx or .doc), web page (.htm), or text (.txt). You can also drop it here.</span></label>' +
     '<details class="nipaste"><summary>Or paste the notes instead</summary><div class="nipbox" id="niPaste" contenteditable="true" aria-label="Paste your notes here"></div><button class="btn sm" data-act="niPasted">Read pasted notes</button></details>' +
@@ -225,7 +229,7 @@ ACT.tnImport = () => {
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) niRead(f); });
-};
+}
 CHANGE.niFile = (el) => { const f = el.files[0]; if (f) niRead(f); };
 ACT.niPasted = () => { const box = $('#niPaste'); if (!box.textContent.trim()) return toast('Paste your notes into the box first.'); niLoad(niHtml(box.innerHTML), 'pasted notes', 'paste'); };
 async function niRead(f) {
@@ -243,19 +247,21 @@ async function niRead(f) {
 function niLoad(r, source, kind) {
   const { preface, days } = niSplit(r.blocks);
   if (!days.length) { $('#niErr').textContent = 'No dated notes found. Each day should start with a line that is just the date, like “October 29th, 2026”.'; return; }
-  Object.assign(NI, { blocks: r.blocks, preface, logo: r.logo, source, kind, days: days.map((d) => ({ ...d, orig: d.date, on: !!d.date })) });
+  const list = days.map((d) => ({ ...d, orig: d.date, on: !!d.date }));
+  if (NI.target.kind === 'oneone' && preface.some((x) => x.text)) list.unshift({ date: '', orig: '', label: '', blocks: preface, on: false, pre: true });
+  Object.assign(NI, { blocks: r.blocks, preface, logo: NI.target.kind === 'team' ? r.logo : null, source, kind, days: list });
   niPaint();
 }
 function niPaint() {
-  const b = TN.data.board, dated = NI.days.filter((d) => d.orig), dates = dated.map((d) => d.date).sort(), undated = NI.days.length - dated.length, unset = NI.days.filter((d) => !d.date).length;
+  const team = NI.target.kind === 'team', b = team ? TN.data.board : {}, dated = NI.days.filter((d) => d.orig), dates = dated.map((d) => d.date).sort(), undated = NI.days.filter((d) => !d.orig && !d.pre).length, unset = NI.days.filter((d) => !d.date && !d.pre).length;
   const dup = {}; NI.days.forEach((d) => { if (d.date) dup[d.date] = (dup[d.date] || 0) + 1; });
-  const pre = NI.preface && NI.preface.some((x) => x.text) ? niHtmlOf(NI.preface, false) : '';
+  const pre = team && NI.preface && NI.preface.some((x) => x.text) ? niHtmlOf(NI.preface, false) : '';
   const row = (d, i) => '<div class="nirow' + (d.on ? '' : ' off') + '"><label class="nichk"><input type="checkbox" data-change="niOn" data-i="' + i + '"' + (d.on ? ' checked' : '') + ' aria-label="Import this day"></label>' +
     '<input type="date" class="nidate" value="' + esc(d.date) + '" data-change="niDate" data-i="' + i + '" aria-label="Date">' +
     '<div class="nisnip"><span>' + esc(d.blocks.filter((x) => x.text).slice(0, 3).map((x) => x.text).join(' · ').slice(0, 160)) + '</span>' +
-    (!d.date ? '<em class="niwarn">No date line above this part of the file. Pick its date, or use “Guess missing dates” above.</em>' : d.guess ? '<em class="niguess">Guessed: the workday ' + (d.guess.back ? 'before ' : 'after ') + nice(parse(d.guess.from)) + '. Check it before importing.</em>' : dup[d.date] > 1 ? '<em class="niwarn">' + nice(parse(d.date)) + ' appears more than once; only the first is kept.</em>' : '') +
+    (d.pre && !d.date ? '<em class="niwarn">This is the text before the first date, often just a title. To import it, tick it and pick a date.</em>' : !d.date ? '<em class="niwarn">No date line above this part of the file. Pick its date, or use “Guess missing dates” above.</em>' : d.guess ? '<em class="niguess">Guessed: the workday ' + (d.guess.back ? 'before ' : 'after ') + nice(parse(d.guess.from)) + '. Check it before importing.</em>' : dup[d.date] > 1 ? '<em class="niwarn">' + nice(parse(d.date)) + ' appears more than once; only the first is kept.</em>' : '') +
     '<button class="linkbtn" data-act="niPeek" data-i="' + i + '">Preview</button><div class="nipeek rich" id="nipk' + i + '" hidden></div></div></div>';
-  $('#modalBody').innerHTML = '<h2>Import past team notes</h2>' +
+  $('#modalBody').innerHTML = '<h2>' + niTitle() + '</h2>' +
     '<p class="sub" style="margin-bottom:10px">From <b>' + esc(NI.source) + '</b>: ' + dated.length + ' day' + (dated.length === 1 ? '' : 's') + (dates.length ? ', ' + nice(parse(dates[0])) + (dates[0].slice(0, 4) !== dates[dates.length - 1].slice(0, 4) ? ', ' + dates[0].slice(0, 4) : '') + ' to ' + nice(parse(dates[dates.length - 1])) + ', ' + dates[dates.length - 1].slice(0, 4) : '') +
       '.' + (NI.kind === 'doc' ? ' This is an older .doc file, so only the text comes through. To keep bold, colors and bullet lists, open it in Word and save it as .docx first.' : '') + '</p>' +
     (undated ? '<div class="niund"><span><b>' + undated + ' part' + (undated === 1 ? '' : 's') + ' of the file ' + (undated === 1 ? 'has' : 'have') + ' no date line</b>, so ' + (undated === 1 ? 'it isn’t' : 'they aren’t') + ' included yet. ' + (unset ? (unset === 1 ? 'It’s' : 'They’re') + ' at the bottom of the list with an empty date.' : 'Guessed dates are filled in below.') + '</span>' + (unset ? '<button class="btn sm" data-act="niGuess">Guess missing dates</button>' : '') + '</div>' : '') +
@@ -268,7 +274,7 @@ function niPaint() {
       '<label class="nicb"><input type="radio" name="niMode" value="replace"> Replace what’s there</label></div>' +
       '<label class="nicb"><input type="checkbox" id="niPills"> Turn lines like “Answer Rate: 96%” into stat pills</label></div>' +
     '<div class="nilist">' + NI.days.map(row).join('') + '</div>' +
-    '<p class="err" id="niErr"></p><div class="acts nistick"><button class="btn" data-act="tnImport">Choose a different file</button><button class="btn primary" data-act="niGo" id="niGo">Import</button></div>';
+    '<p class="err" id="niErr"></p><div class="acts nistick"><button class="btn" data-act="niReopen">Choose a different file</button><button class="btn primary" data-act="niGo" id="niGo">Import</button></div>';
   niCount();
 }
 ACT.niGuess = () => {
@@ -278,7 +284,7 @@ ACT.niGuess = () => {
   const used = new Set(NI.days.filter((d) => d.date).map((d) => d.date));
   const step = (ds, dir) => { let d = parse(ds); do { d = addDays(d, dir); } while (d.getDay() === 0 || d.getDay() === 6 || used.has(iso(d))); return iso(d); };
   NI.days.forEach((d, i) => {
-    if (d.date) return;
+    if (d.date || d.pre) return;
     let ref = null; for (let j = i - 1; j >= 0; j--) if (NI.days[j].date) { ref = NI.days[j].date; break; }
     let dir = back ? -1 : 1;
     if (!ref) { for (let j = i + 1; j < NI.days.length; j++) if (NI.days[j].date) { ref = NI.days[j].date; break; } dir = -dir; }
@@ -309,12 +315,12 @@ ACT.niGo = async (b) => {
   try {
     let total = { added: 0, appended: 0, replaced: 0, skipped: 0 };
     for (let i = 0; i < entries.length; i += 200) {   // keep each request small
-      const r = await api('POST', '/api/teams/' + TN.team + '/notes/import', { mode, entries: entries.slice(i, i + 200) });
+      const r = await api('POST', NI.target.kind === 'oneone' ? '/api/oneones/' + NI.target.id + '/import' : '/api/teams/' + NI.target.id + '/notes/import', { mode, entries: entries.slice(i, i + 200) });
       for (const k in total) total[k] += r[k] || 0;
     }
     const useBlurb = $('#niUseBlurb') && $('#niUseBlurb').checked, useLogo = $('#niUseLogo') && $('#niUseLogo').checked;
-    if (useBlurb) await api('PUT', '/api/teams/' + TN.team + '/board', { blurb: niHtmlOf(NI.preface, false) });
-    if (useLogo && NI.logo) { try { await api('PUT', '/api/teams/' + TN.team + '/board', { logo: await niShrink(NI.logo) }); } catch (e) { toast('Notes imported, but the logo didn’t upload: ' + e.message); } }
+    if (useBlurb) await api('PUT', '/api/teams/' + NI.target.id + '/board', { blurb: niHtmlOf(NI.preface, false) });
+    if (useLogo && NI.logo) { try { await api('PUT', '/api/teams/' + NI.target.id + '/board', { logo: await niShrink(NI.logo) }); } catch (e) { toast('Notes imported, but the logo didn’t upload: ' + e.message); } }
     closeModal();
     const parts = [total.added && total.added + ' added', total.appended && total.appended + ' added to existing days', total.replaced && total.replaced + ' replaced', total.skipped && total.skipped + ' skipped'].filter(Boolean);
     toast('Imported: ' + (parts.join(', ') || 'nothing new') + '.');

@@ -339,6 +339,38 @@ module.exports = function setupTeamNotes(x) {
     const prev = q("SELECT html, date FROM oneone_entries WHERE thread_id=? AND date<? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id, d);
     return { note: e ? { html: e.html, version: e.version, updated_by: e.updated_by ? nameOf(e.updated_by) : null } : null, previous: prev || null };
   });
+  // bulk import of past 1x1 notes (the browser reads the document and splits it into days)
+  route('POST', '/api/oneones/:id/import', ({ user, params, body }) => {
+    const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();
+    const mode = ['skip', 'append', 'replace'].includes(body.mode) ? body.mode : 'skip';
+    const list = Array.isArray(body.entries) ? body.entries : []; if (!list.length) bad('There are no days to import.'); if (list.length > 2000) bad('That is more than 2,000 days. Split the file and import it in parts.');
+    for (const e of list) if (!isDate(e && e.date)) bad('Every day needs a valid date.');
+    const pair = new Set([t.manager_id, t.agent_id]), seen = new Set(), res = { added: 0, appended: 0, replaced: 0, skipped: 0 };
+    db.exec('BEGIN');
+    try {
+      for (const e of list) {
+        if (seen.has(e.date)) { res.skipped++; continue; } seen.add(e.date);
+        const c = sanitize(e.html, pair); if (!c.text) { res.skipped++; continue; }
+        const cur = q('SELECT * FROM oneone_entries WHERE thread_id=? AND date=?').get(t.id, e.date);
+        let id;
+        if (cur && cur.html && cur.html.trim() && mode === 'skip') { res.skipped++; continue; }
+        if (cur) {
+          const add = mode === 'append' && cur.html.trim(), cc = add ? sanitize(cur.html + '<p><br></p>' + c.html, pair) : c;
+          const contrib = json(cur.contributors, []); if (!contrib.includes(user.id)) contrib.push(user.id);
+          q('UPDATE oneone_entries SET html=?, text=?, version=version+1, contributors=?, updated_by=?, updated_at=? WHERE id=?').run(cc.html, cc.text, JSON.stringify(contrib), user.id, now(), cur.id); id = cur.id;
+          if (add) res.appended++; else res.replaced++;
+        } else {
+          id = q('INSERT INTO oneone_entries(thread_id,date,html,text,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(t.id, e.date, c.html, c.text, JSON.stringify([user.id]), user.id, now(), user.id, now()).lastInsertRowid;
+          res.added++;
+        }
+        const v = q('SELECT version FROM oneone_entries WHERE id=?').get(id).version;   // history isn't "new" for either of them
+        for (const uid of pair) q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, uid, v, now());
+      }
+      db.exec('COMMIT');
+    } catch (err) { db.exec('ROLLBACK'); throw err; }
+    audit(user.id, 'oneone.imported', { detail: res });   // counts only, no names or content
+    return res;
+  });
   route('PUT', '/api/oneones/:id/day', ({ user, params, body }) => {
     const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();   // read-only for the agent
     if (!isDate(body.date)) bad('Choose a date.');
