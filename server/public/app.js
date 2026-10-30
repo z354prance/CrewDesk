@@ -131,10 +131,10 @@ function shell(active, inner) {
   const a = (href, label, key) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + '>' + label + '</a>';
   const roleName = { agent: 'Agent', manager: 'Manager', admin: 'Admin' }[S.me.role];
   $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><img src="/logo-dark.svg" alt="Crewdesk">' +
-    '<div class="grp"><p>' + (isMgr() ? 'Manage' : 'Me') + '</p>' + a('#/home', 'Home', 'home') + (isMgr() ? a('#/attendance', 'Attendance', 'attendance') : '') + (S.me.personId ? a('#/me', 'My own record', 'me') : '') + a('#/account', 'Account', 'account') + '</div>' +
-    '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar') + a('#/notes', 'Notes', 'notes') + '</div>' + navNotesLinks(a) +
+    '<div class="grp top">' + a('#/home', 'Home', 'home') + '</div>' + navNotesLinks(a) +
+    '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar') + a('#/notes', 'Notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays') + a('#/admin/activity', 'Activity &amp; backups', 'activity') + '</div>' : '') +
-    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span><button data-act="logout">Sign out</button></div></nav>' +
+    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><button data-act="logout">Sign out</button></div></div></nav>' +
     '<main class="content" id="main">' + inner + '</main></div>';
   paintBadges();
 }
@@ -932,7 +932,7 @@ function renderCalDay() {
   $('#calDay').innerHTML = '<h2>' + WD[d.getDay()] + '</h2><p class="sub" style="margin-bottom:12px">' + MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + '</p>' +
     (it.hol.length || it.abs.length ? '<div class="list" style="margin-bottom:8px">' + it.hol.map((x) => '<div><span class="pill">Holiday</span> ' + esc(x.name) + ' <span class="muted">· ' + hrs(x.hours) + ' hrs</span></div>').join('') +
       it.abs.map((x) => '<div><span class="pill ' + x.cat + '">' + (x.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</span> ' + esc(x.type) + ' <span class="muted">· ' + hrs(x.hours) + ' hrs' + (x.note ? ' · ' + esc(x.note) : '') + '</span></div>').join('') +
-      (it.abs.length ? '<div style="font-size:13px"><a href="#/me">Change these on My own record</a></div>' : '') + '</div>' : '') +
+      (it.abs.length ? '<div style="font-size:13px"><a href="#/me">Change these on your Attendance page</a></div>' : '') + '</div>' : '') +
     '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:8px 0">Events</h2>' +
     (it.evs.length ? it.evs.map((e) => '<button class="evrow"' + evStyle(e) + ' data-act="calEdit" data-id="' + e.id + '" data-o="' + e.occurs + '"><b>' + esc(e.title) + '</b><span class="muted">' + esc(catOf(e).name) + ' · ' +
       (e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + repeatText(e) + (e.alerts.length ? ' · 🔔 ' + e.alerts.length : '') + '</span>' +
@@ -1387,9 +1387,10 @@ function paintBadges() {
 }
 async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = r; paintBadges(); } catch {} }
 setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
-const navNotesLinks = (a) => (S.nav.teams.length || S.nav.oneones ? '<div class="grp"><p>Team</p>' +
+const navNotesLinks = (a) => ('<div class="grp"><p>Team</p>' +
+  (isMgr() ? a('#/attendance', 'Team attendance', 'attendance') + (S.me.personId ? a('#/me', 'My attendance', 'me') : '') : S.me.personId ? a('#/me', 'Attendance', 'me') : '') +
   (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes') : '') +
-  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones') : '') + '</div>' : '');
+  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones') : '') + '</div>');
 
 // ---------- team notes page ----------
 const TN = { team: null, data: null, q: '', around: null };
@@ -1566,8 +1567,6 @@ let DASHT = null, DASHGEN = 0;
 const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const until = (m) => (m < 1 ? 'now' : m < 60 ? 'in ' + m + ' min' : 'in ' + Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : ''));
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
-// routine = the repeating work-schedule kind of event; it lives on the timeline, not in "this week"
-const routine = (e) => e.repeat === 'daily' || (e.repeat === 'weekly' && (e.weekdays || []).length >= 3);
 function dashNext(today, later) {
   const n = nowMin(), timed = today.filter((e) => e.start_time);
   const cur = timed.find((e) => e.end_time && mins(e.start_time) <= n && n < mins(e.end_time));
@@ -1607,6 +1606,30 @@ function layoutTimeline() {
   let lastR = -1e9; tl.querySelectorAll('.tlticks span').forEach((sp) => { sp.style.visibility = ''; const r = sp.getBoundingClientRect(); if (r.left < lastR + 8) sp.style.visibility = 'hidden'; else lastR = r.right; });
 }
 window.addEventListener('resize', () => layoutTimeline());
+const mondayOf = (d) => addDays(d, -((d.getDay() + 6) % 7));
+const inDays = (d, t) => { const k = Math.round((d - t) / 86400e3); return k === 0 ? 'today' : k === 1 ? 'tomorrow' : 'in ' + k + ' days'; };
+const dayName = (iso1, t) => { const k = Math.round((parse(iso1) - t) / 86400e3); return k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : nice(parse(iso1)); };
+const plain = (md) => md.replace(/^#+\s*/gm, '').replace(/^\s*[-*]\s+\[[ xX]\]\s*/gm, '').replace(/^\s*[-*]\s+/gm, '').replace(/[*_`>]/g, '').replace(/\s+/g, ' ').trim();
+const card = (title, linkHtml, body, cls) => '<section class="card pad dash' + (cls ? ' ' + cls : '') + '"><div class="between"><h2>' + title + '</h2>' + (linkHtml || '') + '</div>' + body + '</section>';
+const row = (cards) => (cards.length ? '<div class="dsmall" style="--n:' + cards.length + '">' + cards.join('') + '</div>' : '');
+function weekStrip(R, t, col) {
+  const ev = R.cal.events, abs = R.cal.absences || [], hol = holidaysBetween(t, addDays(t, 6));
+  let h = '', any = false;
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(t, i), ds = iso(d), es = ev.filter((e) => e.occurs === ds), timed = es.filter((e) => e.start_time);
+    const hd = hol.find((x) => iso(x.date) === ds), off = abs.filter((a) => a.date === ds);
+    let main = '', kind = '';
+    if (hd) { main = esc(hd.name); kind = 'hol'; }
+    else if (off.length) { const o = off[0]; main = (o.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' · ' + hrs(off.reduce((n, a) => n + a.hours, 0)) + ' hrs'; kind = o.cat === 'absent' ? 'abs' : 'pto'; }
+    else if (timed.length) { const st = Math.min(...timed.map((e) => mins(e.start_time))), en = Math.max(...timed.map((e) => (e.end_time ? mins(e.end_time) : mins(e.start_time))));
+      const f = (m) => tfmt(pad(Math.floor(m / 60)) + ':' + pad(m % 60)); main = st === en ? f(st) : f(st) + '–' + f(en); kind = 'work'; }
+    else { main = es.length ? 'All day' : 'Free'; kind = es.length ? 'work' : 'free'; }
+    if (kind !== 'free') any = true;
+    h += '<a class="wsday ' + kind + (i === 0 ? ' now' : '') + '" href="#/calendar"><span class="wsd">' + (i === 0 ? 'Today' : WD[d.getDay()].slice(0, 3)) + ' <b>' + d.getDate() + '</b></span><span class="wsm">' + main + '</span>' +
+      '<span class="wss">' + (es.length ? es.length + ' event' + (es.length === 1 ? '' : 's') : '&nbsp;') + '</span></a>';
+  }
+  return any ? '<div class="wstrip" aria-label="Next 7 days">' + h + '</div>' : '';
+}
 async function viewDashboard() {
   if (DASHT) { clearInterval(DASHT); DASHT = null; }
   const gen = ++DASHGEN;   // a newer load of Home wins; older ones never touch the page
@@ -1615,85 +1638,120 @@ async function viewDashboard() {
     mine: S.me.personId ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,
     teams: isMgr() ? api('GET', '/api/teams').then(async (r) => Promise.all(r.teams.slice(0, 6).map(async (tm) => ({ tm, d: await api('GET', '/api/teams/' + tm.id).catch(() => null) })))).catch(() => []) : null,
     cal: api('GET', '/api/cal?from=' + iso(t) + '&to=' + iso(addDays(t, 7))).catch(() => null),
-    notes: S.nav.teams.length ? Promise.all(S.nav.teams.slice(0, 4).map((tm) => api('GET', '/api/teams/' + tm.id + '/notes').catch(() => null))) : null,
-    oo: S.nav.oneones ? api('GET', '/api/oneones').catch(() => null) : null,
+    pins: api('GET', '/api/notes').then((r) => r.notes.filter((n) => n.pinned)).catch(() => []),
+    oo: isMgr() ? api('GET', '/api/oneones').catch(() => null) : null,
+    nav: api('GET', '/api/team-notes').catch(() => null),
   };
   const R = {}; for (const [k, p] of Object.entries(jobs)) R[k] = await p;
   if (gen !== DASHGEN) return;
-  const L = [], Rt = [];
+  if (R.nav) { S.nav.teams = R.nav.teams; S.nav.unread.team = R.nav.unread; }
   const link = (href, label) => '<a href="' + href + '" class="dashlink">' + label + '</a>';
-  // hero: what's next + today's timeline
+  const rows = [], ts = iso(t), wk = iso(mondayOf(t));
+  // hero: what's next, today's timeline, the next 7 days
   let today = [], later = [], col = () => '#2F5BEA', hero = '';
   if (R.cal) {
     const ev = R.cal.events, cats = R.cal.categories || [];
     col = (e) => (cats.find((c) => c.id === e.category_id) || { color: '#2F5BEA' }).color;
-    today = ev.filter((e) => e.occurs === iso(t)); later = ev.filter((e) => e.occurs > iso(t));
-    const allDay = today.filter((e) => !e.start_time), abs = (R.cal.absences || []).filter((a) => a.date === iso(t));
+    today = ev.filter((e) => e.occurs === ts); later = ev.filter((e) => e.occurs > ts);
+    const allDay = today.filter((e) => !e.start_time), abs = (R.cal.absences || []).filter((a) => a.date === ts);
     const flags = allDay.map((e) => '<span class="dflag" style="--ev:' + esc(col(e)) + '">' + esc(e.title) + '</span>').join('') +
       abs.map((a) => '<span class="dflag ' + (a.cat === 'absent' ? 'abs' : 'pto') + '">' + (a.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' today, ' + hrs(a.hours) + ' hrs</span>').join('');
-    const note = R.cal.dayNotes.find((x) => x.date === iso(t));
+    const note = R.cal.dayNotes.find((x) => x.date === ts);
     hero = '<div class="dnext" id="dnext">' + dashNext(today, later) + '</div>' + (flags ? '<div class="dflags">' + flags + '</div>' : '') +
-      dashTimeline(today, col) + (note && note.body.trim() ? '<a class="dashnote" href="#/calendar">' + esc(note.body.slice(0, 220)) + '</a>' : '');
-    // this week, minus the repeating schedule
-    const odd = later.filter((e) => !routine(e)), hidden = later.some(routine), days = [];
-    odd.slice(0, 10).forEach((e) => { let g = days.find((x) => x.d === e.occurs); if (!g) days.push(g = { d: e.occurs, ev: [] }); g.ev.push(e); });
-    L.push('<section class="card pad dash"><div class="between"><h2>This week</h2>' + link('#/calendar', 'Open calendar') + '</div>' +
-      (days.length ? days.map((g) => '<div class="dwday"><h3>' + (g.d === iso(addDays(t, 1)) ? 'Tomorrow' : nice(parse(g.d))) + '</h3>' + g.ev.map((e) =>
-        '<a class="dwrow" href="#/calendar" style="--ev:' + esc(col(e)) + '"><span class="dwtime">' + (e.start_time ? tfmt(e.start_time) : 'All day') + '</span><span class="dwtitle">' + esc(e.title) + '</span></a>').join('') + '</div>').join('')
-        : '<p class="muted dempty">Nothing out of the ordinary in the next 7 days.</p>') +
-      (hidden ? '<p class="dfoot">Your repeating schedule isn’t listed here. Today’s is on the timeline above.</p>' : '') + '</section>');
+      dashTimeline(today, col) + (note && note.body.trim() ? '<a class="dashnote" href="#/calendar">' + esc(note.body.slice(0, 220)) + '</a>' : '') + weekStrip(R, t, col);
   }
-  // team notes
-  if (R.notes) {
-    L.push('<section class="card pad dash"><div class="between"><h2>Team notes</h2>' + link('#/team-notes', 'Open team notes') + '</div>' + R.notes.filter(Boolean).map((d) => {
-      const n = d.notes[0], unread = d.notes.filter((x) => x.unseen).length;
-      return '<a class="dashnotes" href="#/team-notes/' + d.team.id + '"><div class="between" style="align-items:center"><b>' + esc(d.team.name) + '</b>' + (unread ? '<span class="new-flag">' + unread + ' new' + (d.notes.some((x) => x.unseen && x.mentionsMe) ? ', you’re mentioned' : '') + '</span>' : '') + '</div>' +
-        d.reminders.slice(0, 3).map((r) => '<div class="dashrem">📌 ' + esc(snippet(r.html, 120)) + '</div>').join('') +
-        (n ? '<div class="dnsnip"><span>' + (n.date === iso(t) ? 'Today' : nice(parse(n.date))) + '</span>' + esc(snippet(n.html, 220)) + '</div>' : '<div class="muted" style="font-size:13px">Nothing posted yet. Daily notes from your team show up here.</div>') + '</a>';
-    }).join('') + '</section>');
+  // one line for anything unread, instead of a feed
+  const un = S.nav.unread || {}, ut = (un.team && un.team.count) || 0, uo = un.oneone || 0;
+  const unread = ut || uo ? '<div class="dunread">' + (ut ? '<a href="#/team-notes">📬 <b>' + ut + ' new team note' + (ut === 1 ? '' : 's') + '</b>' + (un.team.mention ? ', and you’re mentioned' : '') + '</a>' : '') +
+    (uo ? '<a href="#/oneones">🤝 <b>' + uo + ' new 1x1 note' + (uo === 1 ? '' : 's') + '</b></a>' : '') + '</div>' : '';
+  // ----- manager row: who's out, close to a line, 1x1s this week
+  const teams = (R.teams || []).filter((x) => x.d);
+  if (teams.length) {
+    const people = teams.flatMap(({ tm, d }) => d.people.map((p) => ({ ...p, team: tm.name })));
+    // who's out
+    const end = iso(addDays(t, 6)), outs = [];
+    people.forEach((p) => p.entries.filter((e) => e.date >= ts && e.date <= end && e.hours > 0).forEach((e) => outs.push({ p, e })));
+    outs.sort((a, b) => a.e.date.localeCompare(b.e.date) || a.p.name.localeCompare(b.p.name));
+    const byDay = []; outs.forEach((o) => { let g = byDay.find((x) => x.d === o.e.date); if (!g) byDay.push(g = { d: o.e.date, list: [] }); g.list.push(o); });
+    const outCard = card('Who’s out', '', byDay.length ? byDay.slice(0, 5).map((g) => '<div class="dout"><h3>' + dayName(g.d, t) + '</h3>' + g.list.map(({ p, e }) =>
+      '<a class="doutp" href="#/person/' + p.id + '"><span>' + esc(p.name) + '</span><span class="pill ' + (e.cat === 'absent' ? 'absent' : 'planned') + '">' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' · ' + hrs(e.hours) + ' hrs</span></a>').join('') + '</div>').join('')
+      : '<p class="muted dempty">Everyone’s in for the next 7 days.</p>');
+    // close to a line
+    const near = [];
+    people.forEach((p) => {
+      const c = calc(p.settings, p.entries), v = S.showTrue ? c.tv : c.rv, base = S.showTrue ? c.scheduled : c.scheduled - c.pto;
+      const th = [0.04, 0.05, 0.06].find((x) => x > v);
+      if (th && base > 0) { const room = th * base - c.missed; if (room <= 8) near.push({ p, k: room, html: '<b>' + hrs(Math.max(0, Math.floor(room * 4) / 4)) + ' hrs</b> from ' + Math.round(th * 100) + '%', lv: band(th) + (th === 0.05 ? 1 : 0), v }); }
+      if (v >= 0.04) { const pr = projection(p.settings, p.entries, 45), o = pr.out[0]; if (o) near.push({ p, k: 100 + (o.date - t) / 86400e3, html: 'drops under ' + Math.round(o.th * 100) + '% ' + inDays(o.date, t), lv: -1, v }); }
+    });
+    near.sort((a, b) => a.k - b.k);
+    const nearCard = card('Close to a line', '', near.length ? near.slice(0, 6).map((x) => '<a class="dnear" href="#/person/' + x.p.id + '"><span><b>' + esc(x.p.name) + '</b><span class="muted"> · ' + pct(x.v) + '</span></span><span class="' + (x.lv < 0 ? 'dgood' : 'dwarn') + '">' + x.html + '</span></a>').join('')
+      : '<p class="muted dempty">No one is within 8 hours of 4%, 5% or 6%.</p>');
+    const cards = [outCard, nearCard];
+    // 1x1s this week
+    if (R.oo) {
+      const mine = R.oo.threads.filter((x) => x.role === 'manager'), started = new Set(mine.map((x) => x.with.id));
+      const rowsO = mine.map((x) => ({ x, st: x.last && x.last >= wk ? 'done' : x.skipWeek === wk ? 'skip' : 'due' })).concat(R.oo.canStart.filter((a) => !started.has(a.id)).map((a) => ({ a, st: 'new' })));
+      const order = { due: 0, new: 1, skip: 2, done: 3 }, nm = (r) => (r.x ? r.x.with.name : r.a.name);
+      rowsO.sort((m, n) => order[m.st] - order[n.st] || nm(m).localeCompare(nm(n)));
+      const done = rowsO.filter((r) => r.st === 'done').length;
+      if (rowsO.length) cards.push(card('1x1s this week', link('#/oneones', 'Open 1x1s'), '<p class="dsub2">Week of ' + nice(mondayOf(t)) + ' · ' + done + ' of ' + rowsO.filter((r) => r.st !== 'skip').length + ' done</p>' +
+        rowsO.slice(0, 8).map((r) => '<div class="doo ' + r.st + '"><span>' + esc(nm(r)) + '</span><span class="dooact">' +
+          (r.st === 'done' ? '<span class="dok">✓ Done</span>' : r.st === 'skip' ? '<span class="muted">Skipped</span><button class="linkbtn" data-act="ooSkip" data-id="' + r.x.id + '" data-skip="0">Undo</button>'
+            : r.st === 'new' ? '<button class="btn sm" data-act="ooStartQ" data-agent="' + r.a.id + '">Start</button>'
+            : '<a class="btn sm" href="#/oneones/' + r.x.id + '">Open</a><button class="linkbtn" data-act="ooSkip" data-id="' + r.x.id + '" data-skip="1">Skip this week</button>') + '</span></div>').join('')));
+    }
+    rows.push(row(cards));
+    // my teams, with today's notes
+    const nt = (S.nav.teams || []);
+    rows.push(row([card('My teams', link('#/attendance', 'Team attendance'), teams.map(({ tm, d }) => {
+      const vals = d.people.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; });
+      const crit = vals.filter((v) => v >= 0.06).length, risk = vals.filter((v) => v >= 0.04 && v < 0.06).length, n = nt.find((x) => x.id === tm.id);
+      return '<div class="dteam"><a href="#/team/' + tm.id + '"><b>' + esc(tm.name) + '</b><span class="muted">' + vals.length + ' agent' + (vals.length === 1 ? '' : 's') + '</span></a><span class="dtpills">' + (crit ? '<span class="pill bad">' + crit + ' critical</span>' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under 4%</span>' : '') + '</span>' +
+        '<span class="dtnote">' + (n && n.write ? (n.todayWritten ? '<span class="dok">✓ Today’s notes written</span>' : '<button class="btn sm primary" data-act="dfWrite" data-team="' + tm.id + '">✏️ Write today’s notes</button>') : '') + '</span></div>';
+    }).join(''), 'dteams')]));
   }
-  // my attendance
+  // ----- my row: attendance, time off & holidays, pinned notes
+  const me = [];
   if (R.mine) {
     const p = R.mine.person, c = calc(p.settings, R.mine.entries), v = S.showTrue ? c.tv : c.rv, pr = projection(p.settings, R.mine.entries, 400);
     const nxt = pr.out.find((o) => o.th === 0.04) || pr.out[0], base = S.showTrue ? c.scheduled : c.scheduled - c.pto, room = 0.04 * base - c.missed;
     const G = (x) => (Math.min(x, 0.08) / 0.08) * 100;
-    Rt.push('<section class="card pad dash"><div class="between"><h2>My attendance</h2>' + link('#/me', 'My record') + '</div>' +
+    me.push(card('My attendance', link('#/me', 'Open attendance'),
       '<div class="dabs"><b class="lvt' + band(v) + '">' + pct(v) + '</b><span>absent over the last ' + c.s.months + ' months</span></div>' +
       '<div class="dgauge" role="img" aria-label="' + pct(v) + ' absent; at risk at 4%, critical at 6%"><div class="dgbar"><i class="g0" style="width:50%"></i><i class="g1" style="width:12.5%"></i><i class="g2" style="width:12.5%"></i><i class="g3" style="width:25%"></i></div>' +
       '<i class="dgmark" style="left:' + G(v) + '%"></i><span style="left:50%">4%</span><span style="left:62.5%">5%</span><span style="left:75%">6%</span></div>' +
       '<p class="dsent">' + (v < 0.04 ? (room >= 0.25 ? 'You can miss about <b>' + hrs(Math.floor(room * 4) / 4) + ' more hours</b> before reaching 4%.' : 'You’re right at the edge of 4%.') + (c.next ? ' Your oldest entry drops off ' + nice(c.next) + '.' : '')
-        : (nxt ? 'If no more time is missed, you drop under ' + Math.round(nxt.th * 100) + '% on <b>' + nice(nxt.date) + '</b>.' : '')) + '</p></section>');
+        : (nxt ? 'If no more time is missed, you drop under ' + Math.round(nxt.th * 100) + '% on <b>' + nice(nxt.date) + '</b>.' : '')) + '</p>'));
   }
-  // 1x1s
-  if (R.oo && (R.oo.threads.length || (R.oo.canStart || []).length)) {
-    const th = R.oo.threads, stale = th.filter((x) => x.role === 'manager' && (!x.last || (t - parse(x.last)) / 86400e3 > 14));
-    Rt.push('<section class="card pad dash"><div class="between"><h2>1x1s</h2>' + link('#/oneones', 'Open 1x1s') + '</div>' +
-      (th.length ? th.slice(0, 5).map((x) => '<a class="dashteam" href="#/oneones/' + x.id + '"><b>' + esc(x.with.name) + '</b><span class="muted">' + (x.last ? 'Last note ' + nice(parse(x.last)) : 'No notes yet') + '</span><span>' + (x.unread ? '<span class="new-flag">' + x.unread + ' new</span>' : '') + '</span></a>').join('') : '<p class="muted">' + (R.oo.canStart && R.oo.canStart.length ? 'No 1x1s yet. Start one with an agent from the 1x1s page.' : 'No 1x1s yet.') + '</p>') +
-      (stale.length ? '<p class="dfoot">Not met in over 2 weeks: ' + stale.map((x) => esc(x.with.name.split(' ')[0])).join(', ') + '</p>' : '') + '</section>');
-  }
-  // teams I manage
-  if (R.teams && R.teams.length) {
-    Rt.push('<section class="card pad dash"><div class="between"><h2>My teams</h2>' + link('#/attendance', 'Attendance') + '</div>' + R.teams.filter((x) => x.d).map(({ tm, d }) => {
-      const vals = d.people.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; });
-      const crit = vals.filter((v) => v >= 0.06).length, risk = vals.filter((v) => v >= 0.04 && v < 0.06).length;
-      return '<a class="dashteam" href="#/team/' + tm.id + '"><b>' + esc(tm.name) + '</b><span class="muted">' + vals.length + ' agents</span><span>' + (crit ? '<span class="pill bad">' + crit + ' critical</span> ' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under 4%</span>' : '') + '</span></a>';
-    }).join('') + '</section>');
-  }
-  // holidays
-  const hol = holidaysBetween(t, addDays(t, 120)).slice(0, 3);
-  if (hol.length) Rt.push('<section class="card pad dash"><h2>Company holidays</h2>' + hol.map((h) => { const dd = Math.round((h.date - t) / 86400e3);
-    return '<div class="dhol"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span><span class="dhin">' + (dd === 0 ? 'today' : dd === 1 ? 'tomorrow' : 'in ' + dd + ' days') + '</span></div>'; }).join('') + '</section>');
-  shell('home', '<div class="dhome"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' + hero + '</section>' +
-    (Rt.length ? '<div class="dsmall">' + Rt.join('') + '</div>' : '') + (L.length ? '<div class="dbig' + (L.length === 1 ? ' one' : '') + '">' + L.join('') + '</div>' : '') + '</div>');
+  const offs = R.mine ? R.mine.entries.filter((e) => e.date >= ts && e.hours > 0).map((e) => ({ d: parse(e.date), name: e.cat === 'absent' ? 'Absent' : 'Pre-planned', sub: hrs(e.hours) + ' hrs' + (e.type ? ' · ' + esc(e.type) : ''), kind: e.cat === 'absent' ? 'abs' : 'pto' })) : [];
+  const hols = holidaysBetween(t, addDays(t, 120)).map((h) => ({ d: h.date, name: esc(h.name), sub: 'Company holiday', kind: 'hol' }));
+  const both = offs.concat(hols).sort((x, y) => x.d - y.d).slice(0, 5);
+  me.push(card(R.mine ? 'Time off &amp; holidays' : 'Company holidays', '', both.length ? both.map((x) => '<div class="dhol ' + x.kind + '"><span><b>' + x.name + '</b><small>' + x.sub + '</small></span><span class="muted">' + nice(x.d) + '</span><span class="dhin">' + inDays(x.d, t) + '</span></div>').join('')
+    : '<p class="muted dempty">Nothing coming up.</p>'));
+  me.push(card('Pinned notes', link('#/notes', 'Open notes'), R.pins.length ? R.pins.slice(0, 3).map((n) => { const lines = n.body.split('\n').filter((l) => l.trim()); const title = n.title || plain(lines[0] || 'Untitled');
+    return '<a class="dpinn" href="#/notes" data-act="dOpenNote" data-id="' + n.id + '"><b>' + esc(title.slice(0, 60)) + '</b><span>' + esc((n.title ? lines : lines.slice(1)).map(plain).filter(Boolean).join(' · ').slice(0, 140)) + '</span></a>'; }).join('')
+    : '<p class="muted dempty">Pin a note in Notes and it stays here for quick reference.</p>'));
+  rows.push(row(me));
+  shell('home', '<div class="dhome"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><span class="dhr"><span class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</span>' + (R.cal ? link('#/calendar', 'Open calendar') : '') + '</span></div>' + hero + '</section>' +
+    unread + rows.join('') + '</div>');
   layoutTimeline();
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);
-  const me = setInterval(() => {
-    const el = $('#dnext'); if (!el || gen !== DASHGEN) { clearInterval(me); if (DASHT === me) DASHT = null; return; }
+  const tick = setInterval(() => {
+    const el = $('#dnext'); if (!el || gen !== DASHGEN) { clearInterval(tick); if (DASHT === tick) DASHT = null; return; }
     el.innerHTML = dashNext(today, later); const tl = $('#dtl'); if (tl) { tl.outerHTML = dashTimeline(today, col); layoutTimeline(); }
   }, 30e3);
-  DASHT = me;
+  DASHT = tick;
 }
+ACT.ooSkip = async (b) => { try { await api('POST', '/api/oneones/' + b.dataset.id + '/skip', { skip: b.dataset.skip === '1', week: iso(mondayOf(todayD())) }); toast(b.dataset.skip === '1' ? 'Skipped for this week.' : 'Back on for this week.'); route(); } catch (e) { toast(e.message); } };
+ACT.ooStartQ = async (b) => { try { const r = await api('POST', '/api/oneones', { agentId: +b.dataset.agent }); S.nav.oneones = true; location.hash = '#/oneones/' + r.id; } catch (e) { toast(e.message); } };
+ACT.dfWrite = async (b) => {
+  const id = +b.dataset.team; location.hash = '#/team-notes/' + id;
+  for (let i = 0; i < 40 && !(TN.team === id && TN.data); i++) await new Promise((r) => setTimeout(r, 75));
+  if (TN.team === id && TN.data) openComposer(TN.data.today);
+};
+ACT.dOpenNote = (b) => { PL.cur = { id: +b.dataset.id }; location.hash = '#/notes'; };
 
 // ---------- routing ----------
 async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }

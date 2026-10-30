@@ -130,7 +130,11 @@ module.exports = function setupTeamNotes(x) {
   }
 
   // ---------- routes ----------
-  route('GET', '/api/team-notes', ({ user }) => ({ teams: noteTeams(user), unread: unreadFor(user) }));
+  route('GET', '/api/team-notes', ({ user }) => {
+    const today = localToday();
+    return { teams: noteTeams(user).map((t) => { let w = false; try { w = !!need(user, t.id, 'read').write; } catch {}
+      return { ...t, write: w, todayWritten: !!q("SELECT 1 FROM team_notes WHERE team_id=? AND date=? AND html<>''").get(t.id, today) }; }), unread: unreadFor(user) };
+  });
   route('GET', '/api/teams/:id/notes', ({ user, params, url }) => {
     const a = need(user, params.id, 'read'), t = a.team;
     const board = q('SELECT blurb, logo_ver, logo IS NOT NULL AS has_logo, updated_at FROM team_board WHERE team_id=?').get(t.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
@@ -258,6 +262,7 @@ module.exports = function setupTeamNotes(x) {
     created_by INTEGER, created_at INTEGER NOT NULL, updated_by INTEGER, updated_at INTEGER NOT NULL, UNIQUE(thread_id, date));
   CREATE TABLE IF NOT EXISTS oneone_seen(entry_id INTEGER NOT NULL REFERENCES oneone_entries(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, version INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(entry_id, user_id));
   `);
+  if (!q('PRAGMA table_info(oneone_threads)').all().some((c) => c.name === 'skip_week')) db.exec('ALTER TABLE oneone_threads ADD COLUMN skip_week TEXT');   // Monday of a week the manager chose to skip
   // agents a manager may start 1x1s with: people with a sign-in on teams the manager can manage
   function myAgents(user) {
     if (user.role === 'agent') return [];
@@ -270,7 +275,7 @@ module.exports = function setupTeamNotes(x) {
     const other = q('SELECT id, name, username FROM users WHERE id=?').get(t.manager_id === user.id ? t.agent_id : t.manager_id);
     const last = q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id);
     const unread = q(`SELECT COUNT(*) c FROM oneone_entries e LEFT JOIN oneone_seen s ON s.entry_id=e.id AND s.user_id=? WHERE e.thread_id=? AND e.html<>'' AND e.updated_by<>? AND (s.version IS NULL OR s.version<e.version)`).get(user.id, t.id, user.id).c;
-    return { id: t.id, role: t.manager_id === user.id ? 'manager' : 'agent', with: other, last: last ? last.date : null, unread };
+    return { id: t.id, role: t.manager_id === user.id ? 'manager' : 'agent', with: other, last: last ? last.date : null, unread, skipWeek: t.manager_id === user.id ? t.skip_week || null : undefined };
   }
   function oneoneUnread(user) { return q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).reduce((n, t) => n + threadSummary(t, user).unread, 0); }
   route('GET', '/api/oneones', ({ user }) => ({
@@ -325,6 +330,12 @@ module.exports = function setupTeamNotes(x) {
     q('DELETE FROM oneone_entries WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_threads WHERE id=?').run(t.id);
     audit(user.id, 'oneone.deleted');   // no names, same as when it was started
     return { ok: true };
+  });
+  route('POST', '/api/oneones/:id/skip', ({ user, params, body }) => {   // manager marks this week's 1x1 as skipped (or undoes it)
+    const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();
+    if (body.skip && !isDate(body.week)) bad('Choose a week.');
+    q('UPDATE oneone_threads SET skip_week=? WHERE id=?').run(body.skip ? body.week : null, t.id);
+    return threadSummary(q('SELECT * FROM oneone_threads WHERE id=?').get(t.id), user);
   });
   route('POST', '/api/oneones/:id/seen', ({ user, params, body }) => {
     const t = threadFor(user, params.id);
