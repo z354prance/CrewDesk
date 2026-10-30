@@ -11,7 +11,7 @@ Attendance math:
 ## Features
 
 - Individual logins (username + password, optional two-step codes with backup codes); agents can create their own account.
-- Roles: **agent** (own record), **manager** (own teams + teams shared with them), **admin** (everything).
+- Roles: **agent** (own record), **manager** (own teams + teams shared with them), **director** (a set of teams: overview of all of them, drill into any team or agent including their 1x1s, creates teams, makes accounts managers and moves agents between their teams), **admin** (users, teams, holidays, storage and the activity log, and oversees every team that has no director; directors are optional).
 - Teams are optional: people can track on their own; managers add them to a team when needed.
 - Per-person page: entries, history with restore, 6-month trend chart, "when you'll be under 6% / 4%" outlook, what-if preview, date-range (bulk) entry.
 - Paycom timesheet import: read a Web Time Sheet printed to PDF (or pasted) in the browser, review, then add; PTO is marked Absent or Pre-planned per day.

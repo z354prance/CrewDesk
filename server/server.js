@@ -15,12 +15,28 @@ const SESSION_IDLE_MS = 8 * 3600e3;          // signed out after 8 h without act
 const SESSION_REMEMBER_MS = 30 * 86400e3;    // "keep me signed in"
 
 fs.mkdirSync(path.join(DATA_DIR, 'backups'), { recursive: true });
+// A restore uploaded through the app is checked, saved as restore/pending.db, and swapped in here on the next start,
+// before anything opens the database. The data it replaces is kept in backups/before-restore-<time>.db.
+const RESTORE_DIR = path.join(DATA_DIR, 'restore');
+let RESTORED = null;
+{
+  const pending = path.join(RESTORE_DIR, 'pending.db'), live = path.join(DATA_DIR, 'absence.db');
+  if (fs.existsSync(pending)) {
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+    if (fs.existsSync(live)) fs.renameSync(live, path.join(DATA_DIR, 'backups', 'before-restore-' + stamp + '.db'));
+    for (const x of ['-wal', '-shm']) fs.rmSync(live + x, { force: true });
+    fs.renameSync(pending, live);
+    try { RESTORED = JSON.parse(fs.readFileSync(path.join(RESTORE_DIR, 'pending.json'), 'utf8')); } catch { RESTORED = {}; }
+    fs.rmSync(path.join(RESTORE_DIR, 'pending.json'), { force: true });
+    console.log('Restored data from a backup' + (fs.existsSync(path.join(DATA_DIR, 'backups', 'before-restore-' + stamp + '.db')) ? '; the old data is in backups/before-restore-' + stamp + '.db' : ''));
+  }
+}
 const db = new DatabaseSync(path.join(DATA_DIR, 'absence.db'));
 db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
 db.exec(`
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
-  pass_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('agent','manager','admin')),
+  pass_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('agent','manager','director','admin')),
   totp_secret TEXT, totp_enabled INTEGER NOT NULL DEFAULT 0, totp_last_step INTEGER NOT NULL DEFAULT 0,
   backup_codes TEXT NOT NULL DEFAULT '[]', disabled INTEGER NOT NULL DEFAULT 0, must_change INTEGER NOT NULL DEFAULT 0,
   person_id INTEGER, failed INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
@@ -53,6 +69,25 @@ CREATE INDEX IF NOT EXISTS audit_person ON audit(person_id, at);
 CREATE INDEX IF NOT EXISTS audit_team ON audit(team_id, at);
 CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
+// directors: a role between manager and admin. Older databases only allow agent/manager/admin, so the users table is
+// rebuilt once with the wider check (same columns and rows).
+{
+  const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").get() || {}).sql || '';
+  if (sql && !sql.includes("'director'")) {
+    const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name).join(',');
+    const idx = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='users' AND sql IS NOT NULL").all().map((r) => r.sql);
+    db.exec('PRAGMA foreign_keys=OFF');
+    try {
+      db.exec('BEGIN');
+      db.exec(sql.replace(/CREATE TABLE\s+("?)users\1\s*\(/i, 'CREATE TABLE users_new(').replace(/CHECK\s*\(\s*role\s+IN\s*\([^)]*\)\s*\)/i, "CHECK(role IN ('agent','manager','director','admin'))"));
+      db.exec(`INSERT INTO users_new(${cols}) SELECT ${cols} FROM users; DROP TABLE users; ALTER TABLE users_new RENAME TO users;`);
+      for (const i of idx) db.exec(i);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; } finally { db.exec('PRAGMA foreign_keys=ON'); }
+    console.log('Users table updated for the director role');
+  }
+  if (!db.prepare('PRAGMA table_info(teams)').all().some((c) => c.name === 'director_id')) db.exec('ALTER TABLE teams ADD COLUMN director_id INTEGER REFERENCES users(id)');
+}
 if (!db.prepare('SELECT COUNT(*) c FROM holidays').get().c) {
   const ins = db.prepare('INSERT INTO holidays(name,kind,month,day,nth,weekday,hours,shift) VALUES(?,?,?,?,?,?,?,?)');
   ins.run("New Year's Day", 'fixed', 1, 1, null, null, 8, 1);
@@ -110,18 +145,22 @@ function audit(userId, action, o = {}) {
 
 // ---------- permissions ----------
 const today = () => new Date().toISOString().slice(0, 10);
+// Who sees a team's data: its director, its manager (owner), and managers it's shared with. Directors are optional:
+// admins oversee every team that has no director (as before directors existed); once a team has a director, admins
+// only run its back end (users, teams, holidays, storage, activity).
+const LEADERS = ['manager', 'director'];
 function teamLevel(user, teamId) {
-  if (user && user.role === 'admin') return 'admin';
-  if (!user || teamId == null) return null;
-  const t = q('SELECT owner_id FROM teams WHERE id=?').get(teamId);
+  if (user && user.role === 'admin') { if (teamId == null) return 'admin'; const t = q('SELECT director_id FROM teams WHERE id=?').get(teamId); return t && !t.director_id ? 'admin' : null; }
+  if (!user || teamId == null || !LEADERS.includes(user.role)) return null;
+  const t = q('SELECT owner_id, director_id FROM teams WHERE id=?').get(teamId);
   if (!t) return null;
-  if (user.role === 'manager' && t.owner_id === user.id) return 'owner';
-  if (user.role !== 'manager') return null;
+  if (user.role === 'director' && t.director_id === user.id) return 'director';
+  if (t.owner_id === user.id) return 'owner';
   const a = q('SELECT level, until FROM team_access WHERE team_id=? AND user_id=?').get(teamId, user.id);
   if (a && (!a.until || a.until >= today())) return a.level;
   return null;
 }
-const canManageTeam = (lvl) => lvl === 'admin' || lvl === 'owner' || lvl === 'edit';
+const canManageTeam = (lvl) => lvl === 'admin' || lvl === 'director' || lvl === 'owner' || lvl === 'edit';
 function personAccess(user, personId) {
   const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(personId);
   if (!p) return { p: null, view: false, edit: false };
@@ -130,12 +169,13 @@ function personAccess(user, personId) {
   return { p, own, lvl, view: own || !!lvl, edit: own || canManageTeam(lvl) };
 }
 function visibleTeams(user) {
-  const rows = user.role === 'admin' ? q('SELECT * FROM teams ORDER BY name').all()
-    : user.role === 'manager' ? q(`SELECT t.* FROM teams t LEFT JOIN team_access a ON a.team_id=t.id AND a.user_id=?
-        WHERE t.owner_id=? OR (a.user_id IS NOT NULL AND (a.until IS NULL OR a.until>=?)) ORDER BY t.name`).all(user.id, user.id, today())
-    : [];
-  return rows.map((t) => ({ ...t, level: teamLevel(user, t.id) }));
+  if (user.role === 'admin') return q('SELECT t.*, o.name AS owner FROM teams t LEFT JOIN users o ON o.id=t.owner_id WHERE t.director_id IS NULL ORDER BY t.name').all().map((t) => ({ ...t, level: 'admin' }));
+  if (!LEADERS.includes(user.role)) return [];
+  const rows = q(`SELECT t.*, o.name AS owner FROM teams t LEFT JOIN users o ON o.id=t.owner_id LEFT JOIN team_access a ON a.team_id=t.id AND a.user_id=?
+      WHERE t.owner_id=? OR (t.director_id=? AND ?='director') OR (a.user_id IS NOT NULL AND (a.until IS NULL OR a.until>=?)) ORDER BY t.name`).all(user.id, user.id, user.id, user.role, today());
+  return rows.map((t) => ({ ...t, level: teamLevel(user, t.id) })).filter((t) => t.level);
 }
+const directorTeams = (user) => (user.role === 'director' ? q('SELECT * FROM teams WHERE director_id=? ORDER BY name').all(user.id) : []);
 
 // ---------- validation ----------
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
@@ -293,7 +333,7 @@ route('GET', '/api/unassigned', ({ user }) => {
 route('POST', '/api/people/:id/claim', ({ user, params, body }) => {
   if (user.role === 'agent') deny();
   const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+params.id); if (!p) deny();
-  if (p.team_id != null && user.role !== 'admin') bad('That person is already on a team.');
+  if (p.team_id != null) bad('That person is already on a team.');
   const t = q('SELECT * FROM teams WHERE id=?').get(+body.teamId); if (!t) bad('Choose a team.');
   if (!canManageTeam(teamLevel(user, t.id))) deny();
   q('UPDATE people SET team_id=? WHERE id=?').run(t.id, p.id);
@@ -399,7 +439,7 @@ route('GET', '/api/teams/:id', ({ user, params }) => {
   const t = q('SELECT * FROM teams WHERE id=?').get(+params.id);
   const people = q(`SELECT p.id, p.name, p.settings, u.username, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name`).all(t.id);   // managers' own records aren't tracked
   const ents = entriesFor(people.map((p) => p.id), sinceDate(38));
-  return { team: { id: t.id, name: t.name, level: lvl }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: ents.filter((e) => e.person_id === p.id) })) };
+  return { team: { id: t.id, name: t.name, level: lvl, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: ents.filter((e) => e.person_id === p.id) })) };
 });
 route('POST', '/api/teams/:id/people', ({ user, params, body }) => {
   const lvl = teamLevel(user, +params.id); if (!canManageTeam(lvl)) deny();
@@ -411,8 +451,8 @@ route('POST', '/api/teams/:id/people', ({ user, params, body }) => {
 route('GET', '/api/people/:id', ({ user, params }) => {
   const a = personAccess(user, +params.id); if (!a.view) deny();
   const team = a.p.team_id ? q('SELECT id, name FROM teams WHERE id=?').get(a.p.team_id) : null;
-  const linked = q('SELECT username FROM users WHERE person_id=?').get(a.p.id);
-  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, username: linked ? linked.username : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own },
+  const linked = q('SELECT id, username FROM users WHERE person_id=?').get(a.p.id);
+  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own },
     entries: entriesFor([a.p.id], sinceDate(38)) };
 });
 route('PATCH', '/api/people/:id', ({ user, params, body }) => {
@@ -429,9 +469,12 @@ route('DELETE', '/api/people/:id', ({ user, params }) => {
   return { ok: true };
 });
 route('POST', '/api/people/:id/move', ({ user, params, body }) => {
-  if (user.role !== 'admin') deny();
   const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+params.id); if (!p) deny();
   const t = body.teamId ? q('SELECT * FROM teams WHERE id=?').get(+body.teamId) : null; if (body.teamId && !t) bad('Choose a team.');
+  if (user.role !== 'admin') {   // a director moves agents between their own teams (or takes them off one)
+    const from = p.team_id != null ? q('SELECT director_id FROM teams WHERE id=?').get(p.team_id) : null;
+    if (user.role !== 'director' || (p.team_id != null && (!from || from.director_id !== user.id)) || (t && t.director_id !== user.id)) deny();
+  }
   q('UPDATE people SET team_id=? WHERE id=?').run(t ? t.id : null, p.id);
   audit(user.id, 'person.moved', { person: p.id, team: t ? t.id : null, detail: { from: p.team_id, to: t ? t.id : null } });
   return { ok: true };
@@ -542,6 +585,11 @@ route('POST', '/api/teams/:id/import', ({ user, params, body }) => {
 
 // --- admin: users ---
 const requireAdmin = (user) => { if (user.role !== 'admin') deny(); };
+// someone stops being a manager or director: their teams lose them as manager / director
+function clearLeadRoles(uid, role) {
+  if (!LEADERS.includes(role)) { q('UPDATE teams SET owner_id=NULL WHERE owner_id=?').run(uid); q('DELETE FROM team_access WHERE user_id=?').run(uid); }
+  if (role !== 'director') q('UPDATE teams SET director_id=NULL WHERE director_id=?').run(uid);
+}
 const activeAdmins = () => q("SELECT COUNT(*) c FROM users WHERE role='admin' AND disabled=0").get().c;
 route('GET', '/api/admin/users', ({ user }) => {
   requireAdmin(user);
@@ -550,7 +598,7 @@ route('GET', '/api/admin/users', ({ user }) => {
     .map((u) => ({ ...u, locked: u.locked_until > now() })) };
 });
 route('POST', '/api/admin/users', ({ user, body }) => {
-  const role = ['agent', 'manager', 'admin'].includes(body.role) ? body.role : bad('Choose a role.');
+  const role = ['agent', 'manager', 'director', 'admin'].includes(body.role) ? body.role : bad('Choose a role.');
   const teamId = body.teamId ? +body.teamId : null;
   if (user.role !== 'admin') { if (role !== 'agent' || !canManageTeam(teamLevel(user, teamId))) deny(); }
   const username = str(body.username, 40, 'Username'); if (!/^[A-Za-z0-9._-]+$/.test(username)) bad('Usernames can use letters, numbers, dots, dashes and underscores.');
@@ -571,17 +619,17 @@ route('PATCH', '/api/admin/users/:id', ({ user, params, body }) => {
   const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) deny();
   const lastAdmin = u.role === 'admin' && !u.disabled && activeAdmins() <= 1;
   if (body.role != null) {
-    if (!['agent', 'manager', 'admin'].includes(body.role)) bad('Choose a role.');
+    if (!['agent', 'manager', 'director', 'admin'].includes(body.role)) bad('Choose a role.');
     if (lastAdmin && body.role !== 'admin') bad(u.name + ' is the last admin. Make someone else an admin first.');
     q('UPDATE users SET role=? WHERE id=?').run(body.role, u.id);
-    if (body.role === 'agent') q('UPDATE teams SET owner_id=NULL WHERE owner_id=?').run(u.id);
+    clearLeadRoles(u.id, body.role);
     audit(user.id, 'user.role_changed', { detail: { user: u.username, from: u.role, to: body.role } });
   }
   if (body.disabled != null) {
     if (body.disabled && lastAdmin) bad('The last remaining admin can’t be disabled.');
     if (body.disabled && u.id === user.id) bad('You can’t disable your own account.');
     q('UPDATE users SET disabled=? WHERE id=?').run(body.disabled ? 1 : 0, u.id);
-    if (body.disabled) { q('DELETE FROM sessions WHERE user_id=?').run(u.id); q('UPDATE teams SET owner_id=NULL WHERE owner_id=?').run(u.id); q('DELETE FROM team_access WHERE user_id=?').run(u.id); }
+    if (body.disabled) { q('DELETE FROM sessions WHERE user_id=?').run(u.id); clearLeadRoles(u.id, 'agent'); }
     audit(user.id, body.disabled ? 'user.disabled' : 'user.enabled', { detail: { user: u.username } });
   }
   if (body.name != null) q('UPDATE users SET name=? WHERE id=?').run(str(body.name, 80, 'Name'), u.id);
@@ -613,10 +661,11 @@ route('POST', '/api/admin/users/:id/reset-totp', ({ user, params }) => {
 // --- admin: teams & access ---
 route('GET', '/api/admin/teams', ({ user }) => {
   requireAdmin(user);
-  return { teams: q('SELECT t.id, t.name, t.owner_id, u.name AS owner FROM teams t LEFT JOIN users u ON u.id=t.owner_id ORDER BY t.name').all().map((t) => ({ ...t,
+  return { teams: q('SELECT t.id, t.name, t.owner_id, u.name AS owner, t.director_id, d.name AS director FROM teams t LEFT JOIN users u ON u.id=t.owner_id LEFT JOIN users d ON d.id=t.director_id ORDER BY t.name').all().map((t) => ({ ...t,
     people: q('SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 ORDER BY p.name').all(t.id),
     access: q('SELECT a.user_id, a.level, a.until, u.name FROM team_access a JOIN users u ON u.id=a.user_id WHERE a.team_id=? ORDER BY u.name').all(t.id) })),
-    managers: q("SELECT id, name, role FROM users WHERE role IN ('manager','admin') AND disabled=0 ORDER BY name").all(),
+    managers: q("SELECT id, name, role FROM users WHERE role IN ('manager','director') AND disabled=0 ORDER BY name").all(),
+    directors: q("SELECT id, name FROM users WHERE role='director' AND disabled=0 ORDER BY name").all(),
     unassigned: q('SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id IS NULL AND p.deleted=0 ORDER BY p.name').all() };
 });
 route('DELETE', '/api/admin/teams/:id', ({ user, params }) => {
@@ -636,16 +685,23 @@ route('POST', '/api/admin/teams', ({ user, body }) => {
   requireAdmin(user);
   const name = str(body.name, 80, 'Team name');
   if (q('SELECT 1 FROM teams WHERE name=?').get(name)) bad('A team with that name already exists.');
-  const r = q('INSERT INTO teams(name,owner_id,created_at) VALUES(?,?,?)').run(name, body.ownerId ? +body.ownerId : null, now());
+  const r = q('INSERT INTO teams(name,owner_id,director_id,created_at) VALUES(?,?,?,?)').run(name, body.ownerId ? +body.ownerId : null, body.directorId ? +body.directorId : null, now());
   audit(user.id, 'team.created', { team: r.lastInsertRowid, detail: { name } });
   return { id: r.lastInsertRowid };
 });
 route('PATCH', '/api/teams/:id', ({ user, params, body }) => {
-  const lvl = teamLevel(user, +params.id); if (lvl !== 'admin' && lvl !== 'owner') deny();
-  const t = q('SELECT * FROM teams WHERE id=?').get(+params.id);
+  const lvl = teamLevel(user, +params.id); if (user.role !== 'admin' && lvl !== 'owner' && lvl !== 'director') deny();
+  const t = q('SELECT * FROM teams WHERE id=?').get(+params.id); if (!t) deny();
+  if (body.directorId !== undefined) {
+    if (user.role !== 'admin') deny();
+    const d = body.directorId ? q("SELECT * FROM users WHERE id=? AND role='director' AND disabled=0").get(+body.directorId) : null;
+    if (body.directorId && !d) bad('Choose an active director.');
+    q('UPDATE teams SET director_id=? WHERE id=?').run(d ? d.id : null, t.id);
+    audit(user.id, 'team.director_set', { team: t.id, detail: { to: d ? d.name : null } });
+  }
   if (body.name != null) { q('UPDATE teams SET name=? WHERE id=?').run(str(body.name, 80, 'Team name'), t.id); audit(user.id, 'team.renamed', { team: t.id, detail: { from: t.name, to: body.name } }); }
   if (body.ownerId !== undefined) {
-    const o = body.ownerId ? q("SELECT * FROM users WHERE id=? AND role IN ('manager','admin') AND disabled=0").get(+body.ownerId) : null;
+    const o = body.ownerId ? q("SELECT * FROM users WHERE id=? AND role IN ('manager','director') AND disabled=0").get(+body.ownerId) : null;
     if (body.ownerId && !o) bad('Choose an active manager.');
     q('UPDATE teams SET owner_id=? WHERE id=?').run(o ? o.id : null, t.id);
     audit(user.id, 'team.handed_over', { team: t.id, detail: { from: t.owner_id, to: o ? o.id : null, toName: o ? o.name : null } });
@@ -653,8 +709,8 @@ route('PATCH', '/api/teams/:id', ({ user, params, body }) => {
   return { ok: true };
 });
 route('POST', '/api/teams/:id/access', ({ user, params, body }) => {
-  const lvl = teamLevel(user, +params.id); if (lvl !== 'admin' && lvl !== 'owner') deny();
-  const m = q("SELECT * FROM users WHERE id=? AND role IN ('manager','admin') AND disabled=0").get(+body.userId); if (!m) bad('Choose a manager.');
+  const lvl = teamLevel(user, +params.id); if (user.role !== 'admin' && lvl !== 'owner' && lvl !== 'director') deny();
+  const m = q("SELECT * FROM users WHERE id=? AND role IN ('manager','director') AND disabled=0").get(+body.userId); if (!m) bad('Choose a manager.');
   if (!['view', 'edit'].includes(body.level)) bad('Choose view or edit.');
   if (body.until && !isDate(body.until)) bad('Enter a valid end date.');
   q('INSERT INTO team_access(team_id,user_id,level,until) VALUES(?,?,?,?) ON CONFLICT(team_id,user_id) DO UPDATE SET level=excluded.level, until=excluded.until').run(+params.id, m.id, body.level, body.until || null);
@@ -662,9 +718,49 @@ route('POST', '/api/teams/:id/access', ({ user, params, body }) => {
   return { ok: true };
 });
 route('DELETE', '/api/teams/:id/access/:uid', ({ user, params }) => {
-  const lvl = teamLevel(user, +params.id); if (lvl !== 'admin' && lvl !== 'owner') deny();
+  const lvl = teamLevel(user, +params.id); if (user.role !== 'admin' && lvl !== 'owner' && lvl !== 'director') deny();
   q('DELETE FROM team_access WHERE team_id=? AND user_id=?').run(+params.id, +params.uid);
   audit(user.id, 'team.access_removed', { team: +params.id, detail: { user: +params.uid } });
+  return { ok: true };
+});
+
+// --- directors: their teams and managers ---
+const requireDirector = (user) => { if (user.role !== 'director') deny(); };
+route('GET', '/api/director', ({ user }) => {
+  requireDirector(user);
+  const mine = directorTeams(user), mineIds = new Set(mine.map((t) => t.id));
+  const owns = (uid) => q('SELECT id, name, director_id FROM teams WHERE owner_id=?').all(uid);
+  return {
+    teams: mine.map((t) => ({ id: t.id, name: t.name, owner_id: t.owner_id, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null,
+      count: q("SELECT COUNT(*) c FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent')").get(t.id).c })),
+    // every sign-in that can be made a manager (or already is one), with what they run and where they sit
+    accounts: q(`SELECT u.id, u.name, u.username, u.role, u.created_at, u.last_login, p.team_id, tm.name AS team FROM users u LEFT JOIN people p ON p.id=u.person_id AND p.deleted=0 LEFT JOIN teams tm ON tm.id=p.team_id
+      WHERE u.disabled=0 AND u.role IN ('agent','manager') ORDER BY u.role DESC, u.name`).all()
+      .map((a) => { const o = owns(a.id); return { ...a, manages: o.map((t) => ({ id: t.id, name: t.name, mine: mineIds.has(t.id) })) }; }),
+  };
+});
+route('POST', '/api/director/teams', ({ user, body }) => {
+  requireDirector(user);
+  const name = str(body.name, 80, 'Team name');
+  if (q('SELECT 1 FROM teams WHERE name=?').get(name)) bad('A team with that name already exists.');
+  const o = body.ownerId ? q("SELECT * FROM users WHERE id=? AND role IN ('manager','director') AND disabled=0").get(+body.ownerId) : null;
+  if (body.ownerId && !o) bad('Choose an active manager.');
+  const r = q('INSERT INTO teams(name,owner_id,director_id,created_at) VALUES(?,?,?,?)').run(name, o ? o.id : null, user.id, now());
+  audit(user.id, 'team.created', { team: r.lastInsertRowid, detail: { name, manager: o ? o.name : null } });
+  return { id: r.lastInsertRowid };
+});
+// make a signed-up account a manager, or a manager an agent again
+route('POST', '/api/director/users/:id/role', ({ user, params, body }) => {
+  requireDirector(user);
+  const u = q('SELECT * FROM users WHERE id=? AND disabled=0').get(+params.id); if (!u) bad('That account wasn’t found.');
+  if (!['agent', 'manager'].includes(u.role) || !['agent', 'manager'].includes(body.role)) deny();
+  if (body.role === u.role) return { ok: true };
+  if (body.role === 'agent') {
+    const elsewhere = q('SELECT name FROM teams WHERE owner_id=? AND (director_id IS NULL OR director_id<>?)').all(u.id, user.id);
+    if (elsewhere.length) bad(u.name + ' manages ' + elsewhere.map((t) => t.name).join(', ') + ', which isn’t one of your teams. Ask that team’s director or an admin.');
+  }
+  q('UPDATE users SET role=? WHERE id=?').run(body.role, u.id); clearLeadRoles(u.id, body.role);
+  audit(user.id, 'user.role_changed', { detail: { user: u.username, from: u.role, to: body.role } });
   return { ok: true };
 });
 
@@ -947,7 +1043,8 @@ route('DELETE', '/api/me/dav', ({ user }) => {
   audit(user.id, 'account.calendar_app_password_removed');
   return { ok: true };
 });
-TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, audit, bad, deny, isDate, HttpError, DATA_DIR });
+TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, visibleTeams, audit, bad, deny, isDate, HttpError, DATA_DIR });
+if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 
 // ---------- HTTP server ----------
@@ -990,7 +1087,7 @@ const server = http.createServer(async (req, res) => {
       if (sess.u.must_change && !r.opts.allowMustChange && !(req.method === 'GET' && url.pathname === '/api/me')) throw new HttpError(403, 'Choose a new password first.');
     }
     if (auth === 'totp' && (!sess || sess.s.stage !== 'totp')) throw new HttpError(401, 'Please sign in again.');
-    const body = req.method === 'GET' ? {} : await readBody(req);
+    const body = req.method === 'GET' || r.opts.stream ? {} : await readBody(req);
     const ctx = { req, res, url, body, sess, user: sess && sess.u, params: url.pathname.match(r.re).groups || {} };
     const out = await r.fn(ctx);
     if (!r.opts.raw) sendJson(res, 200, out ?? { ok: true });
@@ -998,6 +1095,119 @@ const server = http.createServer(async (req, res) => {
     if (!(e instanceof HttpError)) { console.error(e); e = new HttpError(500, 'Something went wrong on the server.'); }
     if (!res.headersSent) sendJson(res, e.status, { ...(e.extra || {}), error: e.message });
   }
+});
+// ---------- restore from a backup (a whole-app move: new machine, or handing the data to someone else's install) ----------
+// Takes the .tar from "Download a backup" (or a bare .db file), checks it, copies its pictures in, and restarts so the
+// swap happens before anything opens the database. Docker's restart policy brings the app straight back.
+function saveUpload(req, file, max) {
+  return new Promise((resolve, reject) => {
+    const out = fs.createWriteStream(file); let size = 0, failed = false;
+    req.on('data', (c) => { size += c.length; if (size > max && !failed) { failed = true; out.destroy(); req.destroy(); reject(new HttpError(413, 'That file is too large.')); } });
+    req.on('error', (e) => { if (!failed) { failed = true; reject(e); } });
+    out.on('error', (e) => { if (!failed) { failed = true; reject(e); } });
+    out.on('finish', () => { if (!failed) resolve(size); });
+    req.pipe(out);
+  });
+}
+// read a tar (what our download writes, or GNU/pax tar) without unpacking it: [{ name, offset, size }]
+function tarEntries(file) {
+  const fd = fs.openSync(file, 'r'), size = fs.fstatSync(fd).size, h = Buffer.alloc(512), out = []; let pos = 0, longName = null;
+  try {
+    while (pos + 512 <= size) {
+      fs.readSync(fd, h, 0, 512, pos);
+      if (h.every((b) => b === 0)) break;
+      const str = (a, b) => h.subarray(a, b).toString('utf8').replace(/\0[\s\S]*$/, '');
+      const len = parseInt(str(124, 136).trim() || '0', 8), type = String.fromCharCode(h[156] || 48), body = pos + 512;
+      if (!(len >= 0) || body + len > size) throw new HttpError(400, 'That file isn’t a complete backup.');
+      let name = (str(345, 500) ? str(345, 500) + '/' : '') + str(0, 100);
+      if (type === 'L' || type === 'x') {   // GNU long name / pax header carrying the real path for the next entry
+        const b = Buffer.alloc(len); fs.readSync(fd, b, 0, len, body); const t = b.toString('utf8');
+        longName = type === 'L' ? t.replace(/\0[\s\S]*$/, '') : ((t.match(/\d+ path=([^\n]*)\n/) || [])[1] || null);
+      } else {
+        if (longName) { name = longName; longName = null; }
+        if (type === '0' || type === '\0' || type === '7') out.push({ name: name.replace(/^\.\//, ''), offset: body, size: len });
+      }
+      pos = body + Math.ceil(len / 512) * 512;
+    }
+  } finally { fs.closeSync(fd); }
+  return out;
+}
+function copyOut(src, offset, size, dest) { const fd = fs.openSync(src, 'r'), w = fs.openSync(dest, 'w'), buf = Buffer.alloc(1 << 20); try { let done = 0; while (done < size) { const n = fs.readSync(fd, buf, 0, Math.min(buf.length, size - done), offset + done); if (!n) break; fs.writeSync(w, buf, 0, n); done += n; } } finally { fs.closeSync(fd); fs.closeSync(w); } }
+function checkRestoreDb(file) {
+  let x; try { x = new DatabaseSync(file, { readOnly: true }); } catch { throw new HttpError(400, 'The database in that file couldn’t be opened.'); }
+  try {
+    const ok = (() => { try { return x.prepare('PRAGMA integrity_check').get(); } catch { return null; } })();
+    if (!ok || Object.values(ok)[0] !== 'ok') throw new HttpError(400, 'The database in that file is damaged.');
+    const tables = new Set(x.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
+    if (!['users', 'people', 'entries'].every((t) => tables.has(t))) throw new HttpError(400, 'That isn’t a Crewdesk (or Absence Tracker) backup.');
+    const n = (sql) => { try { return x.prepare(sql).get().c; } catch { return 0; } };
+    const admins = n("SELECT COUNT(*) c FROM users WHERE role='admin' AND disabled=0");
+    return { users: n('SELECT COUNT(*) c FROM users'), admins, people: n('SELECT COUNT(*) c FROM people WHERE deleted=0'), teams: n('SELECT COUNT(*) c FROM teams'), entries: n('SELECT COUNT(*) c FROM entries'),
+      teamNotes: tables.has('team_notes') ? n('SELECT COUNT(*) c FROM team_notes') : 0, events: tables.has('cal_events') ? n('SELECT COUNT(*) c FROM cal_events') : 0 };
+  } finally { x.close(); }
+}
+// The admin doing the import keeps their own account in the imported data: added as a new admin, or, when the backup
+// already has that username, taking that account over (their password and two-step codes, admin role). Their current
+// session comes along too, so they stay signed in through the restart.
+function carryAdmin(file, user, sessRow) {
+  const x = new DatabaseSync(file);
+  try {
+    const cols = new Set(x.prepare('PRAGMA table_info(users)').all().map((c) => c.name)), keys = Object.keys(user).filter((k) => cols.has(k) && !['id', 'person_id'].includes(k));
+    const row = { ...user, role: 'admin', disabled: 0, must_change: 0, failed: 0, locked_until: 0 };
+    const same = x.prepare('SELECT id FROM users WHERE username=? COLLATE NOCASE').get(user.username);
+    let id, how;
+    if (same) { id = same.id; how = 'took over the account “' + user.username + '” from the backup'; x.prepare('UPDATE users SET ' + keys.map((k) => k + '=?').join(',') + ' WHERE id=?').run(...keys.map((k) => row[k] ?? null), id); }
+    else { how = 'was added as a new admin'; id = Number(x.prepare('INSERT INTO users(' + keys.join(',') + ') VALUES(' + keys.map(() => '?').join(',') + ')').run(...keys.map((k) => row[k] ?? null)).lastInsertRowid); }
+    try {
+      const sc = new Set(x.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name)), sk = Object.keys(sessRow).filter((k) => sc.has(k));
+      if (sk.length) { x.prepare('DELETE FROM sessions WHERE token_hash=?').run(sessRow.token_hash); x.prepare('INSERT INTO sessions(' + sk.join(',') + ') VALUES(' + sk.map(() => '?').join(',') + ')').run(...sk.map((k) => (k === 'user_id' ? id : sessRow[k]))); }
+    } catch {}
+    return { id, how, added: !same };
+  } finally { x.close(); }
+}
+async function restoreUpload(req, who, keep) {
+  fs.rmSync(RESTORE_DIR, { recursive: true, force: true }); fs.mkdirSync(RESTORE_DIR, { recursive: true });
+  const up = path.join(RESTORE_DIR, 'upload'), pending = path.join(RESTORE_DIR, 'pending.db'), IMG = path.join(DATA_DIR, 'images');
+  try {
+    await saveUpload(req, up, 8 * 1024 ** 3);
+    const head = Buffer.alloc(16), fd = fs.openSync(up, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
+    let pics = 0;
+    if (head.toString('latin1') === 'SQLite format 3\0') fs.renameSync(up, pending);   // a bare database file
+    else {
+      const ents = tarEntries(up), dbe = ents.find((e) => /(^|\/)(crewdesk|absence)\.db$/.test(e.name));
+      if (!dbe) throw new HttpError(400, 'That file has no Crewdesk database in it. Use the file from “Download a backup”.');
+      copyOut(up, dbe.offset, dbe.size, pending);
+      fs.mkdirSync(IMG, { recursive: true });
+      for (const e of ents) {
+        const m = e.name.match(/(?:^|\/)images\/([A-Za-z0-9][A-Za-z0-9._-]{0,150})$/); if (!m) continue;
+        const dest = path.join(IMG, m[1]); if (!fs.existsSync(dest)) copyOut(up, e.offset, e.size, dest); pics++;
+      }
+      fs.rmSync(up, { force: true });
+    }
+    const summary = { ...checkRestoreDb(pending), pictures: pics, at: now(), by: who };
+    if (keep) { const c = carryAdmin(pending, keep.user, keep.sess); summary.keepUser = c.id; summary.you = c.how; if (c.added) { summary.users++; summary.admins++; } }
+    fs.writeFileSync(path.join(RESTORE_DIR, 'pending.json'), JSON.stringify(summary));
+    return summary;
+  } catch (e) { fs.rmSync(RESTORE_DIR, { recursive: true, force: true }); throw e; }
+}
+function restartForRestore(res) {
+  res.on('finish', () => setTimeout(() => { try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); db.close(); } catch {} console.log('Restarting to finish the restore'); process.exit(0); }, 300));
+}
+let restoring = false;
+// Admin > Storage & backups > Import: replaces all data with a backup's. Their password is asked again because this
+// overwrites everything. A company setting up its own Crewdesk creates its admin first, then imports.
+route('POST', '/api/admin/restore', { stream: true }, async ({ req, res, user, sess }) => {
+  requireAdmin(user);
+  if (restoring) throw new HttpError(409, 'An import is already running.');
+  rateLimit('restore:' + user.id, 5, 15 * 60e3);
+  let pw = ''; try { pw = Buffer.from(String(req.headers['x-confirm-password'] || ''), 'base64').toString('utf8'); } catch {}
+  if (!checkPassword(pw, q('SELECT pass_hash FROM users WHERE id=?').get(user.id).pass_hash)) throw new HttpError(403, 'That password isn’t right.');
+  restoring = true;
+  try {
+    const me = q('SELECT * FROM users WHERE id=?').get(user.id), s0 = q('SELECT * FROM sessions WHERE token_hash=?').get(sess.s.token_hash);
+    const summary = await restoreUpload(req, user.username, { user: me, sess: s0 });
+    restartForRestore(res); return { ok: true, summary };
+  } finally { restoring = false; }
 });
 if (require.main === module) server.listen(PORT, () => console.log('Crewdesk listening on ' + PORT + ', data in ' + DATA_DIR));
 module.exports = { server, db, totpAt, b32decode, backupNow, pruneBackups, nightly, listBackups };

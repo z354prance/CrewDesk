@@ -141,7 +141,9 @@ const TYPES = { absent: ['UPTO', 'Sick', 'Tardy', 'Left early', 'No call/no show
 
 // ---------- layout ----------
 const isAdmin = () => S.me && S.me.role === 'admin';
-const isMgr = () => S.me && (S.me.role === 'manager' || S.me.role === 'admin');
+// managers and directors lead teams; admins run the back end, and also oversee any team that has no director
+const isMgr = () => S.me && (S.me.role === 'manager' || S.me.role === 'director' || S.me.role === 'admin');
+const isDir = () => S.me && S.me.role === 'director';
 // simple line icons (24x24, drawn with the text color)
 const ICONS = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
@@ -161,7 +163,7 @@ const ICONS = {
 const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + ICONS[n] + '"/></svg>';
 function shell(active, inner) {
   const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + '>' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
-  const roleName = { agent: 'Agent', manager: 'Manager', admin: 'Admin' }[S.me.role];
+  const roleName = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' }[S.me.role];
   $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><img src="/logo-dark.svg" alt="Crewdesk">' +
     '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + '</div>' + navNotesLinks(a) +
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Notes', 'notes', 'notes') + '</div>' +
@@ -173,7 +175,7 @@ function shell(active, inner) {
 // phones: a slim top bar and bottom tabs; the full menu slides in from the left
 const phoneBar = () => '<header class="mbar noprint"><button class="mbtn" data-act="navOpen" aria-label="Open the menu">' + icon('menu') + '</button><a href="#/home" class="mlogo"><img src="/logo-dark.svg" alt="Crewdesk"></a><span></span></header>';
 function phoneNav(active) {
-  const att = isMgr() ? ['#/attendance', 'attendance', 'Attendance'] : S.me.personId ? ['#/me', 'me', 'Attendance'] : null;
+  const att = isMgr() ? ['#/attendance', 'attendance', isDir() ? 'Teams' : 'Attendance'] : S.me.personId && !isAdmin() ? ['#/me', 'me', 'Attendance'] : null;
   const tabs = [['#/home', 'home', 'Home', 'home']].concat(att ? [[att[0], att[1], att[2], 'attendance']] : [])
     .concat(S.nav.teams.length ? [['#/team-notes', 'teamnotes', 'Team notes', 'teamnotes']] : [['#/oneones', 'oneones', '1x1s', 'oneones']])
     .concat([['#/calendar', 'calendar', 'Calendar', 'calendar']]);
@@ -200,8 +202,44 @@ function viewSetup() {
   authPage('<form data-form="setup"><div><h2 style="font-size:24px">Welcome</h2><p class="sub">Create the first admin account. You can add everyone else after.</p></div>' +
     '<label class="f">Your name<input name="name" required autocomplete="name"></label><label class="f">Username<input name="username" required autocomplete="username"></label>' +
     '<label class="f">Password (10+ characters)<input name="password" type="password" required autocomplete="new-password"></label><label class="f">Confirm password<input name="password2" type="password" required autocomplete="new-password"></label>' +
-    '<div class="err"></div><button class="btn primary" type="submit">Create admin account</button></form>');
+    '<div class="err"></div><button class="btn primary" type="submit">Create admin account</button>' +
+    '<div class="setrest"><b>Bringing data over from another Crewdesk?</b><span>Create your admin account first. Then go to <b>Admin › Storage &amp; backups</b> and choose <b>Import from a backup</b>. Your account stays as an admin after the import.</span></div></form>');
 }
+// ---------- restore from a backup: first-run setup (empty install) or Admin > Storage & backups ----------
+ACT.restoreOpen = () => {
+  modal('<h2>Import from a backup</h2><p class="sub" style="margin-bottom:10px">Use the <b>.tar</b> file from <b>Download a backup</b> on the other Crewdesk (a <b>.db</b> file works too, without pictures). Everything comes over: accounts and passwords, teams, attendance, team notes, 1x1s, calendars and pictures.</p>' +
+    '<ul class="restlist"><li><b>All data here is replaced</b> by the backup’s. What’s here now is kept in <code>data/backups</code> on the server.</li><li>Your account <b>' + esc(S.me.username) + '</b> stays an admin and you stay signed in' + ' (if the backup has a <b>' + esc(S.me.username) + '</b> too, yours takes it over).</li><li>Everyone else signs in with their usual username and password.</li></ul>' +
+    '<form data-form="restore" class="restform"><label class="f">Backup file<input type="file" name="file" accept=".tar,.db" required style="height:auto;padding:8px"></label>' +
+    '<label class="f">Your password<input type="password" name="password" required autocomplete="current-password"></label>' +
+    '<div class="restprog" id="restProg" hidden><div class="sbar"><i class="s-db" id="restBar" style="width:0%"></i></div><span id="restTxt"></span></div><div class="err"></div>' +
+    '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn danger solid" type="submit">Replace all data</button></div></form>');
+};
+FORM.restore = async (d, form) => {
+  const f = (form || $('.restform')).querySelector('input[type=file]').files[0]; if (!f) throw new Error('Choose the backup file.');
+  if (!/\.(tar|db)$/i.test(f.name)) throw new Error('Choose the .tar (or .db) file from “Download a backup”.');
+  const prog = $('#restProg'), bar = $('#restBar'), txt = $('#restTxt'); prog.hidden = false;
+  document.querySelectorAll('.restform button').forEach((x) => { x.disabled = true; });
+  try {
+    const r = await new Promise((ok, no) => {
+      const x = new XMLHttpRequest(); x.open('POST', '/api/admin/restore');
+      x.setRequestHeader('X-Requested-With', 'AbsenceTracker'); x.setRequestHeader('Content-Type', 'application/octet-stream');
+      x.setRequestHeader('X-Confirm-Password', btoa(unescape(encodeURIComponent(d.password || ''))));
+      x.upload.onprogress = (e) => { if (e.lengthComputable) { const p = Math.round((e.loaded / e.total) * 100); bar.style.width = p + '%'; txt.textContent = p < 100 ? 'Uploading… ' + p + '% of ' + bytesTxt(e.total) : 'Checking the backup…'; } };
+      x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 200) ok(j); else no(new Error(j.error || (x.status === 413 ? 'That file is too large for the server or the proxy in front of it.' : 'The restore didn’t work (' + x.status + ').'))); };
+      x.onerror = () => no(new Error('The upload was interrupted. Check the connection and try again.'));
+      x.send(f);
+    });
+    const m = r.summary || {};
+    txt.textContent = 'Restored ' + m.users + ' account' + (m.users === 1 ? '' : 's') + ', ' + m.people + ' attendance record' + (m.people === 1 ? '' : 's') + ', ' + m.teams + ' team' + (m.teams === 1 ? '' : 's') + (m.pictures ? ' and ' + m.pictures + ' picture' + (m.pictures === 1 ? '' : 's') : '') + '. Restarting…';
+    bar.style.width = '100%';
+    await new Promise((ok) => setTimeout(ok, 1500));
+    for (let i = 0; i < 90; i++) {   // wait for the app to come back on the restored data
+      try { const h = await fetch('/api/admin/storage', { cache: 'no-store', headers: { 'X-Requested-With': 'AbsenceTracker' } }); if (h.ok || h.status === 401) break; } catch {}
+      await new Promise((ok) => setTimeout(ok, 1000));
+    }
+    lsSet('at.restored', JSON.stringify(m)); history.replaceState(null, '', '#/admin/users'); location.reload();
+  } catch (e) { prog.hidden = true; document.querySelectorAll('.restform button').forEach((x) => { x.disabled = false; }); throw e; }
+};
 FORM.setup = async (d) => { if (d.password !== d.password2) throw new Error('The passwords don’t match.'); await api('POST', '/api/setup', d); await boot(); };
 function viewLogin() {
   authPage('<form data-form="login"><div><h2 style="font-size:24px">Sign in</h2><p class="sub">Use the username your admin gave you.</p></div>' +
@@ -236,19 +274,22 @@ FORM.mustChange = async (d) => { if (d.password !== d.password2) throw new Error
 
 // ---------- home (managers) ----------
 const homeHash = () => '#/home';
+// one row per agent: their numbers now, two weeks ago, the 6-month trend; highest first
+function attRows(people) { const key = S.showTrue ? 'tv' : 'rv'; return people.map((p) => { const c = calc(p.settings, p.entries); return { p, c, v: c[key], was: calc(p.settings, p.entries, addDays(todayD(), -14))[key], edited: p.entries.some((e) => e.agent_touched), tr: trend(p.settings, p.entries), proj: projection(p.settings, p.entries, 30) }; }).sort((a, b) => b.v - a.v); }
 async function viewHome(teamId) {
   const [{ teams }, un] = await Promise.all([api('GET', '/api/teams'), api('GET', '/api/unassigned')]); S.teams = teams; S.unassigned = un.people;
-  if (!teams.length) return shell('attendance', '<h1>Welcome, ' + esc(S.me.name.split(' ')[0]) + '</h1><div class="card pad"><p class="sub">You don’t have any teams yet. ' + (isAdmin() ? 'Create one under <a href="#/admin/teams">Teams &amp; access</a>.' : 'An admin can assign you a team, or another manager can share theirs with you.') + '</p></div>' +
+  if (!teams.length) return shell('attendance', '<h1>Welcome, ' + esc(S.me.name.split(' ')[0]) + '</h1><div class="card pad"><p class="sub">You don’t have any teams yet. ' + (isDir() ? 'Create one under <a href="#/director">Managers &amp; teams</a>.' : isAdmin() ? 'Create one under <a href="#/admin/teams">Teams &amp; access</a>. Teams that have a director are overseen by that director, and their managers run them as usual.' : 'An admin can assign you a team, or another manager can share theirs with you.') + '</p></div>' +
     (S.unassigned.length ? '<div class="card pad"><p class="sub">' + S.unassigned.length + ' ' + (S.unassigned.length === 1 ? 'person is' : 'people are') + ' tracking without a team. Once you have a team you can add them from here.</p></div>' : ''));
   const team = teams.find((t) => t.id === +teamId) || teams.find((t) => t.level === 'owner') || teams[0];
   const [{ people }, { changes }] = await Promise.all([api('GET', '/api/teams/' + team.id), api('GET', '/api/changes')]);
   const key = S.showTrue ? 'tv' : 'rv';
-  const rows = people.map((p) => { const c = calc(p.settings, p.entries); return { p, c, v: c[key], was: calc(p.settings, p.entries, addDays(todayD(), -14))[key], edited: p.entries.some((e) => e.agent_touched), tr: trend(p.settings, p.entries), proj: projection(p.settings, p.entries, 30) }; }).sort((a, b) => b.v - a.v);
+  const rows = attRows(people);
   S.homePeople = people;
-  const any = calc({}, []), avg = rows.length ? rows.reduce((a, r) => a + r.v, 0) / rows.length : 0, canManage = ['admin', 'owner', 'edit'].includes(team.level);
+  const any = calc({}, []), avg = rows.length ? rows.reduce((a, r) => a + r.v, 0) / rows.length : 0, canManage = ['admin', 'director', 'owner', 'edit'].includes(team.level);
   const upcoming = holidaysBetween(todayD(), addDays(todayD(), 120)).slice(0, 4);
   shell('attendance',
-    '<header class="between"><div><h1>Team attendance</h1><p class="sub">' + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
+    (isDir() ? '<a href="#/attendance" style="font-size:13px;text-decoration:none" class="noprint">← All teams</a>' : '') +
+    '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
     '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/report/' + team.id + '">Monthly report</a>' + (canManage ? '<button class="btn" data-act="importTeam" data-id="' + team.id + '">Import</button><button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
     '<div class="teamtabs" role="tablist" aria-label="Teams">' + teams.map((t) => '<button role="tab" aria-selected="' + (t.id === team.id) + '" class="' + (t.id === team.id ? 'on' : '') + '" data-act="pickTeam" data-id="' + t.id + '">' + esc(t.name) + '<small>' + ({ owner: 'Yours', admin: 'Admin', edit: 'Shared · edit', view: 'Shared · view' }[t.level]) + '</small></button>').join('') + '</div>' +
     (team.grant ? '<p class="banner info" style="margin:0">Shared with you by <b>' + esc(team.owner || 'its manager') + '</b> · ' + (team.grant.level === 'edit' ? 'edit' : 'view-only') + ' access' + (team.grant.until ? ' until ' + fmt(team.grant.until) : '') + '.</p>' : '') +
@@ -269,7 +310,7 @@ async function viewHome(teamId) {
   S.homeTeam = team.id; bulkBar();
 }
 // the whole team at a glance: the team average by month, where people sit on the scale, and what's coming up
-function teamOverview(rows, people) {
+function teamOverview(rows, people, title) {
   if (!rows.length) return '';
   const avg = (xs) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : 0), key = S.showTrue ? 'tv' : 'rv';
   const pts = trendPoints({}, []).map((p, i) => ({ d: p.d, v: avg(rows.map((r) => r.tr[i])) }));
@@ -279,10 +320,10 @@ function teamOverview(rows, people) {
   const ahead = all.filter((e) => e.cat === 'planned' && e.date > t && e.date <= t30), outToday = [...new Set(all.filter((e) => e.date === t).map((e) => e.who))];
   const best = rows.filter((r) => r.v - r.was <= -0.002).length, worse = rows.filter((r) => r.v - r.was >= 0.002).length;
   const missed = rows.reduce((a, r) => a + r.c.missed, 0), plannedHrs = rows.reduce((a, r) => a + r.c.pto, 0);
-  return '<section class="card pad tov"><div class="cardhead" style="padding:0 0 6px;border:0"><h2>How the team is doing</h2><span class="muted" style="font-size:12px">Team average ' + (S.showTrue ? 'absent (true)' : 'absent') + ', month by month</span></div>' +
+  return '<section class="card pad tov"><div class="cardhead" style="padding:0 0 6px;border:0"><h2>' + (title || 'How the team is doing') + '</h2><span class="muted" style="font-size:12px">' + (title ? 'Average of everyone on your teams' : 'Team average') + ' ' + (S.showTrue ? 'absent (true)' : 'absent') + ', month by month</span></div>' +
     trendChart(pts) +
     '<div class="tovgrid">' +
-      '<div class="tovbox"><span class="tl">Team average now</span><b class="tv lvt' + lv(now) + '">' + pct(now) + '</b><span class="ts">' + (Math.abs(diff) < 0.01 ? 'About the same as 2 weeks ago' : (diff < 0 ? '▼ ' : '▲ ') + Math.abs(diff).toFixed(2) + ' pts since 2 weeks ago') + '</span>' +
+      '<div class="tovbox"><span class="tl">' + (title ? 'Average now' : 'Team average now') + '</span><b class="tv lvt' + lv(now) + '">' + pct(now) + '</b><span class="ts">' + (Math.abs(diff) < 0.01 ? 'About the same as 2 weeks ago' : (diff < 0 ? '▼ ' : '▲ ') + Math.abs(diff).toFixed(2) + ' pts since 2 weeks ago') + '</span>' +
         '<span class="ts">' + (best ? best + ' improving' : '') + (best && worse ? ' · ' : '') + (worse ? worse + ' slipping' : '') + (!best && !worse ? 'No one has moved much' : '') + '</span></div>' +
       '<div class="tovbox"><span class="tl">Where everyone is</span><div class="tovbar">' + lvls.map((n, k) => (n ? '<i class="lvb' + k + '" style="flex:' + n + '" title="' + names[k] + ': ' + n + '"></i>' : '')).join('') + '</div>' +
         '<div class="tovleg">' + lvls.map((n, k) => '<span><i class="lvb' + k + '"></i>' + names[k] + ' <b>' + n + '</b></span>').join('') + '</div></div>' +
@@ -290,9 +331,72 @@ function teamOverview(rows, people) {
       '<div class="tovbox"><span class="tl">Coming up</span><b class="tv">' + outToday.length + ' out today</b><span class="ts">' + (outToday.length ? esc(outToday.slice(0, 3).join(', ')) + (outToday.length > 3 ? ' +' + (outToday.length - 3) : '') : 'Everyone’s in') + '</span><span class="ts">' + hrs(ahead.reduce((a, e) => a + e.hours, 0)) + ' hrs pre-planned in the next 30 days</span></div>' +
     '</div></section>';
 }
+// ---------- director: every team at a glance, then drill into one ----------
+async function viewDirector() {
+  const [{ teams }, un] = await Promise.all([api('GET', '/api/teams'), api('GET', '/api/unassigned')]); S.teams = teams; S.unassigned = un.people;
+  const mine = teams.filter((t) => t.level === 'director');
+  if (!mine.length) return shell('attendance', '<header><h1>Teams overview</h1></header><div class="card pad"><p class="sub">You don’t have any teams yet. Create one and choose its manager under <a href="#/director">Managers &amp; teams</a>, or ask an admin to put existing teams under you.</p></div>');
+  const det = await Promise.all(mine.map((t) => api('GET', '/api/teams/' + t.id).catch(() => ({ people: [] }))));
+  const avg = (xs) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : 0), today = iso(todayD());
+  const per = mine.map((t, i) => { const people = det[i].people || [], rows = attRows(people);
+    return { t, people, rows, avg: avg(rows.map((r) => r.v)), was: avg(rows.map((r) => r.was)), risk: rows.filter((r) => r.v >= 0.04 && r.v < 0.06).length, crit: rows.filter((r) => r.v >= 0.06).length,
+      tr: [0, 1, 2, 3, 4, 5].map((k) => avg(rows.map((r) => r.tr[k]))), out: people.filter((p) => p.entries.some((e) => e.date === today)).length }; });
+  const all = per.flatMap((x) => x.rows), allPeople = per.flatMap((x) => x.people), A = avg(all.map((r) => r.v));
+  per.sort((a, b) => b.avg - a.avg);
+  shell('attendance', '<header class="between"><div><h1>Teams overview</h1><p class="sub">' + mine.length + (mine.length === 1 ? ' team' : ' teams') + ', ' + all.length + (all.length === 1 ? ' agent' : ' agents') + '. Click a team to see it the way its manager does.</p></div>' +
+      '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/director">Managers &amp; teams</a></div></header>' +
+    '<section class="stats" style="--n:5">' + stat('Teams', mine.length, mine.filter((t) => !t.owner).length ? mine.filter((t) => !t.owner).length + ' without a manager' : 'All have a manager') +
+      stat('Agents', all.length, 'across your teams') +
+      stat('At risk', '<span style="color:' + (per.some((x) => x.risk) ? 'var(--c2)' : 'inherit') + '">' + per.reduce((n, x) => n + x.risk, 0) + '</span>', '4% up to 6%') +
+      stat('Critical', '<span style="color:' + (per.some((x) => x.crit) ? 'var(--red)' : 'inherit') + '">' + per.reduce((n, x) => n + x.crit, 0) + '</span>', '6% or higher') +
+      stat('Average absent', pct(A), 'everyone on your teams') + '</section>' +
+    teamOverview(all, allPeople, 'How your teams are doing') +
+    '<section class="card"><div class="cardhead"><h2>Your teams</h2><span class="muted" style="font-size:12px">Highest average first</span></div><div class="scroll"><table class="dirtbl"><thead><tr><th>Team</th><th>Manager</th><th class="num">Agents</th><th>Average</th><th>Last 2 weeks</th><th class="num">At risk</th><th class="num">Critical</th><th>6-month trend</th><th class="num">Out today</th></tr></thead><tbody>' +
+      per.map((x) => { const d = (x.avg - x.was) * 100; return '<tr class="dirrow" data-act="dirOpen" data-id="' + x.t.id + '" tabindex="0"><td><a href="#/team/' + x.t.id + '" style="color:inherit;font-weight:650;text-decoration:none">' + esc(x.t.name) + '</a></td><td>' + (x.t.owner ? esc(x.t.owner) : '<span style="color:var(--c2)">No manager</span>') + '</td><td class="num">' + x.rows.length + '</td>' +
+        '<td>' + (x.rows.length ? '<span class="badge lv' + lv(x.avg) + '">' + pct(x.avg) + '</span>' : '<span class="muted">—</span>') + '</td><td class="muted">' + (!x.rows.length ? '' : Math.abs(d) < 0.01 ? 'About the same' : (d < 0 ? '▼ ' : '▲ ') + Math.abs(d).toFixed(2) + ' pts') + '</td>' +
+        '<td class="num">' + (x.risk ? '<b style="color:var(--c2)">' + x.risk + '</b>' : 0) + '</td><td class="num">' + (x.crit ? '<b style="color:var(--red)">' + x.crit + '</b>' : 0) + '</td><td>' + (x.rows.length ? spark(x.tr) : '') + '</td><td class="num">' + x.out + '</td></tr>'; }).join('') +
+    '</tbody></table></div></section>' + unassignedCard(teams));
+}
+ACT.dirOpen = (b) => { location.hash = '#/team/' + b.dataset.id; };
+
+// ---------- director: managers and teams ----------
+async function viewDirectorAdmin() {
+  const D = await api('GET', '/api/director'); S.dir = D;
+  const mgrs = D.accounts.filter((a) => a.role === 'manager'), agents = D.accounts.filter((a) => a.role === 'agent');
+  const mgrOpts = (cur) => '<option value="">No manager</option><option value="' + S.me.id + '"' + (cur === S.me.id ? ' selected' : '') + '>' + esc(S.me.name) + ' (you, until you choose a manager)</option>' + mgrs.map((m) => '<option value="' + m.id + '"' + (cur === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
+  shell('director', '<header class="between"><div><h1>Managers &amp; teams</h1><p class="sub">Each team keeps its own manager, who runs it day to day; you oversee all of them. Create teams, choose who manages each one, and make people managers. Agents are moved from a team’s page (select them, then <b>Move to team</b>).</p></div><button class="btn primary" data-act="dirNewTeam">New team</button></header>' +
+    '<section class="card"><div class="cardhead"><h2>Your teams</h2><span class="muted" style="font-size:12px">' + D.teams.length + '</span></div>' +
+      (D.teams.length ? D.teams.map((t) => '<div class="dirline"><span><a href="#/team/' + t.id + '" style="font-weight:650;color:inherit;text-decoration:none">' + esc(t.name) + '</a> <span class="muted" style="font-size:12px">' + t.count + (t.count === 1 ? ' agent' : ' agents') + '</span></span>' +
+        '<label class="row" style="gap:8px;align-items:center;font-size:13px">Manager<select data-change="dirOwner" data-id="' + t.id + '" style="height:34px;min-width:190px">' + mgrOpts(t.owner_id) + '</select></label></div>').join('') : '<p class="empty">No teams yet. Use <b>New team</b>.</p>') + '</section>' +
+    '<div class="grid2">' +
+      '<section class="card"><div class="cardhead"><h2>Managers</h2><span class="muted" style="font-size:12px">' + mgrs.length + '</span></div>' +
+        (mgrs.length ? mgrs.map((m) => '<div class="dirline"><span class="whoav">' + av(m.name, 'sm') + '<span><b>' + esc(m.name) + '</b> <span class="muted" style="font-size:12px">' + esc(m.username) + '</span><div class="muted" style="font-size:12px">' + (m.manages.length ? 'Manages ' + m.manages.map((t) => esc(t.name) + (t.mine ? '' : ' (not one of your teams)')).join(', ') : 'Not managing a team yet') + '</div></span></span>' +
+          '<button class="btn sm" data-act="dirRole" data-id="' + m.id + '" data-v="agent" data-name="' + esc(m.name) + '">Make an agent</button></div>').join('') : '<p class="empty">No managers yet.</p>') + '</section>' +
+      '<section class="card pad"><h2>Make someone a manager</h2><p class="sub" style="font-size:13px;margin:4px 0 10px">Pick any account people created for themselves (or an admin made). Their own attendance stops being tracked once they’re a manager.</p>' +
+        (agents.length ? '<form data-form="dirPromote" class="dirform"><label class="f">Account<select name="uid" required><option value="">Choose someone…</option>' + agents.map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.username) + (a.team ? ', ' + esc(a.team) : ', no team') + ')</option>').join('') + '</select></label>' +
+          '<label class="f">Give them a team (optional)<select name="teamId"><option value="">Not yet</option>' + D.teams.map((t) => '<option value="' + t.id + '">' + esc(t.name) + (t.owner ? ' (now ' + esc(t.owner) + ')' : '') + '</option>').join('') + '</select></label>' +
+          '<div class="err"></div><button class="btn primary" type="submit">Make manager</button></form>' : '<p class="muted">There are no agent accounts to choose from.</p>') + '</section></div>');
+}
+CHANGE.dirOwner = async (el) => { try { await api('PATCH', '/api/teams/' + el.dataset.id, { ownerId: el.value ? +el.value : null }); toast('Manager updated.'); } catch (e) { toast(e.message); } route(); };
+ACT.dirRole = async (b) => {
+  if (!(await ask('Make ' + b.dataset.name + ' an agent? They stop managing any of your teams, and their teams will need a new manager.', 'Make an agent', true))) return;
+  try { await api('POST', '/api/director/users/' + b.dataset.id + '/role', { role: 'agent' }); toast(b.dataset.name + ' is an agent now.'); } catch (e) { toast(e.message); } route();
+};
+FORM.dirPromote = async (d) => {
+  if (!d.uid) throw new Error('Choose someone.');
+  await api('POST', '/api/director/users/' + d.uid + '/role', { role: 'manager' });
+  if (d.teamId) await api('PATCH', '/api/teams/' + d.teamId, { ownerId: +d.uid });
+  const a = S.dir.accounts.find((x) => x.id === +d.uid); toast((a ? a.name : 'They') + ' is a manager now' + (d.teamId ? ' and runs ' + S.dir.teams.find((t) => t.id === +d.teamId).name : '') + '.'); route();
+};
+ACT.dirNewTeam = () => {
+  const mgrs = S.dir.accounts.filter((a) => a.role === 'manager');
+  modal('<h2>New team</h2><form data-form="dirNewTeam"><label class="f">Team name<input name="name" required maxlength="80"></label><label class="f">Manager<select name="ownerId"><option value="">Choose later</option><option value="' + S.me.id + '">' + esc(S.me.name) + ' (you, until you choose a manager)</option>' + mgrs.map((m) => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('') + '</select></label>' +
+    '<p class="sub" style="font-size:13px">To make someone new a manager first, use <b>Make someone a manager</b> on this page.</p><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Create team</button></div></form>');
+};
+FORM.dirNewTeam = async (d) => { const r = await api('POST', '/api/director/teams', { name: d.name, ownerId: d.ownerId ? +d.ownerId : null }); closeModal(); toast(d.name + ' created.'); location.hash = '#/team/' + r.id; };
 function bulkBar() {
   const b = $('#bulkbar'); if (!b) return; const n = S.sel.size; b.hidden = !n;
-  b.innerHTML = '<b>' + n + ' selected</b><button class="btn sm" data-act="bulkSettings">Edit settings</button>' + (isAdmin() ? '<label class="sr" for="bulkMove">Move selected to</label><select id="bulkMove" data-change="bulkMove" style="height:32px"><option value="">Move to team…</option>' + S.teams.filter((t) => t.id !== S.homeTeam).map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '<option value="none">No team</option></select>' : '') + '<button class="linkbtn" data-act="selClear">Clear</button>';
+  b.innerHTML = '<b>' + n + ' selected</b><button class="btn sm" data-act="bulkSettings">Edit settings</button>' + (isDir() || isAdmin() ? '<label class="sr" for="bulkMove">Move selected to</label><select id="bulkMove" data-change="bulkMove" style="height:32px"><option value="">Move to team…</option>' + S.teams.filter((t) => t.id !== S.homeTeam && (t.level === 'director' || t.level === 'admin')).map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '<option value="none">No team</option></select>' : '') + '<button class="linkbtn" data-act="selClear">Clear</button>';
   const all = document.querySelector('[data-change=selAll]'), boxes = document.querySelectorAll('[data-change=sel]'); if (all) all.checked = boxes.length > 0 && n === boxes.length;
 }
 S.sel = new Set();
@@ -326,7 +430,7 @@ function attentionCard(rows) {
     '</div></section>';
 }
 function unassignedCard(teams) {
-  const mine = teams.filter((t) => ['owner', 'admin', 'edit'].includes(t.level));
+  const mine = teams.filter((t) => ['admin', 'owner', 'director', 'edit'].includes(t.level));
   if (!S.unassigned.length || !mine.length) return '';
   return '<section class="card pad"><h2>Not on a team <span class="pill warn">' + S.unassigned.length + '</span></h2><p class="sub" style="font-size:13px;margin:4px 0 8px">These people track their own attendance. Add them to a team to see their numbers here.</p><div class="list">' +
     S.unassigned.slice(0, 8).map((p) => '<form class="between" style="align-items:center;gap:8px" data-form="claim"><input type="hidden" name="id" value="' + p.id + '"><span style="min-width:0"><b>' + esc(p.name) + '</b><div class="muted" style="font-size:12px">' + (p.username ? esc(p.username) + ' · ' : '') + 'joined ' + when(p.created_at) + '</div></span>' +
@@ -401,6 +505,7 @@ async function viewPerson(id) {
       '<label class="f">Through (optional)<input name="through" type="date"></label>' +
       '<label class="f">Type<select name="type">' + typeOpts + '</select></label><label class="f note">Note (optional)<input name="note" maxlength="200"></label><button class="btn primary" type="submit">Add entry</button><div class="err" style="grid-column:1/-1"></div><div class="whatif" id="whatif" aria-live="polite"></div></form>' : '') +
     '<section class="card pad"><div class="between" style="align-items:baseline;margin-bottom:6px"><h2>6-month trend</h2><span class="muted" style="font-size:12px">Absent at the end of each month</span></div>' + trendChart(trendPoints(person.settings, entries)) + outlook(person.settings, entries, own) + '</section>' +
+    (isMgr() && !person.own && person.userId ? '<section class="card pad noprint" id="p1x1" hidden></section>' : '') +
     '<div class="tabs noprint" role="tablist"><button role="tab" class="' + (S.tab === 'entries' ? 'on' : '') + '" data-act="tab" data-v="entries">Entries</button><button role="tab" class="' + (S.tab === 'history' ? 'on' : '') + '" data-act="tab" data-v="history">History</button></div>' +
     (S.tab === 'entries' ? '<div class="grid2">' + col('absent', 'Hours missed') + col('planned', 'Pre-planned hours') + '</div>' +
       (old.length ? '<details class="card pad"><summary style="cursor:pointer;font-weight:600">Fallen off (' + old.length + ' older entries)</summary><div class="scroll" style="margin-top:8px"><table><tbody>' + old.map((e) => '<tr><td>' + fmt(e.date) + '</td><td>' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</td><td>' + esc(e.type) + '</td><td class="num">' + hrs(e.hours) + '</td></tr>').join('') + '</tbody></table></div></details>' : '')
@@ -408,6 +513,17 @@ async function viewPerson(id) {
         (h.action === 'entry.removed' && h.entry_deleted && person.canEdit ? '<button class="btn sm" data-act="restore" data-id="' + h.entry_id + '">Restore</button>' : '') + '</div>').join('') : '<div class="muted">No history yet.</div>') + '</div></section>'));
   S.person = { person, entries, c };
   if (person.canEdit) whatIf();
+  if ($('#p1x1')) personOneOnes(person);
+}
+// a manager's or director's view of an agent: their 1x1s, right on the agent's page
+async function personOneOnes(person) {
+  const box = $('#p1x1'), L = await api('GET', '/api/oneones').catch(() => null); if (!box || !L) return;
+  const ts = L.threads.filter((x) => x.with && x.with.id === person.userId), mineOpen = ts.some((x) => x.role === 'manager'), canStart = !mineOpen && L.canStart.some((a) => a.id === person.userId);
+  if (!ts.length && !canStart) return;
+  box.hidden = false;
+  box.innerHTML = '<div class="between" style="align-items:baseline"><h2>1x1s</h2><span class="muted" style="font-size:12px">' + (isDir() ? 'You can read and add to these' : 'Private to you and ' + esc(person.name.split(' ')[0])) + '</span></div><div class="pooh">' +
+    ts.map((x) => '<div class="poorow"><span><b>' + (x.role === 'director' ? 'With ' + esc(x.manager ? x.manager.name : 'their manager') : 'With you') + '</b><div class="muted" style="font-size:12px">' + (x.last ? 'Last notes ' + nice(parse(x.last)) : 'No notes yet') + '</div></span><a class="btn sm" href="#/oneones/' + x.id + '">Open</a></div>').join('') +
+    (canStart ? '<div class="poorow"><span class="muted">' + (ts.length ? 'Start your own 1x1 with ' : 'No 1x1s yet with ') + esc(person.name.split(' ')[0]) + '.</span><button class="btn sm" data-act="ooStartQ" data-agent="' + person.userId + '">Start a 1x1</button></div>' : '') + '</div>';
 }
 function outlook(settings, entries, own) {
   const p = projection(settings, entries), you = own ? 'you\u2019ll be' : 'they\u2019ll be', chip = (th, d) => '<span class="otl lv' + lv(th - 0.0001) + '">under ' + Math.round(th * 100) + '% on ' + nice(d) + (d.getFullYear() !== todayD().getFullYear() ? ', ' + d.getFullYear() : '') + '</span>';
@@ -713,13 +829,15 @@ FORM.tfaOff = async (d) => { await api('POST', '/api/me/totp/disable', d); S.me.
 
 // ---------- admin: users ----------
 async function viewUsers() {
+  let rest = null; try { rest = JSON.parse(lsGet('at.restored', 'null')); localStorage.removeItem('at.restored'); } catch {}
+  const restBanner = () => { const pg = $('#main .page'); if (rest && pg) pg.insertAdjacentHTML('afterbegin', '<p class="banner ok">Imported ' + rest.users + ' account' + (rest.users === 1 ? '' : 's') + ', ' + rest.people + ' attendance record' + (rest.people === 1 ? '' : 's') + ', ' + rest.teams + ' team' + (rest.teams === 1 ? '' : 's') + (rest.pictures ? ' and ' + rest.pictures + ' picture' + (rest.pictures === 1 ? '' : 's') : '') + '. Your account ' + esc(rest.you || 'is an admin') + '. Check the roles below: admins from the backup are still admins here.</p>'); };
   const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]); S.adminTeams = at;
   const shown = users.filter((u) => S.filter === 'all' || u.role === S.filter), count = (r) => users.filter((u) => r === 'all' || u.role === r).length;
-  shell('users', '<header class="between"><div><h1>Users &amp; roles</h1><p class="sub">Everyone signs in with their own account. Only admins can change roles.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
-    '<div class="row">' + [['all', 'All'], ['admin', 'Admins'], ['manager', 'Managers'], ['agent', 'Agents']].map(([k, l]) => '<button class="btn sm" style="border-radius:999px;' + (S.filter === k ? 'background:var(--ink);color:var(--bg);border-color:var(--ink)' : '') + '" data-act="filter" data-v="' + k + '">' + l + ' <span style="opacity:.7">' + count(k) + '</span></button>').join('') + '</div>' +
+  shell('users', '<header class="between"><div><h1>Users &amp; roles</h1><p class="sub">Everyone signs in with their own account. <b>Directors</b> run a set of teams and choose their managers; <b>admins</b> run the back end and look after any team that has no director (directors are optional).</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
+    '<div class="row">' + [['all', 'All'], ['admin', 'Admins'], ['director', 'Directors'], ['manager', 'Managers'], ['agent', 'Agents']].map(([k, l]) => '<button class="btn sm" style="border-radius:999px;' + (S.filter === k ? 'background:var(--ink);color:var(--bg);border-color:var(--ink)' : '') + '" data-act="filter" data-v="' + k + '">' + l + ' <span style="opacity:.7">' + count(k) + '</span></button>').join('') + '</div>' +
     '<section class="card scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Team</th><th>Two-step</th><th>Status</th><th>Last sign-in</th><th class="right">Actions</th></tr></thead><tbody>' +
     shown.map((u) => '<tr' + (u.disabled ? ' style="opacity:.6"' : '') + '><td><b>' + esc(u.name) + '</b><div class="muted" style="font-size:12px">' + esc(u.username) + '</div></td>' +
-      '<td><label class="sr" for="r' + u.id + '">Role for ' + esc(u.name) + '</label><select id="r' + u.id + '" data-change="role" data-id="' + u.id + '" style="height:34px">' + ['agent', 'manager', 'admin'].map((r) => '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join('') + '</select></td>' +
+      '<td><label class="sr" for="r' + u.id + '">Role for ' + esc(u.name) + '</label><select id="r' + u.id + '" data-change="role" data-id="' + u.id + '" style="height:34px">' + ['agent', 'manager', 'director', 'admin'].map((r) => '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join('') + '</select></td>' +
       '<td class="muted">' + (u.team ? esc(u.team) : u.person_id ? '—' : '<button class="linkbtn" data-act="linkPerson" data-id="' + u.id + '" style="font-weight:500">Link to a person</button>') + '</td>' +
       '<td>' + (u.totp_enabled ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>') + '</td>' +
       '<td>' + (u.disabled ? '<span class="pill bad">Disabled</span>' : u.locked ? '<span class="pill warn">Locked</span>' : u.must_change ? '<span class="pill warn">Must change password</span>' : '<span class="pill">Active</span>') + '</td>' +
@@ -730,6 +848,7 @@ async function viewUsers() {
     '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (st.signup ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (st.signup ? ' checked' : '') + '>Allow</label></section>' +
     '<p class="sub" style="font-size:13px">Disabling someone signs them out everywhere at once. Their teams become unowned until you hand them over. The last remaining admin can’t be disabled or demoted.</p>');
+  restBanner();
   S.users = users;
 }
 ACT.filter = (b) => { S.filter = b.dataset.v; route(); };
@@ -742,8 +861,8 @@ ACT.toggleUser = async (b) => { const off = b.dataset.v === '1'; if (off && !(aw
 const teamOpts = (sel) => S.adminTeams.teams.map((t) => '<option value="' + t.id + '"' + (+sel === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
 const peopleOpts = () => S.adminTeams.teams.map((t) => '<optgroup label="' + esc(t.name) + '">' + t.people.filter((p) => !p.username).map((p) => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</optgroup>').join('');
 ACT.newUser = () => modal('<h2>New user</h2><form data-form="newUser"><label class="f">Full name<input name="name" required></label><label class="f">Username<input name="username" required autocomplete="off"></label>' +
-  '<label class="f">Role<select name="role"><option value="agent">Agent</option><option value="manager">Manager</option><option value="admin">Admin</option></select></label>' +
-  '<label class="f">Their attendance record<select name="link"><option value="new">Create a new record</option><option value="existing">Link to someone already in the tracker</option><option value="none">None (managers and admins who aren’t tracked)</option></select></label>' +
+  '<label class="f">Role<select name="role"><option value="agent">Agent</option><option value="manager">Manager</option><option value="director">Director</option><option value="admin">Admin</option></select></label>' +
+  '<label class="f">Their attendance record<select name="link"><option value="new">Create a new record</option><option value="existing">Link to someone already in the tracker</option><option value="none">None (managers, directors and admins aren’t tracked)</option></select></label>' +
   '<label class="f">Team (for a new record)<select name="teamId"><option value="">No team for now</option>' + teamOpts() + '</select></label><label class="f">Existing person<select name="personId"><option value="">—</option>' + peopleOpts() + '</select></label>' +
   '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Create account</button></div></form>');
 FORM.newUser = async (d) => {
@@ -761,25 +880,27 @@ async function viewTeams(sel) {
   const at = await api('GET', '/api/admin/teams'); S.adminTeams = at;
   const t = at.teams.find((x) => x.id === +sel) || at.teams[0];
   const mgrOpts = (cur) => at.managers.map((m) => '<option value="' + m.id + '"' + (m.id === cur ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
-  shell('teams', '<header class="between"><div><h1>Teams &amp; access</h1><p class="sub">Hand teams over, share them with other managers, and move people between teams. History always moves with the person.</p></div><button class="btn primary" data-act="newTeam">New team</button></header>' +
+  shell('teams', '<header class="between"><div><h1>Teams &amp; access</h1><p class="sub">Set each team’s director and manager, share teams with other managers, and move people between teams. History always moves with the person.</p></div><button class="btn primary" data-act="newTeam">New team</button></header>' +
     (at.teams.length ? '<div class="cols"><section class="aside" style="flex:1 1 280px" aria-label="Teams">' + at.teams.map((x) => '<button class="card pad" style="text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;font:inherit;' + (x.id === t.id ? 'border:2px solid var(--accent)' : '') + '" data-act="selTeam" data-id="' + x.id + '"><span class="between" style="align-items:center;width:100%"><b>' + esc(x.name) + '</b><span class="muted" style="font-size:13px">' + x.people.length + ' people</span></span>' +
-      '<span style="font-size:13px;' + (x.owner ? '' : 'color:var(--c2)') + '">' + (x.owner ? 'Owner: ' + esc(x.owner) : 'No owner') + '</span><span class="muted" style="font-size:12px">' + (x.access.length ? 'Shared with ' + x.access.map((a) => esc(a.name)).join(', ') : 'Not shared') + '</span></button>').join('') + '</section>' +
+      '<span style="font-size:13px;' + (x.owner ? '' : 'color:var(--c2)') + '">' + (x.owner ? 'Manager: ' + esc(x.owner) : 'No manager') + (x.director ? ' · Director: ' + esc(x.director) : '') + '</span><span class="muted" style="font-size:12px">' + (x.access.length ? 'Shared with ' + x.access.map((a) => esc(a.name)).join(', ') : 'Not shared') + '</span></button>').join('') + '</section>' +
     '<section class="main" style="display:flex;flex-direction:column;gap:16px">' +
       '<form class="card pad between" data-form="teamOwner"><input type="hidden" name="id" value="' + t.id + '"><div><span class="stat" style="border:0;padding:0"><span class="l">Team</span></span><h2 style="font-size:22px">' + esc(t.name) + ' <button type="button" class="linkbtn" style="font-size:13px;font-weight:500" data-act="renameTeam" data-id="' + t.id + '">Rename</button> <button type="button" class="linkbtn" style="font-size:13px;font-weight:500;color:var(--red)" data-act="deleteTeam" data-id="' + t.id + '">Delete team</button></h2></div>' +
-        '<div class="row"><label class="f">Owner<select name="ownerId" style="min-width:200px"><option value="">No owner</option>' + mgrOpts(t.owner_id) + '</select></label><button class="btn dark" type="submit">Hand over team</button></div><div class="err" style="flex-basis:100%"></div></form>' +
+        '<div class="row"><label class="f">Director<select name="directorId" style="min-width:180px"><option value="">No director</option>' + at.directors.map((m) => '<option value="' + m.id + '"' + (m.id === t.director_id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></label><label class="f">Manager<select name="ownerId" style="min-width:180px"><option value="">No manager</option>' + mgrOpts(t.owner_id) + '</select></label><button class="btn dark" type="submit">Save</button></div><div class="err" style="flex-basis:100%"></div></form>' +
       '<div class="card"><div class="cardhead"><h2>Shared with</h2><span class="muted" style="font-size:12px">Access can end on a date by itself</span></div>' +
         (t.access.length ? t.access.map((a) => '<div class="between" style="align-items:center;padding:12px 20px;border-top:1px solid var(--line2)"><span><b>' + esc(a.name) + '</b> · ' + (a.level === 'edit' ? 'Can edit' : 'Can view') + ' · ' + (a.until ? (a.until < iso(todayD()) ? 'Ended ' : 'Until ') + fmt(a.until) : 'No end date') + '</span><button class="btn sm danger" data-act="revoke" data-team="' + t.id + '" data-id="' + a.user_id + '">Remove access</button></div>').join('') : '<p class="empty">Not shared with anyone.</p>') +
         '<form class="row" data-form="grant" style="padding:14px 20px;background:var(--panel2);border-top:1px solid var(--line)"><input type="hidden" name="team" value="' + t.id + '"><label class="f">Manager<select name="userId">' + mgrOpts() + '</select></label><label class="f">Access<select name="level"><option value="view">Can view</option><option value="edit">Can edit</option></select></label><label class="f">Until (optional)<input type="date" name="until"></label><button class="btn primary" type="submit">Grant access</button><div class="err" style="flex-basis:100%"></div></form></div>' +
-      '<div class="card"><div class="cardhead"><h2>People on this team</h2></div>' + (t.people.length ? t.people.map((p) => moveRow(p, at.teams.filter((x) => x.id !== t.id), true)).join('') : '<p class="empty">No one yet.</p>') + '</div>' +
+      '<div class="card"><div class="cardhead"><h2>People on this team</h2></div>' + (t.people.length ? t.people.map((p) => moveRow(p, at.teams.filter((x) => x.id !== t.id), true, !t.director_id)).join('') : '<p class="empty">No one yet.</p>') + '</div>' +
     '</section></div>' : '<div class="card pad"><p class="sub">No teams yet. Create the first one.</p></div>') +
-    (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false)).join('') + '</div>' : ''));
+    (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false, true)).join('') + '</div>' : ''));
   S.selTeam = t && t.id;
 }
-const moveRow = (p, teams, canUnassign) => '<div class="between" style="align-items:center;padding:10px 20px;border-top:1px solid var(--line2)"><span><a href="#/person/' + p.id + '" style="color:inherit;text-decoration:none;font-weight:600">' + esc(p.name) + '</a>' + (p.username ? ' <span class="muted" style="font-size:12px">' + esc(p.username) + '</span>' : '') + '</span>' +
-  '<label style="display:flex;gap:8px;align-items:center;font-size:13px" class="muted">' + (canUnassign ? 'Move to' : 'Add to') + '<select data-change="move" data-id="' + p.id + '" style="height:34px"><option value="">Choose a team…</option>' + teams.map((x) => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('') + (canUnassign ? '<option value="none">No team</option>' : '') + '</select></label></div>';
+const moveRow = (p, teams, canUnassign, link) => '<div class="between" style="align-items:center;padding:10px 20px;border-top:1px solid var(--line2)"><span>' + (link ? '<a href="#/person/' + p.id + '" style="color:inherit;text-decoration:none;font-weight:600">' + esc(p.name) + '</a>' : '<b>' + esc(p.name) + '</b>') + (p.username ? ' <span class="muted" style="font-size:12px">' + esc(p.username) + '</span>' : '') + '</span>' +
+  '<span class="row" style="gap:14px;align-items:center"><button type="button" class="linkbtn" style="font-size:13px;font-weight:500" data-act="mergeAdmin" data-id="' + p.id + '" data-name="' + esc(p.name) + '">Merge a duplicate in…</button>' +
+  '<label style="display:flex;gap:8px;align-items:center;font-size:13px" class="muted">' + (canUnassign ? 'Move to' : 'Add to') + '<select data-change="move" data-id="' + p.id + '" style="height:34px"><option value="">Choose a team…</option>' + teams.map((x) => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('') + (canUnassign ? '<option value="none">No team</option>' : '') + '</select></label></span></div>';
 ACT.selTeam = (b) => { location.hash = '#/admin/teams/' + b.dataset.id; };
-ACT.newTeam = () => modal('<h2>New team</h2><form data-form="newTeam"><label class="f">Team name<input name="name" required></label><label class="f">Owner<select name="ownerId"><option value="">No owner yet</option>' + S.adminTeams.managers.map((m) => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('') + '</select></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Create team</button></div></form>');
-FORM.newTeam = async (d) => { const r = await api('POST', '/api/admin/teams', { name: d.name, ownerId: d.ownerId ? +d.ownerId : null }); closeModal(); location.hash = '#/admin/teams/' + r.id; };
+ACT.mergeAdmin = (b) => { S.person = { person: { id: +b.dataset.id, name: b.dataset.name } }; ACT.mergeInto(); };
+ACT.newTeam = () => modal('<h2>New team</h2><form data-form="newTeam"><label class="f">Team name<input name="name" required></label><label class="f">Director<select name="directorId"><option value="">No director yet</option>' + S.adminTeams.directors.map((m) => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('') + '</select></label><label class="f">Manager<select name="ownerId"><option value="">No manager yet</option>' + S.adminTeams.managers.map((m) => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('') + '</select></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Create team</button></div></form>');
+FORM.newTeam = async (d) => { const r = await api('POST', '/api/admin/teams', { name: d.name, ownerId: d.ownerId ? +d.ownerId : null, directorId: d.directorId ? +d.directorId : null }); closeModal(); location.hash = '#/admin/teams/' + r.id; };
 ACT.renameTeam = (b) => { const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); modal('<h2>Rename team</h2><form data-form="renameTeam"><input type="hidden" name="id" value="' + t.id + '"><label class="f">Team name<input name="name" value="' + esc(t.name) + '" required></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>'); };
 ACT.deleteTeam = (b) => {
   const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); if (!t) return;
@@ -788,7 +909,7 @@ ACT.deleteTeam = (b) => {
 };
 ACT.confirmDeleteTeam = async (b) => { const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); const r = await api('DELETE', '/api/admin/teams/' + b.dataset.id); closeModal(); toast(t.name + ' deleted. ' + r.moved + ' ' + (r.moved === 1 ? 'person is' : 'people are') + ' now on no team.'); if (S.homeTeam === +b.dataset.id) S.homeTeam = null; location.hash = '#/admin/teams'; route(); };
 FORM.renameTeam = async (d) => { await api('PATCH', '/api/teams/' + d.id, { name: d.name }); closeModal(); route(); };
-FORM.teamOwner = async (d) => { await api('PATCH', '/api/teams/' + d.id, { ownerId: d.ownerId ? +d.ownerId : null }); toast('Team handed over, with all its people and history.'); route(); };
+FORM.teamOwner = async (d) => { await api('PATCH', '/api/teams/' + d.id, { ownerId: d.ownerId ? +d.ownerId : null, directorId: d.directorId ? +d.directorId : null }); toast('Saved. The team keeps all its people and history.'); route(); };
 FORM.grant = async (d) => { await api('POST', '/api/teams/' + d.team + '/access', { userId: +d.userId, level: d.level, until: d.until || null }); toast('Access granted.'); route(); };
 ACT.revoke = async (b) => { await api('DELETE', '/api/teams/' + b.dataset.team + '/access/' + b.dataset.id); toast('Access removed.'); route(); };
 CHANGE.move = async (el) => { if (!el.value) return; await api('POST', '/api/people/' + el.dataset.id + '/move', { teamId: el.value === 'none' ? null : +el.value }); toast(el.value === 'none' ? 'Removed from the team. They keep tracking on their own.' : 'Moved. Their full history went with them.'); route(); };
@@ -851,6 +972,8 @@ async function viewStorage() {
           '<button class="btn" data-act="stClean"' + (P.unused.pictures || P.unused.files ? '' : ' disabled') + '>Clean up now</button></div>' +
         '<div class="stask"><div><b>Optimize pictures</b><p>' + (opt.n ? opt.n + ' team picture' + (opt.n === 1 ? ' is' : 's are') + ' saved as PNG or JPEG (' + bytesTxt(opt.bytes) + '). Converting to WebP usually saves 30–60% with no visible change. 1x1 pictures stay private, so they aren’t included; new ones are already saved small.' : 'All team pictures are already optimized. New pictures are saved small automatically.') + '</p><div class="sprog" id="stProg" hidden></div></div>' +
           '<button class="btn" data-act="stOpt"' + (opt.n ? '' : ' disabled') + '>Optimize pictures</button></div></section>' +
+      '<section class="card pad dash"><h2>Move or hand over</h2><p class="dsent"><b>Download a backup</b> gives you one file with everything: accounts, teams, attendance, notes, 1x1s, calendars and pictures. On the new Crewdesk, create an admin account, then import the file here.</p>' +
+        '<div class="stask"><div><b>Import from a backup</b><p>Replaces all data here with a backup’s. You stay an admin and signed in; everyone else signs in again. The current data is kept on the server.</p></div><button class="btn danger" data-act="restoreOpen">Import…</button></div></section>' +
       '<section class="card pad dash"><h2>Backups</h2><div class="sbig">' + bk.length + '<span> backup' + (bk.length === 1 ? '' : 's') + ', ' + bytesTxt(bkExtra) + ' of extra space</span></div>' +
         '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
         '<table class="stbl"><tbody>' + bk.slice(0, 20).map((b) => '<tr><td>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</td><td class="num">' + bytesTxt(b.extra) + '</td></tr>').join('') + '</tbody></table>' +
@@ -1730,10 +1853,11 @@ function paintBadges() {
 }
 async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = r; paintBadges(); } catch {} }
 setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
-const navNotesLinks = (a) => ('<div class="grp"><p>Team</p>' +
-  (isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') : S.me.personId ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
+const navNotesLinks = (a) => { const inner =
+  (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
   (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
-  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '') + '</div>');
+  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '');
+  return inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : ''; };
 
 // ---------- team notes page ----------
 const TN = { team: null, data: null, q: '', around: null };
@@ -1880,19 +2004,19 @@ async function viewOneOnes(threadId) {
   OO.cur = id || null;
   const th = id ? await api('GET', '/api/oneones/' + id + (OO.q ? '?q=' + encodeURIComponent(OO.q) : '')) : null;
   const t = th && th.thread, other = t ? t.with : null;
-  shell('oneones', '<header class="between"><div><h1>1x1s</h1><p class="sub">' + (L.canStart.length ? 'Private notes you keep for each of your agents. Only you and that agent can see them (read-only for them); nobody else can, admins included.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
+  shell('oneones', '<header class="between"><div><h1>1x1s</h1><p class="sub">' + (isDir() ? 'Your own 1x1s, plus the 1x1s of agents on your teams with their managers. You can read and add to all of them; admins can’t see any.' : L.canStart.length ? 'Private notes you keep for each of your agents. Only you, that agent and your director can see them (read-only for the agent); admins can’t.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
     (L.canStart.length ? '<form data-form="ooStart" class="row noprint" style="gap:8px"><label class="sr" for="ooWho">Start a 1x1 with</label><select id="ooWho" name="agentId"><option value="">Start a 1x1 with…</option>' +
       L.canStart.filter((a) => !L.threads.some((x) => x.role === 'manager' && x.with.id === a.id)).map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.team) + ')</option>').join('') + '</select><button class="btn primary" type="submit">Start</button></form>' : '') + '</header>' +
-    (L.threads.length ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '">' + av(x.with.name, 'lg') + '<span class="ootxt"><b>' + esc(x.with.name) + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? 'Your agent' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></span></button>').join('') + '</section>' +
-      '<section class="oothread">' + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">1x1 with ' + esc(other.name) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : '<span class="pill">Read-only</span>') + '</span></div>' +
+    (L.threads.length ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '">' + av(x.with.name, 'lg') + '<span class="ootxt"><b>' + esc(x.with.name) + (x.role === 'director' && x.manager ? '<span class="oomgr">with ' + esc(x.manager.name) + '</span>' : '') + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? 'Your agent' : x.role === 'director' ? 'On your team' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></span></button>').join('') + '</section>' +
+      '<section class="oothread">' + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'director' ? '<span class="pill">Director view</span>' : '<span class="pill">Read-only</span>') + '</span></div>' +
         (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen ? '<span class="new-flag">New</span>' : '') + '</div>' +
           '<article class="card tn-post"><div class="tn-meta"><span class="whoav">' + av(e.contributors[0] || '?', 'sm') + '<span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span></span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">✅ Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
-          (t.role === 'manager' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">✕</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>'; }).join('')
+          (t.role === 'manager' || t.role === 'director' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">✕</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>'; }).join('')
           : '<div class="card pad"><p class="sub">' + (OO.q ? 'Nothing matches.' : (t.role === 'manager' ? 'No notes yet. Use <b>Add today’s notes</b> to start: goals, wins, things to work on, follow-ups. ' + esc(other.name.split(' ')[0]) + ' can read them but not change them.' : 'No notes yet. Your manager\u2019s notes from your 1x1s will show up here.')) + '</p></div>') : '') + '</section></div>'
       : '<div class="card pad"><p class="sub">' + (L.canStart.length ? 'No 1x1s yet. Pick someone above to start one.' : 'No 1x1s yet. When your manager starts one with you, it shows up here.') + '</p></div>'));
   paintBadges();
-  if (t && t.role === 'manager') {
-    setComposerScope({ key: 'oo' + t.id, upload: '/api/oneones/' + t.id + '/images', title: '1x1 with ' + other.name, pill: '1x1 notes', today: th.today, members: [{ id: other.id, name: other.name, username: other.username }],
+  if (t && (t.role === 'manager' || t.role === 'director')) {
+    setComposerScope({ key: 'oo' + t.id, upload: '/api/oneones/' + t.id + '/images', title: (t.role === 'director' ? '1x1: ' : '1x1 with ') + other.name, pill: '1x1 notes', today: th.today, members: [{ id: other.id, name: other.name, username: other.username }],
       load: (date) => api('GET', '/api/oneones/' + t.id + '/day?date=' + date),
       save: (date, html, version, force) => api('PUT', '/api/oneones/' + t.id + '/day', { date, html, version, force }), after: () => route() });
   } else dropComposer();
@@ -1933,7 +2057,7 @@ function workBlocks(items) {
 }
 // what belongs on one day's timeline: the stretches that start that day (including the part after midnight), plus
 // last night's shift while it's still going. nowM is null when looking at a future day.
-function dayItems(evs, ref, nowM) {
+function shiftItems(evs, ref, nowM) {
   const near = evs.filter((e) => e.start_time && Math.abs(dayDiff(e.occurs, ref)) <= 1 || (e.end_date && e.repeat === 'none' && e.date <= ref && e.end_date >= ref));
   let keep = workBlocks(spanItems(near, ref)).filter((b) => b.s < 1440 && b.e > 0 && (b.s >= 0 || (nowM != null && b.e > nowM)));
   while (keep.length > 1 && keep[keep.length - 1].e - keep[0].s > 1200) { if (nowM != null && keep[0].e <= nowM) keep.shift(); else keep.pop(); }
@@ -1990,7 +2114,7 @@ function weekStrip(R, t, col) {
   const ev = R.cal.events, abs = R.cal.absences || [], hol = holidaysBetween(t, addDays(t, 6));
   let h = '', any = false;
   for (let i = 0; i < 7; i++) {
-    const d = addDays(t, i), ds = iso(d), es = ev.filter((e) => e.occurs === ds), its = dayItems(ev, ds, null), cnt = new Set(its.map((x) => x.e.id).concat(es.filter((e) => !e.start_time).map((e) => e.id))).size;   // a shift's after-midnight part counts on the day it started
+    const d = addDays(t, i), ds = iso(d), es = ev.filter((e) => e.occurs === ds), its = shiftItems(ev, ds, null), cnt = new Set(its.map((x) => x.e.id).concat(es.filter((e) => !e.start_time).map((e) => e.id))).size;   // a shift's after-midnight part counts on the day it started
     const hd = hol.find((x) => iso(x.date) === ds), off = abs.filter((a) => a.date === ds);
     let main = '', kind = '';
     if (hd) { main = esc(hd.name); kind = 'hol'; }
@@ -2026,7 +2150,7 @@ async function viewDashboard() {
   const gen = ++DASHGEN;   // a newer load of Home wins; older ones never touch the page
   const t = todayD(), first = S.me.name.split(' ')[0], hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening';
   const jobs = {
-    mine: S.me.personId && !isMgr() ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,   // managers' own attendance isn't tracked
+    mine: S.me.personId && !isMgr() && !isAdmin() ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,   // managers' own attendance isn't tracked
     teams: isMgr() ? api('GET', '/api/teams').then(async (r) => Promise.all(r.teams.slice(0, 6).map(async (tm) => ({ tm, d: await api('GET', '/api/teams/' + tm.id).catch(() => null) })))).catch(() => []) : null,
     cal: api('GET', '/api/cal?from=' + iso(addDays(t, -1)) + '&to=' + iso(addDays(t, 8))).catch(() => null),   // yesterday too: last night's shift may still be going
     pins: api('GET', '/api/notes').then((r) => r.notes.filter((n) => n.pinned)).catch(() => []),
@@ -2046,14 +2170,14 @@ async function viewDashboard() {
     const ev = R.cal.events, cats = R.cal.categories || [];
     col = (e) => (cats.find((c) => c.id === e.category_id) || { color: '#2F5BEA' }).color;
     today = ev.filter((e) => e.occurs === ts); later = ev.filter((e) => e.occurs > ts);
-    const todayItems = () => dayItems(ev, ts, nowMin()); tItems = todayItems; let items = todayItems();
+    const todayItems = () => shiftItems(ev, ts, nowMin()); tItems = todayItems; let items = todayItems();
     const allDay = today.filter((e) => !e.start_time), abs = (R.cal.absences || []).filter((a) => a.date === ts);
     const flags = allDay.map((e) => '<span class="dflag" style="--ev:' + esc(col(e)) + '">' + esc(e.title) + '</span>').join('') +
       abs.map((a) => '<span class="dflag ' + (a.cat === 'absent' ? 'abs' : 'pto') + '">' + (a.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' today, ' + hrs(a.hours) + ' hrs</span>').join('');
     const note = R.cal.dayNotes.find((x) => x.date === ts);
     doneMode = dayDone(items);
     if (doneMode) {   // the day's schedule is over: show the next day that has one
-      let nd = null; for (let i = 1; i <= 7 && !nd; i++) { const ds = iso(addDays(t, i)), es = ev.filter((e) => e.occurs === ds), its = dayItems(ev, ds, null); if (its.length) nd = { ds, es, its }; }
+      let nd = null; for (let i = 1; i <= 7 && !nd; i++) { const ds = iso(addDays(t, i)), es = ev.filter((e) => e.occurs === ds), its = shiftItems(ev, ds, null); if (its.length) nd = { ds, es, its }; }
       const wd = nd ? (nd.ds === iso(addDays(t, 1)) ? 'Tomorrow' : WD[parse(nd.ds).getDay()]) : '';
       const firstEv = nd ? nd.its[0].e : null, odd = nd ? nd.es.filter((e) => !routine(e) && !(e.end_date && e.date < nd.ds)) : [];
       hero = '<div class="dnext done" id="dnext"><span class="dn-k">Done for today</span>' + (nd ? '<b class="dn-t">Next: ' + esc(firstEv.title) + '</b><span class="dn-w">' + wd + ' at ' + mfmt(nd.its[0].s) + '</span>' : '<b class="dn-t">Nothing else this week</b><span class="dn-w">Your calendar is clear for the next 7 days.</span>') + '</div>' +
@@ -2252,7 +2376,7 @@ async function route() {
   try {
     let r;
     if ((r = m(/^#\/person\/(\d+)/))) await viewPerson(r[1]);
-    else if (h === '#/me' && isMgr()) { location.replace('#/attendance'); return; }
+    else if (h === '#/me' && (isMgr() || isAdmin())) { location.replace('#/attendance'); return; }
     else if (h === '#/me' && S.me.personId) await viewPerson(S.me.personId);
     else if (h === '#/account') await viewAccount();
     else if ((r = m(/^#\/team-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewTeamNotes(r[1], r[2] ? { print: r[2] } : null);
@@ -2266,6 +2390,8 @@ async function route() {
     else if (isAdmin() && h === '#/admin/storage') await viewStorage();
     else if (isMgr() && (r = m(/^#\/report\/(\d+)(?:\/(\d{4}-\d{2}))?/))) await viewReport(r[1], r[2]);
     else if (isMgr() && (r = m(/^#\/team\/(\d+)/))) await viewHome(r[1]);
+    else if (isDir() && h === '#/attendance') await viewDirector();
+    else if (isDir() && h === '#/director') await viewDirectorAdmin();
     else if (isMgr() && h === '#/attendance') await viewHome(S.homeTeam);
     else if (h === '#/home') await viewDashboard();
     else { location.replace(homeHash()); return; }

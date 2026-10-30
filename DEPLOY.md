@@ -111,6 +111,23 @@ sudo docker compose up -d
 
 From a downloaded `.tar`: unpack it (`tar xf crewdesk-2026-10-20.tar`), then use its `crewdesk.db` and `images/` the same way.
 
+## Moving to a new machine (or handing the data to someone else)
+
+Everything people use in the app (accounts and passwords, teams, attendance, team notes, 1x1s, calendars, holidays and pictures) moves as one file. Machine settings like the port and time zone stay in `docker-compose.yml` and are set up fresh on the new install.
+
+1. On the current Crewdesk: **Admin › Storage & backups › Download a backup**. You get `crewdesk-YYYY-MM-DD.tar`.
+2. On the new machine: install Crewdesk (steps 1 to 4 above), open the site and **create your own admin account** on the welcome page.
+3. Go to **Admin › Storage & backups › Import from a backup**, choose the `.tar` file and enter your password.
+4. The app checks the file, swaps the data in and restarts by itself (Docker's `restart: unless-stopped` brings it back in a few seconds).
+
+After the import:
+- Your admin account is kept and you stay signed in. If the backup already had an account with your username, your sign-in takes it over.
+- Everyone else signs in with their usual username and password. Calendar apps keep syncing with their existing app passwords.
+- Admins from the backup are still admins. Check **Users & roles** and change anyone who shouldn't be.
+- What the new install had before the import is kept in `data/backups/before-restore-<time>.db`.
+
+If a reverse proxy sits in front of Crewdesk and the upload fails with "too large", raise the proxy's upload size limit for the import, or copy the files by hand as shown under **Restore a backup** above.
+
 ## Settings
 
 Set these under `environment:` in `docker-compose.yml`:
