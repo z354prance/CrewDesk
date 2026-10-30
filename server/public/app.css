@@ -507,4 +507,11 @@ td.chk input,th.chk input{vertical-align:middle}
 .nilist{max-height:40vh}
 .niund{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;border-radius:12px;background:var(--warnbg);font-size:14px;color:var(--ink)}
 .niguess{font-style:normal;font-size:12px;color:var(--accent)}
+/* pictures in notes */
+.rich img,.rbody img{display:block;max-width:100%;height:auto;max-height:520px;margin:8px 0;border-radius:10px;border:1px solid var(--line)}
+.rich img{cursor:zoom-in}
+.rbody img{outline-offset:2px}.rbody img:hover{outline:2px solid var(--accent)}
+.rbody.dropping{outline:2px dashed var(--accent);outline-offset:-4px}
+.tbtn.tpic{display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+@media print{.rich img{max-height:380px;break-inside:avoid}}
 

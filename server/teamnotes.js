@@ -5,6 +5,8 @@
 module.exports = function setupTeamNotes(x) {
   const { db, q, now, route, teamLevel, canManageTeam, audit, bad, deny, isDate, HttpError } = x;
   db.exec(`
+  CREATE TABLE IF NOT EXISTS note_images(id INTEGER PRIMARY KEY, scope TEXT NOT NULL, scope_id INTEGER NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, created_by INTEGER, created_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS note_images_scope ON note_images(scope, scope_id);
   CREATE TABLE IF NOT EXISTS team_board(team_id INTEGER PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE,
     blurb TEXT NOT NULL DEFAULT '', logo BLOB, logo_type TEXT, logo_ver INTEGER NOT NULL DEFAULT 0, updated_by INTEGER, updated_at INTEGER);
   CREATE TABLE IF NOT EXISTS team_notes(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, date TEXT NOT NULL,
@@ -48,7 +50,7 @@ module.exports = function setupTeamNotes(x) {
   }
 
   // ---------- safe HTML: keep formatting, drop everything else ----------
-  const TAGS = { p: 1, div: 1, br: 0, b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, strike: 1, ul: 1, ol: 1, li: 1, h2: 1, h3: 1, blockquote: 1, a: 1, span: 1, mark: 1, font: 1, hr: 0, sub: 1, sup: 1 };
+  const TAGS = { img: 0, p: 1, div: 1, br: 0, b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, strike: 1, ul: 1, ol: 1, li: 1, h2: 1, h3: 1, blockquote: 1, a: 1, span: 1, mark: 1, font: 1, hr: 0, sub: 1, sup: 1 };
   const CSS_OK = { color: 1, 'background-color': 1, 'font-weight': 1, 'font-style': 1, 'text-decoration': 1, 'text-decoration-line': 1, 'text-align': 1 };
   const COLOR_VALUE = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|[a-z]{3,20})$/i;
   const decodeAttr = (v) => v.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -68,7 +70,7 @@ module.exports = function setupTeamNotes(x) {
     }
     return out.join(';');
   }
-  function sanitize(html, memberIds) {
+  function sanitize(html, memberIds, imgBase) {   // imgBase: '/api/teams/5/images/' etc.; pictures from anywhere else are dropped
     html = String(html || '').slice(0, 300000);
     const out = [], stack = [], mentions = new Set();
     const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>|([^<]+)|(<)/g;
@@ -83,6 +85,11 @@ module.exports = function setupTeamNotes(x) {
       if (close) { const i = stack.lastIndexOf(tag); if (i >= 0) { while (stack.length > i) out.push('</' + stack.pop() + '>'); } continue; }
       const a = {}; attrs.replace(/([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g, (_, k, __, v1, v2, v3) => { a[k.toLowerCase()] = decodeAttr(v1 ?? v2 ?? v3 ?? ''); return ''; });
       let keep = '';
+      if (tag === 'img') {
+        const src = (a.src || '').trim();
+        if (!imgBase || !src.startsWith(imgBase) || !/^\d+$/.test(src.slice(imgBase.length))) continue;
+        out.push('<img src="' + escAttr(src) + '" alt="' + escAttr((a.alt || '').slice(0, 200)) + '">'); continue;
+      }
       if (a.style) { const st = cleanStyle(a.style); if (st) keep += ' style="' + escAttr(st) + '"'; }
       if (tag === 'font' && a.color && COLOR_VALUE.test(a.color)) keep += ' style="color:' + escAttr(a.color) + '"';
       if (tag === 'a') { const h = (a.href || '').trim(); if (/^(https?:|mailto:)/i.test(h)) keep += ' href="' + escAttr(h) + '" target="_blank" rel="noopener noreferrer"'; }
@@ -169,7 +176,7 @@ module.exports = function setupTeamNotes(x) {
   route('PUT', '/api/teams/:id/notes/day', ({ user, params, body }) => {
     const a = need(user, params.id, 'write'), t = a.team;
     if (!isDate(body.date)) bad('Choose a date.');
-    const ids = new Set(members(t.id).map((m) => m.id)), c = sanitize(body.html, ids);
+    const ids = new Set(members(t.id).map((m) => m.id)), c = sanitize(body.html, ids, '/api/teams/' + t.id + '/images/');
     const cur = q('SELECT * FROM team_notes WHERE team_id=? AND date=?').get(t.id, body.date);
     // one shared entry per day: refuse to overwrite someone else's newer save unless asked to
     if (cur && !body.force && +body.version !== cur.version) {
@@ -197,12 +204,12 @@ module.exports = function setupTeamNotes(x) {
     try {
       for (const e of list) {
         if (seen.has(e.date)) { res.skipped++; continue; } seen.add(e.date);
-        const c = sanitize(e.html, ids); if (!c.text && !/<(img|hr)/.test(c.html)) { res.skipped++; continue; }
+        const c = sanitize(e.html, ids, '/api/teams/' + t.id + '/images/'); if (!c.text && !/<(img|hr)/.test(c.html)) { res.skipped++; continue; }
         const cur = q('SELECT * FROM team_notes WHERE team_id=? AND date=?').get(t.id, e.date);
         let id;
         if (cur && cur.html && cur.html.trim() && mode === 'skip') { res.skipped++; continue; }
         if (cur) {
-          const html = mode === 'append' && cur.html.trim() ? cur.html + '<p><br></p>' + c.html : c.html, cc = sanitize(html, ids);
+          const html = mode === 'append' && cur.html.trim() ? cur.html + '<p><br></p>' + c.html : c.html, cc = sanitize(html, ids, '/api/teams/' + t.id + '/images/');
           const contrib = json(cur.contributors, []); if (!contrib.includes(user.id)) contrib.push(user.id);
           q('UPDATE team_notes SET html=?, text=?, version=version+1, contributors=?, updated_by=?, updated_at=? WHERE id=?').run(cc.html, cc.text, JSON.stringify(contrib), user.id, now(), cur.id); id = cur.id;
           if (mode === 'append' && cur.html.trim()) res.appended++; else res.replaced++;
@@ -244,7 +251,7 @@ module.exports = function setupTeamNotes(x) {
   route('PUT', '/api/teams/:id/board', ({ user, params, body }) => {
     const a = need(user, params.id, 'manage'), t = a.team;
     q('INSERT INTO team_board(team_id) VALUES(?) ON CONFLICT(team_id) DO NOTHING').run(t.id);
-    if (body.blurb != null) q('UPDATE team_board SET blurb=?, updated_by=?, updated_at=? WHERE team_id=?').run(sanitize(body.blurb, new Set()).html, user.id, now(), t.id);
+    if (body.blurb != null) q('UPDATE team_board SET blurb=?, updated_by=?, updated_at=? WHERE team_id=?').run(sanitize(body.blurb, new Set(), '/api/teams/' + t.id + '/images/').html, user.id, now(), t.id);
     if (body.logo === null) q('UPDATE team_board SET logo=NULL, logo_type=NULL, logo_ver=logo_ver+1 WHERE team_id=?').run(t.id);
     else if (typeof body.logo === 'string') {
       const m = body.logo.match(/^data:(image\/(png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/); if (!m) bad('Upload a PNG, JPEG, WebP or GIF image.');
@@ -262,6 +269,34 @@ module.exports = function setupTeamNotes(x) {
     if (!b || !b.logo) throw new HttpError(404, 'No logo.');
     res.writeHead(200, { 'Content-Type': b.logo_type, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Length': b.logo.length });
     res.end(Buffer.from(b.logo));
+  });
+  // pictures inside notes: stored here, served only to people who can read that team's notes or that 1x1
+  const imgIn = (body) => {
+    const m = String(body.data || '').match(/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/); if (!m) bad('Add a PNG, JPEG, WebP or GIF picture.');
+    const buf = Buffer.from(m[2], 'base64'); if (buf.length > 3.5e6) bad('That picture is too large (3.5 MB max).');
+    const h = buf.subarray(0, 12).toString('hex');
+    const mime = h.startsWith('89504e47') ? 'image/png' : h.startsWith('ffd8ff') ? 'image/jpeg' : h.startsWith('47494638') ? 'image/gif' : (h.startsWith('52494646') && buf.subarray(8, 12).toString() === 'WEBP') ? 'image/webp' : null;
+    if (!mime) bad('That file isn\u2019t a supported picture.'); return { buf, mime };
+  };
+  const imgOut = (res, row) => { if (!row) throw new HttpError(404, 'Picture not found.'); res.writeHead(200, { 'Content-Type': row.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Length': row.data.length }); res.end(Buffer.from(row.data)); };
+  route('POST', '/api/teams/:id/images', ({ user, params, body }) => {
+    const a = need(user, params.id, 'write'), { buf, mime } = imgIn(body);
+    const id = q('INSERT INTO note_images(scope,scope_id,mime,data,created_by,created_at) VALUES(?,?,?,?,?,?)').run('team', a.team.id, mime, buf, user.id, now()).lastInsertRowid;
+    return { url: '/api/teams/' + a.team.id + '/images/' + id };
+  });
+  route('GET', '/api/teams/:id/images/:iid', { raw: true }, ({ user, params, res }) => {
+    const a = need(user, params.id, 'read');
+    imgOut(res, q("SELECT mime, data FROM note_images WHERE id=? AND scope='team' AND scope_id=?").get(+params.iid, a.team.id));
+  });
+  route('POST', '/api/oneones/:id/images', ({ user, params, body }) => {
+    const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();
+    const { buf, mime } = imgIn(body);
+    const id = q('INSERT INTO note_images(scope,scope_id,mime,data,created_by,created_at) VALUES(?,?,?,?,?,?)').run('oneone', t.id, mime, buf, user.id, now()).lastInsertRowid;
+    return { url: '/api/oneones/' + t.id + '/images/' + id };
+  });
+  route('GET', '/api/oneones/:id/images/:iid', { raw: true }, ({ user, params, res }) => {
+    const t = threadFor(user, params.id);
+    imgOut(res, q("SELECT mime, data FROM note_images WHERE id=? AND scope='oneone' AND scope_id=?").get(+params.iid, t.id));
   });
   // note takers (managers pick agents on the team)
   route('PUT', '/api/teams/:id/note-takers', ({ user, params, body }) => {
@@ -350,12 +385,12 @@ module.exports = function setupTeamNotes(x) {
     try {
       for (const e of list) {
         if (seen.has(e.date)) { res.skipped++; continue; } seen.add(e.date);
-        const c = sanitize(e.html, pair); if (!c.text) { res.skipped++; continue; }
+        const c = sanitize(e.html, pair, '/api/oneones/' + t.id + '/images/'); if (!c.text && !/<img/.test(c.html)) { res.skipped++; continue; }
         const cur = q('SELECT * FROM oneone_entries WHERE thread_id=? AND date=?').get(t.id, e.date);
         let id;
         if (cur && cur.html && cur.html.trim() && mode === 'skip') { res.skipped++; continue; }
         if (cur) {
-          const add = mode === 'append' && cur.html.trim(), cc = add ? sanitize(cur.html + '<p><br></p>' + c.html, pair) : c;
+          const add = mode === 'append' && cur.html.trim(), cc = add ? sanitize(cur.html + '<p><br></p>' + c.html, pair, '/api/oneones/' + t.id + '/images/') : c;
           const contrib = json(cur.contributors, []); if (!contrib.includes(user.id)) contrib.push(user.id);
           q('UPDATE oneone_entries SET html=?, text=?, version=version+1, contributors=?, updated_by=?, updated_at=? WHERE id=?').run(cc.html, cc.text, JSON.stringify(contrib), user.id, now(), cur.id); id = cur.id;
           if (add) res.appended++; else res.replaced++;
@@ -374,7 +409,7 @@ module.exports = function setupTeamNotes(x) {
   route('PUT', '/api/oneones/:id/day', ({ user, params, body }) => {
     const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();   // read-only for the agent
     if (!isDate(body.date)) bad('Choose a date.');
-    const c = sanitize(body.html, new Set([t.manager_id, t.agent_id]));
+    const c = sanitize(body.html, new Set([t.manager_id, t.agent_id]), '/api/oneones/' + t.id + '/images/');
     const cur = q('SELECT * FROM oneone_entries WHERE thread_id=? AND date=?').get(t.id, body.date);
     if (cur && !body.force && +body.version !== cur.version) { const e = new HttpError(409, nameOf(cur.updated_by) + ' saved this day’s notes while you were editing.'); e.extra = { current: { html: cur.html, version: cur.version, updated_by: nameOf(cur.updated_by) } }; throw e; }
     let id;
@@ -393,7 +428,7 @@ module.exports = function setupTeamNotes(x) {
   route('DELETE', '/api/oneones/:id', ({ user, params }) => {
     const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();   // only the manager who started it; the agent can't
     q('DELETE FROM oneone_seen WHERE entry_id IN (SELECT id FROM oneone_entries WHERE thread_id=?)').run(t.id);
-    q('DELETE FROM oneone_entries WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_threads WHERE id=?').run(t.id);
+    q('DELETE FROM oneone_entries WHERE thread_id=?').run(t.id); q("DELETE FROM note_images WHERE scope='oneone' AND scope_id=?").run(t.id); q('DELETE FROM oneone_threads WHERE id=?').run(t.id);
     audit(user.id, 'oneone.deleted');   // no names, same as when it was started
     return { ok: true };
   });

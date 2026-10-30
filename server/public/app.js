@@ -1184,7 +1184,7 @@ const PILL_COLORS = [['', 'Plain'], ['green', 'Green'], ['blue', 'Blue'], ['oran
 const ED = {};   // editors by id
 // a client-side copy of the server's cleaner, used for pasted content (the server cleans again on save)
 function cleanPaste(html) {
-  const doc = new DOMParser().parseFromString(html, 'text/html'), OK = { P: 1, DIV: 1, BR: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, UL: 1, OL: 1, LI: 1, H2: 1, H3: 1, BLOCKQUOTE: 1, A: 1, SPAN: 1, MARK: 1 };
+  const doc = new DOMParser().parseFromString(html, 'text/html'), OK = { P: 1, DIV: 1, BR: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, UL: 1, OL: 1, LI: 1, H2: 1, H3: 1, BLOCKQUOTE: 1, A: 1, SPAN: 1, MARK: 1, IMG: 1 };
   const walk = (node) => {
     for (const ch of [...node.childNodes]) {
       if (ch.nodeType === 8) { ch.remove(); continue; }
@@ -1193,10 +1193,12 @@ function cleanPaste(html) {
       walk(ch);
       if (!OK[ch.tagName]) { ch.replaceWith(...ch.childNodes); continue; }
       const keep = { color: ch.style.color, backgroundColor: ch.style.backgroundColor, fontWeight: ch.style.fontWeight };
-      const href = ch.tagName === 'A' ? ch.getAttribute('href') : null;
+      const href = ch.tagName === 'A' ? ch.getAttribute('href') : null, src = ch.tagName === 'IMG' ? ch.getAttribute('src') || '' : null;
+      if (src !== null && !/^\/api\/(teams|oneones)\/\d+\/images\/\d+$/.test(src)) { ch.remove(); continue; }
       for (const at of [...ch.attributes]) ch.removeAttribute(at.name);
       Object.entries(keep).forEach(([k, v]) => { if (v) ch.style[k] = v; });
       if (href && /^(https?:|mailto:)/i.test(href)) ch.setAttribute('href', href);
+      if (src) ch.setAttribute('src', src);
     }
   };
   walk(doc.body); return doc.body.innerHTML;
@@ -1208,7 +1210,7 @@ function editorHtml(id, opts) {
     '<div class="rtb" role="toolbar" aria-label="Formatting">' + b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + b('strikeThrough', '<s>S</s>', 'Strikethrough') + '<span class="tsep"></span>' +
       menu('color', '<span class="tcolor">A</span>', 'Text color', TXT_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="foreColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' text"></button>').join('')) +
       menu('hl', '<span class="thl">▮</span>', 'Highlight', HL_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' highlight"></button>').join('') + '<button type="button" class="tbtn sm2" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="transparent">None</button>') +
-      '<span class="tsep"></span>' + b('insertUnorderedList', '• List', 'Bulleted list') + b('insertOrderedList', '1. List', 'Numbered list') + b('h3', 'H', 'Heading') + b('blockquote', '❝', 'Quote') + b('link', '🔗', 'Link') + '<span class="tsep"></span>' +
+      '<span class="tsep"></span>' + b('insertUnorderedList', '• List', 'Bulleted list') + b('insertOrderedList', '1. List', 'Numbered list') + b('h3', 'H', 'Heading') + b('blockquote', '❝', 'Quote') + b('link', '🔗', 'Link') + (opts.upload ? '<label class="tbtn tpic" title="Add a picture (or paste or drop one in)" aria-label="Add a picture">🖼️<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="edImg" data-ed="' + id + '" hidden></label>' : '') + '<span class="tsep"></span>' +
       (opts.pills === false ? '' : menu('pill', '📊 Stat', 'Stat pill', '<span class="tpoptitle">Stat pill color</span>' + PILL_COLORS.map(([c, n]) => '<button type="button" class="pillbtn stat' + (c ? ' stat-' + c : '') + '" data-act="edPill" data-ed="' + id + '" data-v="' + c + '">' + n + '</button>').join(''))) +
       menu('emoji', '😀', 'Emoji', '<span class="emgrid">' + EMOJI.map((e) => '<button type="button" data-act="edEmoji" data-ed="' + id + '" data-v="' + e + '">' + e + '</button>').join('') + '</span>') +
       (opts.members && opts.members.length ? menu('mention', '@', 'Mention someone', opts.members.map((m) => '<button type="button" class="mlist" data-act="edMention" data-ed="' + id + '" data-id="' + m.id + '" data-u="' + esc(m.username) + '">' + esc(m.name) + ' <span class="muted">@' + esc(m.username) + '</span></button>').join('')) : '') +
@@ -1217,6 +1219,7 @@ function editorHtml(id, opts) {
       '<li><b>📊 Stat pills:</b> type something like <i>Answer rate 96%</i>, select it, then click <b>📊 Stat</b> and pick a color. Click 📊 with nothing selected to add an empty pill to type into. Bold the number inside with <b>B</b> to make it pop.</li>' +
       '<li><b>Colors:</b> select text, then <span class="tcolor">A</span> for text color or <span class="thl">▮</span> to highlight it, like the colored boxes in the team header.</li>' +
       '<li><b>Shout-outs:</b> type <b>@</b> (or click @) to mention a teammate; it’s highlighted for them.</li>' +
+      (opts.upload ? '<li><b>Pictures:</b> click 🖼️, or paste or drag a picture in. Big photos are shrunk for you. Click a picture in a post to see it full size.</li>' : '') +
       '<li><b>Emoji:</b> 😀 in the toolbar, or your keyboard’s emoji panel (Windows key + period).</li></ul><button type="button" class="linkbtn" data-act="edHelpHide" data-ed="' + id + '">Hide tips</button></div>') +
     '<div class="rbody" contenteditable="true" role="textbox" aria-multiline="true" aria-label="' + esc(opts.label || 'Notes') + '" data-ph="' + esc(opts.placeholder || 'Write here…') + '"></div></div>';
 }
@@ -1229,19 +1232,28 @@ function mountEditor(id, opts) {
   ['keyup', 'mouseup', 'input', 'focus'].forEach((t) => body.addEventListener(t, saveRange));
   body.addEventListener('input', () => { body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img')); opts.onChange && opts.onChange(); });
   body.addEventListener('paste', (e) => {
-    const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain');
+    const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain'), pics = [...e.clipboardData.files].filter((f) => /^image\//.test(f.type));
+    if (pics.length && !/<(p|div|span|li|table|b|i)\b/i.test(html || '')) { e.preventDefault(); if (opts.upload) edPictures(id, pics); else toast('Pictures can’t be added here.'); return; }
     e.preventDefault(); document.execCommand('insertHTML', false, html ? cleanPaste(html) : esc(text).replace(/\n/g, '<br>'));
+  });
+  body.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); body.classList.add('dropping'); } });
+  body.addEventListener('dragleave', () => body.classList.remove('dropping'));
+  body.addEventListener('drop', (e) => {
+    const pics = [...e.dataTransfer.files].filter((f) => /^image\//.test(f.type)); body.classList.remove('dropping'); if (!pics.length) return;
+    e.preventDefault(); if (!opts.upload) return toast('Pictures can’t be added here.');
+    const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null; if (r && body.contains(r.startContainer)) ED[id].range = r;
+    edPictures(id, pics);
   });
   body.addEventListener('keydown', (e) => {
     if (e.key === '@' && opts.members && opts.members.length) { setTimeout(() => { saveRange(); openMenu(id, 'mention'); }, 0); }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); opts.onSubmit && opts.onSubmit(); }
   });
-  body.classList.toggle('empty', !body.textContent.trim());
+  body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img'));
 }
 function setEditorHtml(id, html) {
   const ed = ED[id]; ed.body.innerHTML = html || '';
   ed.body.querySelectorAll('.mention').forEach((m) => m.setAttribute('contenteditable', 'false'));
-  ed.body.classList.toggle('empty', !ed.body.textContent.trim());
+  ed.body.classList.toggle('empty', !ed.body.textContent.trim() && !ed.body.querySelector('li,.stat,img'));
 }
 const editorValue = (id) => { const b = ED[id].body.cloneNode(true); b.querySelectorAll('[contenteditable]').forEach((m) => m.removeAttribute('contenteditable')); return b.innerHTML.replace(/^(<br>|\s)+$/, ''); };
 function restoreRange(id) {
@@ -1263,6 +1275,37 @@ ACT.edCmd = (b) => {
   else document.execCommand(cmd, false, b.dataset.v || null);
   ED[id].body.dispatchEvent(new Event('input'));
 };
+// pictures in notes: shrink in the browser, upload, then drop an <img> at the cursor
+const readAsDataUrl = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+async function shrinkPicture(f) {
+  const raw = await readAsDataUrl(f);
+  if (f.type === 'image/gif' && f.size <= 3.4e6) return raw;   // keep animated GIFs as they are
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That picture couldn’t be opened.')); i.src = raw; });
+  if (f.size <= 1.5e6 && img.width <= 1600 && f.type !== 'image/gif') return raw;
+  for (const max of [1600, 1200, 900]) {
+    const scale = Math.min(1, max / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const out = c.toDataURL(f.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.85); if (out.length * 0.75 <= 3.4e6) return out;
+  }
+  throw new Error('That picture is too large.');
+}
+async function edPictures(id, files) {
+  const ed = ED[id]; if (!ed || !ed.opts.upload) return;
+  for (const f of files.slice(0, 10)) {
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) { toast('Use a PNG, JPEG, WebP or GIF picture.'); continue; }
+    toast('Adding picture…');
+    try {
+      const r = await api('POST', ed.opts.upload, { data: await shrinkPicture(f) });
+      restoreRange(id); document.execCommand('insertHTML', false, '<img src="' + esc(r.url) + '" alt=""><br>');
+      const s = window.getSelection(); if (s.rangeCount) ed.range = s.getRangeAt(0).cloneRange();
+      ed.body.dispatchEvent(new Event('input'));
+    } catch (e) { toast(e.message || 'That picture couldn’t be added.'); }
+  }
+  toast('Picture added.');
+}
+CHANGE.edImg = (el) => { const files = [...el.files]; el.value = ''; if (files.length) edPictures(el.dataset.ed, files); };
+// open a picture in a note at full size
+document.addEventListener('click', (e) => { const im = e.target.closest('.rich img, .tn-body img'); if (im && !im.closest('[contenteditable=true]')) window.open(im.src, '_blank', 'noopener'); });
 ACT.edHelpHide = (b) => { ED[b.dataset.ed].root.querySelector('.rhelp').hidden = true; lsSet('at.edHelpHidden', '1'); };
 ACT.edEmoji = (b) => { closeMenus(); restoreRange(b.dataset.ed); document.execCommand('insertText', false, b.dataset.v); };
 ACT.edMention = (b) => {
@@ -1320,10 +1363,10 @@ async function openComposer(date) {
   el.innerHTML = '<header class="cph" data-drag="1"><span aria-hidden="true">✏️</span><label class="sr" for="cpDate">Date</label><input type="date" id="cpDate" value="' + date + '" data-change="cpDate">' +
     '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + fmt(r.previous.date) + ' notes">Start from last notes</button>' : '') +
     '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
-    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) +
+    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) +
     '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + fmt(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + fmt(date)) + '</span>' +
     '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>';
-  mountEditor('cpEd', { html: r.note ? r.note.html : '', members: sc.members, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
+  mountEditor('cpEd', { html: r.note ? r.note.html : '', members: sc.members, upload: sc.upload, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
   if (draft && draft.html && draft.html !== (r.note ? r.note.html : '')) {
     const warn = $('#cpWarn'); warn.hidden = false;
     warn.innerHTML = 'You have an unsaved draft for this day from ' + when(draft.at) + '. <button class="linkbtn" data-act="cpDraft">Restore it</button> · <button class="linkbtn" data-act="cpDraftDrop">Discard</button>';
@@ -1417,7 +1460,7 @@ async function viewTeamNotes(teamId, extra) {
     '<div id="tnList">' + (d.notes.length ? d.notes.map((n) => noteCard(n, d)).join('') : '<div class="card pad"><p class="sub">' + (TN.q ? 'Nothing matches.' : 'No notes yet.' + (A.write ? ' Click <b>Add today’s notes</b> to post the first one.' : '')) + '</p></div>') + '</div>' +
     (d.older && !TN.q ? '<button class="btn noprint" data-act="tnOlder" style="align-self:flex-start">Load older notes</button>' : ''));
   paintBadges();
-  if (A.write) setComposerScope({ key: 'team' + team.id, title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
+  if (A.write) setComposerScope({ key: 'team' + team.id, upload: '/api/teams/' + team.id + '/images', title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
     load: (date) => api('GET', '/api/teams/' + team.id + '/notes/day?date=' + date),
     save: (date, html, version, force) => api('PUT', '/api/teams/' + team.id + '/notes/day', { date, html, version, force }),
     after: () => route() });
@@ -1487,9 +1530,9 @@ ACT.tnHeader = () => {
     '<div class="logorow"><div class="logoprev" id="logoPrev">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="">' : '<span class="muted">No logo</span>') + '</div>' +
     '<div style="display:flex;flex-direction:column;gap:6px"><label class="btn sm" style="display:inline-flex;align-items:center;cursor:pointer">Upload logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-change="tnLogo" hidden></label>' +
     (b.logo ? '<button class="btn sm danger" data-act="tnLogoDel">Remove logo</button>' : '') + '<span class="muted" style="font-size:12px">PNG, JPEG, WebP or GIF. Large images are shrunk automatically.</span></div></div>' +
-    '<div style="margin-top:12px">' + editorHtml('hdrEd', { label: 'Team blurb', placeholder: 'Welcome message, contact info, break rules…', pills: true }) + '</div>' +
+    '<div style="margin-top:12px">' + editorHtml('hdrEd', { label: 'Team blurb', placeholder: 'Welcome message, contact info, break rules…', pills: true, upload: '/api/teams/' + TN.team + '/images' }) + '</div>' +
     '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnHeaderSave">Save header</button></div>', true);
-  mountEditor('hdrEd', { html: b.blurb });
+  mountEditor('hdrEd', { html: b.blurb, upload: '/api/teams/' + TN.team + '/images' });
 };
 ACT.tnHeaderSave = async () => { await api('PUT', '/api/teams/' + TN.team + '/board', { blurb: editorValue('hdrEd') }); closeModal(); toast('Header saved.'); route(); };
 ACT.tnLogoDel = async () => { if (!confirm('Remove the logo?')) return; await api('PUT', '/api/teams/' + TN.team + '/board', { logo: null }); TN.data.board.logo = null; $('#logoPrev').innerHTML = '<span class="muted">No logo</span>'; toast('Logo removed.'); };
@@ -1549,7 +1592,7 @@ async function viewOneOnes(threadId) {
       : '<div class="card pad"><p class="sub">' + (L.canStart.length ? 'No 1x1s yet. Pick someone above to start one.' : 'No 1x1s yet. When your manager starts one with you, it shows up here.') + '</p></div>'));
   paintBadges();
   if (t && t.role === 'manager') {
-    setComposerScope({ key: 'oo' + t.id, title: '1x1 with ' + other.name, pill: '1x1 notes', today: th.today, members: [{ id: other.id, name: other.name, username: other.username }],
+    setComposerScope({ key: 'oo' + t.id, upload: '/api/oneones/' + t.id + '/images', title: '1x1 with ' + other.name, pill: '1x1 notes', today: th.today, members: [{ id: other.id, name: other.name, username: other.username }],
       load: (date) => api('GET', '/api/oneones/' + t.id + '/day?date=' + date),
       save: (date, html, version, force) => api('PUT', '/api/oneones/' + t.id + '/day', { date, html, version, force }), after: () => route() });
   } else dropComposer();
