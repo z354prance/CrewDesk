@@ -247,9 +247,8 @@ async function viewHome(teamId) {
   S.homePeople = people;
   const any = calc({}, []), avg = rows.length ? rows.reduce((a, r) => a + r.v, 0) / rows.length : 0, canManage = ['admin', 'owner', 'edit'].includes(team.level);
   const upcoming = holidaysBetween(todayD(), addDays(todayD(), 120)).slice(0, 4);
-  const hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening';
   shell('attendance',
-    '<header class="between"><div><h1>' + hello + ', ' + esc(S.me.name.split(' ')[0]) + '</h1><p class="sub">' + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
+    '<header class="between"><div><h1>Team attendance</h1><p class="sub">' + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
     '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/report/' + team.id + '">Monthly report</a>' + (canManage ? '<button class="btn" data-act="importTeam" data-id="' + team.id + '">Import</button><button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
     '<div class="teamtabs" role="tablist" aria-label="Teams">' + teams.map((t) => '<button role="tab" aria-selected="' + (t.id === team.id) + '" class="' + (t.id === team.id ? 'on' : '') + '" data-act="pickTeam" data-id="' + t.id + '">' + esc(t.name) + '<small>' + ({ owner: 'Yours', admin: 'Admin', edit: 'Shared · edit', view: 'Shared · view' }[t.level]) + '</small></button>').join('') + '</div>' +
     (team.grant ? '<p class="banner info" style="margin:0">Shared with you by <b>' + esc(team.owner || 'its manager') + '</b> · ' + (team.grant.level === 'edit' ? 'edit' : 'view-only') + ' access' + (team.grant.until ? ' until ' + fmt(team.grant.until) : '') + '.</p>' : '') +
@@ -258,7 +257,7 @@ async function viewHome(teamId) {
       stat('At risk', '<span style="color:' + (rows.some((r) => r.v >= 0.04 && r.v < 0.06) ? 'var(--c2)' : 'inherit') + '">' + rows.filter((r) => r.v >= 0.04 && r.v < 0.06).length + '</span>', '4% up to 6%') +
       stat('Critical', '<span style="color:' + (rows.some((r) => r.v >= 0.06) ? 'var(--red)' : 'inherit') + '">' + rows.filter((r) => r.v >= 0.06).length + '</span>', '6% or higher') +
       stat('Team average absent', pct(avg), S.showTrue ? 'true (missed ÷ scheduled)' : 'as reported') + stat('Hours scheduled', any ? hrs(any.scheduled) : '—', any ? '(' + any.s.weeks + '×' + any.s.days + '×' + any.s.hours + ') − ' + hrs(any.holHrs) + ' holiday' : '') +
-    '</section>' +
+    '</section>' + teamOverview(rows, people) +
     '<div class="cols"><section class="card main"><div class="cardhead"><h2>' + esc(team.name) + ' · ' + rows.length + (rows.length === 1 ? ' agent' : ' agents') + '</h2><span class="muted" style="font-size:12px">Highest first</span></div>' +
       (rows.length ? (canManage ? '<div class="bulkbar" id="bulkbar" hidden></div>' : '') + '<div class="scroll"><table><thead><tr>' + (canManage ? '<th class="chk"><input type="checkbox" data-change="selAll" aria-label="Select all"></th>' : '') + '<th>Agent</th><th><button class="linkbtn" style="color:inherit;cursor:default;font-weight:600" data-act="flipMetric">' + (S.showTrue ? 'Absent (true)' : 'Absent') + '</button></th><th class="num">Missed hrs</th><th class="num">Pre-planned hrs</th><th>6-month trend</th><th>Next fall-off</th></tr></thead><tbody>' +
         rows.map((r) => '<tr>' + (canManage ? '<td class="chk"><input type="checkbox" data-change="sel" value="' + r.p.id + '" aria-label="Select ' + esc(r.p.name) + '"' + (S.sel.has(r.p.id) ? ' checked' : '') + '></td>' : '') + '<td><a href="#/person/' + r.p.id + '" style="color:inherit;font-weight:600;text-decoration:none">' + esc(r.p.name) + '</a>' + (r.edited ? '<span class="tag agent" title="Changed by the agent">agent edit</span>' : '') + '</td>' +
@@ -268,6 +267,28 @@ async function viewHome(teamId) {
       '<section class="card pad"><h2 style="margin-bottom:8px">Upcoming holidays</h2><div class="list">' + (upcoming.length ? upcoming.map((h) => '<div class="between" style="align-items:center"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span></div>').join('') : '<div class="muted">None in the next 4 months.</div>') + '</div></section></aside></div>');
   if (S.homeTeam !== team.id) S.sel.clear();
   S.homeTeam = team.id; bulkBar();
+}
+// the whole team at a glance: the team average by month, where people sit on the scale, and what's coming up
+function teamOverview(rows, people) {
+  if (!rows.length) return '';
+  const avg = (xs) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : 0), key = S.showTrue ? 'tv' : 'rv';
+  const pts = trendPoints({}, []).map((p, i) => ({ d: p.d, v: avg(rows.map((r) => r.tr[i])) }));
+  const now = avg(rows.map((r) => r.v)), was = avg(rows.map((r) => r.was)), diff = (now - was) * 100;
+  const lvls = [0, 1, 2, 3].map((k) => rows.filter((r) => lv(r.v) === k).length), names = ['Under 4%', '4% to 5%', '5% to 6%', '6% or more'];
+  const t = iso(todayD()), t30 = iso(addDays(todayD(), 30)), all = people.flatMap((p) => p.entries.map((e) => ({ ...e, who: p.name })));
+  const ahead = all.filter((e) => e.cat === 'planned' && e.date > t && e.date <= t30), outToday = [...new Set(all.filter((e) => e.date === t).map((e) => e.who))];
+  const best = rows.filter((r) => r.v - r.was <= -0.002).length, worse = rows.filter((r) => r.v - r.was >= 0.002).length;
+  const missed = rows.reduce((a, r) => a + r.c.missed, 0), plannedHrs = rows.reduce((a, r) => a + r.c.pto, 0);
+  return '<section class="card pad tov"><div class="cardhead" style="padding:0 0 6px;border:0"><h2>How the team is doing</h2><span class="muted" style="font-size:12px">Team average ' + (S.showTrue ? 'absent (true)' : 'absent') + ', month by month</span></div>' +
+    trendChart(pts) +
+    '<div class="tovgrid">' +
+      '<div class="tovbox"><span class="tl">Team average now</span><b class="tv lvt' + lv(now) + '">' + pct(now) + '</b><span class="ts">' + (Math.abs(diff) < 0.01 ? 'About the same as 2 weeks ago' : (diff < 0 ? '▼ ' : '▲ ') + Math.abs(diff).toFixed(2) + ' pts since 2 weeks ago') + '</span>' +
+        '<span class="ts">' + (best ? best + ' improving' : '') + (best && worse ? ' · ' : '') + (worse ? worse + ' slipping' : '') + (!best && !worse ? 'No one has moved much' : '') + '</span></div>' +
+      '<div class="tovbox"><span class="tl">Where everyone is</span><div class="tovbar">' + lvls.map((n, k) => (n ? '<i class="lvb' + k + '" style="flex:' + n + '" title="' + names[k] + ': ' + n + '"></i>' : '')).join('') + '</div>' +
+        '<div class="tovleg">' + lvls.map((n, k) => '<span><i class="lvb' + k + '"></i>' + names[k] + ' <b>' + n + '</b></span>').join('') + '</div></div>' +
+      '<div class="tovbox"><span class="tl">Last 6 months</span><b class="tv">' + hrs(missed) + ' hrs</b><span class="ts">missed across the team</span><span class="ts">' + hrs(plannedHrs) + ' hrs pre-planned</span></div>' +
+      '<div class="tovbox"><span class="tl">Coming up</span><b class="tv">' + outToday.length + ' out today</b><span class="ts">' + (outToday.length ? esc(outToday.slice(0, 3).join(', ')) + (outToday.length > 3 ? ' +' + (outToday.length - 3) : '') : 'Everyone’s in') + '</span><span class="ts">' + hrs(ahead.reduce((a, e) => a + e.hours, 0)) + ' hrs pre-planned in the next 30 days</span></div>' +
+    '</div></section>';
 }
 function bulkBar() {
   const b = $('#bulkbar'); if (!b) return; const n = S.sel.size; b.hidden = !n;
@@ -370,7 +391,7 @@ async function viewPerson(id) {
   shell(person.own ? 'me' : 'attendance',
     (person.team && isMgr() && !person.own ? '<a href="#/team/' + person.team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(person.team.name) + '</a>' : '') +
     '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away, and your manager can see them.' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you.') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b>' : 'No sign-in yet') + (person.team ? '' : ' · Not on a team')) + '</p><p class="sub dwin">Counting ' + MON[c.start.getMonth()] + ' ' + c.start.getDate() + (c.start.getFullYear() !== c.end.getFullYear() ? ', ' + c.start.getFullYear() : '') + ' – ' + MON[c.end.getMonth()] + ' ' + c.end.getDate() + ', ' + c.end.getFullYear() + ' (the last ' + c.s.months + ' months)</p></div>' +
-    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + '</div></header>' +
+    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button><button class="btn" data-act="importMine">Import CSV</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + '</div></header>' +
     '<section class="stats" style="--n:5">' + stat('Hours scheduled', hrs(c.scheduled), '(' + c.s.weeks + '×' + c.s.days + '×' + c.s.hours + ') − ' + hrs(c.holHrs) + ' holiday') +
       stat('Holidays in window', hrs(c.holHrs) + ' hrs', c.hol.length ? c.hol.map((h) => esc(h.name)).join(', ') : 'None') +
       stat('Hours missed', '<span style="color:var(--red)">' + hrs(c.missed) + '</span>', 'Absent time in window') + stat('Pre-planned', '<span style="color:var(--green)">' + hrs(c.pto) + '</span>', 'PTO and planned') +
@@ -586,6 +607,37 @@ CHANGE.importFile = (el) => {
       '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="doImport">Import</button></div>';
   });
 };
+// import a CSV into one person's attendance (the same layout Export CSV writes, or any sheet with Date and Hours columns)
+ACT.importMine = () => {
+  modal('<h2>Import CSV</h2><p class="sub">Choose a CSV with <b>Date</b> and <b>Hours</b> columns (Category, Type and Note are optional), like the one Export CSV makes. Entries that are already here are skipped.</p>' +
+    '<label class="f" style="margin-top:12px">File<input type="file" accept=".csv,.txt" data-change="importMineFile" style="height:auto;padding:8px"></label><div id="importPreview"></div>');
+};
+CHANGE.importMineFile = (el) => {
+  const f = el.files[0]; if (!f) return; const P = S.person.person, box = $('#importPreview');
+  f.text().then((text) => {
+    let r; try { r = parseCsv(text, P.name); } catch (e) { box.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; return; }
+    let people = r.people, note = r.note || '';
+    if (people.length > 1) {
+      const mine = people.filter((x) => x.name.toLowerCase() === P.name.toLowerCase());
+      if (!mine.length) { box.innerHTML = '<p class="err">This file has ' + people.length + ' people and none of them is ' + esc(P.name) + '. To bring in a whole team, use Import on the team page.</p>'; return; }
+      note = (note ? note + ' ' : '') + 'Only the rows for ' + P.name + ' are used.'; people = mine;
+    }
+    else if (people[0].name.toLowerCase() !== P.name.toLowerCase()) note = (note ? note + ' ' : '') + 'This file is for ' + people[0].name + '. The rows will be added to ' + P.name + '.';
+    const key = (e) => e.date + '|' + (+e.hours) + '|' + e.cat + '|' + String(e.type || '').toLowerCase();
+    const have = new Set(S.person.entries.map(key)), seen = new Set(), add = []; let dup = 0;
+    people[0].entries.forEach((e) => { const k = key(e); if (have.has(k) || seen.has(k)) dup++; else { seen.add(k); add.push(e); } });
+    S.importMine = add;
+    const days = add.map((e) => e.date).sort();
+    box.innerHTML = '<div class="banner info" style="margin:12px 0">' + (add.length ? add.length + ' new ' + (add.length === 1 ? 'entry' : 'entries') + ' (' + hrs(add.reduce((a, e) => a + e.hours, 0)) + ' hrs), ' + fmt(days[0]) + ' – ' + fmt(days[days.length - 1]) + '.' : 'Nothing new to add.') +
+      (dup ? ' ' + dup + ' already here.' : '') + (note ? '<br>' + esc(note) : '') + '</div>' +
+      '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button>' + (add.length ? '<button class="btn primary" data-act="doImportMine">Import</button>' : '') + '</div>';
+  });
+};
+ACT.doImportMine = async (b) => {
+  const list = S.importMine || [], id = S.person.person.id; b.disabled = true;
+  for (let i = 0; i < list.length; i += 60) await api('POST', '/api/people/' + id + '/entries/bulk', { entries: list.slice(i, i + 60) });
+  closeModal(); toast('Imported ' + list.length + (list.length === 1 ? ' entry.' : ' entries.')); route();
+};
 ACT.doImport = async () => { const r = await api('POST', '/api/teams/' + S.importTeam + '/import', S.importData); closeModal(); toast('Imported ' + r.added + ' entries, ' + r.created + ' new people' + (r.dup ? ', ' + r.dup + ' already there' : '') + (r.skipped ? ', ' + r.skipped + ' skipped' : '') + '.'); route(); };
 function parseBackup(text) {
   const j = JSON.parse(text), out = []; let locked = 0;
@@ -612,7 +664,7 @@ function toIso(v) {
   if (/^\d{5}$/.test(v)) return iso(new Date(1899, 11, 30 + +v));
   return null;
 }
-function parseCsv(text) {
+function parseCsv(text, fallbackName) {
   const rows = csvRows(text); let hi = rows.findIndex((r) => r.some((c) => /^date$/i.test(c.trim())) && r.some((c) => /^(hours?|hrs)$/i.test(c.trim())));
   if (hi < 0) throw new Error('Couldn’t find the Date and Hours columns in that file.');
   let defName = ''; rows.slice(0, hi).forEach((r) => { if (/^(person|name|employee)$/i.test((r[0] || '').trim()) && (r[1] || '').trim()) defName = r[1].trim(); });
@@ -620,7 +672,7 @@ function parseCsv(text) {
   const cN = col(/^(name|employee|employee name|person|agent)$/), cD = col(/^date$/), cH = col(/^(hours?|hrs)$/), cC = col(/^categ/), cT = col(/^(type|reason|code)$/), cNo = col(/^note/);
   const map = new Map(); let bad = 0;
   rows.slice(hi + 1).forEach((r) => {
-    const name = (cN >= 0 ? r[cN] : '') || defName; const date = toIso(r[cD]), hours = parseFloat(r[cH]);
+    const name = (cN >= 0 ? r[cN] : '') || defName || fallbackName || ''; const date = toIso(r[cD]), hours = parseFloat(r[cH]);
     if (!name || !date || !(hours > 0)) { bad++; return; }
     const type = (cT >= 0 && r[cT] ? r[cT] : '').trim() || 'UPTO', cv = (cC >= 0 ? r[cC] : '').toLowerCase();
     const cat = /pre|plan|pto/.test(cv) ? 'planned' : /abs|miss/.test(cv) ? 'absent' : (/pto|birthday|vacation|fmla|ada|bereave|jury|appoint|holiday/i.test(type) && !/upto/i.test(type) ? 'planned' : 'absent');
@@ -1281,7 +1333,7 @@ const PILL_COLORS = [['', 'Plain'], ['green', 'Green'], ['blue', 'Blue'], ['oran
 const ED = {};   // editors by id
 // a client-side copy of the server's cleaner, used for pasted content (the server cleans again on save)
 function cleanPaste(html) {
-  const doc = new DOMParser().parseFromString(html, 'text/html'), OK = { P: 1, DIV: 1, BR: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, UL: 1, OL: 1, LI: 1, H2: 1, H3: 1, BLOCKQUOTE: 1, A: 1, SPAN: 1, MARK: 1, IMG: 1 };
+  const doc = new DOMParser().parseFromString(html, 'text/html'), OK = { P: 1, DIV: 1, BR: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, UL: 1, OL: 1, LI: 1, H2: 1, H3: 1, BLOCKQUOTE: 1, A: 1, SPAN: 1, MARK: 1, IMG: 1, TABLE: 1, THEAD: 1, TBODY: 1, TR: 1, TH: 1, TD: 1, CAPTION: 1 };
   const walk = (node) => {
     for (const ch of [...node.childNodes]) {
       if (ch.nodeType === 8) { ch.remove(); continue; }
@@ -1291,14 +1343,19 @@ function cleanPaste(html) {
       if (!OK[ch.tagName]) { ch.replaceWith(...ch.childNodes); continue; }
       const keep = { color: ch.style.color, backgroundColor: ch.style.backgroundColor, fontWeight: ch.style.fontWeight };
       const href = ch.tagName === 'A' ? ch.getAttribute('href') : null, src = ch.tagName === 'IMG' ? ch.getAttribute('src') || '' : null;
+      const span = /^T[DH]$/.test(ch.tagName) ? [ch.getAttribute('colspan'), ch.getAttribute('rowspan')] : null, tcls = ch.tagName === 'TABLE' ? (ch.className.match(/\bchart-(bar|line|pie|only)\b/g) || []).join(' ') : '';
       if (src !== null && !/^\/api\/(teams|oneones)\/\d+\/images\/\d+$/.test(src)) { ch.remove(); continue; }
       for (const at of [...ch.attributes]) ch.removeAttribute(at.name);
       Object.entries(keep).forEach(([k, v]) => { if (v) ch.style[k] = v; });
       if (href && /^(https?:|mailto:)/i.test(href)) ch.setAttribute('href', href);
       if (src) ch.setAttribute('src', src);
+      if (span) { if (+span[0] > 1) ch.setAttribute('colspan', span[0]); if (+span[1] > 1) ch.setAttribute('rowspan', span[1]); }
+      if (tcls) ch.className = tcls;
     }
   };
-  walk(doc.body); return doc.body.innerHTML;
+  doc.body.querySelectorAll('.chartview').forEach((v) => v.remove());
+  walk(doc.body); doc.body.querySelectorAll('tr').forEach((r) => { if (!r.textContent.trim() && !r.querySelector('img')) r.remove(); });
+  return doc.body.innerHTML;
 }
 function editorHtml(id, opts) {
   const b = (cmd, label, title, extra) => '<button type="button" class="tbtn" data-act="edCmd" data-ed="' + id + '" data-cmd="' + cmd + '" title="' + title + '" aria-label="' + title + '"' + (extra || '') + '>' + label + '</button>';
@@ -1307,16 +1364,18 @@ function editorHtml(id, opts) {
     '<div class="rtb" role="toolbar" aria-label="Formatting">' + b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + b('strikeThrough', '<s>S</s>', 'Strikethrough') + '<span class="tsep"></span>' +
       menu('color', '<span class="tcolor">A</span>', 'Text color', TXT_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="foreColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' text"></button>').join('')) +
       menu('hl', '<span class="thl">▮</span>', 'Highlight', HL_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' highlight"></button>').join('') + '<button type="button" class="tbtn sm2" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="transparent">None</button>') +
-      '<span class="tsep"></span>' + b('insertUnorderedList', '• List', 'Bulleted list') + b('insertOrderedList', '1. List', 'Numbered list') + b('h3', 'H', 'Heading') + b('blockquote', '❝', 'Quote') + b('link', '🔗', 'Link') + (opts.upload ? '<label class="tbtn tpic" title="Add a picture (or paste or drop one in)" aria-label="Add a picture">🖼️<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="edImg" data-ed="' + id + '" hidden></label>' : '') + '<span class="tsep"></span>' +
+      '<span class="tsep"></span>' + b('insertUnorderedList', '• List', 'Bulleted list') + b('insertOrderedList', '1. List', 'Numbered list') + b('h3', 'H', 'Heading') + b('blockquote', '❝', 'Quote') + b('link', '🔗', 'Link') + (opts.tables ? menu('table', '▦ Table', 'Table or chart', '<span class="tpoptitle">Add a table or chart</span>' + CH_KINDS.map(([v, l]) => '<button type="button" class="mlist" data-act="edTable" data-ed="' + id + '" data-v="' + v + '">' + ({ '': '▦', bar: '📊', line: '📈', pie: '🥧' })[v] + ' ' + (v ? l : 'Table') + '</button>').join('') + '<span class="tpophint">Charts start with sample numbers to type over. You can also copy cells from Excel or Google Sheets and paste them in.</span>') : '') + (opts.upload ? '<label class="tbtn tpic" title="Add a picture (or paste or drop one in)" aria-label="Add a picture">🖼️<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="edImg" data-ed="' + id + '" hidden></label>' : '') + '<span class="tsep"></span>' +
       (opts.pills === false ? '' : menu('pill', '📊 Stat', 'Stat pill', '<span class="tpoptitle">Stat pill color</span>' + PILL_COLORS.map(([c, n]) => '<button type="button" class="pillbtn stat' + (c ? ' stat-' + c : '') + '" data-act="edPill" data-ed="' + id + '" data-v="' + c + '">' + n + '</button>').join(''))) +
       menu('emoji', '😀', 'Emoji', '<span class="emgrid">' + EMOJI.map((e) => '<button type="button" data-act="edEmoji" data-ed="' + id + '" data-v="' + e + '">' + e + '</button>').join('') + '</span>') +
       (opts.members && opts.members.length ? menu('mention', '@', 'Mention someone', opts.members.map((m) => '<button type="button" class="mlist" data-act="edMention" data-ed="' + id + '" data-id="' + m.id + '" data-u="' + esc(m.username) + '">' + esc(m.name) + ' <span class="muted">@' + esc(m.username) + '</span></button>').join('')) : '') +
       b('removeFormat', '✕̲', 'Clear formatting') + (opts.help === false ? '' : b('help', '?', 'How to format')) + '</div>' +
+    (opts.tables ? '<div class="rtbl" role="toolbar" aria-label="Table" hidden></div>' : '') +
     (opts.help === false ? '' : '<div class="rhelp" data-help="' + id + '"' + (lsGet('at.edHelpHidden', '') ? ' hidden' : '') + '><b>How to make it pretty</b><ul>' +
       '<li><b>📊 Stat pills:</b> type something like <i>Answer rate 96%</i>, select it, then click <b>📊 Stat</b> and pick a color. Click 📊 with nothing selected to add an empty pill to type into. Bold the number inside with <b>B</b> to make it pop.</li>' +
       '<li><b>Colors:</b> select text, then <span class="tcolor">A</span> for text color or <span class="thl">▮</span> to highlight it, like the colored boxes in the team header.</li>' +
       '<li><b>Shout-outs:</b> type <b>@</b> (or click @) to mention a teammate; it’s highlighted for them.</li>' +
       (opts.upload ? '<li><b>Pictures:</b> click 🖼️, or paste or drag a picture in. Big photos are shrunk for you. Click a picture in a post to see it full size.</li>' : '') +
+      (opts.tables ? '<li><b>Tables and charts:</b> click <b>▦ Table</b>, or paste cells from Excel or Google Sheets. Click in a table to add rows and columns or show it as a bar, line or pie chart (first column = labels, the next columns = numbers).</li>' : '') +
       '<li><b>Emoji:</b> 😀 in the toolbar, or your keyboard’s emoji panel (Windows key + period).</li></ul><button type="button" class="linkbtn" data-act="edHelpHide" data-ed="' + id + '">Hide tips</button></div>') +
     '<div class="rbody" contenteditable="true" role="textbox" aria-multiline="true" aria-label="' + esc(opts.label || 'Notes') + '" data-ph="' + esc(opts.placeholder || 'Write here…') + '"></div></div>';
 }
@@ -1327,11 +1386,13 @@ function mountEditor(id, opts) {
   try { document.execCommand('styleWithCSS', false, true); } catch {}
   const saveRange = () => { const s = window.getSelection(); if (s.rangeCount && body.contains(s.anchorNode)) ED[id].range = s.getRangeAt(0).cloneRange(); };
   ['keyup', 'mouseup', 'input', 'focus'].forEach((t) => body.addEventListener(t, saveRange));
-  body.addEventListener('input', () => { body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img')); opts.onChange && opts.onChange(); });
+  body.addEventListener('input', () => { body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img,table')); if (opts.tables) { clearTimeout(ED[id].chT); ED[id].chT = setTimeout(() => drawCharts(body, true), 250); } opts.onChange && opts.onChange(); });
   body.addEventListener('paste', (e) => {
     const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain'), pics = [...e.clipboardData.files].filter((f) => /^image\//.test(f.type));
     if (pics.length && !/<(p|div|span|li|table|b|i)\b/i.test(html || '')) { e.preventDefault(); if (opts.upload) edPictures(id, pics); else toast('Pictures can’t be added here.'); return; }
-    e.preventDefault(); document.execCommand('insertHTML', false, html ? cleanPaste(html) : esc(text).replace(/\n/g, '<br>'));
+    e.preventDefault(); const tsv = opts.tables && !/<table\b/i.test(html || '') && tsvTable(text || '');
+    let ins = tsv || (html ? cleanPaste(html) : esc(text).replace(/\n/g, '<br>')); if (!opts.tables) ins = ins.replace(/<\/t[dh]>/gi, ' ').replace(/<\/tr>/gi, '<br>').replace(/<\/?(table|thead|tbody|tr|th|td|caption)\b[^>]*>/gi, '');
+    document.execCommand('insertHTML', false, ins);
   });
   body.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); body.classList.add('dropping'); } });
   body.addEventListener('dragleave', () => body.classList.remove('dropping'));
@@ -1344,15 +1405,151 @@ function mountEditor(id, opts) {
   body.addEventListener('keydown', (e) => {
     if (e.key === '@' && opts.members && opts.members.length) { setTimeout(() => { saveRange(); openMenu(id, 'mention'); }, 0); }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); opts.onSubmit && opts.onSubmit(); }
+    if (e.key === 'Tab' && opts.tables) {
+      const c = edCell(id); if (!c) return; e.preventDefault();
+      const cells = [...c.closest('table').querySelectorAll('td,th')], i = cells.indexOf(c);
+      let nx = cells[i + (e.shiftKey ? -1 : 1)];
+      if (!nx && !e.shiftKey) { ED[id].cell = c; ACT.tblOp({ dataset: { ed: id, op: 'addRow' } }); const r = c.parentElement.nextElementSibling; nx = r && r.cells[0]; }
+      if (nx) { const r = document.createRange(); r.selectNodeContents(nx); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    }
   });
-  body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img'));
+  body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img,table'));
 }
 function setEditorHtml(id, html) {
   const ed = ED[id]; ed.body.innerHTML = html || '';
   ed.body.querySelectorAll('.mention').forEach((m) => m.setAttribute('contenteditable', 'false'));
-  ed.body.classList.toggle('empty', !ed.body.textContent.trim() && !ed.body.querySelector('li,.stat,img'));
+  if (ed.opts.tables) drawCharts(ed.body, true);
+  ed.body.classList.toggle('empty', !ed.body.textContent.trim() && !ed.body.querySelector('li,.stat,img,table'));
 }
-const editorValue = (id) => { const b = ED[id].body.cloneNode(true); b.querySelectorAll('[contenteditable]').forEach((m) => m.removeAttribute('contenteditable')); return b.innerHTML.replace(/^(<br>|\s)+$/, ''); };
+const editorValue = (id) => { const b = ED[id].body.cloneNode(true); b.querySelectorAll('.chartview').forEach((v) => v.remove()); b.querySelectorAll('[contenteditable]').forEach((m) => m.removeAttribute('contenteditable')); return b.innerHTML.replace(/^(<br>|\s)+$/, ''); };
+// ---------- tables and charts in notes ----------
+// A chart is just a table with a chart-bar / chart-line / chart-pie class: the first row names the columns, the
+// first column names each bar or slice, and the number columns are drawn. chart-only hides the numbers under it.
+const CH_KINDS = [['', 'Table only'], ['bar', 'Bar chart'], ['line', 'Line chart'], ['pie', 'Pie chart']];
+const chKind = (t) => ((t.className.match(/\bchart-(bar|line|pie)\b/) || [])[1] || '');
+const chNum = (v) => { v = String(v).replace(/[\s$€£,]/g, '').replace(/%$/, ''); return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(v) ? +v : NaN; };
+const chFmt = (v, pct) => (Math.round(v * 100) / 100).toLocaleString() + (pct ? '%' : '');
+function chData(table) {
+  const rows = [...table.rows].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
+  if (rows.length < 2) return null;
+  const head = rows[0], body = rows.slice(1).filter((r) => r.some((x) => x)), cols = Math.max(...rows.map((r) => r.length)), series = [];
+  for (let j = 1; j < cols; j++) {
+    const vals = body.map((r) => chNum(r[j] ?? '')), n = vals.filter((v) => !isNaN(v)).length;
+    if (n && n >= Math.ceil(body.length / 2)) series.push({ name: head[j] || 'Column ' + (j + 1), vals: vals.map((v) => (isNaN(v) ? 0 : v)), pct: body.every((r) => !r[j] || /%\s*$/.test(r[j])) });
+  }
+  if (!series.length || !body.length) return null;
+  return { title: table.caption ? table.caption.textContent.trim() : '', labels: body.map((r) => r[0] || ''), series };
+}
+const chCut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+function chTicks(lo, hi) {
+  if (hi === lo) hi = lo + 1;
+  const raw = (hi - lo) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, out = [];
+  for (let v = a; v <= b + step / 2; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  return out;
+}
+function chSvg(kind, d) {
+  const S2 = d.series, pct = S2.every((s) => s.pct), legend = (items) => '<div class="chleg">' + items.map(([n, i]) => '<span><i class="chsw c' + (i % 6) + '"></i>' + esc(n) + '</span>').join('') + '</div>';
+  const title = d.title ? '<div class="chtitle">' + esc(d.title) + '</div>' : '';
+  if (kind === 'pie') {
+    const s = S2[0], parts = d.labels.map((l, i) => [l, Math.max(0, s.vals[i]), i]).filter((p) => p[1] > 0), tot = parts.reduce((a, p) => a + p[1], 0);
+    if (!tot) return title + '<p class="chnote">Add some numbers above zero to draw the pie.</p>';
+    let a0 = -Math.PI / 2, paths = '';
+    const pt = (a, r) => (110 + r * Math.cos(a)).toFixed(2) + ' ' + (110 + r * Math.sin(a)).toFixed(2);
+    for (const [l, v, i] of parts) {
+      const a1 = a0 + (v / tot) * Math.PI * 2;
+      paths += parts.length === 1 ? '<circle class="c' + (i % 6) + '" cx="110" cy="110" r="100"><title>' + esc(l) + ': ' + chFmt(v, s.pct) + '</title></circle>'
+        : '<path class="c' + (i % 6) + '" d="M110 110 L' + pt(a0, 100) + ' A100 100 0 ' + (a1 - a0 > Math.PI ? 1 : 0) + ' 1 ' + pt(a1, 100) + ' Z"><title>' + esc(l) + ': ' + chFmt(v, s.pct) + '</title></path>';
+      a0 = a1;
+    }
+    return (title || '<div class="chtitle">' + esc(s.name) + '</div>') + '<div class="chpie"><svg viewBox="0 0 220 220" class="chsvg" role="img" aria-label="' + esc(s.name) + ' pie chart">' + paths + '<circle class="chhole" cx="110" cy="110" r="46"></circle></svg>' +
+      '<div class="chpleg">' + parts.map(([l, v, i]) => '<div><i class="chsw c' + (i % 6) + '"></i><span>' + esc(l) + '</span><b>' + chFmt(v, s.pct) + '</b><em>' + Math.round((v / tot) * 100) + '%</em></div>').join('') + '</div></div>';
+  }
+  const W = 640, H = 220, L = 48, R = 12, T = 14, B = 34, n = d.labels.length, all = S2.flatMap((s) => s.vals);
+  const ticks = chTicks(Math.min(0, ...all), Math.max(0, ...all)), lo = ticks[0], hi = ticks[ticks.length - 1];
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo)), slot = (W - L - R) / n, every = Math.ceil(n / 12);
+  let g = ticks.map((t) => '<line class="chgrid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '"></line><text class="chax" x="' + (L - 6) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end">' + chFmt(t, pct) + '</text>').join('');
+  g += d.labels.map((l, i) => (i % every ? '' : '<text class="chax" x="' + (L + slot * (i + 0.5)).toFixed(1) + '" y="' + (H - B + 18) + '" text-anchor="middle">' + esc(chCut(l, Math.max(4, Math.floor(slot * every / 7)))) + '</text>')).join('');
+  if (kind === 'line') {
+    S2.forEach((s, k) => {
+      const pts = s.vals.map((v, i) => [L + slot * (i + 0.5), y(v)]);
+      g += '<polyline class="chline s' + (k % 6) + '" points="' + pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ') + '"></polyline>';
+      g += pts.map((p, i) => '<circle class="c' + (k % 6) + '" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.5"><title>' + esc(d.labels[i]) + ' · ' + esc(s.name) + ': ' + chFmt(s.vals[i], s.pct) + '</title></circle>').join('');
+    });
+  } else {
+    const bw = Math.min(46, (slot * 0.76) / S2.length), z = y(Math.max(lo, 0)), show = n * S2.length <= 16;
+    S2.forEach((s, k) => s.vals.forEach((v, i) => {
+      const x = L + slot * i + (slot - bw * S2.length) / 2 + bw * k, top = Math.min(y(v), z), h = Math.max(Math.abs(y(v) - z), v ? 1 : 0);
+      g += '<rect class="c' + (k % 6) + '" x="' + x.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + Math.max(2, bw - 3).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="3"><title>' + esc(d.labels[i]) + ' · ' + esc(s.name) + ': ' + chFmt(v, s.pct) + '</title></rect>';
+      if (show) g += '<text class="chval" x="' + (x + (bw - 3) / 2).toFixed(1) + '" y="' + (v >= 0 ? top - 4 : top + h + 12).toFixed(1) + '" text-anchor="middle">' + chFmt(v, s.pct) + '</text>';
+    }));
+  }
+  g += '<line class="chbase" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(Math.max(lo, 0)).toFixed(1) + '" y2="' + y(Math.max(lo, 0)).toFixed(1) + '"></line>';
+  return title + (S2.length > 1 ? legend(S2.map((s, k) => [s.name, k])) : '<div class="chleg one">' + esc(S2[0].name) + '</div>') + '<svg viewBox="0 0 ' + W + ' ' + H + '" class="chsvg" role="img" aria-label="' + kind + ' chart">' + g + '</svg>';
+}
+function chartHtml(table) { const k = chKind(table), d = k && chData(table); return k ? (d ? chSvg(k, d) : '<p class="chnote">Put labels in the first column and numbers in the next ones to draw the chart.</p>') : ''; }
+// draw (or redraw) the chart above each chart table inside el; editing=true keeps the drawings out of the saved text
+function drawCharts(el, editing) {
+  if (!el || !el.querySelectorAll) return;
+  el.querySelectorAll('.chartview').forEach((v) => { const t = v.nextElementSibling; if (!t || t.tagName !== 'TABLE' || !chKind(t)) v.remove(); });
+  el.querySelectorAll('table').forEach((t) => {
+    if (!editing && t.closest('.rbody')) return;
+    const prev = t.previousElementSibling, has = prev && prev.classList.contains('chartview') ? prev : null;
+    if (!chKind(t)) { if (has) has.remove(); return; }
+    const html = chartHtml(t);
+    if (has) { if (has.dataset.sig !== html) { has.innerHTML = html; has.dataset.sig = html; } return; }
+    const v = document.createElement('div'); v.className = 'chartview'; v.innerHTML = html; v.dataset.sig = html;
+    if (editing) v.setAttribute('contenteditable', 'false');
+    t.before(v);
+  });
+}
+new MutationObserver((list) => {
+  for (const m of list) for (const n of m.addedNodes) {
+    if (n.nodeType !== 1 || n.classList.contains('chartview') || n.closest('.rbody,.chartview')) continue;
+    if (n.tagName === 'TABLE' ? chKind(n) : n.querySelector('table[class*="chart-"]')) drawCharts(n.tagName === 'TABLE' ? n.parentElement : n, false);
+  }
+}).observe(document.documentElement, { childList: true, subtree: true });
+// editor: insert a table, keep the table bar in step with the cursor
+const cellHtml = (tag, v) => '<' + tag + '>' + (v === '' || v == null ? '<br>' : esc(String(v))) + '</' + tag + '>';
+function tableHtml(rows, kind) { return '<table' + (kind ? ' class="chart-' + kind + '"' : '') + '><tbody>' + rows.map((r, i) => '<tr>' + r.map((v) => cellHtml(i ? 'td' : 'th', v)).join('') + '</tr>').join('') + '</tbody></table>'; }
+ACT.edTable = (b) => {
+  const id = b.dataset.ed, k = b.dataset.v; closeMenus(); restoreRange(id);
+  const rows = k ? (k === 'pie' ? [['Reason', 'Calls'], ['Billing', 42], ['Tech', 31], ['Account', 18]] : [['Week', 'Answer rate'], ['Oct 5', '91%'], ['Oct 12', '94%'], ['Oct 19', '96%']]) : [['', '', ''], ['', '', ''], ['', '', '']];
+  document.execCommand('insertHTML', false, tableHtml(rows, k) + '<p><br></p>');
+  const t = [...ED[id].body.querySelectorAll('table')].pop(); if (t) { const c = t.rows[0].cells[0], r = document.createRange(); r.selectNodeContents(c); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+  edTables(id); ED[id].body.dispatchEvent(new Event('input'));
+};
+function edCell(id) { const ed = ED[id], s = getSelection(); const n = s.rangeCount && s.anchorNode; const c = n && (n.nodeType === 1 ? n : n.parentElement).closest('td,th'); return c && ed.body.contains(c) ? c : null; }
+function edTables(id) {
+  const ed = ED[id]; if (!ed || !ed.opts.tables) return;
+  drawCharts(ed.body, true);
+  const c = edCell(id) || (ed.cell && ed.body.contains(ed.cell) && document.activeElement !== ed.body ? ed.cell : null), bar = ed.root.querySelector('.rtbl');
+  ed.cell = c; if (!bar) return;
+  if (!c) { bar.hidden = true; return; }
+  const t = c.closest('table'), k = chKind(t), only = t.classList.contains('chart-only');
+  bar.hidden = false;
+  bar.innerHTML = '<span class="rtl">Table</span>' + [['addRow', '+ Row'], ['addCol', '+ Column'], ['delRow', '− Row'], ['delCol', '− Column']].map(([a, l]) => '<button type="button" class="tbtn sm2" data-act="tblOp" data-ed="' + id + '" data-op="' + a + '">' + l + '</button>').join('') +
+    '<span class="tsep"></span><span class="rtl">Show as</span>' + CH_KINDS.map(([v, l]) => '<button type="button" class="tbtn sm2' + (k === v ? ' on' : '') + '" data-act="tblOp" data-ed="' + id + '" data-op="kind" data-v="' + v + '">' + l.replace(' chart', '') + '</button>').join('') +
+    (k ? '<label class="rtlck"><input type="checkbox" data-change="tblOnly" data-ed="' + id + '"' + (only ? ' checked' : '') + '> Hide the numbers</label>' : '') +
+    '<span class="tsep"></span><input class="rtltitle" data-change="tblTitle" data-ed="' + id + '" maxlength="120" placeholder="Title (optional)" aria-label="Table title" value="' + esc(t.caption ? t.caption.textContent : '') + '"><button type="button" class="tbtn sm2 danger" data-act="tblOp" data-ed="' + id + '" data-op="delTable">Delete table</button>';
+}
+document.addEventListener('selectionchange', () => { const s = getSelection(); if (!s.rangeCount) return; const n = s.anchorNode, b = n && (n.nodeType === 1 ? n : n.parentElement).closest('.rbody'); const id = b && b.closest('.rte') && b.closest('.rte').id; if (id && ED[id] && ED[id].opts.tables) edTables(id); });
+ACT.tblOp = (b) => {
+  const id = b.dataset.ed, ed = ED[id], c = ed.cell; if (!c || !ed.body.contains(c)) return;
+  const t = c.closest('table'), tr = c.parentElement, ci = c.cellIndex, op = b.dataset.op; let focus = c;
+  if (op === 'addRow') { const nr = document.createElement('tr'); nr.innerHTML = [...tr.cells].map(() => '<td><br></td>').join(''); tr.after(nr); focus = nr.cells[Math.min(ci, nr.cells.length - 1)]; }
+  else if (op === 'addCol') { [...t.rows].forEach((r, i) => { const x = document.createElement(r.cells[0] && r.cells[0].tagName === 'TH' && i === 0 ? 'th' : 'td'); x.innerHTML = '<br>'; const ref = r.cells[Math.min(ci, r.cells.length - 1)]; if (ref) ref.after(x); else r.append(x); }); focus = tr.cells[ci + 1]; }
+  else if (op === 'delRow') { if (t.rows.length <= 1) return ACT.tblOp({ dataset: { ed: id, op: 'delTable' } }); const nx = tr.nextElementSibling || tr.previousElementSibling; tr.remove(); focus = nx && nx.cells[Math.min(ci, nx.cells.length - 1)]; }
+  else if (op === 'delCol') { if (tr.cells.length <= 1) return ACT.tblOp({ dataset: { ed: id, op: 'delTable' } }); [...t.rows].forEach((r) => r.cells[ci] && r.cells[ci].remove()); focus = tr.cells[Math.max(0, ci - 1)]; }
+  else if (op === 'delTable') { const p = document.createElement('p'); p.innerHTML = '<br>'; t.replaceWith(p); focus = null; ed.cell = null; const r = document.createRange(); r.selectNodeContents(p); r.collapse(true); ed.body.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+  else if (op === 'kind') { t.classList.remove('chart-bar', 'chart-line', 'chart-pie'); if (b.dataset.v) t.classList.add('chart-' + b.dataset.v); else t.classList.remove('chart-only'); if (!t.className) t.removeAttribute('class'); }
+  if (focus) { const r = document.createRange(); r.selectNodeContents(focus); r.collapse(false); ed.body.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(r); ed.range = r.cloneRange(); }
+  edTables(id); ed.body.dispatchEvent(new Event('input'));
+};
+CHANGE.tblTitle = (el) => { const ed = ED[el.dataset.ed], c = ed && ed.cell; if (!c) return; const t = c.closest('table'), v = el.value.trim(); if (!v) { if (t.caption) t.caption.remove(); } else (t.caption || t.createCaption()).textContent = v; drawCharts(ed.body, true); ed.body.dispatchEvent(new Event('input')); };
+CHANGE.tblOnly = (el) => { const ed = ED[el.dataset.ed], c = ed && ed.cell; if (!c) return; c.closest('table').classList.toggle('chart-only', el.checked); ed.body.dispatchEvent(new Event('input')); };
+// a plain tab-separated paste (cells copied from a spreadsheet as text) becomes a table
+const tsvTable = (text) => { const lines = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n'); if (lines.length < 2 || !lines.every((l) => l.includes('\t'))) return ''; const rows = lines.map((l) => l.split('\t')), w = Math.max(...rows.map((r) => r.length)); return tableHtml(rows.map((r) => [...r, ...Array(w - r.length).fill('')])) + '<p><br></p>'; };
 function restoreRange(id) {
   const ed = ED[id]; ed.body.focus();
   if (ed.range) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(ed.range); }
@@ -1466,10 +1663,10 @@ async function openComposer(date) {
   el.innerHTML = '<header class="cph" data-drag="1"><span aria-hidden="true">✏️</span><label class="sr" for="cpDate">Date</label><input type="date" id="cpDate" value="' + date + '" data-change="cpDate">' +
     '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + fmt(r.previous.date) + ' notes">Start from last notes</button>' : '') +
     '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
-    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) +
+    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, tables: true, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) +
     '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + fmt(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + fmt(date)) + '</span>' +
     '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>';
-  mountEditor('cpEd', { html: r.note ? r.note.html : '', members: sc.members, upload: sc.upload, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
+  mountEditor('cpEd', { html: r.note ? r.note.html : '', members: sc.members, upload: sc.upload, tables: true, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
   if (draft && draft.html && draft.html !== (r.note ? r.note.html : '')) {
     const warn = $('#cpWarn'); warn.hidden = false;
     warn.innerHTML = 'You have an unsaved draft for this day from ' + when(draft.at) + '. <button class="linkbtn" data-act="cpDraft">Restore it</button> · <button class="linkbtn" data-act="cpDraftDrop">Discard</button>';
@@ -1534,7 +1731,7 @@ function paintBadges() {
 async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = r; paintBadges(); } catch {} }
 setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
 const navNotesLinks = (a) => ('<div class="grp"><p>Team</p>' +
-  (isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') + (S.me.personId ? a('#/me', 'My attendance', 'me', 'attendance') : '') : S.me.personId ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
+  (isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') : S.me.personId ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
   (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
   (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '') + '</div>');
 
@@ -1633,9 +1830,9 @@ ACT.tnHeader = () => {
     '<div class="logorow"><div class="logoprev" id="logoPrev">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="">' : '<span class="muted">No logo</span>') + '</div>' +
     '<div style="display:flex;flex-direction:column;gap:6px"><label class="btn sm" style="display:inline-flex;align-items:center;cursor:pointer">Upload logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-change="tnLogo" hidden></label>' +
     (b.logo ? '<button class="btn sm danger" data-act="tnLogoDel">Remove logo</button>' : '') + '<span class="muted" style="font-size:12px">PNG, JPEG, WebP or GIF. Large images are shrunk automatically.</span></div></div>' +
-    '<div style="margin-top:12px">' + editorHtml('hdrEd', { label: 'Team blurb', placeholder: 'Welcome message, contact info, break rules…', pills: true, upload: '/api/teams/' + TN.team + '/images' }) + '</div>' +
+    '<div style="margin-top:12px">' + editorHtml('hdrEd', { label: 'Team blurb', placeholder: 'Welcome message, contact info, break rules…', pills: true, tables: true, upload: '/api/teams/' + TN.team + '/images' }) + '</div>' +
     '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnHeaderSave">Save header</button></div>', true);
-  mountEditor('hdrEd', { html: b.blurb, upload: '/api/teams/' + TN.team + '/images' });
+  mountEditor('hdrEd', { html: b.blurb, tables: true, upload: '/api/teams/' + TN.team + '/images' });
 };
 ACT.tnHeaderSave = async () => { await api('PUT', '/api/teams/' + TN.team + '/board', { blurb: editorValue('hdrEd') }); closeModal(); toast('Header saved.'); route(); };
 ACT.tnLogoDel = async () => { if (!(await ask('Remove the logo?', 'Remove logo', true))) return; await api('PUT', '/api/teams/' + TN.team + '/board', { logo: null }); TN.data.board.logo = null; $('#logoPrev').innerHTML = '<span class="muted">No logo</span>'; toast('Logo removed.'); };
@@ -1800,7 +1997,7 @@ async function viewDashboard() {
   const gen = ++DASHGEN;   // a newer load of Home wins; older ones never touch the page
   const t = todayD(), first = S.me.name.split(' ')[0], hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening';
   const jobs = {
-    mine: S.me.personId ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,
+    mine: S.me.personId && !isMgr() ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,   // managers' own attendance isn't tracked
     teams: isMgr() ? api('GET', '/api/teams').then(async (r) => Promise.all(r.teams.slice(0, 6).map(async (tm) => ({ tm, d: await api('GET', '/api/teams/' + tm.id).catch(() => null) })))).catch(() => []) : null,
     cal: api('GET', '/api/cal?from=' + iso(t) + '&to=' + iso(addDays(t, 7))).catch(() => null),
     pins: api('GET', '/api/notes').then((r) => r.notes.filter((n) => n.pinned)).catch(() => []),
@@ -2024,6 +2221,7 @@ async function route() {
   try {
     let r;
     if ((r = m(/^#\/person\/(\d+)/))) await viewPerson(r[1]);
+    else if (h === '#/me' && isMgr()) { location.replace('#/attendance'); return; }
     else if (h === '#/me' && S.me.personId) await viewPerson(S.me.personId);
     else if (h === '#/account') await viewAccount();
     else if ((r = m(/^#\/team-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewTeamNotes(r[1], r[2] ? { print: r[2] } : null);

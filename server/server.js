@@ -288,7 +288,7 @@ route('PATCH', '/api/admin/settings', ({ user, body }) => {
 route('GET', '/api/unassigned', ({ user }) => {
   if (user.role === 'agent') deny();
   return { people: q(`SELECT p.id, p.name, p.created_at, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id AND u.disabled=0
-    WHERE p.team_id IS NULL AND p.deleted=0 ORDER BY p.created_at DESC`).all() };
+    WHERE p.team_id IS NULL AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.created_at DESC`).all() };
 });
 route('POST', '/api/people/:id/claim', ({ user, params, body }) => {
   if (user.role === 'agent') deny();
@@ -386,7 +386,7 @@ route('GET', '/api/holidays', () => ({ holidays: q('SELECT * FROM holidays ORDER
 // --- teams & people ---
 route('GET', '/api/teams', ({ user }) => ({
   teams: visibleTeams(user).map((t) => ({ id: t.id, name: t.name, level: t.level, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name : null,
-    count: q('SELECT COUNT(*) c FROM people WHERE team_id=? AND deleted=0').get(t.id).c,
+    count: q("SELECT COUNT(*) c FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent')").get(t.id).c,
     grant: t.level === 'view' || t.level === 'edit' ? q('SELECT level, until FROM team_access WHERE team_id=? AND user_id=?').get(t.id, user.id) : null })),
 }));
 function entriesFor(personIds, since) {
@@ -397,7 +397,7 @@ const sinceDate = (months) => { const d = new Date(); d.setMonth(d.getMonth() - 
 route('GET', '/api/teams/:id', ({ user, params }) => {
   const lvl = teamLevel(user, +params.id); if (!lvl) deny();
   const t = q('SELECT * FROM teams WHERE id=?').get(+params.id);
-  const people = q(`SELECT p.id, p.name, p.settings, u.username, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 ORDER BY p.name`).all(t.id);
+  const people = q(`SELECT p.id, p.name, p.settings, u.username, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name`).all(t.id);   // managers' own records aren't tracked
   const ents = entriesFor(people.map((p) => p.id), sinceDate(38));
   return { team: { id: t.id, name: t.name, level: lvl }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: ents.filter((e) => e.person_id === p.id) })) };
 });

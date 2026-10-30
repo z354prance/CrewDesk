@@ -99,7 +99,24 @@ async function niDocx(buf) {
     blocks.push({ kind: /^(Heading|Title)/i.test(sty) ? 'h' : 'p', html, text, pic });
   };
   const body = doc.getElementsByTagNameNS(W, 'body')[0];
-  const walkBody = async (el) => { for (const c of el.children) { if (c.localName === 'p') await para(c); else if (c.localName === 'tbl' || c.localName === 'tr' || c.localName === 'tc' || c.localName === 'sdt' || c.localName === 'sdtContent') await walkBody(c); } };
+  // a real grid (2+ rows and columns, no date headings inside) stays a table; other tables were only used for layout
+  const table = async (tbl) => {
+    const rows = [];
+    for (const tr of [...tbl.children].filter((c) => c.localName === 'tr')) {
+      const cells = [];
+      for (const tc of [...tr.children].filter((c) => c.localName === 'tc')) {
+        const start = blocks.length; for (const p of tc.getElementsByTagNameNS(W, 'p')) await para(p);
+        const got = blocks.splice(start), span = +at(kid(kid(tc, 'tcPr'), 'gridSpan'), 'val') || 1;
+        cells.push({ html: got.map((b) => b.html).filter(Boolean).join('<br>'), text: got.map((b) => b.text).filter(Boolean).join(' '), pic: got.some((b) => b.pic), span });
+      }
+      rows.push(cells);
+    }
+    return niTableBlock(rows);
+  };
+  const walkBody = async (el) => { for (const c of el.children) {
+    if (c.localName === 'p') await para(c);
+    else if (c.localName === 'tbl') { const start = blocks.length, b = await table(c); if (b) blocks.push(b); else { blocks.splice(start); await walkBody(c); } }
+    else if (c.localName === 'tr' || c.localName === 'tc' || c.localName === 'sdt' || c.localName === 'sdtContent') await walkBody(c); } };
   await walkBody(body);
   return { blocks };
 }
@@ -138,6 +155,16 @@ function niDoc(buf) {
 }
 
 // ---------- HTML (saved web page or paste) and plain text ----------
+// rows: [[{html, text, pic, span}]] -> one 'table' block, or null when it looks like a layout table
+function niTableBlock(rows) {
+  rows = rows.filter((r) => r.some((c) => c.text || c.pic));
+  const width = Math.max(0, ...rows.map((r) => r.reduce((a, c) => a + (c.span || 1), 0)));
+  if (rows.length < 2 || width < 2 || width > 20) return null;
+  if (rows.some((r) => r.some((c) => c.text.length > 300))) return null;   // long paragraphs in cells: a layout table holding notes
+  if (rows.some((r) => r.length === 1 && r[0].text && niDateOf(r[0].text))) return null;   // a full-width date heading inside the table
+  const html = '<table><tbody>' + rows.map((r, i) => '<tr>' + r.map((c) => { const tag = i === 0 ? 'th' : 'td'; return '<' + tag + (c.span > 1 ? ' colspan="' + c.span + '"' : '') + '>' + (c.html || '<br>') + '</' + tag + '>'; }).join('') + '</tr>').join('') + '</tbody></table>';
+  return { kind: 'table', html, text: rows.map((r) => r.map((c) => c.text).join(' ')).join(' ').trim(), pic: rows.some((r) => r.some((c) => c.pic)) };
+}
 function niHtml(html) {
   const d = new DOMParser().parseFromString(html, 'text/html'), blocks = []; let logo = null;
   [...d.images].forEach((i) => { const src = i.getAttribute('src') || ''; if (/^data:image\/(png|jpe?g|gif|webp|bmp);base64,/i.test(src)) { const t = d.createElement('template'); t.innerHTML = niPic(src); i.replaceWith(t.content); } else i.remove(); });
@@ -146,6 +173,10 @@ function niHtml(html) {
   const walk = (el) => {
     for (const c of el.children) {
       if (/^(SCRIPT|STYLE|HEAD|TITLE|META|LINK)$/.test(c.tagName)) continue;
+      if (c.tagName === 'TABLE') {
+        const rows = [...c.rows].map((r) => [...r.cells].map((x) => ({ html: x.innerHTML.replace(/<\/?(p|div)\b[^>]*>/gi, (t) => (t[1] === '/' ? '<br>' : '')).replace(/(<br>\s*)+$/i, ''), text: x.textContent.replace(/\s+/g, ' ').trim(), pic: !!x.querySelector('img[data-ni]'), span: +x.getAttribute('colspan') || 1 })));
+        const b = niTableBlock(rows); if (b) { blocks.push(b); continue; }
+      }
       if (BLOCK.test(c.tagName) && !leaf(c)) { walk(c); continue; }
       if (!BLOCK.test(c.tagName) && c.tagName !== 'BR') { if (!c.textContent.trim()) continue; }
       const kind = c.tagName === 'LI' ? (c.parentElement && c.parentElement.tagName === 'OL' ? 'ol' : 'ul') : /^H[1-6]$/.test(c.tagName) ? 'h' : 'p';
@@ -195,7 +226,7 @@ function niSplit(blocks) {
   const days = []; let pre = [], cur = null, empty = 0, lastYear = null, seenDate = false;
   for (const b of blocks) {
     if (!b.text && !b.pic) { empty++; if (cur && cur.blocks.length) cur.blocks.push(b); continue; }
-    const dt = b.text && b.kind !== 'ul' && b.kind !== 'ol' ? niDateOf(b.text, lastYear) : null;
+    const dt = b.text && b.kind !== 'ul' && b.kind !== 'ol' && b.kind !== 'table' ? niDateOf(b.text, lastYear) : null;
     if (dt) { if (dt.year) lastYear = +dt.date.slice(0, 4); seenDate = true; cur = { date: dt.date, label: b.text, blocks: [] }; days.push(cur); empty = 0; continue; }
     if (cur && empty >= 3 && cur.blocks.some(niHas)) { cur = { date: '', label: '', blocks: [] }; days.push(cur); }   // a big gap with no date line: a new, undated day
     empty = 0;
@@ -212,6 +243,7 @@ function niHtmlOf(blocks, pills) {
     const li = b.kind === 'ul' || b.kind === 'ol';
     if (list && (!li || b.kind !== list)) { out += '</' + list + '>'; list = null; }
     if (li) { if (!list) { out += '<' + b.kind + '>'; list = b.kind; } out += '<li>' + b.html + '</li>'; continue; }
+    if (b.kind === 'table') { out += b.html; continue; }
     if (!b.text && !b.pic) { out += '<p><br></p>'; continue; }
     const m = pills && !b.pic && b.text.match(NI_PILL);
     if (m) { out += '<p><span class="stat">' + esc(m[1].trim()) + ' <b>' + esc(m[2].trim()) + '</b></span></p>'; continue; }
