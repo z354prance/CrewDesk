@@ -319,6 +319,13 @@ module.exports = function setupTeamNotes(x) {
     const e = q('SELECT * FROM oneone_entries WHERE id=? AND thread_id=?').get(+params.eid, t.id) || deny();
     q('DELETE FROM oneone_entries WHERE id=?').run(e.id); return { ok: true };
   });
+  route('DELETE', '/api/oneones/:id', ({ user, params }) => {
+    const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();   // only the manager who started it; the agent can't
+    q('DELETE FROM oneone_seen WHERE entry_id IN (SELECT id FROM oneone_entries WHERE thread_id=?)').run(t.id);
+    q('DELETE FROM oneone_entries WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_threads WHERE id=?').run(t.id);
+    audit(user.id, 'oneone.deleted');   // no names, same as when it was started
+    return { ok: true };
+  });
   route('POST', '/api/oneones/:id/seen', ({ user, params, body }) => {
     const t = threadFor(user, params.id);
     for (const eid of (Array.isArray(body.ids) ? body.ids : []).slice(0, 100)) {

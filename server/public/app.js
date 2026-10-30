@@ -1376,7 +1376,7 @@ async function loadNav() {
   try {
     const none = { teams: [], unread: { count: 0, mention: false } };
     const [t, o] = await Promise.all([api('GET', '/api/team-notes').catch(() => none), api('GET', '/api/oneones').catch(() => ({ threads: [], canStart: [] }))]);
-    S.nav.teams = t.teams; S.nav.oneones = o.threads.length > 0 || o.canStart.length > 0; S.nav.unread.team = t.unread;
+    S.nav.teams = t.teams; S.nav.oneones = true;   // always in the sidebar, like Team notes; empty until a manager starts one S.nav.unread.team = t.unread;
     S.nav.unread.oneone = o.threads.reduce((n, x) => n + x.unread, 0);
   } catch {}
 }
@@ -1539,7 +1539,7 @@ async function viewOneOnes(threadId) {
     (L.canStart.length ? '<form data-form="ooStart" class="row noprint" style="gap:8px"><label class="sr" for="ooWho">Start a 1x1 with</label><select id="ooWho" name="agentId"><option value="">Start a 1x1 with…</option>' +
       L.canStart.filter((a) => !L.threads.some((x) => x.role === 'manager' && x.with.id === a.id)).map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.team) + ')</option>').join('') + '</select><button class="btn primary" type="submit">Start</button></form>' : '') + '</header>' +
     (L.threads.length ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '"><b>' + esc(x.with.name) + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? 'Your agent' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></button>').join('') + '</section>' +
-      '<section class="oothread">' + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">1x1 with ' + esc(other.name) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '<span class="pill">Read-only</span>') + '</span></div>' +
+      '<section class="oothread">' + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">1x1 with ' + esc(other.name) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : '<span class="pill">Read-only</span>') + '</span></div>' +
         (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen ? '<span class="new-flag">New</span>' : '') + '</div>' +
           '<article class="card tn-post"><div class="tn-meta"><span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">✅ Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
           (t.role === 'manager' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">✕</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>'; }).join('')
@@ -1556,12 +1556,13 @@ async function viewOneOnes(threadId) {
 ACT.ooOpen = (b) => { OO.q = ''; location.hash = '#/oneones/' + b.dataset.id; };
 FORM.ooStart = async (d) => { if (!d.agentId) throw new Error('Choose someone.'); const r = await api('POST', '/api/oneones', { agentId: +d.agentId }); location.hash = '#/oneones/' + r.id; };
 FORM.ooSearch = (d) => { OO.q = d.q.trim(); route(); };
+ACT.ooDrop = async (b) => { const n = +b.dataset.n; if (!confirm('Delete your 1x1 with ' + b.dataset.name + '?' + (n ? ' All ' + n + ' day' + (n === 1 ? '' : 's') + ' of notes will be removed for both of you.' : '') + ' This can’t be undone.')) return; try { await api('DELETE', '/api/oneones/' + OO.cur); OO.cur = null; toast('1x1 with ' + b.dataset.name + ' deleted.'); await loadNav(); location.hash = '#/oneones'; route(); } catch (e) { toast(e.message); } };
 ACT.ooDel = async (b) => { if (!confirm('Delete this day’s 1x1 notes? This can’t be undone.')) return; await api('DELETE', '/api/oneones/' + OO.cur + '/entries/' + b.dataset.id); route(); };
 window.addEventListener('hashchange', () => { if (!/^#\/(team-notes|oneones)/.test(location.hash)) { if (CP.dirty) saveDraft(); dropComposer(); } });
 
 // ---------- home dashboard ----------
 const snippet = (html, n) => { const d = document.createElement('div'); d.innerHTML = html; return (d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, n || 160); };
-let DASHT = null;
+let DASHT = null, DASHGEN = 0;
 const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const until = (m) => (m < 1 ? 'now' : m < 60 ? 'in ' + m + ' min' : 'in ' + Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : ''));
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
@@ -1608,6 +1609,7 @@ function layoutTimeline() {
 window.addEventListener('resize', () => layoutTimeline());
 async function viewDashboard() {
   if (DASHT) { clearInterval(DASHT); DASHT = null; }
+  const gen = ++DASHGEN;   // a newer load of Home wins; older ones never touch the page
   const t = todayD(), first = S.me.name.split(' ')[0], hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening';
   const jobs = {
     mine: S.me.personId ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,
@@ -1617,6 +1619,7 @@ async function viewDashboard() {
     oo: S.nav.oneones ? api('GET', '/api/oneones').catch(() => null) : null,
   };
   const R = {}; for (const [k, p] of Object.entries(jobs)) R[k] = await p;
+  if (gen !== DASHGEN) return;
   const L = [], Rt = [];
   const link = (href, label) => '<a href="' + href + '" class="dashlink">' + label + '</a>';
   // hero: what's next + today's timeline
@@ -1662,7 +1665,7 @@ async function viewDashboard() {
         : (nxt ? 'If no more time is missed, you drop under ' + Math.round(nxt.th * 100) + '% on <b>' + nice(nxt.date) + '</b>.' : '')) + '</p></section>');
   }
   // 1x1s
-  if (R.oo) {
+  if (R.oo && (R.oo.threads.length || (R.oo.canStart || []).length)) {
     const th = R.oo.threads, stale = th.filter((x) => x.role === 'manager' && (!x.last || (t - parse(x.last)) / 86400e3 > 14));
     Rt.push('<section class="card pad dash"><div class="between"><h2>1x1s</h2>' + link('#/oneones', 'Open 1x1s') + '</div>' +
       (th.length ? th.slice(0, 5).map((x) => '<a class="dashteam" href="#/oneones/' + x.id + '"><b>' + esc(x.with.name) + '</b><span class="muted">' + (x.last ? 'Last note ' + nice(parse(x.last)) : 'No notes yet') + '</span><span>' + (x.unread ? '<span class="new-flag">' + x.unread + ' new</span>' : '') + '</span></a>').join('') : '<p class="muted">' + (R.oo.canStart && R.oo.canStart.length ? 'No 1x1s yet. Start one with an agent from the 1x1s page.' : 'No 1x1s yet.') + '</p>') +
@@ -1680,13 +1683,16 @@ async function viewDashboard() {
   const hol = holidaysBetween(t, addDays(t, 120)).slice(0, 3);
   if (hol.length) Rt.push('<section class="card pad dash"><h2>Company holidays</h2>' + hol.map((h) => { const dd = Math.round((h.date - t) / 86400e3);
     return '<div class="dhol"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span><span class="dhin">' + (dd === 0 ? 'today' : dd === 1 ? 'tomorrow' : 'in ' + dd + ' days') + '</span></div>'; }).join('') + '</section>');
-  shell('home', '<section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' + hero + '</section>' +
-    '<div class="dcols"><div class="dcol">' + L.join('') + '</div><div class="dcol">' + Rt.join('') + '</div></div>');
+  shell('home', '<div class="dhome"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' + hero + '</section>' +
+    (Rt.length ? '<div class="dsmall">' + Rt.join('') + '</div>' : '') + (L.length ? '<div class="dbig' + (L.length === 1 ? ' one' : '') + '">' + L.join('') + '</div>' : '') + '</div>');
   layoutTimeline();
-  DASHT = setInterval(() => {
-    const el = $('#dnext'); if (!el) { clearInterval(DASHT); DASHT = null; return; }
+  if (!R.cal) return;
+  if (DASHT) clearInterval(DASHT);
+  const me = setInterval(() => {
+    const el = $('#dnext'); if (!el || gen !== DASHGEN) { clearInterval(me); if (DASHT === me) DASHT = null; return; }
     el.innerHTML = dashNext(today, later); const tl = $('#dtl'); if (tl) { tl.outerHTML = dashTimeline(today, col); layoutTimeline(); }
   }, 30e3);
+  DASHT = me;
 }
 
 // ---------- routing ----------
