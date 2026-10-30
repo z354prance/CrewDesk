@@ -1561,7 +1561,53 @@ window.addEventListener('hashchange', () => { if (!/^#\/(team-notes|oneones)/.te
 
 // ---------- home dashboard ----------
 const snippet = (html, n) => { const d = document.createElement('div'); d.innerHTML = html; return (d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, n || 160); };
+let DASHT = null;
+const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const until = (m) => (m < 1 ? 'now' : m < 60 ? 'in ' + m + ' min' : 'in ' + Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : ''));
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+// routine = the repeating work-schedule kind of event; it lives on the timeline, not in "this week"
+const routine = (e) => e.repeat === 'daily' || (e.repeat === 'weekly' && (e.weekdays || []).length >= 3);
+function dashNext(today, later) {
+  const n = nowMin(), timed = today.filter((e) => e.start_time);
+  const cur = timed.find((e) => e.end_time && mins(e.start_time) <= n && n < mins(e.end_time));
+  if (cur) return '<span class="dn-k">Happening now</span><b class="dn-t">' + esc(cur.title) + '</b><span class="dn-w">until ' + tfmt(cur.end_time) + '</span>';
+  const nx = timed.find((e) => mins(e.start_time) >= n);
+  if (nx) return '<span class="dn-k">Up next</span><b class="dn-t">' + esc(nx.title) + '</b><span class="dn-w">' + tfmt(nx.start_time) + ' <span class="dn-in">' + until(mins(nx.start_time) - n) + '</span></span>';
+  const f = later[0];
+  if (f) return '<span class="dn-k">Next on your calendar</span><b class="dn-t">' + esc(f.title) + '</b><span class="dn-w">' + (iso(addDays(todayD(), 1)) === f.occurs ? 'Tomorrow' : nice(parse(f.occurs))) + (f.start_time ? ' at ' + tfmt(f.start_time) : '') + '</span>';
+  return '<span class="dn-k">Up next</span><b class="dn-t">Nothing scheduled</b><span class="dn-w">Your calendar is clear for the week.</span>';
+}
+function dashTimeline(today, col) {
+  const timed = today.filter((e) => e.start_time); if (!timed.length) return '';
+  const st = timed.map((e) => mins(e.start_time)), en = timed.map((e) => (e.end_time ? mins(e.end_time) : mins(e.start_time)));
+  let lo = Math.max(0, Math.floor(Math.min(...st) / 60) * 60 - 60), hi = Math.min(1440, Math.ceil(Math.max(...en) / 60) * 60 + 60);
+  if (hi - lo < 480) hi = Math.min(1440, lo + 480);
+  const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, n = nowMin(), step = hi - lo > 720 ? 120 : 60;
+  let ticks = ''; for (let m = lo; m <= hi; m += step) ticks += '<span style="left:' + X(m) + '%">' + tfmt(pad(Math.floor(m / 60) % 24) + ':00') + '</span>';
+  const evs = timed.map((e) => {
+    const s0 = mins(e.start_time), e0 = e.end_time ? mins(e.end_time) : s0, state = (e0 > s0 ? e0 : s0 + 1) <= n ? ' past' : '';
+    return '<a class="tlev' + state + '" href="#/calendar" style="left:' + X(s0) + '%;--ev:' + esc(col(e)) + '">' + (e0 > s0 ? '<i class="tlbar" style="width:' + (X(e0) - X(s0)) + 'cqw"></i>' : '') + '<i class="tldot"></i><span class="tllbl"><b>' + esc(e.title) + '</b>' + tfmt(e.start_time) + '</span></a>';
+  }).join('');
+  const nowIn = n >= lo && n <= hi;
+  return '<div class="dtl" id="dtl"><div class="tlrail"><i class="tlpast" style="width:' + (n <= lo ? 0 : X(n)) + '%"></i></div>' + evs +
+    (nowIn ? '<i class="tlnow" style="left:' + X(n) + '%" title="Now"></i>' : '') + '<div class="tlticks">' + ticks + '</div></div>';
+}
+function layoutTimeline() {
+  const tl = $('#dtl'); if (!tl) return;
+  const lanes = [], H = 40; let maxLane = 0;
+  tl.querySelectorAll('.tlev').forEach((ev) => {
+    const l = ev.querySelector('.tllbl'); ev.style.setProperty('--lane', 0); ev.classList.remove('flip');
+    if (l.getBoundingClientRect().right > tl.getBoundingClientRect().right) ev.classList.add('flip');
+    const r = l.getBoundingClientRect(); let k = 0;
+    while (lanes[k] != null && lanes[k] > r.left - 10) k++;
+    lanes[k] = r.left + r.width; ev.style.setProperty('--lane', k); maxLane = Math.max(maxLane, k);
+  });
+  tl.style.paddingTop = (maxLane + 1) * H + 14 + 'px';
+  let lastR = -1e9; tl.querySelectorAll('.tlticks span').forEach((sp) => { sp.style.visibility = ''; const r = sp.getBoundingClientRect(); if (r.left < lastR + 8) sp.style.visibility = 'hidden'; else lastR = r.right; });
+}
+window.addEventListener('resize', () => layoutTimeline());
 async function viewDashboard() {
+  if (DASHT) { clearInterval(DASHT); DASHT = null; }
   const t = todayD(), first = S.me.name.split(' ')[0], hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening';
   const jobs = {
     mine: S.me.personId ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,
@@ -1571,55 +1617,76 @@ async function viewDashboard() {
     oo: S.nav.oneones ? api('GET', '/api/oneones').catch(() => null) : null,
   };
   const R = {}; for (const [k, p] of Object.entries(jobs)) R[k] = await p;
-  const cards = [];
-  // today + this week (planner)
+  const L = [], Rt = [];
+  const link = (href, label) => '<a href="' + href + '" class="dashlink">' + label + '</a>';
+  // hero: what's next + today's timeline
+  let today = [], later = [], col = () => '#2F5BEA', hero = '';
   if (R.cal) {
-    const ev = R.cal.events, cats = R.cal.categories || [], col = (e) => (cats.find((c) => c.id === e.category_id) || { color: '#2F5BEA' }).color;
-    const today = ev.filter((e) => e.occurs === iso(t)), soon = ev.filter((e) => e.occurs > iso(t)).slice(0, 5);
-    const row = (e, showDay) => '<a class="dashev" style="--ev:' + esc(col(e)) + '" href="#/calendar"><b>' + esc(e.title) + '</b><span class="muted">' + (showDay ? nice(parse(e.occurs)) + ' · ' : '') + (e.start_time ? tfmt(e.start_time) : 'All day') + (e.alerts.length ? ' · 🔔' : '') + '</span></a>';
-    const note = R.cal.dayNotes.find((n) => n.date === iso(t));
-    cards.push('<section class="card pad dash"><div class="between"><h2>📅 Today</h2><a href="#/calendar" class="dashlink">Calendar →</a></div>' +
-      (today.length ? today.map((e) => row(e)).join('') : '<p class="muted">Nothing on your calendar today.</p>') +
-      (note && note.body.trim() ? '<div class="dashnote">📝 ' + esc(note.body.slice(0, 200)) + '</div>' : '') +
-      (soon.length ? '<h3 class="dashsub">Coming up</h3>' + soon.map((e) => row(e, true)).join('') : '') + '</section>');
+    const ev = R.cal.events, cats = R.cal.categories || [];
+    col = (e) => (cats.find((c) => c.id === e.category_id) || { color: '#2F5BEA' }).color;
+    today = ev.filter((e) => e.occurs === iso(t)); later = ev.filter((e) => e.occurs > iso(t));
+    const allDay = today.filter((e) => !e.start_time), abs = (R.cal.absences || []).filter((a) => a.date === iso(t));
+    const flags = allDay.map((e) => '<span class="dflag" style="--ev:' + esc(col(e)) + '">' + esc(e.title) + '</span>').join('') +
+      abs.map((a) => '<span class="dflag ' + (a.cat === 'absent' ? 'abs' : 'pto') + '">' + (a.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' today, ' + hrs(a.hours) + ' hrs</span>').join('');
+    const note = R.cal.dayNotes.find((x) => x.date === iso(t));
+    hero = '<div class="dnext" id="dnext">' + dashNext(today, later) + '</div>' + (flags ? '<div class="dflags">' + flags + '</div>' : '') +
+      dashTimeline(today, col) + (note && note.body.trim() ? '<a class="dashnote" href="#/calendar">' + esc(note.body.slice(0, 220)) + '</a>' : '');
+    // this week, minus the repeating schedule
+    const odd = later.filter((e) => !routine(e)), hidden = later.some(routine), days = [];
+    odd.slice(0, 10).forEach((e) => { let g = days.find((x) => x.d === e.occurs); if (!g) days.push(g = { d: e.occurs, ev: [] }); g.ev.push(e); });
+    L.push('<section class="card pad dash"><div class="between"><h2>This week</h2>' + link('#/calendar', 'Open calendar') + '</div>' +
+      (days.length ? days.map((g) => '<div class="dwday"><h3>' + (g.d === iso(addDays(t, 1)) ? 'Tomorrow' : nice(parse(g.d))) + '</h3>' + g.ev.map((e) =>
+        '<a class="dwrow" href="#/calendar" style="--ev:' + esc(col(e)) + '"><span class="dwtime">' + (e.start_time ? tfmt(e.start_time) : 'All day') + '</span><span class="dwtitle">' + esc(e.title) + '</span></a>').join('') + '</div>').join('')
+        : '<p class="muted dempty">Nothing out of the ordinary in the next 7 days.</p>') +
+      (hidden ? '<p class="dfoot">Your repeating schedule isn’t listed here. Today’s is on the timeline above.</p>' : '') + '</section>');
+  }
+  // team notes
+  if (R.notes) {
+    L.push('<section class="card pad dash"><div class="between"><h2>Team notes</h2>' + link('#/team-notes', 'Open team notes') + '</div>' + R.notes.filter(Boolean).map((d) => {
+      const n = d.notes[0], unread = d.notes.filter((x) => x.unseen).length;
+      return '<a class="dashnotes" href="#/team-notes/' + d.team.id + '"><div class="between" style="align-items:center"><b>' + esc(d.team.name) + '</b>' + (unread ? '<span class="new-flag">' + unread + ' new' + (d.notes.some((x) => x.unseen && x.mentionsMe) ? ', you’re mentioned' : '') + '</span>' : '') + '</div>' +
+        d.reminders.slice(0, 3).map((r) => '<div class="dashrem">📌 ' + esc(snippet(r.html, 120)) + '</div>').join('') +
+        (n ? '<div class="dnsnip"><span>' + (n.date === iso(t) ? 'Today' : nice(parse(n.date))) + '</span>' + esc(snippet(n.html, 220)) + '</div>' : '<div class="muted" style="font-size:13px">Nothing posted yet. Daily notes from your team show up here.</div>') + '</a>';
+    }).join('') + '</section>');
   }
   // my attendance
   if (R.mine) {
     const p = R.mine.person, c = calc(p.settings, R.mine.entries), v = S.showTrue ? c.tv : c.rv, pr = projection(p.settings, R.mine.entries, 400);
-    const nxt = pr.out.find((o) => o.th === 0.04) || pr.out[0];
-    cards.push('<section class="card pad dash"><div class="between"><h2>📊 My attendance</h2><a href="#/me" class="dashlink">My record →</a></div>' +
-      '<div class="dashbig"><span class="badge lv' + lv(v) + '" style="font-size:20px;padding:6px 14px">' + pct(v) + '</span><span class="muted">absent · ' + (band(v) ? BAND[band(v)] : 'under 4%') + '</span></div>' +
-      '<p class="muted" style="margin:8px 0 0;font-size:13px">' + hrs(c.missed) + ' hrs missed, ' + hrs(c.pto) + ' hrs pre-planned since ' + fmt(c.start) + '.' + (nxt ? ' Drops under ' + Math.round(nxt.th * 100) + '% on ' + nice(nxt.date) + ' if no more time is missed.' : c.next ? ' Next entry falls off ' + nice(c.next) + '.' : '') + '</p></section>');
+    const nxt = pr.out.find((o) => o.th === 0.04) || pr.out[0], base = S.showTrue ? c.scheduled : c.scheduled - c.pto, room = 0.04 * base - c.missed;
+    const G = (x) => (Math.min(x, 0.08) / 0.08) * 100;
+    Rt.push('<section class="card pad dash"><div class="between"><h2>My attendance</h2>' + link('#/me', 'My record') + '</div>' +
+      '<div class="dabs"><b class="lvt' + band(v) + '">' + pct(v) + '</b><span>absent over the last ' + c.s.months + ' months</span></div>' +
+      '<div class="dgauge" role="img" aria-label="' + pct(v) + ' absent; at risk at 4%, critical at 6%"><div class="dgbar"><i class="g0" style="width:50%"></i><i class="g1" style="width:12.5%"></i><i class="g2" style="width:12.5%"></i><i class="g3" style="width:25%"></i></div>' +
+      '<i class="dgmark" style="left:' + G(v) + '%"></i><span style="left:50%">4%</span><span style="left:62.5%">5%</span><span style="left:75%">6%</span></div>' +
+      '<p class="dsent">' + (v < 0.04 ? (room >= 0.25 ? 'You can miss about <b>' + hrs(Math.floor(room * 4) / 4) + ' more hours</b> before reaching 4%.' : 'You’re right at the edge of 4%.') + (c.next ? ' Your oldest entry drops off ' + nice(c.next) + '.' : '')
+        : (nxt ? 'If no more time is missed, you drop under ' + Math.round(nxt.th * 100) + '% on <b>' + nice(nxt.date) + '</b>.' : '')) + '</p></section>');
   }
-  // teams I manage (attendance)
+  // 1x1s
+  if (R.oo) {
+    const th = R.oo.threads, stale = th.filter((x) => x.role === 'manager' && (!x.last || (t - parse(x.last)) / 86400e3 > 14));
+    Rt.push('<section class="card pad dash"><div class="between"><h2>1x1s</h2>' + link('#/oneones', 'Open 1x1s') + '</div>' +
+      (th.length ? th.slice(0, 5).map((x) => '<a class="dashteam" href="#/oneones/' + x.id + '"><b>' + esc(x.with.name) + '</b><span class="muted">' + (x.last ? 'Last note ' + nice(parse(x.last)) : 'No notes yet') + '</span><span>' + (x.unread ? '<span class="new-flag">' + x.unread + ' new</span>' : '') + '</span></a>').join('') : '<p class="muted">' + (R.oo.canStart && R.oo.canStart.length ? 'No 1x1s yet. Start one with an agent from the 1x1s page.' : 'No 1x1s yet.') + '</p>') +
+      (stale.length ? '<p class="dfoot">Not met in over 2 weeks: ' + stale.map((x) => esc(x.with.name.split(' ')[0])).join(', ') + '</p>' : '') + '</section>');
+  }
+  // teams I manage
   if (R.teams && R.teams.length) {
-    cards.push('<section class="card pad dash"><div class="between"><h2>👥 My teams</h2><a href="#/attendance" class="dashlink">Attendance →</a></div>' + R.teams.filter((x) => x.d).map(({ tm, d }) => {
+    Rt.push('<section class="card pad dash"><div class="between"><h2>My teams</h2>' + link('#/attendance', 'Attendance') + '</div>' + R.teams.filter((x) => x.d).map(({ tm, d }) => {
       const vals = d.people.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; });
       const crit = vals.filter((v) => v >= 0.06).length, risk = vals.filter((v) => v >= 0.04 && v < 0.06).length;
       return '<a class="dashteam" href="#/team/' + tm.id + '"><b>' + esc(tm.name) + '</b><span class="muted">' + vals.length + ' agents</span><span>' + (crit ? '<span class="pill bad">' + crit + ' critical</span> ' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under 4%</span>' : '') + '</span></a>';
     }).join('') + '</section>');
   }
-  // team notes
-  if (R.notes) {
-    cards.push('<section class="card pad dash dashwide"><div class="between"><h2>🗒️ Team notes</h2><a href="#/team-notes" class="dashlink">Team notes →</a></div>' + R.notes.filter(Boolean).map((d) => {
-      const n = d.notes[0], unread = d.notes.filter((x) => x.unseen).length;
-      return '<a class="dashnotes" href="#/team-notes/' + d.team.id + '"><div class="between" style="align-items:center"><b>' + esc(d.team.name) + '</b>' + (unread ? '<span class="new-flag">' + unread + ' new' + (d.notes.some((x) => x.unseen && x.mentionsMe) ? ' · @ you' : '') + '</span>' : '') + '</div>' +
-        (d.reminders.length ? d.reminders.slice(0, 3).map((r) => '<div class="dashrem">📌 ' + esc(snippet(r.html, 120)) + '</div>').join('') : '') +
-        (n ? '<div class="muted" style="font-size:13px">' + nice(parse(n.date)) + ': ' + esc(snippet(n.html)) + '…</div>' : '<div class="muted" style="font-size:13px">No notes yet.</div>') + '</a>';
-    }).join('') + '</section>');
-  }
-  // 1x1s
-  if (R.oo) {
-    const th = R.oo.threads, stale = th.filter((x) => x.role === 'manager' && (!x.last || (t - parse(x.last)) / 86400e3 > 14));
-    cards.push('<section class="card pad dash"><div class="between"><h2>🤝 1x1s</h2><a href="#/oneones" class="dashlink">1x1s →</a></div>' +
-      (th.length ? th.slice(0, 5).map((x) => '<a class="dashteam" href="#/oneones/' + x.id + '"><b>' + esc(x.with.name) + '</b><span class="muted">' + (x.last ? 'last ' + nice(parse(x.last)) : 'no notes yet') + '</span><span>' + (x.unread ? '<span class="new-flag">' + x.unread + ' new</span>' : '') + '</span></a>').join('') : '<p class="muted">No 1x1s yet.</p>') +
-      (stale.length ? '<p class="muted" style="font-size:13px;margin:8px 0 0">⏰ Not met in over 2 weeks: ' + stale.map((x) => esc(x.with.name.split(' ')[0])).join(', ') + '</p>' : '') + '</section>');
-  }
   // holidays
   const hol = holidaysBetween(t, addDays(t, 120)).slice(0, 3);
-  if (hol.length) cards.push('<section class="card pad dash"><h2>🏖️ Upcoming holidays</h2>' + hol.map((h) => '<div class="between" style="align-items:center;padding:6px 0"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span></div>').join('') + '</section>');
-  shell('home', '<header><h1>' + hello + ', ' + esc(first) + '</h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></header>' +
-    (cards.length ? '<div class="dashgrid">' + cards.join('') + '</div>' : '<div class="card pad"><p class="sub">Nothing to show yet.</p></div>'));
+  if (hol.length) Rt.push('<section class="card pad dash"><h2>Company holidays</h2>' + hol.map((h) => { const dd = Math.round((h.date - t) / 86400e3);
+    return '<div class="dhol"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span><span class="dhin">' + (dd === 0 ? 'today' : dd === 1 ? 'tomorrow' : 'in ' + dd + ' days') + '</span></div>'; }).join('') + '</section>');
+  shell('home', '<section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' + hero + '</section>' +
+    '<div class="dcols"><div class="dcol">' + L.join('') + '</div><div class="dcol">' + Rt.join('') + '</div></div>');
+  layoutTimeline();
+  DASHT = setInterval(() => {
+    const el = $('#dnext'); if (!el) { clearInterval(DASHT); DASHT = null; return; }
+    el.innerHTML = dashNext(today, later); const tl = $('#dtl'); if (tl) { tl.outerHTML = dashTimeline(today, col); layoutTimeline(); }
+  }, 30e3);
 }
 
 // ---------- routing ----------
