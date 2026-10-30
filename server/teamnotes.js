@@ -410,7 +410,8 @@ module.exports = function setupTeamNotes(x) {
     const other = q('SELECT id, name, username FROM users WHERE id=?').get(t.manager_id === user.id ? t.agent_id : t.manager_id);
     const last = q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id);
     const unread = q(`SELECT COUNT(*) c FROM oneone_entries e LEFT JOIN oneone_seen s ON s.entry_id=e.id AND s.user_id=? WHERE e.thread_id=? AND e.html<>'' AND e.updated_by<>? AND (s.version IS NULL OR s.version<e.version)`).get(user.id, t.id, user.id).c;
-    return { id: t.id, role: t.manager_id === user.id ? 'manager' : 'agent', with: other, last: last ? last.date : null, unread, skipWeek: t.manager_id === user.id ? t.skip_week || null : undefined };
+    const prep = t.manager_id === user.id && last ? q("SELECT text FROM oneone_entries WHERE thread_id=? AND date=?").get(t.id, last.date) : null;
+    return { id: t.id, role: t.manager_id === user.id ? 'manager' : 'agent', with: other, last: last ? last.date : null, unread, skipWeek: t.manager_id === user.id ? t.skip_week || null : undefined, lastText: prep ? String(prep.text || '').replace(/\s*\n+\s*/g, ' · ').replace(/[ \t]+/g, ' ').trim().slice(0, 220) : undefined };
   }
   function oneoneUnread(user) { return q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).reduce((n, t) => n + threadSummary(t, user).unread, 0); }
   route('GET', '/api/oneones', ({ user }) => ({
@@ -511,6 +512,24 @@ module.exports = function setupTeamNotes(x) {
       q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=MAX(version,excluded.version), at=excluded.at').run(e.id, user.id, e.version, now());
     }
     return { unread: oneoneUnread(user) };
+  });
+  // ----- extra information for Home: reminders, shout-outs, and a catch-up after time off -----
+  const isoDaysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+  route('GET', '/api/home-extra', ({ user, url }) => {
+    const teams = noteTeams(user), ids = teams.map((t) => t.id), ph = ids.map(() => '?').join(','), today = localToday(), week = isoDaysAgo(6);
+    const reminders = ids.length ? q(`SELECT r.id, r.html, r.until, r.team_id, t.name AS team FROM team_reminders r JOIN teams t ON t.id=r.team_id WHERE r.team_id IN (${ph}) AND r.until>=? ORDER BY r.until, r.id`).all(...ids, today) : [];
+    const mentions = ids.length ? q(`SELECT n.id, n.date, n.team_id, t.name AS team FROM team_note_mentions m JOIN team_notes n ON n.id=m.note_id JOIN teams t ON t.id=n.team_id WHERE m.user_id=? AND n.team_id IN (${ph}) AND n.date>=? AND n.date<=? ORDER BY n.date DESC`).all(user.id, ...ids, week, today) : [];
+    const mgr = teams.filter((t) => access(user, t.id).manage).map((t) => t.id);
+    const shout = mgr.length ? q(`SELECT u.id, u.name, COUNT(*) AS n FROM team_note_mentions m JOIN team_notes n ON n.id=m.note_id JOIN users u ON u.id=m.user_id WHERE n.team_id IN (${mgr.map(() => '?').join(',')}) AND n.date>=? AND n.date<=? GROUP BY u.id ORDER BY n DESC, u.name LIMIT 8`).all(...mgr, week, today) : [];
+    let away = null; const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+    if (isDate(from) && isDate(to) && from <= to && ids.length) {
+      away = {
+        notes: q(`SELECT COUNT(*) c FROM team_notes WHERE team_id IN (${ph}) AND date BETWEEN ? AND ? AND html<>''`).get(...ids, from, to).c,
+        mentions: q(`SELECT COUNT(*) c FROM team_note_mentions m JOIN team_notes n ON n.id=m.note_id WHERE m.user_id=? AND n.team_id IN (${ph}) AND n.date BETWEEN ? AND ?`).get(user.id, ...ids, from, to).c,
+        reminders: reminders.length,
+      };
+    }
+    return { reminders, mentions, shout, away };
   });
   route('GET', '/api/notes-unread', ({ user }) => ({ team: unreadFor(user), oneone: oneoneUnread(user) }));
 

@@ -20,6 +20,21 @@ function toast(msg, action) {
   t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 7000 : 4000);
 }
 function modal(html, wide) { $('#modal .modal').style.maxWidth = wide ? '820px' : ''; $('#modalBody').innerHTML = html; $('#modal').hidden = false; const f = $('#modalBody').querySelector('input,select,button'); if (f) f.focus(); }
+// a Crewdesk-styled "are you sure?" that sits on top of any open window; resolves true or false
+function ask(msg, okLabel, danger) {
+  return new Promise((done) => {
+    const m = String(msg).match(/^(.+?\?)\s+([\s\S]+)$/), title = m ? m[1] : msg, body = m ? m[2] : '';
+    const prev = document.activeElement, el = document.createElement('div');
+    el.className = 'overlay askov'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'askT');
+    el.innerHTML = '<div class="modal askbox"><h2 id="askT">' + esc(title) + '</h2>' + (body ? '<p>' + esc(body) + '</p>' : '') +
+      '<div class="acts"><button class="btn" data-k="no">Cancel</button><button class="btn ' + (danger ? 'danger solid' : 'primary') + '" data-k="yes">' + esc(okLabel || 'OK') + '</button></div></div>';
+    const finish = (v) => { document.removeEventListener('keydown', key, true); el.remove(); if (prev && prev.focus) prev.focus(); done(v); };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(false); } };
+    el.addEventListener('click', (e) => { e.stopPropagation(); const k = e.target.closest('[data-k]'); if (k) finish(k.dataset.k === 'yes'); else if (e.target === el) finish(false); });
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(el); el.querySelector('[data-k=' + (danger ? 'no' : 'yes') + ']').focus();
+  });
+}
 function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; }
 ACT.closeModal = closeModal;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
@@ -102,7 +117,7 @@ function trendPoints(settings, entries) {
 }
 const trend = (settings, entries) => trendPoints(settings, entries).map((p) => p.v);
 function trendChart(pts) {
-  const mw = ($('#main') || document.body).clientWidth || 1000, W = Math.max(320, Math.min(1000, Math.round(mw - 90))), H = W < 560 ? 200 : 230, L = W < 560 ? 40 : 70, R = W < 560 ? 18 : 30, T = 24, B = 34, max = Math.max(7, Math.ceil(Math.max(...pts.map((p) => p.v)) + 1));
+  const mw = ($('#main .page') || $('#main') || document.body).clientWidth || 1000, W = Math.max(320, Math.min(1000, Math.round(mw - 90))), H = W < 560 ? 200 : 230, L = W < 560 ? 40 : 70, R = W < 560 ? 18 : 30, T = 24, B = 34, max = Math.max(7, Math.ceil(Math.max(...pts.map((p) => p.v)) + 1));
   const x = (i) => L + i * ((W - L - R) / (pts.length - 1)), y = (v) => T + (H - T - B) * (1 - v / max);
   const col = ['var(--c0)', 'var(--c1)', 'var(--c2)', 'var(--c3)'];
   let g = '';
@@ -127,17 +142,50 @@ const TYPES = { absent: ['UPTO', 'Sick', 'Tardy', 'Left early', 'No call/no show
 // ---------- layout ----------
 const isAdmin = () => S.me && S.me.role === 'admin';
 const isMgr = () => S.me && (S.me.role === 'manager' || S.me.role === 'admin');
+// simple line icons (24x24, drawn with the text color)
+const ICONS = {
+  home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+  attendance: 'M4 20V11M10 20V5M16 20v-6M3 20h18',
+  teamnotes: 'M9 3h6v3H9zM7 4.5H5.5A1.5 1.5 0 0 0 4 6v13.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H17M8 11h8M8 15h5',
+  oneones: 'M8.5 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM16 10a2.5 2.5 0 1 0 0-5M3 20c0-3.3 2.5-5.5 5.5-5.5S14 16.7 14 20M15.5 14.6c2.9 0 5.5 1.8 5.5 5.4',
+  calendar: 'M4.5 5.5h15a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1zM3.5 10h17M8 3.5v4M16 3.5v4',
+  notes: 'M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14.5 3v4.5H19M8.5 12h7M8.5 16h5',
+  users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21c0-3.9 2.9-6 6.5-6s6.5 2.1 6.5 6M16 3.3a4 4 0 0 1 0 7.4M21.5 21c0-3-1.5-5-4-5.7',
+  teams: 'M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z',
+  holidays: 'M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+  storage: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+  activity: 'M3 12h4l3-7 4 14 3-7h4',
+  menu: 'M4 6.5h16M4 12h16M4 17.5h16',
+  close: 'M6 6l12 12M18 6 6 18',
+};
+const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + ICONS[n] + '"/></svg>';
 function shell(active, inner) {
-  const a = (href, label, key) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + '>' + label + '</a>';
+  const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + '>' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
   const roleName = { agent: 'Agent', manager: 'Manager', admin: 'Admin' }[S.me.role];
   $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><img src="/logo-dark.svg" alt="Crewdesk">' +
-    '<div class="grp top">' + a('#/home', 'Home', 'home') + '</div>' + navNotesLinks(a) +
-    '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar') + a('#/notes', 'Notes', 'notes') + '</div>' +
-    (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage') + a('#/admin/activity', 'Activity', 'activity') + '</div>' : '') +
-    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><button data-act="logout">Sign out</button></div></div></nav>' +
-    '<main class="content" id="main">' + inner + '</main></div>';
-  paintBadges();
+    '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + '</div>' + navNotesLinks(a) +
+    '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Notes', 'notes', 'notes') + '</div>' +
+    (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/activity', 'Activity', 'activity', 'activity') + '</div>' : '') +
+    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><div class="meid">' + av(S.me.name, 'lg') + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><button data-act="logout">Sign out</button></div></div></nav>' +
+    phoneBar() + '<main class="content" id="main"><div class="page">' + inner + '</div></main>' + phoneNav(active) + '</div>';
+  S.painted = routing; paintBadges();
 }
+// phones: a slim top bar and bottom tabs; the full menu slides in from the left
+const phoneBar = () => '<header class="mbar noprint"><button class="mbtn" data-act="navOpen" aria-label="Open the menu">' + icon('menu') + '</button><a href="#/home" class="mlogo"><img src="/logo-dark.svg" alt="Crewdesk"></a><span></span></header>';
+function phoneNav(active) {
+  const att = isMgr() ? ['#/attendance', 'attendance', 'Attendance'] : S.me.personId ? ['#/me', 'me', 'Attendance'] : null;
+  const tabs = [['#/home', 'home', 'Home', 'home']].concat(att ? [[att[0], att[1], att[2], 'attendance']] : [])
+    .concat(S.nav.teams.length ? [['#/team-notes', 'teamnotes', 'Team notes', 'teamnotes']] : [['#/oneones', 'oneones', '1x1s', 'oneones']])
+    .concat([['#/calendar', 'calendar', 'Calendar', 'calendar']]);
+  const inTabs = tabs.some((t) => t[1] === active);
+  return '<nav class="mtabs noprint" aria-label="Quick links">' + tabs.map((t) => '<a href="' + t[0] + '"' + (t[1] === active ? ' class="on" aria-current="page"' : '') + '>' + icon(t[3]) + '<span>' + t[2] + '</span>' + (t[1] === 'teamnotes' ? '<i class="nbadge" id="bTeamM" hidden></i>' : t[1] === 'oneones' ? '<i class="nbadge" id="bOneM" hidden></i>' : '') + '</a>').join('') +
+      '<button data-act="navOpen"' + (inTabs ? '' : ' class="on"') + '>' + icon('menu') + '<span>More</span></button></nav>' +
+    '<div class="navshade noprint" data-act="navClose"></div>';
+}
+ACT.navOpen = () => { document.body.classList.add('navopen'); const f = document.querySelector('nav.side a.on, nav.side a'); if (f) f.focus(); };
+ACT.navClose = () => document.body.classList.remove('navopen');
+window.addEventListener('hashchange', () => document.body.classList.remove('navopen'));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.body.classList.remove('navopen'); });
 ACT.logout = async () => { await api('POST', '/api/logout').catch(() => {}); S.me = null; location.hash = '#/login'; };
 const themeNow = () => (window.AT_THEME ? AT_THEME.get() : 'light');
 const themeLabel = () => (themeNow() === 'dark' ? '\u2600\ufe0e Light mode' : '\u263e Dark mode');
@@ -250,7 +298,7 @@ CHANGE.bulkMove = async (el) => {
 function attentionCard(rows) {
   const up = rows.filter((r) => band(r.v) > band(r.was)), down = rows.map((r) => ({ r, o: r.proj.out.find((o) => o.th !== 0.05) })).filter((x) => x.o);
   if (!up.length && !down.length) return '';
-  const link = (r) => '<a href="#/person/' + r.p.id + '" style="color:inherit;font-weight:600;text-decoration:none">' + esc(r.p.name) + '</a>';
+  const link = (r) => '<a class="whoav" href="#/person/' + r.p.id + '" style="color:inherit;font-weight:600;text-decoration:none">' + av(r.p.name, 'sm') + esc(r.p.name) + '</a>';
   return '<section class="card pad"><h2 style="margin-bottom:8px">Needs attention</h2><div class="list">' +
     up.map((r) => '<div>' + link(r) + ' moved into <b style="color:' + (band(r.v) === 2 ? 'var(--red)' : 'var(--c2)') + '">' + BAND[band(r.v)] + '</b><div class="muted" style="font-size:12px">' + pct(r.was) + ' two weeks ago → ' + pct(r.v) + ' now</div></div>').join('') +
     down.map(({ r, o }) => '<div>' + link(r) + ' drops under ' + Math.round(o.th * 100) + '% on ' + nice(o.date) + '<div class="muted" style="font-size:12px">' + (o.th === 0.06 ? 'Leaves Critical' : 'Leaves At risk') + ' if no more time is missed</div></div>').join('') +
@@ -349,7 +397,7 @@ function outlook(settings, entries, own) {
   return '<p class="outlook">' + body + '</p>';
 }
 function whatIf() {
-  const f = document.querySelector('form[data-form=addEntry]'), box = $('#whatif'); if (!f || !box || !S.person) return;
+  const f = document.querySelector('form[data-form=addEntry], form[data-form=qeAdd]'), box = $('#whatif'); if (!f || !box || !S.person) return;
   const d = formData(f), h = +d.hours, key = S.showTrue ? 'tv' : 'rv';
   if (!d.date || !(h > 0)) { box.innerHTML = ''; return; }
   const days = d.through && d.through > d.date ? workdays(d.date, d.through, S.person.person.settings) : [d.date];
@@ -359,7 +407,7 @@ function whatIf() {
   box.innerHTML = (days.length > 1 ? '<b>' + days.length + ' workdays</b> (' + hrs(days.length * h) + ' hrs, weekends and holidays skipped) · ' : days.length === 0 ? '<b>No workdays in that range.</b> · ' : '') +
     (counted ? 'Absent would go from <span class="badge lv' + lv(before) + '">' + pct(before) + '</span> to <span class="badge lv' + lv(after) + '">' + pct(after) + '</span>' + (band(after) > band(before) ? ' <b style="color:var(--red)">· moves into ' + BAND[band(after)] + '</b>' : '') : 'This date is outside the current window, so it won\u2019t change the %.');
 }
-document.addEventListener('input', (e) => { if (e.target.closest('form[data-form=addEntry]')) whatIf(); });
+document.addEventListener('input', (e) => { if (e.target.closest('form[data-form=addEntry], form[data-form=qeAdd]')) whatIf(); });
 const ICON = {
   edit: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
   del: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>'
@@ -409,7 +457,7 @@ ACT.personSettings = () => {
     '<div class="acts" style="justify-content:space-between"><button type="button" class="btn danger" data-act="removePerson">Remove person</button><span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
 };
 FORM.personSettings = async (d) => { await api('PATCH', '/api/people/' + S.person.person.id, { name: d.name, settings: { weeks: +d.weeks, days: +d.days, hours: +d.hours, months: +d.months, includeFuture: d.includeFuture } }); closeModal(); toast('Settings saved.'); route(); };
-ACT.removePerson = async () => { const p = S.person.person; if (!confirm('Remove ' + p.name + ' from the team? Their history is kept and an admin can still see it in the activity log.')) return; await api('DELETE', '/api/people/' + p.id); closeModal(); toast(p.name + ' removed.'); location.hash = p.team ? '#/team/' + p.team.id : '#/attendance'; };
+ACT.removePerson = async () => { const p = S.person.person; if (!(await ask('Remove ' + p.name + ' from the team? Their history is kept and an admin can still see it in the activity log.', 'Remove from team', true))) return; await api('DELETE', '/api/people/' + p.id); closeModal(); toast(p.name + ' removed.'); location.hash = p.team ? '#/team/' + p.team.id : '#/attendance'; };
 ACT.exportCsv = () => {
   const { person, entries, c } = S.person;
   const lines = [['Person', person.name], ['Window', fmt(c.start) + ' - ' + fmt(c.end)], ['Hours Scheduled', c.scheduled], ['Hours Missed', c.missed], ['PTO Taken', c.pto], ['Absent', pct(c.rv)], [], ['Date', 'Category', 'Hours', 'Type', 'Note', 'Falls Off']];
@@ -616,7 +664,7 @@ async function viewUsers() {
   const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]); S.adminTeams = at;
   const shown = users.filter((u) => S.filter === 'all' || u.role === S.filter), count = (r) => users.filter((u) => r === 'all' || u.role === r).length;
   shell('users', '<header class="between"><div><h1>Users &amp; roles</h1><p class="sub">Everyone signs in with their own account. Only admins can change roles.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
-    '<div class="row">' + [['all', 'All'], ['admin', 'Admins'], ['manager', 'Managers'], ['agent', 'Agents']].map(([k, l]) => '<button class="btn sm" style="border-radius:999px;' + (S.filter === k ? 'background:var(--ink);color:#fff;border-color:var(--ink)' : '') + '" data-act="filter" data-v="' + k + '">' + l + ' <span style="opacity:.7">' + count(k) + '</span></button>').join('') + '</div>' +
+    '<div class="row">' + [['all', 'All'], ['admin', 'Admins'], ['manager', 'Managers'], ['agent', 'Agents']].map(([k, l]) => '<button class="btn sm" style="border-radius:999px;' + (S.filter === k ? 'background:var(--ink);color:var(--bg);border-color:var(--ink)' : '') + '" data-act="filter" data-v="' + k + '">' + l + ' <span style="opacity:.7">' + count(k) + '</span></button>').join('') + '</div>' +
     '<section class="card scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Team</th><th>Two-step</th><th>Status</th><th>Last sign-in</th><th class="right">Actions</th></tr></thead><tbody>' +
     shown.map((u) => '<tr' + (u.disabled ? ' style="opacity:.6"' : '') + '><td><b>' + esc(u.name) + '</b><div class="muted" style="font-size:12px">' + esc(u.username) + '</div></td>' +
       '<td><label class="sr" for="r' + u.id + '">Role for ' + esc(u.name) + '</label><select id="r' + u.id + '" data-change="role" data-id="' + u.id + '" style="height:34px">' + ['agent', 'manager', 'admin'].map((r) => '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join('') + '</select></td>' +
@@ -636,9 +684,9 @@ ACT.filter = (b) => { S.filter = b.dataset.v; route(); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
 CHANGE.role = async (el) => { try { await api('PATCH', '/api/admin/users/' + el.dataset.id, { role: el.value }); toast(uname(el.dataset.id) + ' is now ' + (el.value === 'admin' ? 'an admin' : 'a ' + el.value) + '.'); } catch (e) { toast(e.message); } route(); };
-ACT.resetPw = async (b) => { if (!confirm('Give ' + uname(b.dataset.id) + ' a temporary password? They’ll be signed out and must choose a new one.')) return; const r = await api('POST', '/api/admin/users/' + b.dataset.id + '/reset-password'); const u = S.users.find((x) => x.id === +b.dataset.id); showTemp(u.name, u.username, r.tempPassword); route(); };
-ACT.resetTfa = async (b) => { if (!confirm('Turn off two-step sign-in for ' + uname(b.dataset.id) + '? They can set it up again.')) return; await api('POST', '/api/admin/users/' + b.dataset.id + '/reset-totp'); toast('Two-step sign-in reset.'); route(); };
-ACT.toggleUser = async (b) => { const off = b.dataset.v === '1'; if (off && !confirm('Disable ' + uname(b.dataset.id) + '? They’ll be signed out everywhere.')) return; try { await api('PATCH', '/api/admin/users/' + b.dataset.id, { disabled: off }); toast(off ? uname(b.dataset.id) + ' was disabled. Hand over their teams under Teams & access.' : uname(b.dataset.id) + ' can sign in again.'); } catch (e) { toast(e.message); } route(); };
+ACT.resetPw = async (b) => { if (!(await ask('Give ' + uname(b.dataset.id) + ' a temporary password? They’ll be signed out and must choose a new one.', 'Give a temporary password', false))) return; const r = await api('POST', '/api/admin/users/' + b.dataset.id + '/reset-password'); const u = S.users.find((x) => x.id === +b.dataset.id); showTemp(u.name, u.username, r.tempPassword); route(); };
+ACT.resetTfa = async (b) => { if (!(await ask('Turn off two-step sign-in for ' + uname(b.dataset.id) + '? They can set it up again.', 'Turn off two-step sign-in', true))) return; await api('POST', '/api/admin/users/' + b.dataset.id + '/reset-totp'); toast('Two-step sign-in reset.'); route(); };
+ACT.toggleUser = async (b) => { const off = b.dataset.v === '1'; if (off && !(await ask('Disable ' + uname(b.dataset.id) + '? They’ll be signed out everywhere.', 'Disable', true))) return; try { await api('PATCH', '/api/admin/users/' + b.dataset.id, { disabled: off }); toast(off ? uname(b.dataset.id) + ' was disabled. Hand over their teams under Teams & access.' : uname(b.dataset.id) + ' can sign in again.'); } catch (e) { toast(e.message); } route(); };
 const teamOpts = (sel) => S.adminTeams.teams.map((t) => '<option value="' + t.id + '"' + (+sel === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
 const peopleOpts = () => S.adminTeams.teams.map((t) => '<optgroup label="' + esc(t.name) + '">' + t.people.filter((p) => !p.username).map((p) => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</optgroup>').join('');
 ACT.newUser = () => modal('<h2>New user</h2><form data-form="newUser"><label class="f">Full name<input name="name" required></label><label class="f">Username<input name="username" required autocomplete="off"></label>' +
@@ -726,7 +774,7 @@ FORM.holiday = async (d) => {
 };
 ACT.retire = async (b) => { await api('PATCH', '/api/admin/holidays/' + b.dataset.id, { active_until: iso(addDays(todayD(), -1)) }); toast('Retired from today. Past windows still count it.'); route(); };
 ACT.unretire = async (b) => { await api('PATCH', '/api/admin/holidays/' + b.dataset.id, { active_until: null }); toast('Holiday restored.'); route(); };
-ACT.deleteHoliday = async (b) => { if (!confirm('Delete this holiday completely? Past windows will no longer count it. To stop it going forward instead, use Retire.')) return; await api('DELETE', '/api/admin/holidays/' + b.dataset.id); closeModal(); toast('Deleted.'); route(); };
+ACT.deleteHoliday = async (b) => { if (!(await ask('Delete this holiday completely? Past windows will no longer count it. To stop it going forward instead, use Retire.', 'Delete holiday', true))) return; await api('DELETE', '/api/admin/holidays/' + b.dataset.id); closeModal(); toast('Deleted.'); route(); };
 
 // ---------- admin: activity & backups ----------
 // ---------- admin: storage & backups ----------
@@ -1035,10 +1083,10 @@ function davModal(pw) {
 }
 ACT.davSetup = () => davModal();
 ACT.davNew = async () => {
-  if (S.me.dav && !confirm('Make a new app password? Calendar apps using the old one will need the new one.')) return;
+  if (S.me.dav && !(await ask('Make a new app password? Calendar apps using the old one will need the new one.', 'Make a new password', false))) return;
   const r = await api('POST', '/api/me/dav'); S.me.dav = true; S.me.davCreated = Date.now(); davModal(r.password);
 };
-ACT.davOff = async () => { if (!confirm('Turn off calendar app sync? Connected calendar apps will stop updating.')) return; await api('DELETE', '/api/me/dav'); S.me.dav = false; davModal(); toast('Calendar app sync is off.'); };
+ACT.davOff = async () => { if (!(await ask('Turn off calendar app sync? Connected calendar apps will stop updating.', 'Turn off sync', true))) return; await api('DELETE', '/api/me/dav'); S.me.dav = false; davModal(); toast('Calendar app sync is off.'); };
 ACT.davCopy = (b) => { const el = $('#' + b.dataset.id); el.select(); try { navigator.clipboard.writeText(el.value); } catch { document.execCommand('copy'); } b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); };
 
 // --- event form (modal) ---
@@ -1141,7 +1189,7 @@ FORM.calEvent = async (d) => {
 };
 ACT.evDelete = async () => {
   const ev = PL.ev.ev, f = $('#evForm'), one = ev.repeat !== 'none' && f.elements.scope && f.elements.scope.value === 'one';
-  if (!confirm(one ? 'Skip "' + ev.title + '" on ' + nice(parse(ev.occurs)) + ' only?' : ev.repeat !== 'none' ? 'Delete every "' + ev.title + '" in the series?' : 'Delete "' + ev.title + '"?')) return;
+  if (!(await ask(one ? 'Skip "' + ev.title + '" on ' + nice(parse(ev.occurs)) + ' only?' : ev.repeat !== 'none' ? 'Delete every "' + ev.title + '" in the series?' : 'Delete "' + ev.title + '"?', one ? 'Skip this day' : 'Delete', true))) return;
   if (one) await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
   else await api('DELETE', '/api/cal/events/' + ev.id);
   closeModal(); toast('Deleted.'); refreshAlerts(); route();
@@ -1190,7 +1238,7 @@ ACT.noteBack = () => { flushNote(); PL.cur = null; $('#notesGrid').classList.rem
 ACT.notePin = async () => { flushNote(); await saveNote({ pinned: !PL.cur.pinned }); PL.notes.sort((a, b) => b.pinned - a.pinned || b.updated_at - a.updated_at); renderNoteList(); renderEditor(); };
 ACT.notePreview = () => { if ($('#nBody')) PL.cur.body = $('#nBody').value; flushNote(); PL.preview = !PL.preview; renderEditor(); };
 ACT.noteDelete = async () => {
-  if (!confirm('Delete this note?')) return;
+  if (!(await ask('Delete this note?', 'Delete note', true))) return;
   clearTimeout(PL.saveTimer); PL.saveTimer = null;
   await api('DELETE', '/api/notes/' + PL.cur.id); PL.notes = PL.notes.filter((n) => n.id !== PL.cur.id); PL.cur = null;
   $('#notesGrid').classList.remove('editing'); renderNoteList(); renderEditor(); toast('Note deleted.');
@@ -1437,9 +1485,9 @@ ACT.cpCancel = () => { if (CP.dirty) saveDraft(); closeComposer(true); };
 ACT.cpDraft = () => { setEditorHtml('cpEd', CP.draft.html); CP.dirty = true; $('#cpWarn').hidden = true; };
 ACT.cpDraftDrop = () => { lsSet(draftKey(CP.date), ''); $('#cpWarn').hidden = true; };
 CHANGE.cpDate = async (el) => { if (!el.value) return; if (CP.dirty) saveDraft(); await openComposer(el.value); };
-ACT.cpYesterday = () => {
+ACT.cpYesterday = async () => {
   if (!CP.previous) return;
-  if (editorValue('cpEd') && !confirm('Replace what’s in the box with the layout from ' + fmt(CP.previous.date) + '?')) return;
+  if (editorValue('cpEd') && !(await ask('Replace what’s in the box with the layout from ' + fmt(CP.previous.date) + '?', 'Replace', false))) return;
   const tmp = document.createElement('div'); tmp.innerHTML = CP.previous.html;
   tmp.querySelectorAll('.stat b, .stat strong').forEach((n) => { n.textContent = '__'; });   // numbers in stat pills are blanked so they're easy to fill in
   setEditorHtml('cpEd', tmp.innerHTML); CP.dirty = true; toast('Copied the layout. Stat numbers are blank (__) and ready to fill in.');
@@ -1479,16 +1527,16 @@ async function loadNav() {
   } catch {}
 }
 function paintBadges() {
-  const u = S.nav.unread, t = $('#bTeam'), o = $('#bOne');
-  if (t) { t.textContent = u.team.count ? (u.team.mention ? '@ ' : '') + u.team.count : ''; t.hidden = !u.team.count; }
-  if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
+  const u = S.nav.unread;
+  for (const t of [$('#bTeam'), $('#bTeamM')]) if (t) { t.textContent = u.team.count ? (u.team.mention ? '@ ' : '') + u.team.count : ''; t.hidden = !u.team.count; }
+  for (const o of [$('#bOne'), $('#bOneM')]) if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
 }
 async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = r; paintBadges(); } catch {} }
 setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
 const navNotesLinks = (a) => ('<div class="grp"><p>Team</p>' +
-  (isMgr() ? a('#/attendance', 'Team attendance', 'attendance') + (S.me.personId ? a('#/me', 'My attendance', 'me') : '') : S.me.personId ? a('#/me', 'Attendance', 'me') : '') +
-  (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes') : '') +
-  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones') : '') + '</div>');
+  (isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') + (S.me.personId ? a('#/me', 'My attendance', 'me', 'attendance') : '') : S.me.personId ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
+  (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
+  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '') + '</div>');
 
 // ---------- team notes page ----------
 const TN = { team: null, data: null, q: '', around: null };
@@ -1540,8 +1588,8 @@ function noteCard(n, d) {
   const dt = parse(n.date), mgr = d.access.manage;
   return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') +
     (n.unseen ? '<span class="new-flag">' + (n.mentionsMe ? '@ you' : 'New') + '</span>' : '') + '</div>' +
-    '<article class="card tn-post' + (n.unseen ? ' unseen' : '') + '"><div class="tn-meta"><span><b>' + esc(n.contributors.join(', ') || n.updated_by || '') + '</b>' +
-      (n.updated_by ? ' · last edited by ' + esc(n.updated_by) + ' ' + when(n.updated_at) : '') + '</span><span class="noprint">' +
+    '<article class="card tn-post' + (n.unseen ? ' unseen' : '') + '"><div class="tn-meta"><span class="whoav">' + av(n.contributors[0] || n.updated_by || '?', 'sm') + '<span><b>' + esc(n.contributors.join(', ') || n.updated_by || '') + '</b>' +
+      (n.updated_by ? ' · last edited by ' + esc(n.updated_by) + ' ' + when(n.updated_at) : '') + '</span></span><span class="noprint">' +
       (d.access.write ? '<button class="btn sm" data-act="tnEdit" data-date="' + n.date + '">Edit</button> ' : '') + (mgr ? '<button class="ibtn del" data-act="tnDel" data-id="' + n.id + '" aria-label="Delete this day’s notes">✕</button>' : '') + '</span></div>' +
     '<div class="tn-body rich">' + meMention(n.html) + '</div>' +
     '<div class="reacts noprint">' + d.reactions.map((e) => { const r = n.reactions.find((x) => x.emoji === e); return r ? '<button class="react' + (r.mine ? ' on' : '') + '" data-act="tnReact" data-id="' + n.id + '" data-e="' + e + '" title="' + esc(r.names.join(', ')) + '">' + e + ' ' + r.count + '</button>' : ''; }).join('') +
@@ -1571,7 +1619,7 @@ ACT.tnSeen = (b) => {
   const rows = TN.data.members.map((m) => { const s = seen.get(m.name); return '<div class="between" style="align-items:center"><span>' + esc(m.name) + '</span><span class="muted">' + (s ? (s.current ? '✅ Seen ' : '🔄 Saw an earlier version ') + when(s.at) : '— Not yet') + '</span></div>'; });
   modal('<h2>Who has seen these notes</h2><p class="sub" style="margin-bottom:10px">' + nice(parse(n.date)) + '. “Earlier version” means they looked before the last edit.</p><div class="list">' + rows.join('') + '</div><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
 };
-ACT.tnDel = async (b) => { if (!confirm('Delete this day’s notes for everyone? This can’t be undone.')) return; await api('DELETE', '/api/teams/' + TN.team + '/notes/' + b.dataset.id); toast('Deleted.'); route(); };
+ACT.tnDel = async (b) => { if (!(await ask('Delete this day’s notes for everyone? This can’t be undone.', 'Delete these notes', true))) return; await api('DELETE', '/api/teams/' + TN.team + '/notes/' + b.dataset.id); toast('Deleted.'); route(); };
 ACT.tnTakers = () => {
   const d = TN.data, agents = d.members.filter((m) => m.id !== S.me.id);
   modal('<h2>Note takers</h2><p class="sub" style="margin-bottom:10px">Managers can always add notes. Pick the agents on ' + esc(d.team.name) + ' who can add and edit them too.</p><form data-form="tnTakers"><div class="list">' +
@@ -1590,7 +1638,7 @@ ACT.tnHeader = () => {
   mountEditor('hdrEd', { html: b.blurb, upload: '/api/teams/' + TN.team + '/images' });
 };
 ACT.tnHeaderSave = async () => { await api('PUT', '/api/teams/' + TN.team + '/board', { blurb: editorValue('hdrEd') }); closeModal(); toast('Header saved.'); route(); };
-ACT.tnLogoDel = async () => { if (!confirm('Remove the logo?')) return; await api('PUT', '/api/teams/' + TN.team + '/board', { logo: null }); TN.data.board.logo = null; $('#logoPrev').innerHTML = '<span class="muted">No logo</span>'; toast('Logo removed.'); };
+ACT.tnLogoDel = async () => { if (!(await ask('Remove the logo?', 'Remove logo', true))) return; await api('PUT', '/api/teams/' + TN.team + '/board', { logo: null }); TN.data.board.logo = null; $('#logoPrev').innerHTML = '<span class="muted">No logo</span>'; toast('Logo removed.'); };
 CHANGE.tnLogo = async (el) => {   // shrink in the browser (max 1200 px wide) before uploading
   const f = el.files[0]; if (!f) return;
   try {
@@ -1612,7 +1660,7 @@ ACT.tnRemNew = () => {
   mountEditor('remEd', { members: TN.data.members });
 };
 ACT.tnRemSave = async () => { await api('POST', '/api/teams/' + TN.team + '/reminders', { html: editorValue('remEd'), until: $('#remUntil').value }); closeModal(); toast('Reminder pinned.'); route(); };
-ACT.tnRemDel = async (b) => { if (!confirm('Remove this reminder?')) return; await api('DELETE', '/api/teams/' + TN.team + '/reminders/' + b.dataset.id); route(); };
+ACT.tnRemDel = async (b) => { if (!(await ask('Remove this reminder?', 'Remove reminder', true))) return; await api('DELETE', '/api/teams/' + TN.team + '/reminders/' + b.dataset.id); route(); };
 ACT.tnPrint = () => {
   const ym = prompt('Which month? (YYYY-MM)', TN.data.today.slice(0, 7)); if (!ym) return;
   if (!/^\d{4}-\d{2}$/.test(ym)) return toast('Use the form 2026-10.');
@@ -1638,10 +1686,10 @@ async function viewOneOnes(threadId) {
   shell('oneones', '<header class="between"><div><h1>1x1s</h1><p class="sub">' + (L.canStart.length ? 'Private notes you keep for each of your agents. Only you and that agent can see them (read-only for them); nobody else can, admins included.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
     (L.canStart.length ? '<form data-form="ooStart" class="row noprint" style="gap:8px"><label class="sr" for="ooWho">Start a 1x1 with</label><select id="ooWho" name="agentId"><option value="">Start a 1x1 with…</option>' +
       L.canStart.filter((a) => !L.threads.some((x) => x.role === 'manager' && x.with.id === a.id)).map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.team) + ')</option>').join('') + '</select><button class="btn primary" type="submit">Start</button></form>' : '') + '</header>' +
-    (L.threads.length ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '"><b>' + esc(x.with.name) + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? 'Your agent' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></button>').join('') + '</section>' +
+    (L.threads.length ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '">' + av(x.with.name, 'lg') + '<span class="ootxt"><b>' + esc(x.with.name) + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? 'Your agent' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></span></button>').join('') + '</section>' +
       '<section class="oothread">' + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">1x1 with ' + esc(other.name) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : '<span class="pill">Read-only</span>') + '</span></div>' +
         (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen ? '<span class="new-flag">New</span>' : '') + '</div>' +
-          '<article class="card tn-post"><div class="tn-meta"><span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">✅ Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
+          '<article class="card tn-post"><div class="tn-meta"><span class="whoav">' + av(e.contributors[0] || '?', 'sm') + '<span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span></span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">✅ Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
           (t.role === 'manager' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">✕</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>'; }).join('')
           : '<div class="card pad"><p class="sub">' + (OO.q ? 'Nothing matches.' : (t.role === 'manager' ? 'No notes yet. Use <b>Add today’s notes</b> to start: goals, wins, things to work on, follow-ups. ' + esc(other.name.split(' ')[0]) + ' can read them but not change them.' : 'No notes yet. Your manager\u2019s notes from your 1x1s will show up here.')) + '</p></div>') : '') + '</section></div>'
       : '<div class="card pad"><p class="sub">' + (L.canStart.length ? 'No 1x1s yet. Pick someone above to start one.' : 'No 1x1s yet. When your manager starts one with you, it shows up here.') + '</p></div>'));
@@ -1656,8 +1704,8 @@ async function viewOneOnes(threadId) {
 ACT.ooOpen = (b) => { OO.q = ''; location.hash = '#/oneones/' + b.dataset.id; };
 FORM.ooStart = async (d) => { if (!d.agentId) throw new Error('Choose someone.'); const r = await api('POST', '/api/oneones', { agentId: +d.agentId }); location.hash = '#/oneones/' + r.id; };
 FORM.ooSearch = (d) => { OO.q = d.q.trim(); route(); };
-ACT.ooDrop = async (b) => { const n = +b.dataset.n; if (!confirm('Delete your 1x1 with ' + b.dataset.name + '?' + (n ? ' All ' + n + ' day' + (n === 1 ? '' : 's') + ' of notes will be removed for both of you.' : '') + ' This can’t be undone.')) return; try { await api('DELETE', '/api/oneones/' + OO.cur); OO.cur = null; toast('1x1 with ' + b.dataset.name + ' deleted.'); await loadNav(); location.hash = '#/oneones'; route(); } catch (e) { toast(e.message); } };
-ACT.ooDel = async (b) => { if (!confirm('Delete this day’s 1x1 notes? This can’t be undone.')) return; await api('DELETE', '/api/oneones/' + OO.cur + '/entries/' + b.dataset.id); route(); };
+ACT.ooDrop = async (b) => { const n = +b.dataset.n; if (!(await ask('Delete your 1x1 with ' + b.dataset.name + '?' + (n ? ' All ' + n + ' day' + (n === 1 ? '' : 's') + ' of notes will be removed for both of you.' : '') + ' This can’t be undone.', 'Delete 1x1', true))) return; try { await api('DELETE', '/api/oneones/' + OO.cur); OO.cur = null; toast('1x1 with ' + b.dataset.name + ' deleted.'); await loadNav(); location.hash = '#/oneones'; route(); } catch (e) { toast(e.message); } };
+ACT.ooDel = async (b) => { if (!(await ask('Delete this day’s 1x1 notes? This can’t be undone.', 'Delete these notes', true))) return; await api('DELETE', '/api/oneones/' + OO.cur + '/entries/' + b.dataset.id); route(); };
 window.addEventListener('hashchange', () => { if (!/^#\/(team-notes|oneones)/.test(location.hash)) { if (CP.dirty) saveDraft(); dropComposer(); } });
 
 // ---------- home dashboard ----------
@@ -1676,18 +1724,18 @@ function dashNext(today, later) {
   if (f) return '<span class="dn-k">Next on your calendar</span><b class="dn-t">' + esc(f.title) + '</b><span class="dn-w">' + (iso(addDays(todayD(), 1)) === f.occurs ? 'Tomorrow' : nice(parse(f.occurs))) + (f.start_time ? ' at ' + tfmt(f.start_time) : '') + '</span>';
   return '<span class="dn-k">Up next</span><b class="dn-t">Nothing scheduled</b><span class="dn-w">Your calendar is clear for the week.</span>';
 }
-function dashTimeline(today, col) {
+function dashTimeline(today, col, other) {
   const timed = today.filter((e) => e.start_time); if (!timed.length) return '';
   const st = timed.map((e) => mins(e.start_time)), en = timed.map((e) => (e.end_time ? mins(e.end_time) : mins(e.start_time)));
   let lo = Math.max(0, Math.floor(Math.min(...st) / 60) * 60 - 60), hi = Math.min(1440, Math.ceil(Math.max(...en) / 60) * 60 + 60);
   if (hi - lo < 480) hi = Math.min(1440, lo + 480);
-  const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, n = nowMin(), step = hi - lo > 720 ? 120 : 60;
+  const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, n = other ? -1 : nowMin(), step = hi - lo > 720 ? 120 : 60;
   let ticks = ''; for (let m = lo; m <= hi; m += step) ticks += '<span style="left:' + X(m) + '%">' + tfmt(pad(Math.floor(m / 60) % 24) + ':00') + '</span>';
   const evs = timed.map((e) => {
     const s0 = mins(e.start_time), e0 = e.end_time ? mins(e.end_time) : s0, state = (e0 > s0 ? e0 : s0 + 1) <= n ? ' past' : '';
     return '<a class="tlev' + state + '" href="#/calendar" style="left:' + X(s0) + '%;--ev:' + esc(col(e)) + '">' + (e0 > s0 ? '<i class="tlbar" style="width:' + (X(e0) - X(s0)) + 'cqw"></i>' : '') + '<i class="tldot"></i><span class="tllbl"><b>' + esc(e.title) + '</b>' + tfmt(e.start_time) + '</span></a>';
   }).join('');
-  const nowIn = n >= lo && n <= hi;
+  const nowIn = !other && n >= lo && n <= hi;
   return '<div class="dtl" id="dtl"><div class="tlrail"><i class="tlpast" style="width:' + (n <= lo ? 0 : X(n)) + '%"></i></div>' + evs +
     (nowIn ? '<i class="tlnow" style="left:' + X(n) + '%" title="Now"></i>' : '') + '<div class="tlticks">' + ticks + '</div></div>';
 }
@@ -1710,7 +1758,7 @@ const inDays = (d, t) => { const k = Math.round((d - t) / 86400e3); return k ===
 const dayName = (iso1, t) => { const k = Math.round((parse(iso1) - t) / 86400e3); return k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : nice(parse(iso1)); };
 const plain = (md) => md.replace(/^#+\s*/gm, '').replace(/^\s*[-*]\s+\[[ xX]\]\s*/gm, '').replace(/^\s*[-*]\s+/gm, '').replace(/[*_`>]/g, '').replace(/\s+/g, ' ').trim();
 const card = (title, linkHtml, body, cls) => '<section class="card pad dash' + (cls ? ' ' + cls : '') + '"><div class="between"><h2>' + title + '</h2>' + (linkHtml || '') + '</div>' + body + '</section>';
-const row = (cards) => (cards.length ? '<div class="dsmall" style="--n:' + cards.length + '">' + cards.join('') + '</div>' : '');
+const row = (cards) => (cards.length ? '<div class="dsmall" style="--n:' + (cards.length === 4 ? 2 : cards.length) + '">' + cards.join('') + '</div>' : '');
 function weekStrip(R, t, col) {
   const ev = R.cal.events, abs = R.cal.absences || [], hol = holidaysBetween(t, addDays(t, 6));
   let h = '', any = false;
@@ -1729,6 +1777,24 @@ function weekStrip(R, t, col) {
   }
   return any ? '<div class="wstrip" aria-label="Next 7 days">' + h + '</div>' : '';
 }
+// the repeating work-schedule kind of event (daily, or weekly on 3+ days)
+const routine = (e) => e.repeat === 'daily' || (e.repeat === 'weekly' && (e.weekdays || []).length >= 3);
+const evEnd = (e) => (e.end_time ? mins(e.end_time) : mins(e.start_time) + 1);
+// today's timed events are all over
+const dayDone = (evs) => { const timed = evs.filter((e) => e.start_time); return timed.length > 0 && timed.every((e) => evEnd(e) <= nowMin()); };
+// workdays: Monday to Friday, not a company holiday
+const isWorkday = (d) => d.getDay() > 0 && d.getDay() < 6 && !holidaysBetween(d, d).length;
+const prevWorkday = (d) => { let x = addDays(d, -1); for (let i = 0; i < 10 && !isWorkday(x); i++) x = addDays(x, -1); return x; };
+// a run of days off that ended on the last workday before today: { from, to } or null
+function offStreak(entries, t) {
+  const off = new Set(entries.filter((e) => e.hours >= 4).map((e) => e.date));
+  if (off.has(iso(t))) return null;
+  let d = prevWorkday(t); if (!off.has(iso(d))) return null;
+  const to = iso(d); let from = to;
+  for (let i = 0; i < 30; i++) { const p = prevWorkday(d); if (!off.has(iso(p))) break; d = p; from = iso(d); }
+  return { from, to };
+}
+const rangeTxt = (a, b) => (a === b ? nice(parse(a)) : MON[parse(a).getMonth()] + ' ' + parse(a).getDate() + '–' + (parse(a).getMonth() === parse(b).getMonth() ? '' : MON[parse(b).getMonth()] + ' ') + parse(b).getDate());
 async function viewDashboard() {
   if (DASHT) { clearInterval(DASHT); DASHT = null; }
   const gen = ++DASHGEN;   // a newer load of Home wins; older ones never touch the page
@@ -1740,6 +1806,8 @@ async function viewDashboard() {
     pins: api('GET', '/api/notes').then((r) => r.notes.filter((n) => n.pinned)).catch(() => []),
     oo: isMgr() ? api('GET', '/api/oneones').catch(() => null) : null,
     nav: api('GET', '/api/team-notes').catch(() => null),
+    extra: api('GET', '/api/home-extra').catch(() => null),
+    un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
   };
   const R = {}; for (const [k, p] of Object.entries(jobs)) R[k] = await p;
   if (gen !== DASHGEN) return;
@@ -1747,7 +1815,7 @@ async function viewDashboard() {
   const link = (href, label) => '<a href="' + href + '" class="dashlink">' + label + '</a>';
   const rows = [], ts = iso(t), wk = iso(mondayOf(t));
   // hero: what's next, today's timeline, the next 7 days
-  let today = [], later = [], col = () => '#2F5BEA', hero = '';
+  let today = [], later = [], col = () => '#2F5BEA', hero = '', doneMode = false;
   if (R.cal) {
     const ev = R.cal.events, cats = R.cal.categories || [];
     col = (e) => (cats.find((c) => c.id === e.category_id) || { color: '#2F5BEA' }).color;
@@ -1756,67 +1824,105 @@ async function viewDashboard() {
     const flags = allDay.map((e) => '<span class="dflag" style="--ev:' + esc(col(e)) + '">' + esc(e.title) + '</span>').join('') +
       abs.map((a) => '<span class="dflag ' + (a.cat === 'absent' ? 'abs' : 'pto') + '">' + (a.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' today, ' + hrs(a.hours) + ' hrs</span>').join('');
     const note = R.cal.dayNotes.find((x) => x.date === ts);
-    hero = '<div class="dnext" id="dnext">' + dashNext(today, later) + '</div>' + (flags ? '<div class="dflags">' + flags + '</div>' : '') +
+    doneMode = dayDone(today);
+    if (doneMode) {   // the day's schedule is over: show the next day that has one
+      let nd = null; for (let i = 1; i <= 7 && !nd; i++) { const ds = iso(addDays(t, i)), es = ev.filter((e) => e.occurs === ds); if (es.some((e) => e.start_time)) nd = { ds, es }; }
+      const wd = nd ? (nd.ds === iso(addDays(t, 1)) ? 'Tomorrow' : WD[parse(nd.ds).getDay()]) : '';
+      const firstEv = nd ? nd.es.filter((e) => e.start_time).sort((x, y) => x.start_time.localeCompare(y.start_time))[0] : null, odd = nd ? nd.es.filter((e) => !routine(e)) : [];
+      hero = '<div class="dnext done" id="dnext"><span class="dn-k">Done for today</span>' + (nd ? '<b class="dn-t">Next: ' + esc(firstEv.title) + '</b><span class="dn-w">' + wd + ' at ' + tfmt(firstEv.start_time) + '</span>' : '<b class="dn-t">Nothing else this week</b><span class="dn-w">Your calendar is clear for the next 7 days.</span>') + '</div>' +
+        (odd.length ? '<div class="dflags"><span class="dflag-k">Also ' + (wd === 'Tomorrow' ? 'tomorrow' : 'on ' + wd) + ':</span>' + odd.map((e) => '<span class="dflag" style="--ev:' + esc(col(e)) + '">' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</span>').join('') + '</div>' : '') +
+        (nd ? '<p class="tlcap">' + wd + '’s schedule</p>' + dashTimeline(nd.es, col, true) : '') + weekStrip(R, t, col);
+    } else hero = '<div class="dnext" id="dnext">' + dashNext(today, later) + '</div>' + (flags ? '<div class="dflags">' + flags + '</div>' : '') +
       dashTimeline(today, col) + (note && note.body.trim() ? '<a class="dashnote" href="#/calendar">' + esc(note.body.slice(0, 220)) + '</a>' : '') + weekStrip(R, t, col);
   }
-  // one line for anything unread, instead of a feed
+  // ===== Needs your attention: every to-do in one list, one line each =====
+  const att = [], arow = (lead, text, acts) => att.push('<div class="arow">' + lead + '<span class="atext">' + text + '</span>' + (acts ? '<span class="aacts">' + acts + '</span>' : '') + '</div>');
+  const aic = (emoji) => '<span class="aic" aria-hidden="true">' + emoji + '</span>';
   const un = S.nav.unread || {}, ut = (un.team && un.team.count) || 0, uo = un.oneone || 0;
-  const unread = ut || uo ? '<div class="dunread">' + (ut ? '<a href="#/team-notes">📬 <b>' + ut + ' new team note' + (ut === 1 ? '' : 's') + '</b>' + (un.team.mention ? ', and you’re mentioned' : '') + '</a>' : '') +
-    (uo ? '<a href="#/oneones">🤝 <b>' + uo + ' new 1x1 note' + (uo === 1 ? '' : 's') + '</b></a>' : '') + '</div>' : '';
-  // ----- manager row: who's out, close to a line, 1x1s this week
+  if (ut) arow(aic('📬'), '<b>' + ut + ' new team note' + (ut === 1 ? '' : 's') + '</b>' + (un.team.mention ? ', and you’re mentioned' : ''), '<a class="btn sm" href="#/team-notes">Read</a>');
+  if (uo) arow(aic('🤝'), '<b>' + uo + ' new 1x1 note' + (uo === 1 ? '' : 's') + '</b> from your manager', '<a class="btn sm" href="#/oneones">Read</a>');
+  for (const n of S.nav.teams || []) if (n.write && !n.todayWritten) arow(aic('✏️'), 'Today’s notes for <b>' + esc(n.name) + '</b> aren’t written yet', '<button class="btn sm primary" data-act="dfWrite" data-team="' + n.id + '">Write today’s notes</button>');
+  let ooFoot = '';
+  if (R.oo) {
+    const mine = R.oo.threads.filter((x) => x.role === 'manager'), started = new Set(mine.map((x) => x.with.id));
+    const due = mine.filter((x) => !(x.last && x.last >= wk) && x.skipWeek !== wk), skipped = mine.filter((x) => x.skipWeek === wk && !(x.last && x.last >= wk)), done = mine.filter((x) => x.last && x.last >= wk);
+    due.sort((x, y) => x.with.name.localeCompare(y.with.name)).forEach((x) => arow(av(x.with.name, 'sm'), '1x1 with <b>' + esc(x.with.name) + '</b> is due this week' + (x.lastText ? '<span class="aprep">Last time (' + nice(parse(x.last)) + '): ' + esc(x.lastText) + '</span>' : ''), '<a class="btn sm" href="#/oneones/' + x.id + '">Open</a><button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="1">Skip this week</button>'));
+    R.oo.canStart.filter((a) => !started.has(a.id)).forEach((a) => arow(av(a.name, 'sm'), '<b>' + esc(a.name) + '</b> doesn’t have a 1x1 yet', '<button class="btn sm" data-act="ooStartQ" data-agent="' + a.id + '">Start one</button>'));
+    if (mine.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
+  }
+  const waiting = R.un && R.un.people ? R.un.people.length : 0;
+  if (waiting) arow(aic('🙋'), '<b>' + waiting + ' ' + (waiting === 1 ? 'person signed up and is' : 'people signed up and are') + ' waiting for a team</b>', '<a class="btn sm" href="#/attendance">Add to a team</a>');
+  const attention = '<section class="card pad dash dattn"><div class="between"><h2>Needs your attention</h2>' + (att.length ? '<span class="acount">' + att.length + '</span>' : '') + '</div>' +
+    (att.length ? att.join('') : '<p class="aclear">✓ Nothing needs your attention right now.</p>') + ooFoot + '</section>';
+  // ===== My team (managers) =====
+  const sections = [], quiet = (texts) => (texts.length ? '<p class="dquiet">' + texts.map((x) => '<span>' + x + '</span>').join('') + '</p>' : '');
   const teams = (R.teams || []).filter((x) => x.d);
   if (teams.length) {
-    const people = teams.flatMap(({ tm, d }) => d.people.map((p) => ({ ...p, team: tm.name })));
+    const people = teams.flatMap(({ tm, d }) => d.people.map((p) => ({ ...p, team: tm.name }))), full = [], calm = [];
     // who's out
     const end = iso(addDays(t, 6)), outs = [];
     people.forEach((p) => p.entries.filter((e) => e.date >= ts && e.date <= end && e.hours > 0).forEach((e) => outs.push({ p, e })));
     outs.sort((a, b) => a.e.date.localeCompare(b.e.date) || a.p.name.localeCompare(b.p.name));
     const byDay = []; outs.forEach((o) => { let g = byDay.find((x) => x.d === o.e.date); if (!g) byDay.push(g = { d: o.e.date, list: [] }); g.list.push(o); });
-    const outCard = card('Who’s out', '', byDay.length ? byDay.slice(0, 5).map((g) => '<div class="dout"><h3>' + dayName(g.d, t) + '</h3>' + g.list.map(({ p, e }) =>
-      '<a class="doutp" href="#/person/' + p.id + '"><span>' + esc(p.name) + '</span><span class="pill ' + (e.cat === 'absent' ? 'absent' : 'planned') + '">' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' · ' + hrs(e.hours) + ' hrs</span></a>').join('') + '</div>').join('')
-      : '<p class="muted dempty">Everyone’s in for the next 7 days.</p>');
+    if (byDay.length) full.push(card('Who’s out', '', byDay.slice(0, 5).map((g) => '<div class="dout"><h3>' + dayName(g.d, t) + '</h3>' + g.list.map(({ p, e }) =>
+      '<a class="doutp" href="#/person/' + p.id + '"><span class="whoav">' + av(p.name, 'sm') + esc(p.name) + '</span><span class="pill ' + (e.cat === 'absent' ? 'absent' : 'planned') + '">' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' · ' + hrs(e.hours) + ' hrs</span></a>').join('') + '</div>').join('')));
+    else calm.push('Everyone’s in for the next 7 days');
     // close to a line
     const near = [];
     people.forEach((p) => {
       const c = calc(p.settings, p.entries), v = S.showTrue ? c.tv : c.rv, base = S.showTrue ? c.scheduled : c.scheduled - c.pto;
       const th = [0.04, 0.05, 0.06].find((x) => x > v);
-      if (th && base > 0) { const room = th * base - c.missed; if (room <= 8) near.push({ p, k: room, html: '<b>' + hrs(Math.max(0, Math.floor(room * 4) / 4)) + ' hrs</b> from ' + Math.round(th * 100) + '%', lv: band(th) + (th === 0.05 ? 1 : 0), v }); }
+      if (th && base > 0) { const room = th * base - c.missed; if (room <= 8) near.push({ p, k: room, html: '<b>' + hrs(Math.max(0, Math.floor(room * 4) / 4)) + ' hrs</b> from ' + Math.round(th * 100) + '%', lv: 1, v }); }
       if (v >= 0.04) { const pr = projection(p.settings, p.entries, 45), o = pr.out[0]; if (o) near.push({ p, k: 100 + (o.date - t) / 86400e3, html: 'drops under ' + Math.round(o.th * 100) + '% ' + inDays(o.date, t), lv: -1, v }); }
     });
     near.sort((a, b) => a.k - b.k);
-    const nearCard = card('Close to a line', '', near.length ? near.slice(0, 6).map((x) => '<a class="dnear" href="#/person/' + x.p.id + '"><span><b>' + esc(x.p.name) + '</b><span class="muted"> · ' + pct(x.v) + '</span></span><span class="' + (x.lv < 0 ? 'dgood' : 'dwarn') + '">' + x.html + '</span></a>').join('')
-      : '<p class="muted dempty">No one is within 8 hours of 4%, 5% or 6%.</p>');
-    const cards = [outCard, nearCard];
-    // 1x1s this week
-    if (R.oo) {
-      const mine = R.oo.threads.filter((x) => x.role === 'manager'), started = new Set(mine.map((x) => x.with.id));
-      const rowsO = mine.map((x) => ({ x, st: x.last && x.last >= wk ? 'done' : x.skipWeek === wk ? 'skip' : 'due' })).concat(R.oo.canStart.filter((a) => !started.has(a.id)).map((a) => ({ a, st: 'new' })));
-      const order = { due: 0, new: 1, skip: 2, done: 3 }, nm = (r) => (r.x ? r.x.with.name : r.a.name);
-      rowsO.sort((m, n) => order[m.st] - order[n.st] || nm(m).localeCompare(nm(n)));
-      const done = rowsO.filter((r) => r.st === 'done').length;
-      if (rowsO.length) cards.push(card('1x1s this week', link('#/oneones', 'Open 1x1s'), '<p class="dsub2">Week of ' + nice(mondayOf(t)) + ' · ' + done + ' of ' + rowsO.filter((r) => r.st !== 'skip').length + ' done</p>' +
-        rowsO.slice(0, 8).map((r) => '<div class="doo ' + r.st + '"><span>' + esc(nm(r)) + '</span><span class="dooact">' +
-          (r.st === 'done' ? '<span class="dok">✓ Done</span>' : r.st === 'skip' ? '<span class="muted">Skipped</span><button class="linkbtn" data-act="ooSkip" data-id="' + r.x.id + '" data-skip="0">Undo</button>'
-            : r.st === 'new' ? '<button class="btn sm" data-act="ooStartQ" data-agent="' + r.a.id + '">Start</button>'
-            : '<a class="btn sm" href="#/oneones/' + r.x.id + '">Open</a><button class="linkbtn" data-act="ooSkip" data-id="' + r.x.id + '" data-skip="1">Skip this week</button>') + '</span></div>').join('')));
-    }
-    rows.push(row(cards));
-    // my teams, with today's notes
-    const nt = (S.nav.teams || []);
-    rows.push(row([card('My teams', link('#/attendance', 'Team attendance'), teams.map(({ tm, d }) => {
+    if (near.length) full.push(card('Close to a line', '', near.slice(0, 6).map((x) => '<a class="dnear" href="#/person/' + x.p.id + '"><span class="whoav">' + av(x.p.name, 'sm') + '<b>' + esc(x.p.name) + '</b><span class="muted"> · ' + pct(x.v) + '</span></span><span class="' + (x.lv < 0 ? 'dgood' : 'dwarn') + '">' + x.html + '</span></a>').join('')));
+    else calm.push('No one is close to 4%, 5% or 6%');
+    // my teams
+    const nt = S.nav.teams || [];
+    full.push(card('My teams', link('#/attendance', 'Team attendance'), teams.map(({ tm, d }) => {
       const vals = d.people.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; });
       const crit = vals.filter((v) => v >= 0.06).length, risk = vals.filter((v) => v >= 0.04 && v < 0.06).length, n = nt.find((x) => x.id === tm.id);
       return '<div class="dteam"><a href="#/team/' + tm.id + '"><b>' + esc(tm.name) + '</b><span class="muted">' + vals.length + ' agent' + (vals.length === 1 ? '' : 's') + '</span></a><span class="dtpills">' + (crit ? '<span class="pill bad">' + crit + ' critical</span>' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under 4%</span>' : '') + '</span>' +
-        '<span class="dtnote">' + (n && n.write ? (n.todayWritten ? '<span class="dok">✓ Today’s notes written</span>' : '<button class="btn sm primary" data-act="dfWrite" data-team="' + tm.id + '">✏️ Write today’s notes</button>') : '') + '</span></div>';
-    }).join(''), 'dteams')]));
+        '<span class="dtnote">' + (n && n.write ? (n.todayWritten ? '<span class="dok">✓ Today’s notes written</span>' : '<span class="muted">Today’s notes not written yet</span>') : '') + '</span></div>';
+    }).join(''), 'dteams'));
+    // team shout-outs this week (from @mentions in team notes)
+    const sh = R.extra && R.extra.shout ? R.extra.shout : [];
+    if (sh.length) full.splice(full.length - 1, 0, card('Shout-outs this week', '', '<p class="dsub2">Who was @mentioned in team notes over the last 7 days</p>' + sh.map((x) => '<div class="doo"><span class="whoav">' + av(x.name, 'sm') + esc(x.name) + '</span><span class="dshn">' + x.n + ' 🎉</span></div>').join('')));
+    // coverage today and who's back
+    const todayIsWork = isWorkday(t), pw = iso(prevWorkday(t));
+    const cov = teams.map(({ tm, d }) => {
+      const ppl = d.people, offT = (p) => p.entries.filter((e) => e.date === ts && e.hours > 0);
+      const abs = ppl.filter((p) => offT(p).some((e) => e.cat === 'absent')).length, pre = ppl.filter((p) => !offT(p).some((e) => e.cat === 'absent') && offT(p).some((e) => e.cat === 'planned')).length;
+      const backs = ppl.map((p) => ({ p, st: offStreak(p.entries, t) })).filter((x) => x.st && x.st.to === pw);
+      return '<div class="dcov"><b>' + esc(tm.name) + '</b>' + (todayIsWork ? '<span><b class="dcovn">' + (ppl.length - abs - pre) + ' of ' + ppl.length + '</b> in today' + (abs ? ' · <span class="dwarn">' + abs + ' absent</span>' : '') + (pre ? ' · ' + pre + ' pre-planned' : '') + '</span>' : '<span class="muted">Not a workday</span>') +
+        (backs.length ? '<span class="dback1">Back today: ' + backs.map((x) => '<a class="whoav" href="#/person/' + x.p.id + '">' + av(x.p.name, 'sm') + esc(x.p.name) + ' <span class="muted">(off ' + rangeTxt(x.st.from, x.st.to) + ')</span></a>').join(' ') + '</span>' : '') + '</div>';
+    }).join('');
+    // the next 30 days of time off, as a small month grid
+    const start = mondayOf(t), end30 = iso(addDays(t, 29)), cells = [];
+    for (let d = start; iso(d) <= end30 || d.getDay() !== 1; d = addDays(d, 1)) {
+      const ds = iso(d), offs = ds < ts || ds > end30 ? [] : people.flatMap((p) => p.entries.filter((e) => e.date === ds && e.hours > 0).map((e) => ({ p, e })));
+      const hol = holidaysBetween(d, d)[0], wkend = d.getDay() === 0 || d.getDay() === 6, lvl = Math.min(3, offs.length);
+      cells.push('<button class="tcell' + (ds < ts || ds > end30 ? ' out' : '') + (wkend ? ' wk' : '') + (hol ? ' hol' : '') + (ds === ts ? ' now' : '') + ' l' + lvl + '" data-act="tocDay" data-d="' + ds + '" data-names="' + esc(offs.map(({ p, e }) => p.name + ' (' + (e.cat === 'absent' ? 'absent' : 'pre-planned') + ', ' + hrs(e.hours) + ' hrs)').join('; ')) + '" title="' + esc(nice(d) + (hol ? ' · ' + hol.name : '') + (offs.length ? ' · ' + offs.map(({ p }) => p.name).join(', ') : '')) + '"><span>' + d.getDate() + '</span>' + (offs.length ? '<i>' + offs.length + '</i>' : hol ? '<i class="h">★</i>' : '') + '</button>');
+      if (cells.length > 42) break;
+    }
+    const cal30 = '<section class="card pad dash dtoc"><div class="between"><h2>Time off, next 30 days</h2><span class="tlegend"><i class="l1"></i>1 off <i class="l2"></i>2 <i class="l3"></i>3+ <span class="h">★</span> holiday</span></div>' +
+      '<div class="tgrid"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>' + cells.join('') + '</div><p class="tday" id="tocDay">Pick a day to see who’s off.</p></section>';
+    sections.push('<h2 class="dsec">My team</h2><section class="card pad dcovs">' + cov + '</section>' + row(full) + quiet(calm) + cal30);
   }
-  // ----- my row: attendance, time off & holidays, pinned notes
-  const me = [];
+  // ===== Me =====
+  const me = [], meCalm = [];
   if (R.mine) {
     const p = R.mine.person, c = calc(p.settings, R.mine.entries), v = S.showTrue ? c.tv : c.rv, pr = projection(p.settings, R.mine.entries, 400);
     const nxt = pr.out.find((o) => o.th === 0.04) || pr.out[0], base = S.showTrue ? c.scheduled : c.scheduled - c.pto, room = 0.04 * base - c.missed;
     const G = (x) => (Math.min(x, 0.08) / 0.08) * 100;
-    me.push(card('My attendance', link('#/me', 'Open attendance'),
+    // good news: back under a line today, or an entry falls off tomorrow
+    let nudge = '';
+    const vy = (S.showTrue ? 'tv' : 'rv'), yv = calc(p.settings, R.mine.entries, addDays(t, -1))[vy], tv2 = calc(p.settings, R.mine.entries, addDays(t, 1), true)[vy];
+    const crossed = [0.06, 0.05, 0.04].find((th) => yv >= th && v < th);
+    if (crossed) nudge = '🎉 You’re back under ' + Math.round(crossed * 100) + '% as of today.';
+    else { const drops = R.mine.entries.filter((e) => e.cat === 'absent' && iso(fallOff(e.date, c.s.months)) === iso(addDays(t, 1))); if (drops.length && tv2 < v) nudge = '🎉 Your ' + nice(parse(drops[0].date)) + ' absence drops off tomorrow, which puts you at ' + pct(tv2) + '.'; }
+    me.push(card('My attendance', link('#/me', 'Open attendance'), (nudge ? '<p class="dnudge">' + nudge + '</p>' : '') +
       '<div class="dabs"><b class="lvt' + band(v) + '">' + pct(v) + '</b><span>absent over the last ' + c.s.months + ' months</span></div>' +
       '<div class="dgauge" role="img" aria-label="' + pct(v) + ' absent; at risk at 4%, critical at 6%"><div class="dgbar"><i class="g0" style="width:50%"></i><i class="g1" style="width:12.5%"></i><i class="g2" style="width:12.5%"></i><i class="g3" style="width:25%"></i></div>' +
       '<i class="dgmark" style="left:' + G(v) + '%"></i><span style="left:50%">4%</span><span style="left:62.5%">5%</span><span style="left:75%">6%</span></div>' +
@@ -1826,25 +1932,69 @@ async function viewDashboard() {
   const offs = R.mine ? R.mine.entries.filter((e) => e.date >= ts && e.hours > 0).map((e) => ({ d: parse(e.date), name: e.cat === 'absent' ? 'Absent' : 'Pre-planned', sub: hrs(e.hours) + ' hrs' + (e.type ? ' · ' + esc(e.type) : ''), kind: e.cat === 'absent' ? 'abs' : 'pto' })) : [];
   const hols = holidaysBetween(t, addDays(t, 120)).map((h) => ({ d: h.date, name: esc(h.name), sub: 'Company holiday', kind: 'hol' }));
   const both = offs.concat(hols).sort((x, y) => x.d - y.d).slice(0, 5);
-  me.push(card(R.mine ? 'Time off &amp; holidays' : 'Company holidays', '', both.length ? both.map((x) => '<div class="dhol ' + x.kind + '"><span><b>' + x.name + '</b><small>' + x.sub + '</small></span><span class="muted">' + nice(x.d) + '</span><span class="dhin">' + inDays(x.d, t) + '</span></div>').join('')
-    : '<p class="muted dempty">Nothing coming up.</p>'));
-  me.push(card('Pinned notes', link('#/notes', 'Open notes'), R.pins.length ? R.pins.slice(0, 3).map((n) => { const lines = n.body.split('\n').filter((l) => l.trim()); const title = n.title || plain(lines[0] || 'Untitled');
-    return '<a class="dpinn" href="#/notes" data-act="dOpenNote" data-id="' + n.id + '"><b>' + esc(title.slice(0, 60)) + '</b><span>' + esc((n.title ? lines : lines.slice(1)).map(plain).filter(Boolean).join(' · ').slice(0, 140)) + '</span></a>'; }).join('')
-    : '<p class="muted dempty">Pin a note in Notes and it stays here for quick reference.</p>'));
-  rows.push(row(me));
-  shell('home', '<div class="dhome"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><span class="dhr"><span class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</span>' + (R.cal ? link('#/calendar', 'Open calendar') : '') + '</span></div>' + hero + '</section>' +
-    unread + rows.join('') + '</div>');
+  if (both.length) me.push(card(R.mine ? 'Time off &amp; holidays' : 'Company holidays', '', both.map((x) => '<div class="dhol ' + x.kind + '"><span><b>' + x.name + '</b><small>' + x.sub + '</small></span><span class="muted">' + nice(x.d) + '</span><span class="dhin">' + inDays(x.d, t) + '</span></div>').join('')));
+  else meCalm.push(R.mine ? 'No time off or holidays coming up' : 'No company holidays coming up');
+  const mm = R.extra ? R.extra.mentions : [];
+  if (mm.length) me.push(card('Shout-outs this week', '', '<p class="dshout">You were mentioned <b>' + mm.length + ' time' + (mm.length === 1 ? '' : 's') + '</b> in team notes this week 🎉</p>' + mm.slice(0, 5).map((m) => '<a class="dpinn" href="#/team-notes/' + m.team_id + '"><b>' + dayName(m.date, t) + '</b><span>' + esc(m.team) + ' team notes</span></a>').join('')));
+  if (R.pins.length) me.push(card('Pinned notes', link('#/notes', 'Open notes'), R.pins.slice(0, 3).map((n) => { const lines = n.body.split('\n').filter((l) => l.trim()); const title = n.title || plain(lines[0] || 'Untitled');
+    return '<a class="dpinn" href="#/notes" data-act="dOpenNote" data-id="' + n.id + '"><b>' + esc(title.slice(0, 60)) + '</b><span>' + esc((n.title ? lines : lines.slice(1)).map(plain).filter(Boolean).join(' · ').slice(0, 140)) + '</span></a>'; }).join('')));
+  else meCalm.push('No pinned notes. Pin one in <a href="#/notes">Notes</a> to keep it here');
+  sections.push('<h2 class="dsec">Me</h2>' + row(me) + quiet(meCalm));
+  // quick actions: what people most often open the app to do
+  const writable = (S.nav.teams || []).filter((n) => n.write);
+  const qa = (R.mine && R.mine.person && R.mine.person.canEdit ? '<button class="qbtn" data-act="qLogOff">' + icon('attendance') + 'Log time off</button>' : '') +
+    '<button class="qbtn" data-act="qEvent">' + icon('calendar') + 'Add an event</button>' +
+    (writable.length ? '<button class="qbtn" data-act="dfWrite" data-team="' + writable[0].id + '">' + icon('teamnotes') + (writable[0].todayWritten ? 'Edit' : 'Write') + ' today’s notes</button>' : '');
+  // team reminders, until they expire
+  const rem = R.extra && R.extra.reminders.length ? '<section class="drems" aria-label="Team reminders">' + R.extra.reminders.map((r) => '<a class="drem" href="#/team-notes/' + r.team_id + '"><span aria-hidden="true">📌</span><span class="rich">' + esc(snippet(r.html, 220)) + '</span><span class="dremm">' + ((S.nav.teams || []).length > 1 ? esc(r.team) + ' · ' : '') + 'until ' + nice(parse(r.until)) + '</span></a>').join('') + '</section>' : '';
+  // welcome back after time off (agents): shown on the first days back until dismissed
+  let back = '';
+  const streak = R.mine ? offStreak(R.mine.entries, t) : null;
+  if (streak && !lsGet('at.back.' + S.me.id + '.' + streak.to, '')) {
+    const ax = await api('GET', '/api/home-extra?from=' + streak.from + '&to=' + streak.to).catch(() => null), aw = ax && ax.away;
+    if (gen !== DASHGEN) return;
+    const bits = aw ? [aw.notes ? '<a href="#/team-notes">' + aw.notes + ' day' + (aw.notes === 1 ? '' : 's') + ' of team notes</a>' : '', aw.mentions ? aw.mentions + ' mention' + (aw.mentions === 1 ? '' : 's') + ' of you' : '', aw.reminders ? aw.reminders + ' reminder' + (aw.reminders === 1 ? '' : 's') + ' up now' : ''].filter(Boolean) : [];
+    back = '<section class="card pad dback"><span class="aic" aria-hidden="true">👋</span><div><b>Welcome back!</b><p>While you were out (' + rangeTxt(streak.from, streak.to) + ')' + (bits.length ? ': ' + bits.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : ', nothing new was posted.') + '</p></div><button class="linkbtn" data-act="backDone" data-k="' + streak.to + '">Dismiss</button></section>';
+  }
+  shell('home', '<div class="dhome"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><span class="dhr"><span class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</span>' + (R.cal ? link('#/calendar', 'Open calendar') : '') + '</span></div>' +
+    '<div class="qacts">' + qa + '</div>' + hero + '</section>' + back + rem + attention + sections.join('') + '</div>');
   layoutTimeline();
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);
   const tick = setInterval(() => {
     const el = $('#dnext'); if (!el || gen !== DASHGEN) { clearInterval(tick); if (DASHT === tick) DASHT = null; return; }
+    if (dayDone(today) !== doneMode) { clearInterval(tick); if (DASHT === tick) DASHT = null; return route(); }   // the day just ended: switch to the next day's schedule
+    if (doneMode) return;
     el.innerHTML = dashNext(today, later); const tl = $('#dtl'); if (tl) { tl.outerHTML = dashTimeline(today, col); layoutTimeline(); }
   }, 30e3);
   DASHT = tick;
 }
 ACT.ooSkip = async (b) => { try { await api('POST', '/api/oneones/' + b.dataset.id + '/skip', { skip: b.dataset.skip === '1', week: iso(mondayOf(todayD())) }); toast(b.dataset.skip === '1' ? 'Skipped for this week.' : 'Back on for this week.'); route(); } catch (e) { toast(e.message); } };
 ACT.ooStartQ = async (b) => { try { const r = await api('POST', '/api/oneones', { agentId: +b.dataset.agent }); S.nav.oneones = true; location.hash = '#/oneones/' + r.id; } catch (e) { toast(e.message); } };
+ACT.backDone = (b) => { lsSet('at.back.' + S.me.id + '.' + b.dataset.k, '1'); b.closest('.dback').remove(); };
+ACT.tocDay = (b) => { const box = $('#tocDay'); document.querySelectorAll('.tcell.sel').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); box.innerHTML = '<b>' + nice(parse(b.dataset.d)) + ':</b> ' + (b.dataset.names ? esc(b.dataset.names) : 'no one is off.'); };
+ACT.qEvent = async () => {
+  location.hash = '#/calendar';
+  for (let i = 0; i < 40 && !(PL.data && $('[data-act=calNew]')); i++) await new Promise((r) => setTimeout(r, 75));
+  if (PL.data) ACT.calNew();
+};
+// log time off right from Home, with the same "Absent would go from…" preview as the attendance page
+ACT.qLogOff = async () => {
+  const r = await api('GET', '/api/people/' + S.me.personId), c = calc(r.person.settings, r.entries);
+  S.person = { person: r.person, entries: r.entries, c }; S.cat = 'planned';
+  qPaint();
+};
+function qPaint() {
+  const opts = TYPES[S.cat].map((x) => '<option>' + esc(x) + '</option>').join('');
+  modal('<h2>Log time off</h2><p class="sub" style="margin-bottom:12px">Saved to your attendance right away. Your manager can see it.</p>' +
+    '<form class="qlog" data-form="qeAdd"><input type="hidden" name="pid" value="' + S.person.person.id + '"><div class="seg" role="group" aria-label="Category"><button type="button" class="' + (S.cat === 'planned' ? 'on planned' : '') + '" data-act="qeCat" data-v="planned">Pre-planned</button><button type="button" class="' + (S.cat === 'absent' ? 'on absent' : '') + '" data-act="qeCat" data-v="absent">Absent</button></div>' +
+    '<label class="f">Hours<input name="hours" type="number" step="0.01" min="0.01" max="24" value="8" required></label><label class="f">Date<input name="date" type="date" value="' + iso(todayD()) + '" required></label>' +
+    '<label class="f">Through (optional)<input name="through" type="date"></label><label class="f">Type<select name="type">' + opts + '</select></label><label class="f note">Note (optional)<input name="note" maxlength="200"></label>' +
+    '<div class="whatif" id="whatif" aria-live="polite"></div><p class="err"></p><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Add</button></div></form>');
+  whatIf();
+}
+ACT.qeCat = (b) => { S.cat = b.dataset.v; qPaint(); };
+FORM.qeAdd = async (d) => { await FORM.addEntry(d); closeModal(); };
 ACT.dfWrite = async (b) => {
   const id = +b.dataset.team; location.hash = '#/team-notes/' + id;
   for (let i = 0; i < 40 && !(TN.team === id && TN.data); i++) await new Promise((r) => setTimeout(r, 75));
@@ -1855,11 +2005,22 @@ ACT.dOpenNote = (b) => { PL.cur = { id: +b.dataset.id }; location.hash = '#/note
 // ---------- routing ----------
 async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
 let routing = 0;
+// soft gray placeholders shown while a page's information loads
+function skeleton(h) {
+  const b = (cls) => '<div class="skel ' + (cls || '') + '"></div>';
+  if (/^#\/home|^$/.test(h)) return '<div class="dhome" aria-busy="true" aria-label="Loading">' + b('sk-hero') + '<div class="dsmall" style="--n:3">' + b('sk-card') + b('sk-card') + b('sk-card') + '</div></div>';
+  return '<div aria-busy="true" aria-label="Loading" style="display:flex;flex-direction:column;gap:20px">' + b('sk-title') + b('sk-line') + b('sk-card') + b('sk-card sk-tall') + '</div>';
+}
+// initials in a colored circle, the same color for the same name everywhere
+const avHue = (nm) => { let h = 0; for (const c of String(nm)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const av = (nm, cls) => '<span class="av' + (cls ? ' ' + cls : '') + '" style="--h:' + avHue(nm) + '" aria-hidden="true">' + esc(String(nm).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?') + '</span>';
 async function route() {
   const h = location.hash || '', n = ++routing;
   if (!S.me) return;
   if (S.me.mustChange) return viewChangePassword();
   const m = (re) => h.match(re);
+  if (!$('#main')) shell('', skeleton(h));   // first paint: the layout right away
+  setTimeout(() => { if (n === routing && S.painted !== n && $('#main .page')) $('#main .page').innerHTML = skeleton(h); }, 160);
   try {
     let r;
     if ((r = m(/^#\/person\/(\d+)/))) await viewPerson(r[1]);
