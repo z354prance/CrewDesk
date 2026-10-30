@@ -105,7 +105,7 @@ module.exports = function setupDav(x) {
     const L = ['BEGIN:VEVENT', 'UID:' + ev.uid, 'DTSTAMP:' + stamp(ev.updated_at), 'CREATED:' + stamp(ev.created_at), 'LAST-MODIFIED:' + stamp(ev.updated_at),
       'SUMMARY:' + icsText(ev.title), 'DTSTART' + dt(ev.date, ev.start_time)];
     if (allDay) L.push('DTEND;VALUE=DATE:' + compact(addDays(ev.end_date || ev.date, 1)));
-    else if (ev.end_time || ev.end_date) L.push('DTEND' + dt(ev.end_date || ev.date, ev.end_time || ev.start_time));
+    else if (ev.end_time || ev.end_date) L.push('DTEND' + dt(ev.end_date || (ev.end_time && ev.end_time < ev.start_time ? addDays(ev.date, 1) : ev.date), ev.end_time || ev.start_time));   // an overnight shift ends the next morning
     if (ev.repeat !== 'none') {
       let r = 'RRULE:FREQ=' + ev.repeat.toUpperCase();
       if (ev.interval > 1) r += ';INTERVAL=' + ev.interval;
@@ -199,7 +199,7 @@ module.exports = function setupDav(x) {
     if (!en && dur) { const m = durMinutes(dur.value); if (m != null) { if (st.allDay) en = { date: addDays(st.date, Math.max(1, Math.round(m / 1440))), allDay: true }; else { const t = new Date(D(st.date).getTime() + (+st.time.slice(0, 2) * 60 + +st.time.slice(3)) * 60e3 + m * 60e3); en = { date: ds(t), time: pad(t.getUTCHours()) + ':' + pad(t.getUTCMinutes()), allDay: false }; } } }
     const e = { title: unText(prop(ve, 'SUMMARY') && prop(ve, 'SUMMARY').value).trim() || '(No title)', date: st.date, start_time: st.allDay ? null : st.time, end_time: null, end_date: null };
     if (st.allDay) { if (en && en.date > addDays(st.date, 1)) e.end_date = addDays(en.date, -1); }
-    else if (en) { if (en.date > st.date) { e.end_date = en.date; e.end_time = en.time; } else if (en.time > st.time) e.end_time = en.time; }
+    else if (en) { if (en.date > st.date) { e.end_date = en.date; e.end_time = en.time; if (en.date === addDays(st.date, 1) && en.time < st.time && prop(ve, 'RRULE')) e.end_date = null; } else if (en.time > st.time) e.end_time = en.time; }   // a repeating overnight shift: just the end time
     const loc = prop(ve, 'LOCATION'), desc = unText(prop(ve, 'DESCRIPTION') && prop(ve, 'DESCRIPTION').value);
     e.details = (loc && loc.value.trim() && !desc.includes(unText(loc.value)) ? 'Location: ' + unText(loc.value) + (desc ? '\n' : '') : '') + desc;
     e.color = existing ? existing.color : 'blue';

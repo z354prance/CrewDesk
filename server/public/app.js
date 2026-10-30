@@ -1911,29 +1911,59 @@ let DASHT = null, DASHGEN = 0;
 const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const until = (m) => (m < 1 ? 'now' : m < 60 ? 'in ' + m + ' min' : 'in ' + Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : ''));
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
-function dashNext(today, later) {
-  const n = nowMin(), timed = today.filter((e) => e.start_time);
-  const cur = timed.find((e) => e.end_time && mins(e.start_time) <= n && n < mins(e.end_time));
-  if (cur) return '<span class="dn-k">Happening now</span><b class="dn-t">' + esc(cur.title) + '</b><span class="dn-w">until ' + tfmt(cur.end_time) + '</span>';
-  const nx = timed.find((e) => mins(e.start_time) >= n);
-  if (nx) return '<span class="dn-k">Up next</span><b class="dn-t">' + esc(nx.title) + '</b><span class="dn-w">' + tfmt(nx.start_time) + ' <span class="dn-in">' + until(mins(nx.start_time) - n) + '</span></span>';
+// Timed events as spans in minutes from a reference day's midnight, so a shift from 10pm to 6:30am runs past
+// 1440 instead of looking like it ends before it starts. Multi-day events count once, from start to finish.
+const dayDiff = (a, b) => Math.round((parse(a) - parse(b)) / 86400e3);
+function spanItems(evs, ref) {
+  const seen = new Set(), out = [];
+  for (const e of evs) {
+    if (!e.start_time) continue;
+    let s, en;
+    if (e.end_date && e.repeat === 'none') { if (seen.has(e.id)) continue; seen.add(e.id); s = dayDiff(e.date, ref) * 1440 + mins(e.start_time); en = dayDiff(e.end_date, ref) * 1440 + mins(e.end_time || e.start_time); }
+    else { const base = dayDiff(e.occurs, ref) * 1440; s = base + mins(e.start_time); en = e.end_time ? base + mins(e.end_time) + (mins(e.end_time) < mins(e.start_time) ? 1440 : 0) : s; }
+    out.push({ e, s, en: Math.max(en, s) });
+  }
+  return out.sort((a, b) => a.s - b.s || a.en - b.en);
+}
+// group spans into stretches of work: anything less than 6 hours apart belongs together (a shift, its lunch, its end)
+function workBlocks(items) {
+  const out = [];
+  for (const it of items) { const b = out[out.length - 1]; if (b && it.s - b.e <= 360) { b.items.push(it); b.e = Math.max(b.e, it.en); } else out.push({ s: it.s, e: it.en, items: [it] }); }
+  return out;
+}
+// what belongs on one day's timeline: the stretches that start that day (including the part after midnight), plus
+// last night's shift while it's still going. nowM is null when looking at a future day.
+function dayItems(evs, ref, nowM) {
+  const near = evs.filter((e) => e.start_time && Math.abs(dayDiff(e.occurs, ref)) <= 1 || (e.end_date && e.repeat === 'none' && e.date <= ref && e.end_date >= ref));
+  let keep = workBlocks(spanItems(near, ref)).filter((b) => b.s < 1440 && b.e > 0 && (b.s >= 0 || (nowM != null && b.e > nowM)));
+  while (keep.length > 1 && keep[keep.length - 1].e - keep[0].s > 1200) { if (nowM != null && keep[0].e <= nowM) keep.shift(); else keep.pop(); }
+  return keep.flatMap((b) => b.items);
+}
+const mfmt = (m) => tfmt(pad(((Math.floor(m / 60) % 24) + 24) % 24) + ':' + pad(((m % 60) + 60) % 60));
+function dashNext(items, later) {
+  const n = nowMin();
+  const cur = items.find((x) => x.en > x.s && x.s <= n && n < x.en);
+  if (cur) return '<span class="dn-k">Happening now</span><b class="dn-t">' + esc(cur.e.title) + '</b><span class="dn-w">until ' + mfmt(cur.en) + (cur.en >= 1440 ? ' tomorrow' : '') + '</span>';
+  const nx = items.find((x) => x.s >= n);
+  if (nx) return '<span class="dn-k">Up next</span><b class="dn-t">' + esc(nx.e.title) + '</b><span class="dn-w">' + mfmt(nx.s) + (nx.s >= 1440 ? ' tomorrow' : '') + ' <span class="dn-in">' + until(nx.s - n) + '</span></span>';
   const f = later[0];
   if (f) return '<span class="dn-k">Next on your calendar</span><b class="dn-t">' + esc(f.title) + '</b><span class="dn-w">' + (iso(addDays(todayD(), 1)) === f.occurs ? 'Tomorrow' : nice(parse(f.occurs))) + (f.start_time ? ' at ' + tfmt(f.start_time) : '') + '</span>';
   return '<span class="dn-k">Up next</span><b class="dn-t">Nothing scheduled</b><span class="dn-w">Your calendar is clear for the week.</span>';
 }
-function dashTimeline(today, col, other) {
-  const timed = today.filter((e) => e.start_time); if (!timed.length) return '';
-  const st = timed.map((e) => mins(e.start_time)), en = timed.map((e) => (e.end_time ? mins(e.end_time) : mins(e.start_time)));
-  let lo = Math.max(0, Math.floor(Math.min(...st) / 60) * 60 - 60), hi = Math.min(1440, Math.ceil(Math.max(...en) / 60) * 60 + 60);
-  if (hi - lo < 480) hi = Math.min(1440, lo + 480);
-  const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, n = other ? -1 : nowMin(), step = hi - lo > 720 ? 120 : 60;
-  let ticks = ''; for (let m = lo; m <= hi; m += step) ticks += '<span style="left:' + X(m) + '%">' + tfmt(pad(Math.floor(m / 60) % 24) + ':00') + '</span>';
-  const evs = timed.map((e) => {
-    const s0 = mins(e.start_time), e0 = e.end_time ? mins(e.end_time) : s0, state = (e0 > s0 ? e0 : s0 + 1) <= n ? ' past' : '';
-    return '<a class="tlev' + state + '" href="#/calendar" style="left:' + X(s0) + '%;--ev:' + esc(col(e)) + '">' + (e0 > s0 ? '<i class="tlbar" style="width:' + (X(e0) - X(s0)) + 'cqw"></i>' : '') + '<i class="tldot"></i><span class="tllbl"><b>' + esc(e.title) + '</b>' + tfmt(e.start_time) + '</span></a>';
+function dashTimeline(items, col, other) {
+  if (!items.length) return '';
+  let lo = Math.floor(Math.min(...items.map((x) => x.s)) / 60) * 60 - 60, hi = Math.ceil(Math.max(...items.map((x) => x.en)) / 60) * 60 + 60;
+  if (lo >= -60 && lo < 0 && items.every((x) => x.s >= 0)) lo = 0;   // a 12am start doesn't need 11pm the night before
+  if (hi - lo < 480) hi = lo + 480;
+  const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, n = other ? -1e9 : nowMin(), step = hi - lo > 720 ? 120 : 60;
+  let ticks = ''; for (let m = lo; m <= hi; m += step) ticks += '<span style="left:' + X(m) + '%">' + (((m % 1440) + 1440) % 1440 === 0 && m !== lo && m !== hi ? '<b>12am</b>' : mfmt(m)) + '</span>';
+  const mid = [0, 1440].filter((m) => m > lo && m < hi).map((m) => '<i class="tlmid" style="left:' + X(m) + '%" title="Midnight"></i>').join('');
+  const evs = items.map((x) => {
+    const state = (x.en > x.s ? x.en : x.s + 1) <= n ? ' past' : '';
+    return '<a class="tlev' + state + '" href="#/calendar" style="left:' + X(x.s) + '%;--ev:' + esc(col(x.e)) + '">' + (x.en > x.s ? '<i class="tlbar" style="width:' + (X(x.en) - X(x.s)) + 'cqw"></i>' : '') + '<i class="tldot"></i><span class="tllbl"><b>' + esc(x.e.title) + '</b>' + mfmt(x.s) + (x.en > x.s ? '–' + mfmt(x.en) : '') + '</span></a>';
   }).join('');
   const nowIn = !other && n >= lo && n <= hi;
-  return '<div class="dtl" id="dtl"><div class="tlrail"><i class="tlpast" style="width:' + (n <= lo ? 0 : X(n)) + '%"></i></div>' + evs +
+  return '<div class="dtl" id="dtl"><div class="tlrail"><i class="tlpast" style="width:' + (n <= lo ? 0 : X(n)) + '%"></i></div>' + mid + evs +
     (nowIn ? '<i class="tlnow" style="left:' + X(n) + '%" title="Now"></i>' : '') + '<div class="tlticks">' + ticks + '</div></div>';
 }
 function layoutTimeline() {
@@ -1960,17 +1990,16 @@ function weekStrip(R, t, col) {
   const ev = R.cal.events, abs = R.cal.absences || [], hol = holidaysBetween(t, addDays(t, 6));
   let h = '', any = false;
   for (let i = 0; i < 7; i++) {
-    const d = addDays(t, i), ds = iso(d), es = ev.filter((e) => e.occurs === ds), timed = es.filter((e) => e.start_time);
+    const d = addDays(t, i), ds = iso(d), es = ev.filter((e) => e.occurs === ds), its = dayItems(ev, ds, null), cnt = new Set(its.map((x) => x.e.id).concat(es.filter((e) => !e.start_time).map((e) => e.id))).size;   // a shift's after-midnight part counts on the day it started
     const hd = hol.find((x) => iso(x.date) === ds), off = abs.filter((a) => a.date === ds);
     let main = '', kind = '';
     if (hd) { main = esc(hd.name); kind = 'hol'; }
     else if (off.length) { const o = off[0]; main = (o.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' · ' + hrs(off.reduce((n, a) => n + a.hours, 0)) + ' hrs'; kind = o.cat === 'absent' ? 'abs' : 'pto'; }
-    else if (timed.length) { const st = Math.min(...timed.map((e) => mins(e.start_time))), en = Math.max(...timed.map((e) => (e.end_time ? mins(e.end_time) : mins(e.start_time))));
-      const f = (m) => tfmt(pad(Math.floor(m / 60)) + ':' + pad(m % 60)); main = st === en ? f(st) : f(st) + '–' + f(en); kind = 'work'; }
-    else { main = es.length ? 'All day' : 'Free'; kind = es.length ? 'work' : 'free'; }
+    else if (its.length) { const st = Math.min(...its.map((x) => x.s)), en = Math.max(...its.map((x) => x.en)); main = st === en ? mfmt(st) : mfmt(st) + '–' + mfmt(en); kind = 'work'; }
+    else { const allDay = es.some((e) => !e.start_time); main = allDay ? 'All day' : 'Free'; kind = allDay ? 'work' : 'free'; }
     if (kind !== 'free') any = true;
     h += '<a class="wsday ' + kind + (i === 0 ? ' now' : '') + '" href="#/calendar"><span class="wsd">' + (i === 0 ? 'Today' : WD[d.getDay()].slice(0, 3)) + ' <b>' + d.getDate() + '</b></span><span class="wsm">' + main + '</span>' +
-      '<span class="wss">' + (es.length ? es.length + ' event' + (es.length === 1 ? '' : 's') : '&nbsp;') + '</span></a>';
+      '<span class="wss">' + (cnt ? cnt + ' event' + (cnt === 1 ? '' : 's') : '&nbsp;') + '</span></a>';
   }
   return any ? '<div class="wstrip" aria-label="Next 7 days">' + h + '</div>' : '';
 }
@@ -1978,7 +2007,7 @@ function weekStrip(R, t, col) {
 const routine = (e) => e.repeat === 'daily' || (e.repeat === 'weekly' && (e.weekdays || []).length >= 3);
 const evEnd = (e) => (e.end_time ? mins(e.end_time) : mins(e.start_time) + 1);
 // today's timed events are all over
-const dayDone = (evs) => { const timed = evs.filter((e) => e.start_time); return timed.length > 0 && timed.every((e) => evEnd(e) <= nowMin()); };
+const dayDone = (items) => items.length > 0 && items.every((x) => Math.max(x.en, x.s + 1) <= nowMin());
 // workdays: Monday to Friday, not a company holiday
 const isWorkday = (d) => d.getDay() > 0 && d.getDay() < 6 && !holidaysBetween(d, d).length;
 const prevWorkday = (d) => { let x = addDays(d, -1); for (let i = 0; i < 10 && !isWorkday(x); i++) x = addDays(x, -1); return x; };
@@ -1999,7 +2028,7 @@ async function viewDashboard() {
   const jobs = {
     mine: S.me.personId && !isMgr() ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,   // managers' own attendance isn't tracked
     teams: isMgr() ? api('GET', '/api/teams').then(async (r) => Promise.all(r.teams.slice(0, 6).map(async (tm) => ({ tm, d: await api('GET', '/api/teams/' + tm.id).catch(() => null) })))).catch(() => []) : null,
-    cal: api('GET', '/api/cal?from=' + iso(t) + '&to=' + iso(addDays(t, 7))).catch(() => null),
+    cal: api('GET', '/api/cal?from=' + iso(addDays(t, -1)) + '&to=' + iso(addDays(t, 8))).catch(() => null),   // yesterday too: last night's shift may still be going
     pins: api('GET', '/api/notes').then((r) => r.notes.filter((n) => n.pinned)).catch(() => []),
     oo: isMgr() ? api('GET', '/api/oneones').catch(() => null) : null,
     nav: api('GET', '/api/team-notes').catch(() => null),
@@ -2012,25 +2041,26 @@ async function viewDashboard() {
   const link = (href, label) => '<a href="' + href + '" class="dashlink">' + label + '</a>';
   const rows = [], ts = iso(t), wk = iso(mondayOf(t));
   // hero: what's next, today's timeline, the next 7 days
-  let today = [], later = [], col = () => '#2F5BEA', hero = '', doneMode = false;
+  let today = [], later = [], col = () => '#2F5BEA', hero = '', doneMode = false, tItems = () => [];
   if (R.cal) {
     const ev = R.cal.events, cats = R.cal.categories || [];
     col = (e) => (cats.find((c) => c.id === e.category_id) || { color: '#2F5BEA' }).color;
     today = ev.filter((e) => e.occurs === ts); later = ev.filter((e) => e.occurs > ts);
+    const todayItems = () => dayItems(ev, ts, nowMin()); tItems = todayItems; let items = todayItems();
     const allDay = today.filter((e) => !e.start_time), abs = (R.cal.absences || []).filter((a) => a.date === ts);
     const flags = allDay.map((e) => '<span class="dflag" style="--ev:' + esc(col(e)) + '">' + esc(e.title) + '</span>').join('') +
       abs.map((a) => '<span class="dflag ' + (a.cat === 'absent' ? 'abs' : 'pto') + '">' + (a.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' today, ' + hrs(a.hours) + ' hrs</span>').join('');
     const note = R.cal.dayNotes.find((x) => x.date === ts);
-    doneMode = dayDone(today);
+    doneMode = dayDone(items);
     if (doneMode) {   // the day's schedule is over: show the next day that has one
-      let nd = null; for (let i = 1; i <= 7 && !nd; i++) { const ds = iso(addDays(t, i)), es = ev.filter((e) => e.occurs === ds); if (es.some((e) => e.start_time)) nd = { ds, es }; }
+      let nd = null; for (let i = 1; i <= 7 && !nd; i++) { const ds = iso(addDays(t, i)), es = ev.filter((e) => e.occurs === ds), its = dayItems(ev, ds, null); if (its.length) nd = { ds, es, its }; }
       const wd = nd ? (nd.ds === iso(addDays(t, 1)) ? 'Tomorrow' : WD[parse(nd.ds).getDay()]) : '';
-      const firstEv = nd ? nd.es.filter((e) => e.start_time).sort((x, y) => x.start_time.localeCompare(y.start_time))[0] : null, odd = nd ? nd.es.filter((e) => !routine(e)) : [];
-      hero = '<div class="dnext done" id="dnext"><span class="dn-k">Done for today</span>' + (nd ? '<b class="dn-t">Next: ' + esc(firstEv.title) + '</b><span class="dn-w">' + wd + ' at ' + tfmt(firstEv.start_time) + '</span>' : '<b class="dn-t">Nothing else this week</b><span class="dn-w">Your calendar is clear for the next 7 days.</span>') + '</div>' +
+      const firstEv = nd ? nd.its[0].e : null, odd = nd ? nd.es.filter((e) => !routine(e) && !(e.end_date && e.date < nd.ds)) : [];
+      hero = '<div class="dnext done" id="dnext"><span class="dn-k">Done for today</span>' + (nd ? '<b class="dn-t">Next: ' + esc(firstEv.title) + '</b><span class="dn-w">' + wd + ' at ' + mfmt(nd.its[0].s) + '</span>' : '<b class="dn-t">Nothing else this week</b><span class="dn-w">Your calendar is clear for the next 7 days.</span>') + '</div>' +
         (odd.length ? '<div class="dflags"><span class="dflag-k">Also ' + (wd === 'Tomorrow' ? 'tomorrow' : 'on ' + wd) + ':</span>' + odd.map((e) => '<span class="dflag" style="--ev:' + esc(col(e)) + '">' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</span>').join('') + '</div>' : '') +
-        (nd ? '<p class="tlcap">' + wd + '’s schedule</p>' + dashTimeline(nd.es, col, true) : '') + weekStrip(R, t, col);
-    } else hero = '<div class="dnext" id="dnext">' + dashNext(today, later) + '</div>' + (flags ? '<div class="dflags">' + flags + '</div>' : '') +
-      dashTimeline(today, col) + (note && note.body.trim() ? '<a class="dashnote" href="#/calendar">' + esc(note.body.slice(0, 220)) + '</a>' : '') + weekStrip(R, t, col);
+        (nd ? '<p class="tlcap">' + wd + '’s schedule</p>' + dashTimeline(nd.its, col, true) : '') + weekStrip(R, t, col);
+    } else hero = '<div class="dnext" id="dnext">' + dashNext(items, later) + '</div>' + (flags ? '<div class="dflags">' + flags + '</div>' : '') +
+      dashTimeline(items, col) + (note && note.body.trim() ? '<a class="dashnote" href="#/calendar">' + esc(note.body.slice(0, 220)) + '</a>' : '') + weekStrip(R, t, col);
   }
   // ===== Needs your attention: every to-do in one list, one line each =====
   const att = [], arow = (lead, text, acts) => att.push('<div class="arow">' + lead + '<span class="atext">' + text + '</span>' + (acts ? '<span class="aacts">' + acts + '</span>' : '') + '</div>');
@@ -2160,9 +2190,10 @@ async function viewDashboard() {
   if (DASHT) clearInterval(DASHT);
   const tick = setInterval(() => {
     const el = $('#dnext'); if (!el || gen !== DASHGEN) { clearInterval(tick); if (DASHT === tick) DASHT = null; return; }
-    if (dayDone(today) !== doneMode) { clearInterval(tick); if (DASHT === tick) DASHT = null; return route(); }   // the day just ended: switch to the next day's schedule
+    const items = tItems();
+    if (dayDone(items) !== doneMode) { clearInterval(tick); if (DASHT === tick) DASHT = null; return route(); }   // the day just ended: switch to the next day's schedule
     if (doneMode) return;
-    el.innerHTML = dashNext(today, later); const tl = $('#dtl'); if (tl) { tl.outerHTML = dashTimeline(today, col); layoutTimeline(); }
+    el.innerHTML = dashNext(items, later); const tl = $('#dtl'); if (tl) { tl.outerHTML = dashTimeline(items, col); layoutTimeline(); }
   }, 30e3);
   DASHT = tick;
 }
