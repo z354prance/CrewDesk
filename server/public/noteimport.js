@@ -243,21 +243,22 @@ async function niRead(f) {
 function niLoad(r, source, kind) {
   const { preface, days } = niSplit(r.blocks);
   if (!days.length) { $('#niErr').textContent = 'No dated notes found. Each day should start with a line that is just the date, like “October 29th, 2026”.'; return; }
-  Object.assign(NI, { blocks: r.blocks, preface, logo: r.logo, source, kind, days: days.map((d) => ({ ...d, on: !!d.date })) });
+  Object.assign(NI, { blocks: r.blocks, preface, logo: r.logo, source, kind, days: days.map((d) => ({ ...d, orig: d.date, on: !!d.date })) });
   niPaint();
 }
 function niPaint() {
-  const b = TN.data.board, dated = NI.days.filter((d) => d.date), dates = dated.map((d) => d.date).sort();
+  const b = TN.data.board, dated = NI.days.filter((d) => d.orig), dates = dated.map((d) => d.date).sort(), undated = NI.days.length - dated.length, unset = NI.days.filter((d) => !d.date).length;
   const dup = {}; NI.days.forEach((d) => { if (d.date) dup[d.date] = (dup[d.date] || 0) + 1; });
   const pre = NI.preface && NI.preface.some((x) => x.text) ? niHtmlOf(NI.preface, false) : '';
   const row = (d, i) => '<div class="nirow' + (d.on ? '' : ' off') + '"><label class="nichk"><input type="checkbox" data-change="niOn" data-i="' + i + '"' + (d.on ? ' checked' : '') + ' aria-label="Import this day"></label>' +
     '<input type="date" class="nidate" value="' + esc(d.date) + '" data-change="niDate" data-i="' + i + '" aria-label="Date">' +
     '<div class="nisnip"><span>' + esc(d.blocks.filter((x) => x.text).slice(0, 3).map((x) => x.text).join(' · ').slice(0, 160)) + '</span>' +
-    (!d.date ? '<em class="niwarn">No date line found. Pick a date to import it.</em>' : dup[d.date] > 1 ? '<em class="niwarn">' + nice(parse(d.date)) + ' appears more than once; only the first is kept.</em>' : '') +
+    (!d.date ? '<em class="niwarn">No date line above this part of the file. Pick its date, or use “Guess missing dates” above.</em>' : d.guess ? '<em class="niguess">Guessed: the workday ' + (d.guess.back ? 'before ' : 'after ') + nice(parse(d.guess.from)) + '. Check it before importing.</em>' : dup[d.date] > 1 ? '<em class="niwarn">' + nice(parse(d.date)) + ' appears more than once; only the first is kept.</em>' : '') +
     '<button class="linkbtn" data-act="niPeek" data-i="' + i + '">Preview</button><div class="nipeek rich" id="nipk' + i + '" hidden></div></div></div>';
   $('#modalBody').innerHTML = '<h2>Import past team notes</h2>' +
     '<p class="sub" style="margin-bottom:10px">From <b>' + esc(NI.source) + '</b>: ' + dated.length + ' day' + (dated.length === 1 ? '' : 's') + (dates.length ? ', ' + nice(parse(dates[0])) + (dates[0].slice(0, 4) !== dates[dates.length - 1].slice(0, 4) ? ', ' + dates[0].slice(0, 4) : '') + ' to ' + nice(parse(dates[dates.length - 1])) + ', ' + dates[dates.length - 1].slice(0, 4) : '') +
-      (NI.days.length > dated.length ? ' · ' + (NI.days.length - dated.length) + ' without a date' : '') + '.' + (NI.kind === 'doc' ? ' This is an older .doc file, so only the text comes through. To keep bold, colors and bullet lists, open it in Word and save it as .docx first.' : '') + '</p>' +
+      '.' + (NI.kind === 'doc' ? ' This is an older .doc file, so only the text comes through. To keep bold, colors and bullet lists, open it in Word and save it as .docx first.' : '') + '</p>' +
+    (undated ? '<div class="niund"><span><b>' + undated + ' part' + (undated === 1 ? '' : 's') + ' of the file ' + (undated === 1 ? 'has' : 'have') + ' no date line</b>, so ' + (undated === 1 ? 'it isn’t' : 'they aren’t') + ' included yet. ' + (unset ? (unset === 1 ? 'It’s' : 'They’re') + ' at the bottom of the list with an empty date.' : 'Guessed dates are filled in below.') + '</span>' + (unset ? '<button class="btn sm" data-act="niGuess">Guess missing dates</button>' : '') + '</div>' : '') +
     (pre || NI.logo ? '<div class="nihead"><b>Before the first date</b>' +
       (pre ? '<label class="nicb"><input type="checkbox" id="niUseBlurb"' + (b.blurb ? '' : ' checked') + '> Use this as the team header blurb' + (b.blurb ? ' (replaces the current one)' : '') + '</label><div class="nipeek rich niprev">' + pre + '</div>' : '') +
       (NI.logo ? '<label class="nicb"><input type="checkbox" id="niUseLogo"' + (b.logo ? '' : ' checked') + '> Use the first picture as the team logo' + (b.logo ? ' (replaces the current one)' : '') + '</label><img class="nilogo" src="' + esc(NI.logo) + '" alt="First picture in the document">' : '') + '</div>' : '') +
@@ -267,11 +268,32 @@ function niPaint() {
       '<label class="nicb"><input type="radio" name="niMode" value="replace"> Replace what’s there</label></div>' +
       '<label class="nicb"><input type="checkbox" id="niPills"> Turn lines like “Answer Rate: 96%” into stat pills</label></div>' +
     '<div class="nilist">' + NI.days.map(row).join('') + '</div>' +
-    '<p class="err" id="niErr"></p><div class="acts nistick"><button class="btn" data-act="tnImport">Choose a different file</button><button class="btn primary" data-act="niGo" id="niGo">Import ' + NI.days.filter((d) => d.on && d.date).length + ' days</button></div>';
+    '<p class="err" id="niErr"></p><div class="acts nistick"><button class="btn" data-act="tnImport">Choose a different file</button><button class="btn primary" data-act="niGo" id="niGo">Import</button></div>';
+  niCount();
 }
+ACT.niGuess = () => {
+  // keep the options the manager already set
+  const keep = { pills: $('#niPills') && $('#niPills').checked, mode: (document.querySelector('input[name=niMode]:checked') || {}).value, blurb: $('#niUseBlurb') && $('#niUseBlurb').checked, logo: $('#niUseLogo') && $('#niUseLogo').checked };
+  const known = NI.days.filter((d) => d.orig).map((d) => d.orig), back = known.length < 2 || known[0] >= known[known.length - 1];   // notes usually run newest first
+  const used = new Set(NI.days.filter((d) => d.date).map((d) => d.date));
+  const step = (ds, dir) => { let d = parse(ds); do { d = addDays(d, dir); } while (d.getDay() === 0 || d.getDay() === 6 || used.has(iso(d))); return iso(d); };
+  NI.days.forEach((d, i) => {
+    if (d.date) return;
+    let ref = null; for (let j = i - 1; j >= 0; j--) if (NI.days[j].date) { ref = NI.days[j].date; break; }
+    let dir = back ? -1 : 1;
+    if (!ref) { for (let j = i + 1; j < NI.days.length; j++) if (NI.days[j].date) { ref = NI.days[j].date; break; } dir = -dir; }
+    if (!ref) return;
+    d.date = step(ref, dir); used.add(d.date); d.on = true; d.guess = { from: ref, back: dir < 0 };
+  });
+  niPaint();
+  if (keep.pills != null) $('#niPills').checked = keep.pills;
+  if (keep.mode) { const r = document.querySelector('input[name=niMode][value=' + keep.mode + ']'); if (r) r.checked = true; }
+  if (keep.blurb != null && $('#niUseBlurb')) $('#niUseBlurb').checked = keep.blurb;
+  if (keep.logo != null && $('#niUseLogo')) $('#niUseLogo').checked = keep.logo;
+};
 const niCount = () => { const n = NI.days.filter((d) => d.on && d.date).length, g = $('#niGo'); if (g) { g.textContent = 'Import ' + n + ' day' + (n === 1 ? '' : 's'); g.disabled = !n; } };
 CHANGE.niOn = (el) => { const d = NI.days[+el.dataset.i]; d.on = el.checked; el.closest('.nirow').classList.toggle('off', !d.on); niCount(); };
-CHANGE.niDate = (el) => { const d = NI.days[+el.dataset.i]; d.date = el.value; if (d.date && !d.on) { d.on = true; const c = el.closest('.nirow').querySelector('input[type=checkbox]'); c.checked = true; el.closest('.nirow').classList.remove('off'); } niCount(); };
+CHANGE.niDate = (el) => { const d = NI.days[+el.dataset.i]; d.date = el.value; if (d.guess) { d.guess = null; const g = el.closest('.nirow').querySelector('.niguess'); if (g) g.remove(); } if (d.date && !d.on) { d.on = true; const c = el.closest('.nirow').querySelector('input[type=checkbox]'); c.checked = true; el.closest('.nirow').classList.remove('off'); } niCount(); };
 ACT.niPeek = (b) => { const i = +b.dataset.i, box = $('#nipk' + i); if (box.hidden) box.innerHTML = niHtmlOf(NI.days[i].blocks, $('#niPills') && $('#niPills').checked); box.hidden = !box.hidden; b.textContent = box.hidden ? 'Preview' : 'Hide preview'; };
 async function niShrink(dataUrl) {
   const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = dataUrl; });

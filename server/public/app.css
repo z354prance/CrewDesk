@@ -505,4 +505,6 @@ td.chk input,th.chk input{vertical-align:middle}
 .acts.nistick{position:sticky;bottom:-24px;margin:12px -24px -24px;padding:12px 24px;background:var(--panel);border-top:1px solid var(--line);z-index:1}
 :root[data-theme=dark] .acts.nistick{background:var(--panel)}
 .nilist{max-height:40vh}
+.niund{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px;border-radius:12px;background:var(--warnbg);font-size:14px;color:var(--ink)}
+.niguess{font-style:normal;font-size:12px;color:var(--accent)}
 
