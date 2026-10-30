@@ -13,7 +13,6 @@ const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';   // behind Pangoli
 const TRUST_PROXY = process.env.TRUST_PROXY !== 'false';
 const SESSION_IDLE_MS = 8 * 3600e3;          // signed out after 8 h without activity
 const SESSION_REMEMBER_MS = 30 * 86400e3;    // "keep me signed in"
-const BACKUP_KEEP_DAYS = +(process.env.BACKUP_KEEP_DAYS || 30);
 
 fs.mkdirSync(path.join(DATA_DIR, 'backups'), { recursive: true });
 const db = new DatabaseSync(path.join(DATA_DIR, 'absence.db'));
@@ -197,20 +196,62 @@ function rateLimit(key, max, windowMs) {
 setInterval(() => { const t = now(); for (const [k, v] of hits) if (!v.some((x) => t - x < 15 * 60e3)) hits.delete(k); q('DELETE FROM sessions WHERE expires<?').run(t); }, 10 * 60e3).unref();
 function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?'; }
 
-// ---------- backups: nightly copy of the database ----------
-function backupNow(tag) {
-  const name = 'absence-' + today() + (tag ? '-' + tag : '') + '.db', file = path.join(DATA_DIR, 'backups', name);
-  try { fs.rmSync(file, { force: true }); } catch {}
-  db.exec("VACUUM INTO '" + file.replace(/'/g, "''") + "'");
-  const cutoff = now() - BACKUP_KEEP_DAYS * 86400e3;
-  for (const f of fs.readdirSync(path.join(DATA_DIR, 'backups'))) {
-    const full = path.join(DATA_DIR, 'backups', f);
-    if (/^absence-.*\.db$/.test(f) && fs.statSync(full).mtimeMs < cutoff) fs.rmSync(full);
-  }
-  return file;
+// ---------- backups ----------
+// Every night: data/backups/YYYY-MM-DD/ holds a copy of the database plus the pictures folder. Pictures are
+// hard links to the files in data/images, so a picture is stored once no matter how many backups include it.
+// Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
+const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+let TNX = null;   // team notes module: picture storage and cleanup
+function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
+function backupNow(dir) {
+  dir = dir || path.join(BACKUP_DIR, today());
+  fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(path.join(dir, 'images'), { recursive: true });
+  db.exec("VACUUM INTO '" + path.join(dir, 'crewdesk.db').replace(/'/g, "''") + "'");
+  if (TNX) for (const f of fs.readdirSync(TNX.IMG_DIR)) if (!f.endsWith('.tmp')) linkOrCopy(path.join(TNX.IMG_DIR, f), path.join(dir, 'images', f));
+  return dir;
+}
+const backupDate = (name) => (name.match(/^(?:absence-)?(\d{4}-\d{2}-\d{2})(?:\.db)?$/) || [])[1];   // dated folders, plus the older absence-YYYY-MM-DD.db files
+function listBackups() {
+  return fs.readdirSync(BACKUP_DIR).map((name) => ({ name, date: backupDate(name), full: path.join(BACKUP_DIR, name) })).filter((b) => b.date).sort((x, y) => y.date.localeCompare(x.date) || y.name.localeCompare(x.name));
+}
+function pruneBackups() {
+  const all = listBackups(), keep = new Set(), t = new Date(today() + 'T12:00:00');
+  const ago = (d) => Math.round((t - new Date(d + 'T12:00:00')) / 86400e3);
+  const monday = (d) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+  for (const b of all) if (ago(b.date) < KEEP.daily) keep.add(b.name);
+  const weeks = new Set(), months = new Set();
+  for (const b of all) { const w = monday(b.date); if (ago(b.date) < KEEP.weekly * 7 + 7 && !weeks.has(w) && weeks.size < KEEP.weekly + 1) { weeks.add(w); keep.add(b.name); } }
+  for (const b of all) { const m = b.date.slice(0, 7); if (!months.has(m) && months.size < KEEP.monthly) { months.add(m); keep.add(b.name); } }
+  for (const b of all) if (!keep.has(b.name)) fs.rmSync(b.full, { recursive: true, force: true });
+  for (const f of fs.readdirSync(BACKUP_DIR)) if (/^absence-.*-download\.db$/.test(f) || /^\.download-/.test(f)) fs.rmSync(path.join(BACKUP_DIR, f), { recursive: true, force: true });   // leftovers from downloads
+  for (const f of fs.readdirSync(BACKUP_DIR)) { const m = f.match(/^before-update-(\d{4}-\d{2}-\d{2})/); if (m && ago(m[1]) > 30) fs.rmSync(path.join(BACKUP_DIR, f), { force: true }); }   // safety copies made by the install script
+}
+function nightly() {
+  if (TNX) { const r = TNX.cleanupImages(7); if (r.pictures || r.files) console.log('cleaned up ' + r.pictures + ' unused pictures, ' + r.files + ' files'); }
+  db.exec('VACUUM'); backupNow(); pruneBackups();
 }
 let lastBackupDay = '';
-setInterval(() => { const d = new Date(); if (d.getHours() === 2 && d.getMinutes() >= 15 && lastBackupDay !== today()) { lastBackupDay = today(); try { backupNow(); } catch (e) { console.error('backup failed', e); } } }, 60e3).unref();
+setInterval(() => { const d = new Date(); if (d.getHours() === 2 && d.getMinutes() >= 15 && lastBackupDay !== today()) { lastBackupDay = today(); try { nightly(); } catch (e) { console.error('backup failed', e); } } }, 60e3).unref();
+// a .tar stream (no extra packages): used for the backup download, database + pictures together
+function tarHeader(name, size, mtime) {
+  const h = Buffer.alloc(512), w = (str, off, len) => h.write(str, off, len, 'utf8'), o = (n, len) => n.toString(8).padStart(len - 1, '0') + '\0';
+  let prefix = ''; if (Buffer.byteLength(name) > 100) { const i = name.lastIndexOf('/', 154); prefix = name.slice(0, i); name = name.slice(i + 1); }
+  w(name, 0, 100); w('0000644\0', 100, 8); w('0000000\0', 108, 8); w('0000000\0', 116, 8); w(o(size, 12), 124, 12); w(o(Math.floor(mtime / 1000), 12), 136, 12);
+  w('        ', 148, 8); w('0', 156, 1); w('ustar\0', 257, 6); w('00', 263, 2); w(prefix, 345, 155);
+  let sum = 0; for (const b of h) sum += b; w(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8);
+  return h;
+}
+async function sendTar(res, root, files) {
+  for (const rel of files) {
+    const full = path.join(root, rel), st = fs.statSync(full);
+    if (!res.write(tarHeader(rel, st.size, st.mtimeMs))) await new Promise((r) => res.once('drain', r));
+    for await (const chunk of fs.createReadStream(full)) if (!res.write(chunk)) await new Promise((r) => res.once('drain', r));
+    const pad = (512 - (st.size % 512)) % 512; if (pad) res.write(Buffer.alloc(pad));
+  }
+  res.end(Buffer.alloc(1024));
+}
+const dirSize = (dir, seen) => { let n = 0; for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); if (e.isDirectory()) n += dirSize(f, seen); else { const st = fs.statSync(f); if (!seen || !seen.has(st.ino)) { if (seen) seen.add(st.ino); n += st.size; } } } return n; };
 
 // ---------- routing ----------
 const routes = [];
@@ -657,12 +698,28 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 
 // --- admin: audit & backup ---
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows('1=1', [], 300) }; });
-route('GET', '/api/admin/backup', { raw: true }, ({ user, res }) => {
+route('GET', '/api/admin/backup', { raw: true }, async ({ user, res }) => {
   requireAdmin(user);
-  const file = backupNow('download');
+  const dir = backupNow(path.join(BACKUP_DIR, '.download-' + crypto.randomBytes(6).toString('hex')));
   audit(user.id, 'admin.backup_downloaded');
-  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="crewdesk-' + today() + '.db"', 'Cache-Control': 'no-store' });
-  fs.createReadStream(file).pipe(res);
+  try {
+    res.writeHead(200, { 'Content-Type': 'application/x-tar', 'Content-Disposition': 'attachment; filename="crewdesk-' + today() + '.tar"', 'Cache-Control': 'no-store' });
+    await sendTar(res, dir, ['crewdesk.db'].concat(fs.readdirSync(path.join(dir, 'images')).map((f) => 'images/' + f)));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+route('GET', '/api/admin/storage', ({ user }) => {
+  requireAdmin(user);
+  const dbBytes = ['absence.db', 'absence.db-wal', 'absence.db-shm'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0);
+  const live = new Set(); for (const f of fs.readdirSync(TNX.IMG_DIR)) { try { live.add(fs.statSync(path.join(TNX.IMG_DIR, f)).ino); } catch {} }
+  const seen = new Set(live), backups = listBackups().map((b) => { const st = fs.statSync(b.full); return { name: b.name, date: b.date, extra: st.isDirectory() ? dirSize(b.full, seen) : st.size, old: !st.isDirectory() }; });
+  let disk = null; try { const f = fs.statfsSync(DATA_DIR); disk = { total: f.blocks * f.bsize, free: f.bavail * f.bsize }; } catch {}
+  return { db: dbBytes, pictures: TNX.imageStats(), backups, keep: KEEP, disk, nightly: '2:15 AM' };
+});
+route('POST', '/api/admin/storage/cleanup', ({ user }) => {
+  requireAdmin(user);
+  const r = TNX.cleanupImages(7); db.exec('VACUUM');
+  audit(user.id, 'admin.storage_cleanup', { detail: r });
+  return r;
 });
 
 // ---------- planner: personal calendar + notes ----------
@@ -890,7 +947,7 @@ route('DELETE', '/api/me/dav', ({ user }) => {
   audit(user.id, 'account.calendar_app_password_removed');
   return { ok: true };
 });
-require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, audit, bad, deny, isDate, HttpError });
+TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, audit, bad, deny, isDate, HttpError, DATA_DIR });
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 
 // ---------- HTTP server ----------
@@ -943,4 +1000,4 @@ const server = http.createServer(async (req, res) => {
   }
 });
 if (require.main === module) server.listen(PORT, () => console.log('Crewdesk listening on ' + PORT + ', data in ' + DATA_DIR));
-module.exports = { server, db, totpAt, b32decode };
+module.exports = { server, db, totpAt, b32decode, backupNow, pruneBackups, nightly, listBackups };

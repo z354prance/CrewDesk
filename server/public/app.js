@@ -133,7 +133,7 @@ function shell(active, inner) {
   $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><img src="/logo-dark.svg" alt="Crewdesk">' +
     '<div class="grp top">' + a('#/home', 'Home', 'home') + '</div>' + navNotesLinks(a) +
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar') + a('#/notes', 'Notes', 'notes') + '</div>' +
-    (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays') + a('#/admin/activity', 'Activity &amp; backups', 'activity') + '</div>' : '') +
+    (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage') + a('#/admin/activity', 'Activity', 'activity') + '</div>' : '') +
     '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><button data-act="logout">Sign out</button></div></div></nav>' +
     '<main class="content" id="main">' + inner + '</main></div>';
   paintBadges();
@@ -729,9 +729,58 @@ ACT.unretire = async (b) => { await api('PATCH', '/api/admin/holidays/' + b.data
 ACT.deleteHoliday = async (b) => { if (!confirm('Delete this holiday completely? Past windows will no longer count it. To stop it going forward instead, use Retire.')) return; await api('DELETE', '/api/admin/holidays/' + b.dataset.id); closeModal(); toast('Deleted.'); route(); };
 
 // ---------- admin: activity & backups ----------
+// ---------- admin: storage & backups ----------
+const bytesTxt = (n) => (n >= 1e9 ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' bytes');
+async function viewStorage() {
+  const st = await api('GET', '/api/admin/storage'), P = st.pictures, bk = st.backups, bkExtra = bk.reduce((n, b) => n + b.extra, 0);
+  const crew = st.db + P.bytes + bkExtra, opt = P.toOptimize;
+  const seg = (n, cls, label) => (st.disk && n > 0 ? '<i class="' + cls + '" style="width:' + Math.max(0.6, (n / st.disk.total) * 100) + '%" title="' + label + ': ' + bytesTxt(n) + '"></i>' : '');
+  const other = st.disk ? Math.max(0, st.disk.total - st.disk.free - crew) : 0;
+  shell('storage', '<header class="between"><div><h1>Storage &amp; backups</h1><p class="sub">Nothing here ever removes a picture that’s in a post.</p></div><a class="btn primary" href="/api/admin/backup" style="display:inline-flex;align-items:center;text-decoration:none">Download a backup</a></header>' +
+    (st.disk ? '<section class="card pad"><div class="between" style="align-items:baseline"><h2>Drive</h2><span class="muted">' + bytesTxt(st.disk.free) + ' free of ' + bytesTxt(st.disk.total) + '</span></div>' +
+      '<div class="sbar">' + seg(st.db, 's-db', 'Database') + seg(P.bytes, 's-pic', 'Pictures') + seg(bkExtra, 's-bk', 'Backups') + seg(other, 's-oth', 'Everything else on the drive') + '</div>' +
+      '<div class="slegend"><span><i class="s-db"></i>Database ' + bytesTxt(st.db) + '</span><span><i class="s-pic"></i>Pictures ' + bytesTxt(P.bytes) + '</span><span><i class="s-bk"></i>Backups ' + bytesTxt(bkExtra) + '</span><span><i class="s-oth"></i>Everything else on the drive ' + bytesTxt(other) + '</span><span><i class="s-free"></i>Free ' + bytesTxt(st.disk.free) + '</span></div>' +
+      '<p class="muted" style="margin:8px 0 0;font-size:13px">Crewdesk uses ' + bytesTxt(crew) + ' in total.</p></section>' : '') +
+    '<div class="sgrid">' +
+      '<section class="card pad dash"><h2>Pictures</h2><div class="sbig">' + P.files + '<span> picture file' + (P.files === 1 ? '' : 's') + ', ' + bytesTxt(P.bytes) + '</span></div>' +
+        '<p class="dsent">Each picture is stored once, even when it’s in several posts or every backup.</p>' +
+        (P.teams.length || P.oneones.n ? '<table class="stbl"><tbody>' + P.teams.map((t) => '<tr><td>' + esc(t.name) + '</td><td class="num">' + t.n + '</td><td class="num">' + bytesTxt(t.bytes || 0) + '</td></tr>').join('') +
+          (P.oneones.n ? '<tr><td>All 1x1s <span class="muted">(private, totals only)</span></td><td class="num">' + P.oneones.n + '</td><td class="num">' + bytesTxt(P.oneones.bytes) + '</td></tr>' : '') + '</tbody></table><p class="muted" style="font-size:12px;margin:6px 0 0">Sizes above count each picture where it’s used. A picture used in more than one place is stored once, so the total at the top is what’s really on disk.</p>' : '<p class="muted">No pictures yet.</p>') + '</section>' +
+      '<section class="card pad dash"><h2>Tidy up</h2>' +
+        '<div class="stask"><div><b>Unused pictures</b><p>' + (P.unused.pictures || P.unused.files ? P.unused.pictures + ' picture' + (P.unused.pictures === 1 ? '' : 's') + ' (' + bytesTxt(P.unused.bytes) + ') aren’t in any post any more.' : 'None right now.') + ' Pictures that stay out of every post for 7 days are removed automatically each night.</p></div>' +
+          '<button class="btn" data-act="stClean"' + (P.unused.pictures || P.unused.files ? '' : ' disabled') + '>Clean up now</button></div>' +
+        '<div class="stask"><div><b>Optimize pictures</b><p>' + (opt.n ? opt.n + ' team picture' + (opt.n === 1 ? ' is' : 's are') + ' saved as PNG or JPEG (' + bytesTxt(opt.bytes) + '). Converting to WebP usually saves 30–60% with no visible change. 1x1 pictures stay private, so they aren’t included; new ones are already saved small.' : 'All team pictures are already optimized. New pictures are saved small automatically.') + '</p><div class="sprog" id="stProg" hidden></div></div>' +
+          '<button class="btn" data-act="stOpt"' + (opt.n ? '' : ' disabled') + '>Optimize pictures</button></div></section>' +
+      '<section class="card pad dash"><h2>Backups</h2><div class="sbig">' + bk.length + '<span> backup' + (bk.length === 1 ? '' : 's') + ', ' + bytesTxt(bkExtra) + ' of extra space</span></div>' +
+        '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
+        '<table class="stbl"><tbody>' + bk.slice(0, 20).map((b) => '<tr><td>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</td><td class="num">' + bytesTxt(b.extra) + '</td></tr>').join('') + '</tbody></table>' +
+        (bk.some((b) => b.old) ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Older-format backups hold a full copy of everything, pictures included. They age out on the new schedule.</p>' : '') + '</section>' +
+    '</div>');
+}
+ACT.stClean = async (b) => {
+  b.disabled = true; b.textContent = 'Cleaning up…';
+  try { const r = await api('POST', '/api/admin/storage/cleanup'); toast('Removed ' + r.pictures + ' unused picture' + (r.pictures === 1 ? '' : 's') + ', freeing ' + bytesTxt(r.bytes) + '.'); } catch (e) { toast(e.message); }
+  route();
+};
+ACT.stOpt = async (b) => {
+  const { images } = await api('GET', '/api/admin/images'), prog = $('#stProg'); if (!images.length) return toast('Nothing to optimize.');
+  b.disabled = true; prog.hidden = false; let saved = 0, done = 0, smaller = 0;
+  for (const im of images) {
+    if (!$('#stProg')) return;   // left the page
+    prog.innerHTML = 'Optimizing ' + (done + 1) + ' of ' + images.length + '… saved ' + bytesTxt(saved) + ' so far.<span style="width:' + (done / images.length) * 100 + '%"></span>';
+    try {
+      const blob = await (await fetch('/api/teams/' + im.team + '/images/' + im.id, { credentials: 'same-origin' })).blob();
+      const small = await smallestPicture(await readAsDataUrl(blob));
+      if (small.length * 0.75 < im.size * 0.95) { const r = await api('POST', '/api/admin/images/' + im.id + '/replace', { data: small }); if (!r.kept) { saved += r.before - r.size; smaller++; } }
+    } catch {}
+    done++;
+  }
+  toast('Optimized ' + smaller + ' picture' + (smaller === 1 ? '' : 's') + ', saving ' + bytesTxt(saved) + '. The old copies are cleared out at the next nightly cleanup.');
+  route();
+};
 async function viewActivity() {
   const { history } = await api('GET', '/api/admin/audit');
-  shell('activity', '<header class="between"><div><h1>Activity &amp; backups</h1><p class="sub">Every change, sign-in and admin action. The server also saves a copy of the database every night at 2:15 AM and keeps 30 days.</p></div><a class="btn primary" href="/api/admin/backup" style="display:inline-flex;align-items:center;text-decoration:none">Download backup now</a></header>' +
+  shell('activity', '<header><h1>Activity</h1><p class="sub">Every change, sign-in and admin action. Backups are under <a href="#/admin/storage">Storage &amp; backups</a>.</p></header>' +
     '<section class="card pad"><div class="list">' + history.map((h) => '<div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<div class="muted" style="font-size:12px">' + when(h.at) + '</div></div>').join('') + '</div></section>');
 }
 
@@ -1277,18 +1326,24 @@ ACT.edCmd = (b) => {
 };
 // pictures in notes: shrink in the browser, upload, then drop an <img> at the cursor
 const readAsDataUrl = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
-async function shrinkPicture(f) {
-  const raw = await readAsDataUrl(f);
-  if (f.type === 'image/gif' && f.size <= 3.4e6) return raw;   // keep animated GIFs as they are
-  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That picture couldn’t be opened.')); i.src = raw; });
-  if (f.size <= 1.5e6 && img.width <= 1600 && f.type !== 'image/gif') return raw;
+// Make a picture as small as it can be without visibly losing quality: at most 1600 px wide, saved as WebP when
+// that's smaller (screenshots get a higher quality so text stays sharp). Animated GIFs are left alone.
+async function smallestPicture(dataUrl) {
+  const bytes = (u) => Math.round(u.length * 0.75);
+  if (/^data:image\/gif/.test(dataUrl)) { if (bytes(dataUrl) <= 3.4e6) return dataUrl; throw new Error('That GIF is too large (3.4 MB max).'); }
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That picture couldn’t be opened.')); i.src = dataUrl; });
+  const png = /^data:image\/png/.test(dataUrl);
   for (const max of [1600, 1200, 900]) {
     const scale = Math.min(1, max / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    const out = c.toDataURL(f.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.85); if (out.length * 0.75 <= 3.4e6) return out;
+    const opts = [c.toDataURL('image/webp', png ? 0.9 : 0.82), c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.85)].filter((u) => /^data:image\/(webp|png|jpeg)/.test(u));
+    if (scale === 1 && /^data:image\/(png|jpeg|webp)/.test(dataUrl)) opts.push(dataUrl);   // the original, when it needs no resizing
+    const best = opts.sort((x, y) => x.length - y.length)[0];
+    if (bytes(best) <= 3.4e6) return best;
   }
   throw new Error('That picture is too large.');
 }
+const shrinkPicture = async (f) => smallestPicture(await readAsDataUrl(f));
 async function edPictures(id, files) {
   const ed = ED[id]; if (!ed || !ed.opts.upload) return;
   for (const f of files.slice(0, 10)) {
@@ -1818,6 +1873,7 @@ async function route() {
     else if (isAdmin() && (r = m(/^#\/admin\/teams(?:\/(\d+))?/))) await viewTeams(r[1]);
     else if (isAdmin() && h === '#/admin/holidays') await viewHolidays();
     else if (isAdmin() && h === '#/admin/activity') await viewActivity();
+    else if (isAdmin() && h === '#/admin/storage') await viewStorage();
     else if (isMgr() && (r = m(/^#\/report\/(\d+)(?:\/(\d{4}-\d{2}))?/))) await viewReport(r[1], r[2]);
     else if (isMgr() && (r = m(/^#\/team\/(\d+)/))) await viewHome(r[1]);
     else if (isMgr() && h === '#/attendance') await viewHome(S.homeTeam);
@@ -1837,6 +1893,6 @@ async function boot() {
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use
-window.CD = Object.freeze({ ACT, CHANGE, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays });
+window.CD = Object.freeze({ smallestPicture, ACT, CHANGE, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays });
 boot();
 })();

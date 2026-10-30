@@ -3,7 +3,8 @@
 // and one shared entry per day. Readers: everyone on the team plus managers with access.
 // Writers: managers who can manage the team, plus agents they pick as note takers.
 module.exports = function setupTeamNotes(x) {
-  const { db, q, now, route, teamLevel, canManageTeam, audit, bad, deny, isDate, HttpError } = x;
+  const { db, q, now, route, teamLevel, canManageTeam, audit, bad, deny, isDate, HttpError, DATA_DIR } = x;
+  const fs = require('fs'), path = require('path'), crypto = require('crypto');
   db.exec(`
   CREATE TABLE IF NOT EXISTS note_images(id INTEGER PRIMARY KEY, scope TEXT NOT NULL, scope_id INTEGER NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, created_by INTEGER, created_at INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS note_images_scope ON note_images(scope, scope_id);
@@ -271,6 +272,53 @@ module.exports = function setupTeamNotes(x) {
     res.end(Buffer.from(b.logo));
   });
   // pictures inside notes: stored here, served only to people who can read that team's notes or that 1x1
+  // ----- picture storage: one file per distinct picture (named by its SHA-256), rows say who may see it -----
+  // Files never change once written, so nightly backups can hard-link them instead of copying.
+  const IMG_DIR = path.join(DATA_DIR, 'images'); fs.mkdirSync(IMG_DIR, { recursive: true });
+  for (const [col, ddl] of [['file', 'TEXT'], ['size', 'INTEGER'], ['sha', 'TEXT']]) if (!q('PRAGMA table_info(note_images)').all().some((c) => c.name === col)) db.exec('ALTER TABLE note_images ADD COLUMN ' + col + ' ' + ddl);
+  db.exec('CREATE INDEX IF NOT EXISTS note_images_sha ON note_images(scope, scope_id, sha)');
+  const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+  const writeImgFile = (buf, mime) => {
+    const sha = crypto.createHash('sha256').update(buf).digest('hex'), file = sha + '.' + EXT[mime], full = path.join(IMG_DIR, file);
+    if (!fs.existsSync(full)) { const tmp = full + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, full); }
+    return { sha, file };
+  };
+  function saveImg(scope, scopeId, buf, mime, userId) {
+    const { sha, file } = writeImgFile(buf, mime);
+    const same = q('SELECT id FROM note_images WHERE scope=? AND scope_id=? AND sha=?').get(scope, scopeId, sha);   // the same picture again: reuse it
+    if (same) return same.id;
+    return q("INSERT INTO note_images(scope,scope_id,mime,data,file,size,sha,created_by,created_at) VALUES(?,?,?,X'',?,?,?,?,?)").run(scope, scopeId, mime, file, buf.length, sha, userId, now()).lastInsertRowid;
+  }
+  // move pictures saved before this change out of the database (once)
+  {
+    const old = q("SELECT id, mime, data FROM note_images WHERE file IS NULL AND length(data) > 0").all();
+    for (const r of old) { const buf = Buffer.from(r.data), { sha, file } = writeImgFile(buf, r.mime); q("UPDATE note_images SET file=?, size=?, sha=?, data=X'' WHERE id=?").run(file, buf.length, sha, r.id); }
+    if (old.length) { db.exec('VACUUM'); console.log('moved ' + old.length + ' pictures out of the database'); }
+  }
+  // pictures no post points to any more (removed while editing, skipped days on import...). A grace period keeps
+  // pictures that are only in someone's unsaved draft.
+  function cleanupImages(graceDays = 7, dryRun = false) {
+    const used = new Set(), cut = now() - graceDays * 86400e3, re = /\/api\/(?:teams|oneones)\/\d+\/images\/(\d+)/g;
+    for (const sql of ['SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT html AS h FROM team_reminders']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
+    const gone = q('SELECT id, file, size FROM note_images WHERE created_at < ?').all(cut).filter((r) => !used.has(r.id));
+    if (!dryRun && gone.length) { const del = db.prepare('DELETE FROM note_images WHERE id=?'); db.exec('BEGIN'); try { for (const r of gone) del.run(r.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } }
+    // files on disk that no row uses any more (a file can be shared by several rows)
+    const keep = new Set(q('SELECT file FROM note_images WHERE file IS NOT NULL').all().map((r) => r.file)); if (dryRun) for (const r of gone) keep.delete(r.file);
+    let files = 0, bytes = 0;
+    for (const f of fs.readdirSync(IMG_DIR)) {
+      const full = path.join(IMG_DIR, f), st = fs.statSync(full);
+      if (keep.has(f) || st.mtimeMs > cut) continue;
+      files++; bytes += st.size; if (!dryRun) fs.rmSync(full, { force: true });
+    }
+    return { pictures: gone.length, files, bytes };
+  }
+  function imageStats() {
+    let files = 0, bytes = 0; for (const f of fs.readdirSync(IMG_DIR)) { if (f.endsWith('.tmp')) continue; files++; bytes += fs.statSync(path.join(IMG_DIR, f)).size; }
+    const teams = q("SELECT t.id, t.name, COUNT(*) n, SUM(i.size) bytes FROM note_images i JOIN teams t ON t.id=i.scope_id WHERE i.scope='team' GROUP BY t.id ORDER BY bytes DESC").all();
+    const oo = q("SELECT COUNT(*) n, COALESCE(SUM(size),0) bytes FROM note_images WHERE scope='oneone'").get();   // 1x1s: totals only, no names
+    const toOptimize = q("SELECT COUNT(*) n, COALESCE(SUM(size),0) bytes FROM note_images WHERE scope='team' AND mime IN ('image/png','image/jpeg')").get();
+    return { files, bytes, teams, oneones: oo, toOptimize, unused: cleanupImages(7, true) };
+  }
   const imgIn = (body) => {
     const m = String(body.data || '').match(/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/); if (!m) bad('Add a PNG, JPEG, WebP or GIF picture.');
     const buf = Buffer.from(m[2], 'base64'); if (buf.length > 3.5e6) bad('That picture is too large (3.5 MB max).');
@@ -278,25 +326,43 @@ module.exports = function setupTeamNotes(x) {
     const mime = h.startsWith('89504e47') ? 'image/png' : h.startsWith('ffd8ff') ? 'image/jpeg' : h.startsWith('47494638') ? 'image/gif' : (h.startsWith('52494646') && buf.subarray(8, 12).toString() === 'WEBP') ? 'image/webp' : null;
     if (!mime) bad('That file isn\u2019t a supported picture.'); return { buf, mime };
   };
-  const imgOut = (res, row) => { if (!row) throw new HttpError(404, 'Picture not found.'); res.writeHead(200, { 'Content-Type': row.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Length': row.data.length }); res.end(Buffer.from(row.data)); };
+  const imgOut = (res, row) => {
+    if (!row) throw new HttpError(404, 'Picture not found.');
+    const head = { 'Content-Type': row.mime, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' };
+    if (row.file) {
+      const f = path.join(IMG_DIR, row.file); let st; try { st = fs.statSync(f); } catch { throw new HttpError(404, 'Picture not found.'); }
+      res.writeHead(200, { ...head, 'Content-Length': st.size }); return fs.createReadStream(f).pipe(res);
+    }
+    res.writeHead(200, { ...head, 'Content-Length': row.data.length }); res.end(Buffer.from(row.data));   // not moved to a file yet
+  };
   route('POST', '/api/teams/:id/images', ({ user, params, body }) => {
     const a = need(user, params.id, 'write'), { buf, mime } = imgIn(body);
-    const id = q('INSERT INTO note_images(scope,scope_id,mime,data,created_by,created_at) VALUES(?,?,?,?,?,?)').run('team', a.team.id, mime, buf, user.id, now()).lastInsertRowid;
-    return { url: '/api/teams/' + a.team.id + '/images/' + id };
+    return { url: '/api/teams/' + a.team.id + '/images/' + saveImg('team', a.team.id, buf, mime, user.id) };
   });
   route('GET', '/api/teams/:id/images/:iid', { raw: true }, ({ user, params, res }) => {
     const a = need(user, params.id, 'read');
-    imgOut(res, q("SELECT mime, data FROM note_images WHERE id=? AND scope='team' AND scope_id=?").get(+params.iid, a.team.id));
+    imgOut(res, q("SELECT mime, file, data FROM note_images WHERE id=? AND scope='team' AND scope_id=?").get(+params.iid, a.team.id));
   });
   route('POST', '/api/oneones/:id/images', ({ user, params, body }) => {
     const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();
     const { buf, mime } = imgIn(body);
-    const id = q('INSERT INTO note_images(scope,scope_id,mime,data,created_by,created_at) VALUES(?,?,?,?,?,?)').run('oneone', t.id, mime, buf, user.id, now()).lastInsertRowid;
-    return { url: '/api/oneones/' + t.id + '/images/' + id };
+    return { url: '/api/oneones/' + t.id + '/images/' + saveImg('oneone', t.id, buf, mime, user.id) };
   });
   route('GET', '/api/oneones/:id/images/:iid', { raw: true }, ({ user, params, res }) => {
     const t = threadFor(user, params.id);
-    imgOut(res, q("SELECT mime, data FROM note_images WHERE id=? AND scope='oneone' AND scope_id=?").get(+params.iid, t.id));
+    imgOut(res, q("SELECT mime, file, data FROM note_images WHERE id=? AND scope='oneone' AND scope_id=?").get(+params.iid, t.id));
+  });
+  route('GET', '/api/admin/images', ({ user }) => {
+    if (user.role !== 'admin') deny();
+    return { images: q("SELECT id, scope_id AS team, mime, size FROM note_images WHERE scope='team' AND mime IN ('image/png','image/jpeg') ORDER BY size DESC").all() };
+  });
+  route('POST', '/api/admin/images/:id/replace', ({ user, params, body }) => {
+    if (user.role !== 'admin') deny();
+    const row = q("SELECT * FROM note_images WHERE id=? AND scope='team'").get(+params.id); if (!row) deny();
+    const { buf, mime } = imgIn(body); if (buf.length >= (row.size || Infinity)) return { kept: true, size: row.size };
+    const { sha, file } = writeImgFile(buf, mime);
+    q('UPDATE note_images SET mime=?, file=?, size=?, sha=? WHERE id=?').run(mime, file, buf.length, sha, row.id);   // same address, smaller file; the old file goes at the next cleanup
+    return { kept: false, before: row.size, size: buf.length };
   });
   // note takers (managers pick agents on the team)
   route('PUT', '/api/teams/:id/note-takers', ({ user, params, body }) => {
@@ -448,5 +514,5 @@ module.exports = function setupTeamNotes(x) {
   });
   route('GET', '/api/notes-unread', ({ user }) => ({ team: unreadFor(user), oneone: oneoneUnread(user) }));
 
-  return { sanitize, access, unreadFor };
+  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats };
 };

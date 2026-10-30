@@ -4,7 +4,7 @@
 // The file is split into days at lines that are just a date ("October 29th, 2026", "Thu 10/29/2026", "2026-10-29").
 // Text before the first date can become the team header; the first picture can become the team logo.
 (() => {
-const { ACT, CHANGE, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays } = window.CD;
+const { smallestPicture, ACT, CHANGE, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays } = window.CD;
 
 const NI = { blocks: null, preface: null, logo: null, days: [], source: '', kind: '', pics: [] };
 let PICS = [];   // pictures found while reading a file; blocks refer to them as <img data-ni="n">
@@ -315,17 +315,7 @@ CHANGE.niDate = (el) => { const d = NI.days[+el.dataset.i]; d.date = el.value; i
 ACT.niPeek = (b) => { const i = +b.dataset.i, box = $('#nipk' + i); if (box.hidden) box.innerHTML = niShow(niHtmlOf(NI.days[i].blocks, $('#niPills') && $('#niPills').checked)); box.hidden = !box.hidden; b.textContent = box.hidden ? 'Preview' : 'Hide preview'; };
 const niKeys = (html) => [...html.matchAll(/data-ni="(\d+)"/g)].map((m) => +m[1]);
 const niShow = (html) => html.replace(/<img data-ni="(\d+)" alt="">/g, (_, k) => (NI.pics[k] ? '<img src="' + NI.pics[k] + '" alt="">' : ''));   // preview only
-async function niPrep(dataUrl) {   // same sizing as pictures added in the editor: up to 1600 px, under 3.4 MB
-  if (/^data:image\/gif/.test(dataUrl) && dataUrl.length * 0.75 <= 3.4e6) return dataUrl;
-  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = dataUrl; });
-  if (img.width <= 1600 && dataUrl.length * 0.75 <= 1.5e6 && /^data:image\/(png|jpeg|webp)/.test(dataUrl)) return dataUrl;
-  for (const max of [1600, 1200, 900]) {
-    const scale = Math.min(1, max / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    const out = c.toDataURL(/^data:image\/png/.test(dataUrl) ? 'image/png' : 'image/jpeg', 0.85); if (out.length * 0.75 <= 3.4e6) return out;
-  }
-  throw new Error('too large');
-}
+const niPrep = (dataUrl) => smallestPicture(dataUrl);   // same sizing and WebP as pictures added in the editor
 async function niShrink(dataUrl) {
   const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = dataUrl; });
   const scale = Math.min(1, 1200 / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);

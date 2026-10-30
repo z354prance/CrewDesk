@@ -7,10 +7,12 @@ services:
     ports:
       - "127.0.0.1:8087:8080"   # only reachable on the Pi itself; Pangolin/newt forwards to it
     volumes:
-      - ./data:/data            # database + nightly backups live here
+      - ./data:/data            # database, pictures and nightly backups live here
       - /etc/localtime:/etc/localtime:ro   # use the Pi's time zone for "today" and the 2:15 AM backup
     environment:
       TZ: "America/Chicago"     # local time for calendar sync, "today" and the nightly backup
       COOKIE_SECURE: "true"     # site is served over https through Pangolin
       TRUST_PROXY: "true"
-      BACKUP_KEEP_DAYS: "30"
+      BACKUP_KEEP_DAILY: "7"      # nightly backups: last 7 days,
+      BACKUP_KEEP_WEEKLY: "4"     # plus one a week for 4 weeks,
+      BACKUP_KEEP_MONTHLY: "6"    # plus one a month for 6 months

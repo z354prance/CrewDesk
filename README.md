@@ -22,7 +22,8 @@ Attendance math:
 - **1x1s**: notes between a manager and one agent, in the same editor. Only those two can see them; the agent's view is read-only.
 - **Planner** (private to each person): calendar with recurring events (including daily on chosen weekdays), multi-day events, categories, and alerts with selectable sounds; plus notes. Absences and company holidays show read-only.
 - **Calendar sync (CalDAV)**: two-way with GNOME Calendar/Evolution, Thunderbird, DAVx5 and others, using a separate app password. Each category is its own calendar; Absences and Company holidays are read-only calendars.
-- Nightly database backup at 2:15 AM, kept 30 days.
+- Pictures in team notes and 1x1s: added in the editor (button, paste or drag) or brought in by the importer; saved small (WebP, up to 1600 px) and stored once in `data/images/`.
+- Nightly backup at 2:15 AM: database plus pictures (hard-linked, so pictures take no extra space). Kept: 7 daily, 4 weekly, 6 monthly. Admin > Storage & backups shows sizes and has cleanup, optimize and download.
 
 ## Tech
 
@@ -51,7 +52,7 @@ docker compose up -d --build      # serves on 127.0.0.1:8087
 
 or without Docker: `DATA_DIR=./data COOKIE_SECURE=false node server/server.js` (port 8080).
 
-The first visit creates the admin account. Data lives in `data/absence.db` (ignored by git).
+The first visit creates the admin account. Data lives in `data/` (ignored by git): `absence.db`, `images/` and `backups/`.
 
 ### Settings (environment)
 
@@ -61,7 +62,9 @@ The first visit creates the admin account. Data lives in `data/absence.db` (igno
 | `DATA_DIR` | `/data` | Database and backups |
 | `COOKIE_SECURE` | true | Set false only for plain-http testing |
 | `TRUST_PROXY` | true | Trust X-Forwarded-* from the reverse proxy |
-| `BACKUP_KEEP_DAYS` | 30 | Nightly backups to keep |
+| `BACKUP_KEEP_DAILY` | 7 | Days of nightly backups to keep |
+| `BACKUP_KEEP_WEEKLY` | 4 | Weeks to keep one backup for |
+| `BACKUP_KEEP_MONTHLY` | 6 | Months to keep one backup for |
 | `TZ` | America/Chicago | Home time zone for calendar times and sync |
 
 See [DEPLOY.md](DEPLOY.md) for the full guide.

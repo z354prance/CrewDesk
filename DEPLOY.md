@@ -80,7 +80,7 @@ Open the site right away: **the first visitor creates the admin account**. Then:
 
 ```sh
 cd /srv/apps/absence-tracker
-sudo cp data/absence.db "data/backups/before-update-$(date +%F).db"   # optional safety copy
+sudo cp data/absence.db "data/before-update-$(date +%F).db"   # optional safety copy
 sudo git pull
 sudo docker compose up -d --build
 ```
@@ -89,9 +89,12 @@ Your data in `data/` is never touched by an update.
 
 ## Backups
 
-- The app saves a copy of the database every night at **2:15 AM** (container time) to `data/backups/absence-YYYY-MM-DD.db` and keeps 30 days.
-- Admins can download a copy any time from *Activity & backups* → **Download backup now**.
-- The nightly copies live on the same disk as the app; copy `data/backups/` somewhere else if you want protection from disk failure.
+- Every night at **2:15 AM** (container time) the app saves a backup folder, `data/backups/YYYY-MM-DD/`, holding `crewdesk.db` (the database) and `images/` (the pictures used in team notes and 1x1s).
+- Pictures in backups are hard links to the files in `data/images/`, so each picture is stored on disk only once, however many backups include it.
+- Kept: the last **7** days, the newest backup of each of the last **4** weeks, and of each of the last **6** months. Older backups from before this layout (`absence-YYYY-MM-DD.db`) age out on the same schedule.
+- Before each backup, pictures that haven't been in any post for 7 days are cleaned up, and the database is compacted.
+- Admins can see sizes, clean up, optimize pictures and download a backup (a `.tar` with the database and pictures) under *Admin* → **Storage & backups**.
+- The backups live on the same disk as the app. To keep a copy elsewhere, use `rsync -aH data/backups/ <somewhere else>/` (`-H` keeps shared pictures shared).
 
 **Restore a backup:**
 
@@ -99,11 +102,14 @@ Your data in `data/` is never touched by an update.
 cd /srv/apps/absence-tracker
 sudo docker compose down
 sudo cp data/absence.db data/absence-replaced-$(date +%F).db
-sudo cp data/backups/absence-2026-10-20.db data/absence.db
+sudo cp data/backups/2026-10-20/crewdesk.db data/absence.db
+sudo cp -n data/backups/2026-10-20/images/* data/images/ 2>/dev/null   # puts back any pictures removed since
 sudo rm -f data/absence.db-wal data/absence.db-shm
-sudo chown 1000:1000 data/absence.db
+sudo chown -R 1000:1000 data/absence.db data/images
 sudo docker compose up -d
 ```
+
+From a downloaded `.tar`: unpack it (`tar xf crewdesk-2026-10-20.tar`), then use its `crewdesk.db` and `images/` the same way.
 
 ## Settings
 
@@ -113,7 +119,9 @@ Set these under `environment:` in `docker-compose.yml`:
 |---|---|---|
 | `COOKIE_SECURE` | `true` | Keep `true` behind HTTPS. Set `"false"` only for local plain-http testing. |
 | `TRUST_PROXY` | `true` | Trust `X-Forwarded-*` headers from your reverse proxy. Set `"false"` if the app is exposed directly. |
-| `BACKUP_KEEP_DAYS` | `30` | Nightly backups to keep. |
+| `BACKUP_KEEP_DAILY` | `7` | Days of nightly backups to keep. |
+| `BACKUP_KEEP_WEEKLY` | `4` | Weeks to keep one backup for. |
+| `BACKUP_KEEP_MONTHLY` | `6` | Months to keep one backup for. |
 | `PORT` | `8080` | Port inside the container (change the `ports:` mapping instead). |
 | `DATA_DIR` | `/data` | Where the database lives inside the container. |
 
