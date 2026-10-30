@@ -1,0 +1,302 @@
+'use strict';
+// Crewdesk: import past team notes from a document. Everything is read in the browser:
+//   .docx (formatting kept), old .doc (text only), .htm/.html, .txt/.md, or text pasted from the document.
+// The file is split into days at lines that are just a date ("October 29th, 2026", "Thu 10/29/2026", "2026-10-29").
+// Text before the first date can become the team header; the first picture can become the team logo.
+(() => {
+const { ACT, CHANGE, TN, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays } = window.CD;
+
+const NI = { blocks: null, preface: null, logo: null, days: [], source: '', kind: '' };
+
+// ---------- zip (for .docx) ----------
+async function niUnzip(buf) {
+  const v = new DataView(buf), u8 = new Uint8Array(buf), out = {};
+  let e = buf.byteLength - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('That file isn’t a Word .docx file.');
+  const n = v.getUint16(e + 10, true); let p = v.getUint32(e + 16, true);
+  for (let i = 0; i < n; i++) {
+    if (v.getUint32(p, true) !== 0x02014b50) break;
+    const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true), nlen = v.getUint16(p + 28, true), xlen = v.getUint16(p + 30, true), clen = v.getUint16(p + 32, true), loc = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+    const start = loc + 30 + v.getUint16(loc + 26, true) + v.getUint16(loc + 28, true), data = u8.subarray(start, start + csize);
+    out[name] = { method, data };
+    p += 46 + nlen + xlen + clen;
+  }
+  out.read = async (name, asText) => {
+    const f = out[name]; if (!f) return null;
+    let bytes = f.data;
+    if (f.method === 8) bytes = new Uint8Array(await new Response(new Blob([f.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    return asText ? new TextDecoder().decode(bytes) : bytes;
+  };
+  return out;
+}
+const niB64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+
+// ---------- .docx -> blocks ----------
+const HL = { yellow: '#FEF08A', green: '#BBF7D0', cyan: '#A5F3FC', magenta: '#F5D0FE', blue: '#BFDBFE', red: '#FECACA', darkYellow: '#FDE68A', lightGray: '#E5E7EB', darkGray: '#9CA3AF' };
+async function niDocx(buf) {
+  const z = await niUnzip(buf), W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const xml = await z.read('word/document.xml', true); if (!xml) throw new Error('That .docx has no document inside.');
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const relsX = await z.read('word/_rels/document.xml.rels', true), rels = {};
+  if (relsX) new DOMParser().parseFromString(relsX, 'application/xml').querySelectorAll('Relationship').forEach((r) => { rels[r.getAttribute('Id')] = { target: r.getAttribute('Target'), mode: r.getAttribute('TargetMode') }; });
+  const numX = await z.read('word/numbering.xml', true), numFmt = {};
+  if (numX) {
+    const nd = new DOMParser().parseFromString(numX, 'application/xml'), abs = {};
+    for (const a of nd.getElementsByTagNameNS(W, 'abstractNum')) { const l0 = [...a.getElementsByTagNameNS(W, 'lvl')].find((l) => l.getAttributeNS(W, 'ilvl') === '0'); const f = l0 && l0.getElementsByTagNameNS(W, 'numFmt')[0]; abs[a.getAttributeNS(W, 'abstractNumId')] = f ? f.getAttributeNS(W, 'val') : 'bullet'; }
+    for (const nn of nd.getElementsByTagNameNS(W, 'num')) { const a = nn.getElementsByTagNameNS(W, 'abstractNumId')[0]; numFmt[nn.getAttributeNS(W, 'numId')] = a ? abs[a.getAttributeNS(W, 'val')] : 'bullet'; }
+  }
+  const at = (el, name) => (el ? el.getAttributeNS(W, name) : null), kid = (el, name) => (el ? [...el.children].find((c) => c.localName === name) : null);
+  let firstImg = null;
+  const imgOf = async (drawing) => {
+    if (firstImg) return; const blip = drawing.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/main', 'blip')[0];
+    const id = blip && blip.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed'), r = id && rels[id]; if (!r) return;
+    const path = 'word/' + r.target.replace(/^\.?\//, ''), bytes = await z.read(path); if (!bytes) return;
+    const ext = path.split('.').pop().toLowerCase(), type = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[ext]; if (type) firstImg = 'data:' + type + ';base64,' + niB64(bytes);
+  };
+  const runHtml = (r) => {
+    const pr = kid(r, 'rPr'); let txt = '';
+    for (const c of r.children) {
+      if (c.localName === 't') txt += esc(c.textContent);
+      else if (c.localName === 'tab') txt += ' ';
+      else if (c.localName === 'br' || c.localName === 'cr') txt += '<br>';
+      else if (c.localName === 'noBreakHyphen') txt += '-';
+    }
+    if (!txt) return '';
+    if (pr) {
+      const on = (n) => { const e = kid(pr, n); return e && at(e, 'val') !== '0' && at(e, 'val') !== 'false'; };
+      const st = [], col = at(kid(pr, 'color'), 'val'), hl = at(kid(pr, 'highlight'), 'val'), shd = at(kid(pr, 'shd'), 'fill');
+      if (col && /^[0-9A-Fa-f]{6}$/.test(col) && !/^000000$/.test(col)) st.push('color:#' + col);
+      if (hl && HL[hl]) st.push('background-color:' + HL[hl]); else if (shd && /^[0-9A-Fa-f]{6}$/.test(shd) && !/^(auto|FFFFFF)$/i.test(shd)) st.push('background-color:#' + shd);
+      if (st.length) txt = '<span style="' + st.join(';') + '">' + txt + '</span>';
+      if (on('strike')) txt = '<s>' + txt + '</s>'; if (on('u')) txt = '<u>' + txt + '</u>'; if (on('i')) txt = '<i>' + txt + '</i>'; if (on('b')) txt = '<b>' + txt + '</b>';
+    }
+    return txt;
+  };
+  const blocks = [];
+  const para = async (p) => {
+    let html = '';
+    const walk = async (el) => {
+      for (const c of el.children) {
+        if (c.localName === 'r') { for (const d of c.getElementsByTagNameNS(W, 'drawing')) await imgOf(d); for (const d of c.getElementsByTagNameNS('urn:schemas-microsoft-com:vml', 'imagedata')) { /* old-style picture: skipped */ } html += runHtml(c); }
+        else if (c.localName === 'hyperlink') { const r = rels[c.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id')]; const before = html; html = ''; await walk(c); const inner = html; html = before + (r && /^(https?:|mailto:)/i.test(r.target) ? '<a href="' + esc(r.target) + '">' + inner + '</a>' : inner); }
+        else if (['ins', 'smartTag', 'sdt', 'sdtContent', 'fldSimple'].includes(c.localName)) await walk(c);
+      }
+    };
+    await walk(p);
+    const pPr = kid(p, 'pPr'), sty = at(kid(pPr, 'pStyle'), 'val') || '', np = kid(pPr, 'numPr');
+    const text = new DOMParser().parseFromString('<p>' + html + '</p>', 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+    if (np) { const id = at(kid(np, 'numId'), 'val'); if (id && id !== '0') return blocks.push({ kind: (numFmt[id] || 'bullet') === 'bullet' ? 'ul' : 'ol', html, text }); }
+    if (/^List(Bullet|Number|Paragraph)?\d*$/i.test(sty.replace(/\s+/g, '')) && /List(Bullet|Number)/i.test(sty.replace(/\s+/g, ''))) return blocks.push({ kind: /Number/i.test(sty) ? 'ol' : 'ul', html, text });
+    blocks.push({ kind: /^(Heading|Title)/i.test(sty) ? 'h' : 'p', html, text });
+  };
+  const body = doc.getElementsByTagNameNS(W, 'body')[0];
+  const walkBody = async (el) => { for (const c of el.children) { if (c.localName === 'p') await para(c); else if (c.localName === 'tbl' || c.localName === 'tr' || c.localName === 'tc' || c.localName === 'sdt' || c.localName === 'sdtContent') await walkBody(c); } };
+  await walkBody(body);
+  return { blocks, logo: firstImg };
+}
+
+// ---------- old Word .doc (binary) -> text blocks ----------
+function niDoc(buf) {
+  const v = new DataView(buf), u8 = new Uint8Array(buf);
+  if (v.getUint32(0, true) !== 0xE011CFD0) throw new Error('That file isn’t a Word document.');
+  const ssz = 1 << v.getUint16(0x1E, true), mss = 1 << v.getUint16(0x20, true), cutoff = v.getUint32(0x38, true);
+  const off = (s) => (s + 1) * ssz, fatSecs = [];
+  for (let i = 0; i < 109; i++) { const s = v.getUint32(0x4C + i * 4, true); if (s < 0xFFFFFFFA) fatSecs.push(s); }
+  for (let d = v.getUint32(0x44, true), k = 0; d < 0xFFFFFFFA && k < 10000; k++) { for (let i = 0; i < ssz / 4 - 1; i++) { const s = v.getUint32(off(d) + i * 4, true); if (s < 0xFFFFFFFA) fatSecs.push(s); } d = v.getUint32(off(d) + ssz - 4, true); }
+  const fat = []; for (const s of fatSecs) for (let i = 0; i < ssz / 4; i++) fat.push(v.getUint32(off(s) + i * 4, true));
+  const chain = (s, table) => { const out = []; for (let k = 0; s < 0xFFFFFFFA && k < 1e6; k++) { out.push(s); s = table[s]; } return out; };
+  const readBig = (s, size) => { const parts = chain(s, fat).map((x) => u8.subarray(off(x), off(x) + ssz)), o = new Uint8Array(parts.length * ssz); parts.forEach((p, i) => o.set(p, i * ssz)); return o.subarray(0, size); };
+  const dir = readBig(v.getUint32(0x30, true), 1e9), dv = new DataView(dir.buffer, dir.byteOffset, dir.byteLength), ents = [];
+  for (let p = 0; p + 128 <= dir.length; p += 128) { const nl = dv.getUint16(p + 0x40, true); if (!nl) continue; ents.push({ name: new TextDecoder('utf-16le').decode(dir.subarray(p, p + nl - 2)), type: dir[p + 0x42], start: dv.getUint32(p + 0x74, true), size: dv.getUint32(p + 0x78, true) }); }
+  const root = ents.find((e) => e.type === 5), mini = root ? readBig(root.start, root.size) : new Uint8Array(0);
+  const mfat = []; if (v.getUint32(0x40, true)) for (const s of chain(v.getUint32(0x3C, true), fat)) for (let i = 0; i < ssz / 4; i++) mfat.push(v.getUint32(off(s) + i * 4, true));
+  const stream = (name) => { const e = ents.find((x) => x.name === name && x.type === 2); if (!e) return null; if (e.size >= cutoff) return readBig(e.start, e.size);
+    const parts = chain(e.start, mfat), o = new Uint8Array(parts.length * mss); parts.forEach((x, i) => o.set(mini.subarray(x * mss, x * mss + mss), i * mss)); return o.subarray(0, e.size); };
+  const wd = stream('WordDocument'); if (!wd) throw new Error('That file isn’t a Word document.');
+  const w = new DataView(wd.buffer, wd.byteOffset, wd.byteLength); if (w.getUint16(0, true) !== 0xA5EC) throw new Error('This Word file is too old to read. Save it as .docx and try again.');
+  const tbl = stream(w.getUint16(0x0A, true) & 0x0200 ? '1Table' : '0Table'); if (!tbl) throw new Error('Couldn’t read this Word file. Save it as .docx and try again.');
+  const ccpText = w.getUint32(0x4C, true), fcClx = w.getUint32(0x1A2, true), lcbClx = w.getUint32(0x1A6, true), t = new DataView(tbl.buffer, tbl.byteOffset, tbl.byteLength);
+  let p = fcClx; while (p < fcClx + lcbClx && tbl[p] === 1) p += 3 + t.getInt16(p + 1, true);
+  if (tbl[p] !== 2) throw new Error('Couldn’t read this Word file. Save it as .docx and try again.');
+  const lcb = t.getUint32(p + 1, true), pl = p + 5, n = (lcb - 4) / 12, cp1252 = new TextDecoder('windows-1252'), u16 = new TextDecoder('utf-16le');
+  let text = '';
+  for (let i = 0; i < n && text.length < ccpText; i++) {
+    const cp0 = t.getUint32(pl + i * 4, true), cp1 = t.getUint32(pl + (i + 1) * 4, true), fc = t.getUint32(pl + (n + 1) * 4 + i * 8 + 2, true), len = cp1 - cp0;
+    text += fc & 0x40000000 ? cp1252.decode(wd.subarray((fc & 0x3FFFFFFF) / 2, (fc & 0x3FFFFFFF) / 2 + len)) : u16.decode(wd.subarray(fc, fc + len * 2));
+  }
+  text = text.slice(0, ccpText).replace(/\x13[^\x14\x15]*\x14?([^\x15]*)\x15/g, '$1').replace(/[\x13\x14\x15\x01\x08\x02\x05]/g, '').replace(/\x0B/g, '\n').replace(/\x07/g, '\r').replace(/\x0C/g, '\r');
+  return { blocks: text.split('\r').map((l) => ({ kind: 'p', html: esc(l.replace(/\s+$/, '')).replace(/\n/g, '<br>'), text: l.replace(/\s+/g, ' ').trim() })), logo: null };
+}
+
+// ---------- HTML (saved web page or paste) and plain text ----------
+function niHtml(html) {
+  const d = new DOMParser().parseFromString(html, 'text/html'), blocks = []; let logo = null;
+  const img = [...d.images].find((i) => /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(i.getAttribute('src') || '')); if (img) logo = img.getAttribute('src');
+  const BLOCK = /^(P|DIV|H[1-6]|LI|BLOCKQUOTE|TR|TD|TH|UL|OL|TABLE|TBODY|SECTION|ARTICLE|HEADER|FOOTER|MAIN|BODY|CENTER)$/;
+  const leaf = (el) => ![...el.children].some((c) => BLOCK.test(c.tagName));
+  const walk = (el) => {
+    for (const c of el.children) {
+      if (/^(SCRIPT|STYLE|HEAD|TITLE|META|LINK)$/.test(c.tagName)) continue;
+      if (BLOCK.test(c.tagName) && !leaf(c)) { walk(c); continue; }
+      if (!BLOCK.test(c.tagName) && c.tagName !== 'BR') { if (!c.textContent.trim()) continue; }
+      const kind = c.tagName === 'LI' ? (c.parentElement && c.parentElement.tagName === 'OL' ? 'ol' : 'ul') : /^H[1-6]$/.test(c.tagName) ? 'h' : 'p';
+      c.querySelectorAll('img').forEach((i) => i.remove());
+      blocks.push({ kind, html: c.innerHTML, text: c.textContent.replace(/\s+/g, ' ').trim() });
+    }
+  };
+  walk(d.body);
+  // a bare-text paste has no block elements: fall back to lines
+  if (!blocks.length && d.body.textContent.trim()) return niText(d.body.textContent);
+  return { blocks, logo };
+}
+function niText(s) {
+  return { blocks: s.replace(/\r\n?/g, '\n').split('\n').map((l) => { const m = l.match(/^\s*(?:[-*•◦▪]|\d+[.)])\s+(.*)$/);
+    const body = m ? m[1] : l; const html = esc(body).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    return { kind: m ? (/^\s*\d/.test(l) ? 'ol' : 'ul') : /^#{1,6}\s/.test(l) ? 'h' : 'p', html: html.replace(/^#{1,6}\s+/, ''), text: body.replace(/\s+/g, ' ').trim() }; }), logo: null };
+}
+
+// ---------- dates ----------
+const NI_MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+const NI_M = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
+const NI_WD = '(?:(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|urday)?\\.?,?\\s+)?';
+const NI_RE = [
+  [new RegExp('^' + NI_WD + NI_M + '\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?', 'i'), (m) => [m[3], NI_MON[m[1].slice(0, 3).toLowerCase()], +m[2]]],
+  [new RegExp('^' + NI_WD + '(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + NI_M + ',?(?:\\s+(\\d{4}))?', 'i'), (m) => [m[3], NI_MON[m[2].slice(0, 3).toLowerCase()], +m[1]]],
+  [/^(\d{4})-(\d{1,2})-(\d{1,2})/, (m) => [m[1], +m[2] - 1, +m[3]]],
+  [new RegExp('^' + NI_WD + '(\\d{1,2})[/.-](\\d{1,2})(?:[/.-](\\d{2,4}))?', 'i'), (m) => [m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : null, +m[1] - 1, +m[2], !m[3]]],
+];
+function niDateOf(text, lastYear) {
+  const s = text.replace(/^[^A-Za-z0-9]+/, '').replace(/^(date|day|notes?( for)?)\s*[:\-–]\s*/i, '').trim();
+  if (!s || s.length > 70) return null;
+  for (const [re, f] of NI_RE) {
+    const m = s.match(re); if (!m) continue;
+    const rest = s.slice(m[0].length).replace(/^[\s,.:;–—-]+/, '').trim(), [y, mo, d, noYearNumeric] = f(m);
+    if (rest.length > 30 || (noYearNumeric && rest)) return null;   // "2/3 of the team" is not a date line
+    if (!(mo >= 0 && mo < 12 && d >= 1 && d <= 31)) return null;
+    let year = y ? +y : lastYear || todayD().getFullYear(), dt = new Date(year, mo, d);
+    if (!y && !lastYear && dt > addDays(todayD(), 7)) dt = new Date(year - 1, mo, d);
+    if (dt.getMonth() !== mo) return null;
+    return { date: iso(dt), year: !!y };
+  }
+  return null;
+}
+
+// ---------- split blocks into a preface and days ----------
+function niSplit(blocks) {
+  const days = []; let pre = [], cur = null, empty = 0, lastYear = null, seenDate = false;
+  for (const b of blocks) {
+    if (!b.text) { empty++; if (cur && cur.blocks.length) cur.blocks.push(b); continue; }
+    const dt = b.kind !== 'ul' && b.kind !== 'ol' ? niDateOf(b.text, lastYear) : null;
+    if (dt) { if (dt.year) lastYear = +dt.date.slice(0, 4); seenDate = true; cur = { date: dt.date, label: b.text, blocks: [] }; days.push(cur); empty = 0; continue; }
+    if (cur && empty >= 3 && cur.blocks.some((x) => x.text)) { cur = { date: '', label: '', blocks: [] }; days.push(cur); }   // a big gap with no date line: a new, undated day
+    empty = 0;
+    if (!seenDate) pre.push(b); else cur.blocks.push(b);
+  }
+  if (!seenDate && pre.length) { days.push({ date: '', label: '', blocks: pre }); pre = []; }
+  for (const d of days) { while (d.blocks.length && !d.blocks[d.blocks.length - 1].text) d.blocks.pop(); while (d.blocks.length && !d.blocks[0].text) d.blocks.shift(); }
+  return { preface: pre.filter((b, i, a) => b.text || (i && a[i - 1].text)), days: days.filter((d) => d.blocks.some((x) => x.text)) };
+}
+const NI_PILL = /^([A-Za-z][A-Za-z0-9 /&'’()+-]{1,32}?)\s*:\s*(.*\d.*)$/;
+function niHtmlOf(blocks, pills) {
+  let out = '', list = null;
+  for (const b of blocks) {
+    const li = b.kind === 'ul' || b.kind === 'ol';
+    if (list && (!li || b.kind !== list)) { out += '</' + list + '>'; list = null; }
+    if (li) { if (!list) { out += '<' + b.kind + '>'; list = b.kind; } out += '<li>' + b.html + '</li>'; continue; }
+    if (!b.text) { out += '<p><br></p>'; continue; }
+    const m = pills && b.text.match(NI_PILL);
+    if (m) { out += '<p><span class="stat">' + esc(m[1].trim()) + ' <b>' + esc(m[2].trim()) + '</b></span></p>'; continue; }
+    out += b.kind === 'h' ? '<h3>' + b.html + '</h3>' : '<p>' + b.html + '</p>';
+  }
+  if (list) out += '</' + list + '>';
+  return out.replace(/(<p><br><\/p>){2,}/g, '<p><br></p>');
+}
+
+// ---------- the import window ----------
+ACT.tnImport = () => {
+  Object.assign(NI, { blocks: null, preface: null, logo: null, days: [], source: '', kind: '' });
+  modal('<h2>Import past team notes</h2><p class="sub" style="margin-bottom:12px">Pick the document your team’s notes are in. Crewdesk splits it into days wherever a line is just a date, like <b>October 29th, 2026</b> or <b>10/29/2026</b>, and shows you every day before anything is saved.</p>' +
+    '<label class="nidrop" id="niDrop"><input type="file" accept=".docx,.doc,.htm,.html,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/html,text/plain" data-change="niFile" hidden>' +
+    '<b>Choose a file</b><span>Word (.docx or .doc), web page (.htm), or text (.txt). You can also drop it here.</span></label>' +
+    '<details class="nipaste"><summary>Or paste the notes instead</summary><div class="nipbox" id="niPaste" contenteditable="true" aria-label="Paste your notes here"></div><button class="btn sm" data-act="niPasted">Read pasted notes</button></details>' +
+    '<p class="err" id="niErr"></p><div class="acts"><button class="btn" data-act="closeModal">Cancel</button></div>', true);
+  const drop = $('#niDrop');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) niRead(f); });
+};
+CHANGE.niFile = (el) => { const f = el.files[0]; if (f) niRead(f); };
+ACT.niPasted = () => { const box = $('#niPaste'); if (!box.textContent.trim()) return toast('Paste your notes into the box first.'); niLoad(niHtml(box.innerHTML), 'pasted notes', 'paste'); };
+async function niRead(f) {
+  const err = $('#niErr'); if (err) err.textContent = '';
+  try {
+    if (f.size > 40e6) throw new Error('That file is larger than 40 MB.');
+    const name = f.name.toLowerCase(), buf = await f.arrayBuffer(), head = new Uint8Array(buf.slice(0, 8));
+    let r, kind;
+    if (head[0] === 0x50 && head[1] === 0x4B) { r = await niDocx(buf); kind = 'docx'; }
+    else if (head[0] === 0xD0 && head[1] === 0xCF) { r = niDoc(buf); kind = 'doc'; }
+    else { const txt = new TextDecoder().decode(buf); if (/\.html?$/.test(name) || /^\s*</.test(txt)) { r = niHtml(txt); kind = 'html'; } else { r = niText(txt); kind = 'text'; } }
+    niLoad(r, f.name, kind);
+  } catch (e) { if (err) err.textContent = e.message || 'Couldn’t read that file.'; }
+}
+function niLoad(r, source, kind) {
+  const { preface, days } = niSplit(r.blocks);
+  if (!days.length) { $('#niErr').textContent = 'No dated notes found. Each day should start with a line that is just the date, like “October 29th, 2026”.'; return; }
+  Object.assign(NI, { blocks: r.blocks, preface, logo: r.logo, source, kind, days: days.map((d) => ({ ...d, on: !!d.date })) });
+  niPaint();
+}
+function niPaint() {
+  const b = TN.data.board, dated = NI.days.filter((d) => d.date), dates = dated.map((d) => d.date).sort();
+  const dup = {}; NI.days.forEach((d) => { if (d.date) dup[d.date] = (dup[d.date] || 0) + 1; });
+  const pre = NI.preface && NI.preface.some((x) => x.text) ? niHtmlOf(NI.preface, false) : '';
+  const row = (d, i) => '<div class="nirow' + (d.on ? '' : ' off') + '"><label class="nichk"><input type="checkbox" data-change="niOn" data-i="' + i + '"' + (d.on ? ' checked' : '') + ' aria-label="Import this day"></label>' +
+    '<input type="date" class="nidate" value="' + esc(d.date) + '" data-change="niDate" data-i="' + i + '" aria-label="Date">' +
+    '<div class="nisnip"><span>' + esc(d.blocks.filter((x) => x.text).slice(0, 3).map((x) => x.text).join(' · ').slice(0, 160)) + '</span>' +
+    (!d.date ? '<em class="niwarn">No date line found. Pick a date to import it.</em>' : dup[d.date] > 1 ? '<em class="niwarn">' + nice(parse(d.date)) + ' appears more than once; only the first is kept.</em>' : '') +
+    '<button class="linkbtn" data-act="niPeek" data-i="' + i + '">Preview</button><div class="nipeek rich" id="nipk' + i + '" hidden></div></div></div>';
+  $('#modalBody').innerHTML = '<h2>Import past team notes</h2>' +
+    '<p class="sub" style="margin-bottom:10px">From <b>' + esc(NI.source) + '</b>: ' + dated.length + ' day' + (dated.length === 1 ? '' : 's') + (dates.length ? ', ' + nice(parse(dates[0])) + (dates[0].slice(0, 4) !== dates[dates.length - 1].slice(0, 4) ? ', ' + dates[0].slice(0, 4) : '') + ' to ' + nice(parse(dates[dates.length - 1])) + ', ' + dates[dates.length - 1].slice(0, 4) : '') +
+      (NI.days.length > dated.length ? ' · ' + (NI.days.length - dated.length) + ' without a date' : '') + '.' + (NI.kind === 'doc' ? ' This is an older .doc file, so only the text comes through. To keep bold, colors and bullet lists, open it in Word and save it as .docx first.' : '') + '</p>' +
+    (pre || NI.logo ? '<div class="nihead"><b>Before the first date</b>' +
+      (pre ? '<label class="nicb"><input type="checkbox" id="niUseBlurb"' + (b.blurb ? '' : ' checked') + '> Use this as the team header blurb' + (b.blurb ? ' (replaces the current one)' : '') + '</label><div class="nipeek rich niprev">' + pre + '</div>' : '') +
+      (NI.logo ? '<label class="nicb"><input type="checkbox" id="niUseLogo"' + (b.logo ? '' : ' checked') + '> Use the first picture as the team logo' + (b.logo ? ' (replaces the current one)' : '') + '</label><img class="nilogo" src="' + esc(NI.logo) + '" alt="First picture in the document">' : '') + '</div>' : '') +
+    '<div class="niopts"><div><b>Days that already have notes</b>' +
+      '<label class="nicb"><input type="radio" name="niMode" value="skip" checked> Keep what’s there and skip the imported day</label>' +
+      '<label class="nicb"><input type="radio" name="niMode" value="append"> Add the imported notes below what’s there</label>' +
+      '<label class="nicb"><input type="radio" name="niMode" value="replace"> Replace what’s there</label></div>' +
+      '<label class="nicb"><input type="checkbox" id="niPills"> Turn lines like “Answer Rate: 96%” into stat pills</label></div>' +
+    '<div class="nilist">' + NI.days.map(row).join('') + '</div>' +
+    '<p class="err" id="niErr"></p><div class="acts nistick"><button class="btn" data-act="tnImport">Choose a different file</button><button class="btn primary" data-act="niGo" id="niGo">Import ' + NI.days.filter((d) => d.on && d.date).length + ' days</button></div>';
+}
+const niCount = () => { const n = NI.days.filter((d) => d.on && d.date).length, g = $('#niGo'); if (g) { g.textContent = 'Import ' + n + ' day' + (n === 1 ? '' : 's'); g.disabled = !n; } };
+CHANGE.niOn = (el) => { const d = NI.days[+el.dataset.i]; d.on = el.checked; el.closest('.nirow').classList.toggle('off', !d.on); niCount(); };
+CHANGE.niDate = (el) => { const d = NI.days[+el.dataset.i]; d.date = el.value; if (d.date && !d.on) { d.on = true; const c = el.closest('.nirow').querySelector('input[type=checkbox]'); c.checked = true; el.closest('.nirow').classList.remove('off'); } niCount(); };
+ACT.niPeek = (b) => { const i = +b.dataset.i, box = $('#nipk' + i); if (box.hidden) box.innerHTML = niHtmlOf(NI.days[i].blocks, $('#niPills') && $('#niPills').checked); box.hidden = !box.hidden; b.textContent = box.hidden ? 'Preview' : 'Hide preview'; };
+async function niShrink(dataUrl) {
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = dataUrl; });
+  const scale = Math.min(1, 1200 / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL(/^data:image\/(png|gif)/.test(dataUrl) ? 'image/png' : 'image/jpeg', 0.88);
+}
+ACT.niGo = async (b) => {
+  const pills = $('#niPills').checked, mode = (document.querySelector('input[name=niMode]:checked') || {}).value || 'skip';
+  const entries = NI.days.filter((d) => d.on && d.date).map((d) => ({ date: d.date, html: niHtmlOf(d.blocks, pills) }));
+  if (!entries.length) return;
+  b.disabled = true; b.textContent = 'Importing…';
+  try {
+    let total = { added: 0, appended: 0, replaced: 0, skipped: 0 };
+    for (let i = 0; i < entries.length; i += 200) {   // keep each request small
+      const r = await api('POST', '/api/teams/' + TN.team + '/notes/import', { mode, entries: entries.slice(i, i + 200) });
+      for (const k in total) total[k] += r[k] || 0;
+    }
+    const useBlurb = $('#niUseBlurb') && $('#niUseBlurb').checked, useLogo = $('#niUseLogo') && $('#niUseLogo').checked;
+    if (useBlurb) await api('PUT', '/api/teams/' + TN.team + '/board', { blurb: niHtmlOf(NI.preface, false) });
+    if (useLogo && NI.logo) { try { await api('PUT', '/api/teams/' + TN.team + '/board', { logo: await niShrink(NI.logo) }); } catch (e) { toast('Notes imported, but the logo didn’t upload: ' + e.message); } }
+    closeModal();
+    const parts = [total.added && total.added + ' added', total.appended && total.appended + ' added to existing days', total.replaced && total.replaced + ' replaced', total.skipped && total.skipped + ' skipped'].filter(Boolean);
+    toast('Imported: ' + (parts.join(', ') || 'nothing new') + '.');
+    route();
+  } catch (e) { b.disabled = false; niCount(); $('#niErr').textContent = e.message; }
+};
+})();

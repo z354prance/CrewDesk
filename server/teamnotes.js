@@ -187,6 +187,40 @@ module.exports = function setupTeamNotes(x) {
     audit(user.id, cur ? 'team.notes_edited' : 'team.notes_added', { team: t.id, detail: { date: body.date } });
     return { note: noteOut(n, user, a.manage) };
   });
+  // bulk import of past notes from a document (the browser reads the file and splits it into days)
+  route('POST', '/api/teams/:id/notes/import', ({ user, params, body }) => {
+    const a = need(user, params.id, 'manage'), t = a.team, mode = ['skip', 'append', 'replace'].includes(body.mode) ? body.mode : 'skip';
+    const list = Array.isArray(body.entries) ? body.entries : []; if (!list.length) bad('There are no days to import.'); if (list.length > 2000) bad('That is more than 2,000 days. Split the file and import it in parts.');
+    const ids = new Set(members(t.id).map((m) => m.id)), seen = new Set(), res = { added: 0, appended: 0, replaced: 0, skipped: 0 };
+    for (const e of list) if (!isDate(e && e.date)) bad('Every day needs a valid date.');
+    db.exec('BEGIN');
+    try {
+      for (const e of list) {
+        if (seen.has(e.date)) { res.skipped++; continue; } seen.add(e.date);
+        const c = sanitize(e.html, ids); if (!c.text && !/<(img|hr)/.test(c.html)) { res.skipped++; continue; }
+        const cur = q('SELECT * FROM team_notes WHERE team_id=? AND date=?').get(t.id, e.date);
+        let id;
+        if (cur && cur.html && cur.html.trim() && mode === 'skip') { res.skipped++; continue; }
+        if (cur) {
+          const html = mode === 'append' && cur.html.trim() ? cur.html + '<p><br></p>' + c.html : c.html, cc = sanitize(html, ids);
+          const contrib = json(cur.contributors, []); if (!contrib.includes(user.id)) contrib.push(user.id);
+          q('UPDATE team_notes SET html=?, text=?, version=version+1, contributors=?, updated_by=?, updated_at=? WHERE id=?').run(cc.html, cc.text, JSON.stringify(contrib), user.id, now(), cur.id); id = cur.id;
+          if (mode === 'append' && cur.html.trim()) res.appended++; else res.replaced++;
+          q('DELETE FROM team_note_mentions WHERE note_id=?').run(id); for (const uid of cc.mentions) q('INSERT OR IGNORE INTO team_note_mentions(note_id,user_id) VALUES(?,?)').run(id, uid);
+        } else {
+          id = q('INSERT INTO team_notes(team_id,date,html,text,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(t.id, e.date, c.html, c.text, JSON.stringify([user.id]), user.id, now(), user.id, now()).lastInsertRowid;
+          for (const uid of c.mentions) q('INSERT OR IGNORE INTO team_note_mentions(note_id,user_id) VALUES(?,?)').run(id, uid);
+          res.added++;
+        }
+        // imported history shouldn't light up everyone's "new" badge: mark it seen for the team
+        const v = q('SELECT version FROM team_notes WHERE id=?').get(id).version;
+        for (const uid of [...ids, user.id]) q('INSERT INTO team_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, uid, v, now());
+      }
+      db.exec('COMMIT');
+    } catch (err) { db.exec('ROLLBACK'); throw err; }
+    audit(user.id, 'team.notes_imported', { team: t.id, detail: res });
+    return res;
+  });
   route('DELETE', '/api/teams/:id/notes/:nid', ({ user, params }) => {
     const a = need(user, params.id, 'manage'), n = q('SELECT * FROM team_notes WHERE id=? AND team_id=?').get(+params.nid, a.team.id) || deny();
     q('DELETE FROM team_notes WHERE id=?').run(n.id); audit(user.id, 'team.notes_deleted', { team: a.team.id, detail: { date: n.date } }); return { ok: true };

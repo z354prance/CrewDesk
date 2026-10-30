@@ -102,7 +102,7 @@ function trendPoints(settings, entries) {
 }
 const trend = (settings, entries) => trendPoints(settings, entries).map((p) => p.v);
 function trendChart(pts) {
-  const W = 1000, H = 230, L = 70, R = 30, T = 24, B = 34, max = Math.max(7, Math.ceil(Math.max(...pts.map((p) => p.v)) + 1));
+  const mw = ($('#main') || document.body).clientWidth || 1000, W = Math.max(320, Math.min(1000, Math.round(mw - 90))), H = W < 560 ? 200 : 230, L = W < 560 ? 40 : 70, R = W < 560 ? 18 : 30, T = 24, B = 34, max = Math.max(7, Math.ceil(Math.max(...pts.map((p) => p.v)) + 1));
   const x = (i) => L + i * ((W - L - R) / (pts.length - 1)), y = (v) => T + (H - T - B) * (1 - v / max);
   const col = ['var(--c0)', 'var(--c1)', 'var(--c2)', 'var(--c3)'];
   let g = '';
@@ -112,7 +112,7 @@ function trendChart(pts) {
   g += '<polygon points="' + x(0) + ',' + y(0) + ' ' + line + ' ' + x(pts.length - 1) + ',' + y(0) + '" style="fill:var(--accent)" opacity=".08"/><polyline points="' + line + '" fill="none" style="stroke:var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
   pts.forEach((p, i) => {
     g += '<circle cx="' + x(i) + '" cy="' + y(p.v) + '" r="5" stroke-width="2.5" style="fill:var(--panel);stroke:' + col[lv(p.v / 100)] + '"/>' +
-      '<text x="' + (i === 0 ? x(i) + 8 : x(i)) + '" y="' + (y(p.v) - 11) + '" text-anchor="' + (i === 0 ? 'start' : 'middle') + '" font-size="12" font-weight="600" style="fill:' + col[lv(p.v / 100)] + '">' + p.v.toFixed(2) + '%</text>' +
+      (W >= 560 || i === pts.length - 1 ? '<text x="' + (i === 0 ? x(i) + 8 : i === pts.length - 1 && W < 560 ? x(i) - 4 : x(i)) + '" y="' + (y(p.v) - 11) + '" text-anchor="' + (i === 0 ? 'start' : i === pts.length - 1 && W < 560 ? 'end' : 'middle') + '" font-size="12" font-weight="600" style="fill:' + col[lv(p.v / 100)] + '">' + p.v.toFixed(2) + '%</text>' : '<title>' + p.v.toFixed(2) + '%</title>') +
       '<text x="' + x(i) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" style="fill:var(--faint)">' + (i === pts.length - 1 ? 'Today' : MON[p.d.getMonth()]) + '</text>';
   });
   return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Absent by month: ' + pts.map((p, i) => (i === pts.length - 1 ? 'today' : MON[p.d.getMonth()]) + ' ' + p.v.toFixed(2) + '%').join(', ') + '">' + g + '</svg>';
@@ -319,9 +319,9 @@ async function viewPerson(id) {
   const col = (cat, title) => { const list = inWin.filter((e) => e.cat === cat); return '<section class="card"><div class="cardhead"><h2>' + title + '</h2><span class="muted">' + hrs(list.reduce((a, e) => a + e.hours, 0)) + ' hrs</span></div>' +
     (list.length ? '<div class="scroll"><table><thead><tr><th>Date</th><th class="num">Hours</th><th>Type</th><th>Falls off</th>' + (person.canEdit ? '<th><span class="sr">Actions</span></th>' : '') + '</tr></thead><tbody>' + list.map((e) => entryRow(e, person, c)).join('') + '</tbody></table></div>' : '<p class="empty">No entries in the current window.</p>') + '</section>'; };
   const typeOpts = TYPES[S.cat].map((t) => '<option>' + esc(t) + '</option>').join('');
-  shell(person.own ? 'me' : 'home',
+  shell(person.own ? 'me' : 'attendance',
     (person.team && isMgr() && !person.own ? '<a href="#/team/' + person.team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(person.team.name) + '</a>' : '') +
-    '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away and your manager can see them. ' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you. ') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b> · ' : 'No sign-in yet · ') + (person.team ? '' : 'Not on a team · ')) + 'window ' + fmt(c.start) + ' – ' + fmt(c.end) + '</p></div>' +
+    '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away, and your manager can see them.' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you.') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b>' : 'No sign-in yet') + (person.team ? '' : ' · Not on a team')) + '</p><p class="sub dwin">Counting ' + MON[c.start.getMonth()] + ' ' + c.start.getDate() + (c.start.getFullYear() !== c.end.getFullYear() ? ', ' + c.start.getFullYear() : '') + ' – ' + MON[c.end.getMonth()] + ' ' + c.end.getDate() + ', ' + c.end.getFullYear() + ' (the last ' + c.s.months + ' months)</p></div>' +
     '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + '</div></header>' +
     '<section class="stats" style="--n:5">' + stat('Hours scheduled', hrs(c.scheduled), '(' + c.s.weeks + '×' + c.s.days + '×' + c.s.hours + ') − ' + hrs(c.holHrs) + ' holiday') +
       stat('Holidays in window', hrs(c.holHrs) + ' hrs', c.hol.length ? c.hol.map((h) => esc(h.name)).join(', ') : 'None') +
@@ -1406,7 +1406,7 @@ async function viewTeamNotes(teamId, extra) {
   if (extra && extra.print) return printMonth(d, extra.print);
   const A = d.access, today = d.today;
   shell('teamnotes', '<header class="between"><div><h1>Team notes</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>. Only people on this team can see them.</p></div>' +
-    '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button>' : '') +
+    '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
     (S.nav.teams.length > 1 ? '<div class="teamtabs noprint">' + S.nav.teams.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
     teamHeader(d) + remindersBox(d) +
@@ -1496,7 +1496,8 @@ ACT.tnLogoDel = async () => { if (!confirm('Remove the logo?')) return; await ap
 CHANGE.tnLogo = async (el) => {   // shrink in the browser (max 1200 px wide) before uploading
   const f = el.files[0]; if (!f) return;
   try {
-    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(f); });
+    const src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });   // a data: URL; the page's security rules don't allow blob: images
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
     const scale = Math.min(1, 1200 / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     const data = c.toDataURL(f.type === 'image/png' || f.type === 'image/gif' ? 'image/png' : 'image/jpeg', 0.88);
@@ -1792,5 +1793,7 @@ async function boot() {
   } catch { viewLogin(); }
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
+// the few helpers that add-on files (noteimport.js) use
+window.CD = Object.freeze({ ACT, CHANGE, TN, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays });
 boot();
 })();
