@@ -119,8 +119,8 @@ module.exports = function setupTeamNotes(x) {
   function noteOut(n, user, canSeeList) {
     const reacts = q('SELECT emoji, user_id FROM team_note_reacts WHERE note_id=? ORDER BY at').all(n.id);
     const by = {}; for (const r of reacts) (by[r.emoji] ||= []).push(r.user_id);
-    const seen = q('SELECT s.user_id, s.at, s.version, u.name FROM team_note_seen s JOIN users u ON u.id=s.user_id WHERE s.note_id=?').all(n.id);
-    const mine = seen.find((s) => s.user_id === user.id);
+    const seenAll = q('SELECT s.user_id, s.at, s.version, u.name, u.role FROM team_note_seen s JOIN users u ON u.id=s.user_id WHERE s.note_id=?').all(n.id);
+    const mine = seenAll.find((s) => s.user_id === user.id), seen = seenAll.filter((s) => s.role !== 'admin');   // admins reading don't count as the team having seen it
     return { id: n.id, date: n.date, html: n.html, version: n.version, created_at: n.created_at, updated_at: n.updated_at,
       updated_by: n.updated_by ? nameOf(n.updated_by) : null, contributors: json(n.contributors, []).map(nameOf),
       reactions: REACTIONS.filter((e) => by[e]).map((e) => ({ emoji: e, count: by[e].length, mine: by[e].includes(user.id), names: by[e].map(nameOf) })),
