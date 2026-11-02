@@ -944,6 +944,7 @@ function occurrences(ev, from, to) {
   return out;
 }
 const ownEvent = (user, id) => q('SELECT * FROM cal_events WHERE id=? AND user_id=?').get(+id, user.id) || deny();
+let EXT = null;
 route('GET', '/api/cal', ({ user, url }) => {
   const from = url.searchParams.get('from'), to = url.searchParams.get('to');
   if (!isDate(from) || !isDate(to) || to < from) bad('Choose a date range.');
@@ -952,6 +953,7 @@ route('GET', '/api/cal', ({ user, url }) => {
   for (const r of q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR COALESCE(end_date,date)>=?)").all(user.id, to, from)) {
     const ev = eventOut(r); for (const d of occurrences(ev, from, to)) events.push({ ...ev, occurs: d });
   }
+  if (EXT) events.push(...EXT.eventsFor(user, from, to, occurrences));   // their company calendars, read-only
   events.sort((a, b) => (a.occurs + (a.start_time || '') + a.title).localeCompare(b.occurs + (b.start_time || '') + b.title));
   // the person's own absence entries, read-only
   const absences = user.person_id ? q('SELECT id, date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date').all(user.person_id, from, to) : [];
@@ -1046,6 +1048,7 @@ route('DELETE', '/api/me/dav', ({ user }) => {
 TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, visibleTeams, audit, bad, deny, isDate, HttpError, DATA_DIR });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
+EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
 
 // ---------- HTTP server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };

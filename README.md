@@ -22,6 +22,7 @@ Attendance math:
 - **1x1s**: notes between a manager and one agent, in the same editor. Only those two can see them; the agent's view is read-only.
 - **Planner** (private to each person): calendar with recurring events (including daily on chosen weekdays), multi-day events, categories, and alerts with selectable sounds; plus notes. Absences and company holidays show read-only.
 - **Calendar sync (CalDAV)**: two-way with GNOME Calendar/Evolution, Thunderbird, DAVx5 and others, using a separate app password. Each category is its own calendar; Absences and Company holidays are read-only calendars.
+- Company calendar (optional): an admin lists the company's CalDAV server, and each person can show their own work calendar in Crewdesk, read-only and visible only to them.
 - Pictures in team notes and 1x1s: added in the editor (button, paste or drag) or brought in by the importer; saved small (WebP, up to 1600 px) and stored once in `data/images/`.
 - Tables and charts in team notes and 1x1s: insert a table, or paste cells from Excel or Google Sheets, then show it as a bar, line or pie chart (optionally hiding the numbers). The note importer keeps tables from Word and web pages.
 - Nightly backup at 2:15 AM: database plus pictures (hard-linked, so pictures take no extra space). Kept: 7 daily, 4 weekly, 6 monthly. Admin > Storage & backups shows sizes and has cleanup, optimize and download.
@@ -34,6 +35,7 @@ Plain Node.js 24 with **no npm dependencies** — built-in `node:http`, `node:cr
 server/server.js        API, auth, database, planner
 server/teamnotes.js     team notes and 1x1s
 server/dav.js           CalDAV calendar sync
+server/extcal.js        company calendar (read-only CalDAV client)
 server/public/          app.js, app.css, index.html, logos
 Dockerfile, docker-compose.yml
 branding/               logo SVGs

@@ -722,3 +722,15 @@ path.c0,path.c1,path.c2,path.c3,path.c4,path.c5{stroke:var(--panel);stroke-width
 .auth .lg-dark{display:none}
 :root[data-theme=dark] .auth .lg-light{display:none}:root[data-theme=dark] .auth .lg-dark{display:block}
 @media (max-width:600px){.auth .formside{justify-content:flex-start;padding:64px 16px 32px;gap:22px}.auth .brand img{width:180px}}
+/* company calendar */
+.extlist{display:flex;flex-direction:column;margin-bottom:10px}
+.extrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line2)}.extrow:first-child{border-top:0}
+.extrow input[type=color]{width:30px;height:30px;padding:0;border:1px solid var(--line);border-radius:8px;background:none;cursor:pointer}
+.extinfo{flex:1 1 220px;min-width:0}.extacts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.exterr{color:var(--red)}
+.extadd>summary{cursor:pointer;font-weight:600;margin:4px 0}
+.extform{display:flex;flex-direction:column;gap:12px;margin-top:10px}.extform .btn{align-self:flex-start}
+.extadv>summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.extpick{display:flex;align-items:center;gap:10px;padding:6px 0}.extpick input[type=color]{width:26px;height:26px;padding:0;border:1px solid var(--line);border-radius:7px}
+.extdot{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--ev);margin-right:6px;vertical-align:baseline}
+.extsrv .f{min-width:0}

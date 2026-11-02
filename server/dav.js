@@ -556,5 +556,5 @@ module.exports = function setupDav(x) {
       }
     } catch (e) { if (!res.headersSent) sendError(res, e); }
   }
-  return { handles, handle, _test: { parseIcs, fromVevent, eventIcs, readDT, durMinutes } };
+  return { handles, handle, ics: { parseIcs, prop, props, unText, readDT, dateList, durMinutes }, _test: { parseIcs, fromVevent, eventIcs, readDT, durMinutes } };
 };
