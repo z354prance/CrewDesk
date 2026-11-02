@@ -810,29 +810,28 @@ async function viewAccount() {
     '<section class="card pad" id="extBox" hidden></section>');
   extPaint();
 }
-// ---------- company calendar (CalDAV), read-only, per person ----------
+// ---------- connected calendars (any CalDAV server), read-only, per person ----------
 const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' hr ago' : Math.round(m / 1440) + ' days ago'; };
+const hostOf = (u) => { try { return new URL(u).host; } catch { return u; } };
 async function extPaint() {
   const box = $('#extBox'); if (!box) return;
-  const E = await api('GET', '/api/extcal').catch(() => null); if (!E || (!E.servers.length && !E.cals.length)) return;
+  const E = await api('GET', '/api/extcal').catch(() => null); if (!E) return;
   S.ext = E; box.hidden = false;
-  const srvName = (u) => (E.servers.find((x) => new URL(x.url).origin === new URL(u).origin) || { name: 'Calendar server' }).name;
-  box.innerHTML = '<h2>Company calendar</h2><p class="sub" style="margin:4px 0 12px">Show events from your work calendar in Crewdesk’s Calendar and on Home, read-only. Only you see them. Crewdesk checks for changes every 15 minutes.</p>' +
+  box.innerHTML = '<h2>Connected calendars</h2><p class="sub" style="margin:4px 0 12px">Show events from another calendar (work, Nextcloud, iCloud, Fastmail or any CalDAV server) in Crewdesk’s Calendar and on Home, read-only. Only you see them. Crewdesk checks for changes every 15 minutes and never changes anything there.</p>' +
     (E.cals.length ? '<div class="extlist">' + E.cals.map((c) => '<div class="extrow"><input type="color" value="' + esc(c.color) + '" data-change="extColor" data-id="' + c.id + '" aria-label="Color for ' + esc(c.name) + '">' +
-      '<span class="extinfo"><b>' + esc(c.name) + '</b> <span class="muted" style="font-size:12px">' + esc(srvName(c.url)) + ' · ' + esc(c.username) + '</span>' +
+      '<span class="extinfo"><b>' + esc(c.name) + '</b> <span class="muted" style="font-size:12px">' + esc(hostOf(c.url)) + ' · ' + esc(c.username) + '</span>' +
       '<span class="' + (c.error ? 'exterr' : 'muted') + '" style="font-size:12px;display:block">' + (c.error ? esc(c.error) : c.lastOk ? 'Updated ' + ago(c.lastOk) + ' · ' + c.events + ' event' + (c.events === 1 ? '' : 's') : 'Not updated yet') + '</span></span>' +
       '<span class="extacts"><label class="row" style="gap:6px;font-size:13px;align-items:center"><input type="checkbox" data-change="extShow" data-id="' + c.id + '"' + (c.enabled ? ' checked' : '') + '>Show</label>' +
       (c.error && /password/i.test(c.error) ? '<button class="btn sm" data-act="extPw" data-id="' + c.id + '">Update password</button>' : '') +
       '<button class="btn sm" data-act="extSync" data-id="' + c.id + '">Update now</button><button class="ibtn del" data-act="extDel" data-id="' + c.id + '" aria-label="Remove ' + esc(c.name) + '">✕</button></span></div>').join('') + '</div>' : '') +
-    (E.servers.length ? '<details class="extadd"' + (E.cals.length ? '' : ' open') + '><summary>' + (E.cals.length ? 'Add another calendar' : 'Connect your calendar') + '</summary>' +
-      '<form data-form="extFind" class="extform">' + (E.servers.length > 1 ? '<label class="f">Server<select name="url">' + E.servers.map((x) => '<option value="' + esc(x.url) + '">' + esc(x.name) + '</option>').join('') + '</select></label>' : '<input type="hidden" name="url" value="' + esc(E.servers[0].url) + '"><p class="sub" style="margin:0">Server: <b>' + esc(E.servers[0].name) + '</b></p>') +
-      '<div class="row"><label class="f" style="flex:1 1 200px">Your work username<input name="username" required autocomplete="off"></label><label class="f" style="flex:1 1 200px">Your work password<input name="password" type="password" required autocomplete="off"></label></div>' +
-      '<details class="extadv"><summary>Use a calendar’s own address instead</summary><label class="f">Calendar address<input name="direct" placeholder="' + esc(E.servers[0].url) + '…"></label></details>' +
-      '<div class="err"></div><button class="btn primary" type="submit">Find my calendars</button><p class="sub" style="font-size:12px;margin:0">Your password is stored encrypted on this server and only used to read your calendar.</p></form><div id="extPick"></div></details>' : '<p class="muted">Your admin turned off company calendars.</p>');
+    '<details class="extadd"' + (E.cals.length ? '' : ' open') + '><summary>' + (E.cals.length ? 'Connect another calendar' : 'Connect a calendar') + '</summary>' +
+      '<form data-form="extFind" class="extform"><label class="f">Calendar server address<input name="url" required placeholder="https://calendar.example.com/" autocomplete="off"></label>' +
+      '<p class="sub" style="font-size:12px;margin:-6px 0 0">The CalDAV address from your calendar provider, for example <code>https://cloud.example.com/remote.php/dav</code> for Nextcloud or <code>https://caldav.icloud.com</code> for iCloud. A single calendar’s own address works too.</p>' +
+      '<div class="row"><label class="f" style="flex:1 1 200px">Username<input name="username" required autocomplete="off"></label><label class="f" style="flex:1 1 200px">Password<input name="password" type="password" required autocomplete="off"></label></div>' +
+      '<div class="err"></div><button class="btn primary" type="submit">Find my calendars</button><p class="sub" style="font-size:12px;margin:0">If your provider offers app passwords (iCloud, Fastmail, Google Workspace, Nextcloud), use one here. Your password is stored encrypted on this server and only used to read your calendars.</p></form><div id="extPick"></div></details>';
 }
 FORM.extFind = async (d) => {
-  const url = d.direct && d.direct.trim() ? d.direct.trim() : d.url;
-  const r = await api('POST', '/api/extcal/discover', { url, username: d.username, password: d.password });
+  const r = await api('POST', '/api/extcal/discover', { url: d.url, username: d.username, password: d.password });
   S.extFound = { username: d.username, password: d.password, cals: r.calendars };
   const have = new Set((S.ext.cals || []).map((c) => c.url));
   $('#extPick').innerHTML = r.calendars.length ? '<form data-form="extAdd" class="extform"><p style="margin:8px 0 0"><b>Choose the calendars to show</b></p>' + r.calendars.map((c, i) => '<label class="extpick"><input type="checkbox" name="c' + i + '"' + (have.has(c.url) ? '' : ' checked') + '><input type="color" name="k' + i + '" value="' + esc(c.color) + '" aria-label="Color"><span>' + esc(c.name) + (have.has(c.url) ? ' <span class="muted">(already shown)</span>' : '') + '</span></label>').join('') +
@@ -849,7 +848,7 @@ FORM.extAdd = async (d, f) => {
 CHANGE.extColor = async (el) => { await api('PATCH', '/api/extcal/' + el.dataset.id, { color: el.value }); toast('Color saved.'); };
 CHANGE.extShow = async (el) => { await api('PATCH', '/api/extcal/' + el.dataset.id, { enabled: el.checked }); toast(el.checked ? 'Shown in your Calendar.' : 'Hidden from your Calendar.'); };
 ACT.extSync = async (b) => { b.disabled = true; b.textContent = 'Updating…'; try { const r = await api('POST', '/api/extcal/' + b.dataset.id + '/sync'); toast('Updated: ' + r.events + ' events.'); } catch (e) { toast(e.message); } extPaint(); };
-ACT.extDel = async (b) => { const c = S.ext.cals.find((x) => x.id === +b.dataset.id); if (!(await ask('Stop showing ' + c.name + '? Its events leave your Crewdesk calendar and the saved password is deleted. Nothing changes on the company calendar.', 'Remove', true))) return; await api('DELETE', '/api/extcal/' + c.id); extPaint(); };
+ACT.extDel = async (b) => { const c = S.ext.cals.find((x) => x.id === +b.dataset.id); if (!(await ask('Stop showing ' + c.name + '? Its events leave your Crewdesk calendar and the saved password is deleted. Nothing changes on the calendar itself.', 'Remove', true))) return; await api('DELETE', '/api/extcal/' + c.id); extPaint(); };
 ACT.extPw = (b) => modal('<h2>Update your work password</h2><form data-form="extPw"><input type="hidden" name="id" value="' + b.dataset.id + '"><label class="f">Work password<input name="password" type="password" required autocomplete="off"></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save and update</button></div></form>');
 FORM.extPw = async (d) => { await api('PATCH', '/api/extcal/' + d.id, { password: d.password }); try { await api('POST', '/api/extcal/' + d.id + '/sync'); toast('Updated.'); } catch (e) { toast(e.message); } closeModal(); extPaint(); };
 function tfaBox() {
@@ -891,21 +890,10 @@ async function viewUsers() {
     '</tbody></table></section>' +
     '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (st.signup ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (st.signup ? ' checked' : '') + '>Allow</label></section>' +
-    '<section class="card pad" id="extAdmin"></section>' +
     '<p class="sub" style="font-size:13px">Disabling someone signs them out everywhere at once. Their teams become unowned until you hand them over. The last remaining admin can’t be disabled or demoted.</p>');
   restBanner();
-  S.users = users; extAdminPaint();
+  S.users = users;
 }
-async function extAdminPaint() {
-  const box = $('#extAdmin'); if (!box) return; const r = await api('GET', '/api/admin/extcal').catch(() => null); if (!r) return; S.extSrv = r.servers.length ? r.servers : [];
-  const row = (x, i) => '<div class="row extsrv"><label class="f" style="flex:1 1 160px">Name<input name="n' + i + '" value="' + esc(x.name || '') + '" placeholder="Company calendar"></label><label class="f" style="flex:3 1 280px">Server address<input name="u' + i + '" value="' + esc(x.url || '') + '" placeholder="https://calendar.company.local/"></label></div>';
-  box.innerHTML = '<h2>Company calendar server</h2><p class="sub" style="font-size:13px;margin:4px 0 10px">People can show their own work calendar in Crewdesk, read-only, from the CalDAV servers listed here. Crewdesk connects only to these addresses. Leave it empty to turn the feature off. ' + (r.connected ? r.connected + ' ' + (r.connected === 1 ? 'person is' : 'people are') + ' connected.' : '') + '</p>' +
-    '<form data-form="extSrv" class="extform">' + S.extSrv.concat([{}]).map(row).join('') + '<div class="err"></div><div class="row"><button class="btn primary" type="submit">Save</button>' + (S.extSrv.length ? '<span class="sub" style="font-size:12px">Clear a row to remove that server. People connected to it are disconnected.</span>' : '') + '</div></form>';
-}
-FORM.extSrv = async (d) => {
-  const list = []; for (let i = 0; i < 12; i++) { if (d['u' + i] == null) break; if (d['u' + i].trim()) list.push({ name: (d['n' + i] || '').trim() || 'Company calendar', url: d['u' + i].trim() }); }
-  const r = await api('PUT', '/api/admin/extcal', { servers: list }); toast(list.length ? 'Saved. People can connect their calendars under Account.' + (r.removed ? ' ' + r.removed + ' connection' + (r.removed === 1 ? '' : 's') + ' removed.' : '') : 'Company calendars are off.'); extAdminPaint();
-};
 ACT.filter = (b) => { S.filter = b.dataset.v; route(); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
@@ -1174,7 +1162,7 @@ ACT.plNotify = async () => { if ('Notification' in window) await Notification.re
 
 // --- categories (each one is its own calendar in calendar apps) ---
 PL.cats = [];
-const catOf = (e) => (e.ext ? { id: 'ext', name: e.cal + ' (company)', color: e.color } : PL.cats.find((c) => c.id === e.category_id) || PL.cats[0] || { name: '', color: '#2F5BEA' });
+const catOf = (e) => (e.ext ? { id: 'ext', name: e.cal + ' (connected)', color: e.color } : PL.cats.find((c) => c.id === e.category_id) || PL.cats[0] || { name: '', color: '#2F5BEA' });
 const evStyle = (e) => ' style="--ev:' + esc(catOf(e).color) + '"';
 const hiddenKey = () => 'at.hiddenCats.' + (S.me ? S.me.id : '');
 const hiddenCats = () => { try { return JSON.parse(lsGet(hiddenKey(), '[]')) || []; } catch { return []; } };
@@ -1293,11 +1281,11 @@ ACT.calMove = (b) => { flushDayNote(); PL.month = new Date(PL.month.getFullYear(
 ACT.calToday = () => { flushDayNote(); const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); route(); };
 ACT.calNew = () => eventForm(null, PL.sel);
 ACT.calEdit = (b) => {
-  if (b.dataset.id[0] === 'x') {   // a company-calendar event: shown, not edited here
+  if (b.dataset.id[0] === 'x') {   // an event from a connected calendar: shown, not edited here
     const e = PL.data.events.find((x) => x.id === b.dataset.id && x.occurs === b.dataset.o); if (!e) return;
     const when = e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : nice(parse(e.date)) + (e.start_time ? ', ' + tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : ', all day');
-    return modal('<h2>' + esc(e.title) + '</h2><p class="sub"><span class="extdot" style="--ev:' + esc(e.color) + '"></span>' + esc(e.cal) + ' · from your company calendar</p><p style="margin:10px 0">' + when + '</p>' + (e.details ? '<p class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</p>' : '') +
-      '<p class="sub" style="font-size:13px">To change it, use your company calendar. Changes show up here within 15 minutes.</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+    return modal('<h2>' + esc(e.title) + '</h2><p class="sub"><span class="extdot" style="--ev:' + esc(e.color) + '"></span>' + esc(e.cal) + ' · from a connected calendar</p><p style="margin:10px 0">' + when + '</p>' + (e.details ? '<p class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</p>' : '') +
+      '<p class="sub" style="font-size:13px">To change it, use the calendar it comes from. Changes show up here within 15 minutes.</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
   }
   eventForm(PL.data.events.find((e) => e.id === +b.dataset.id && e.occurs === b.dataset.o));
 };

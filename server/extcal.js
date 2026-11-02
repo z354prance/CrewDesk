@@ -1,7 +1,7 @@
 'use strict';
-// Outside calendars: each person can show their own calendars from the company's CalDAV server, read-only.
-// An admin lists the servers people may connect to (nothing else is ever contacted). Crewdesk pulls the events
-// every 15 minutes for a window around today and shows them in that person's Calendar and Home page only.
+// Connected calendars: each person can show their own calendars from any CalDAV server (work, Nextcloud, iCloud, Fastmail...), read-only.
+// Crewdesk pulls the events every 15 minutes for a window around today and shows them in that person's Calendar and Home
+// page only. Addresses that point back at this server itself (loopback, link-local) are refused.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -39,18 +39,24 @@ module.exports = function setupExtCal(x) {
     catch { throw new HttpError(400, 'The saved password can’t be read on this server (for example after moving to a new machine). Enter it again.'); }
   }
 
-  // ---------- which servers people may connect to (set by an admin) ----------
-  const servers = () => { try { const v = JSON.parse(getSetting('extcal_servers', '[]')); return Array.isArray(v) ? v : []; } catch { return []; } };
+  // ---------- which addresses may be contacted: any http(s) server except this machine itself ----------
+  // (loopback and link-local addresses would let someone probe services on the Crewdesk server; private network
+  // addresses stay allowed, since home and office calendar servers live there). CALDAV_ALLOW_LOCAL=true lifts this.
+  const dns = require('node:dns').promises, net = require('node:net');
   const originOf = (u) => { try { return new URL(u).origin; } catch { return null; } };
-  const allowed = (u) => { const o = originOf(u); return !!o && servers().some((s) => originOf(s.url) === o); };
-  function cleanServer(s) {
-    const name = str(s.name, 60, 'Name'); let url = String(s.url || '').trim();
-    if (!/^https?:\/\//i.test(url)) bad('The server address needs to start with https:// (or http:// on a trusted network).');
-    try { url = new URL(url).href; } catch { bad('That server address isn’t valid.'); }
-    return { name, url };
+  const localIp = (ip) => { ip = ip.replace(/^::ffff:/i, ''); if (net.isIPv4(ip)) { const [a, b] = ip.split('.').map(Number); return a === 127 || a === 0 || (a === 169 && b === 254); } const v = ip.toLowerCase(); return v === '::1' || v === '::' || /^fe[89ab]/.test(v); };
+  async function checkAddress(u) {
+    let url; try { url = new URL(u); } catch { throw new HttpError(400, 'That server address isn’t valid.'); }
+    if (!/^https?:$/.test(url.protocol)) throw new HttpError(400, 'The server address needs to start with https:// (or http://).');
+    if (url.username || url.password) throw new HttpError(400, 'Put your username and password in their own boxes, not in the address.');
+    if (process.env.CALDAV_ALLOW_LOCAL === 'true') return;
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    let addrs; try { addrs = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((a) => a.address); } catch { throw new HttpError(400, 'The server ' + host + ' couldn’t be found. Check the address.'); }
+    if (/^localhost$/i.test(host) || addrs.some(localIp)) throw new HttpError(400, 'That address points at the Crewdesk server itself, which isn’t allowed.');
   }
+  const cleanUrl = (u) => { u = String(u || '').trim(); if (u && !/^[a-z]+:\/\//i.test(u)) u = 'https://' + u; try { return new URL(u).href; } catch { bad('That server address isn’t valid.'); } };
 
-  // ---------- talking to the server: WebDAV over fetch, Basic or Digest sign-in, never leaving the allowed servers ----------
+  // ---------- talking to the server: WebDAV over fetch, Basic or Digest sign-in, every hop checked ----------
   const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
   function digestHeader(www, method, uri, user, pass, nc) {
     const p = {}; String(www).replace(/^Digest\s+/i, '').replace(/(\w+)=(?:"([^"]*)"|([^,\s]*))/g, (_, k, a, b) => { p[k.toLowerCase()] = a ?? b; return ''; });
@@ -61,7 +67,7 @@ module.exports = function setupExtCal(x) {
   }
   async function dav(method, url, { user, pass, depth, body }) {
     for (let hop = 0; hop < 4; hop++) {
-      if (!allowed(url)) throw new HttpError(400, 'That address isn’t on the list of calendar servers an admin allowed.');
+      await checkAddress(url);
       const u = new URL(url), headers = { 'User-Agent': 'Crewdesk', Accept: 'application/xml, text/xml, text/calendar' };
       if (depth != null) headers.Depth = String(depth);
       if (body) headers['Content-Type'] = 'application/xml; charset=utf-8';
@@ -266,7 +272,6 @@ module.exports = function setupExtCal(x) {
   }
   // every few minutes: refresh calendars that are due (one at a time, so a slow server never piles up)
   async function tick() {
-    if (!servers().length) return;
     for (const c of q('SELECT id FROM ext_cals WHERE enabled=1 AND (last_sync IS NULL OR last_sync<?) ORDER BY last_sync').all(now() - EVERY_MS + 30e3)) { try { await syncCal(c.id); } catch {} }
   }
   setTimeout(() => tick(), 30e3).unref();
@@ -276,11 +281,10 @@ module.exports = function setupExtCal(x) {
   const calOut = (c) => ({ id: c.id, name: c.name, color: c.color, server: c.server, url: c.url, username: c.username, enabled: !!c.enabled, lastSync: c.last_sync, lastOk: c.last_ok, error: c.error,
     events: q('SELECT COUNT(*) n FROM ext_events WHERE cal_id=?').get(c.id).n });
   const mine = (user, id) => { const c = q('SELECT * FROM ext_cals WHERE id=? AND user_id=?').get(+id, user.id); if (!c) deny(); return c; };
-  const serverFor = (u) => { const s = servers().find((x) => originOf(x.url) === originOf(u)); if (!s) bad('Choose one of the calendar servers your admin set up.'); return s; };
-  route('GET', '/api/extcal', ({ user }) => ({ servers: servers(), cals: q('SELECT * FROM ext_cals WHERE user_id=? ORDER BY name').all(user.id).map(calOut) }));
+  route('GET', '/api/extcal', ({ user }) => ({ cals: q('SELECT * FROM ext_cals WHERE user_id=? ORDER BY name').all(user.id).map(calOut) }));
   route('POST', '/api/extcal/discover', async ({ user, body, req }) => {
     x.rateLimit('extcal:' + user.id, 20, 15 * 60e3);
-    const url = String(body.url || '').trim(); serverFor(url);
+    const url = cleanUrl(body.url); if (!body.url) bad('Enter the calendar server’s address.');
     return { calendars: await discover(url, str(body.username, 200, 'Username'), String(body.password || '')) };
   });
   route('POST', '/api/extcal', async ({ user, body }) => {
@@ -288,7 +292,7 @@ module.exports = function setupExtCal(x) {
     const list = Array.isArray(body.calendars) ? body.calendars.slice(0, 20) : []; if (!list.length) bad('Choose at least one calendar.');
     const ids = [];
     for (const c of list) {
-      const url = String(c.url || ''), srv = serverFor(url); if (!allowed(url)) bad('That calendar isn’t on an allowed server.');
+      const url = cleanUrl(c.url); await checkAddress(url); const srv = { url: originOf(url) + '/' };
       const color = HEX.test(c.color || '') ? c.color : '#64748B', name = str(c.name, 80, 'Calendar name');
       q(`INSERT INTO ext_cals(user_id,server,url,name,color,username,secret,created_at) VALUES(?,?,?,?,?,?,?,?)
          ON CONFLICT(user_id,url) DO UPDATE SET name=excluded.name, color=excluded.color, username=excluded.username, secret=excluded.secret, enabled=1, error=NULL`).run(user.id, srv.url, url, name, color, username, enc(password), now());
@@ -308,19 +312,6 @@ module.exports = function setupExtCal(x) {
   });
   route('POST', '/api/extcal/:id/sync', async ({ user, params }) => { const c = mine(user, params.id); x.rateLimit('extsync:' + user.id, 30, 15 * 60e3); return { events: await syncCal(c.id) }; });
   route('DELETE', '/api/extcal/:id', ({ user, params }) => { const c = mine(user, params.id); q('DELETE FROM ext_cals WHERE id=?').run(c.id); audit(user.id, 'extcal.removed'); return { ok: true }; });
-  // admin: the servers people may connect to
-  route('GET', '/api/admin/extcal', ({ user }) => { if (user.role !== 'admin') deny(); return { servers: servers(), connected: q('SELECT COUNT(DISTINCT user_id) n FROM ext_cals').get().n }; });
-  route('PUT', '/api/admin/extcal', ({ user, body }) => {
-    if (user.role !== 'admin') deny();
-    const list = (Array.isArray(body.servers) ? body.servers : []).slice(0, 10).map(cleanServer);
-    setSetting('extcal_servers', JSON.stringify(list));
-    const keep = new Set(list.map((s) => originOf(s.url)));
-    const gone = q('SELECT id, url FROM ext_cals').all().filter((c) => !keep.has(originOf(c.url)));
-    for (const c of gone) q('DELETE FROM ext_cals WHERE id=?').run(c.id);   // a server taken off the list: its connections (and saved passwords) go too
-    audit(user.id, 'settings.extcal', { detail: { servers: list.map((s) => s.name), removedConnections: gone.length } });
-    return { servers: list, removed: gone.length };
-  });
-
   // events for /api/cal: read-only, one entry per day they touch, shaped like the person's own events
   function eventsFor(user, from, to, occurrences) {
     const out = [];

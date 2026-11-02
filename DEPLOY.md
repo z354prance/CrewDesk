@@ -125,23 +125,23 @@ After the import:
 - Everyone else signs in with their usual username and password. Calendar apps keep syncing with their existing app passwords.
 - Admins from the backup are still admins. Check **Users & roles** and change anyone who shouldn't be.
 - What the new install had before the import is kept in `data/backups/before-restore-<time>.db`.
-- Company-calendar connections come over, but their saved passwords can't be read on the new machine (the key isn't in the backup): people re-enter their work password once under Account.
+- Connected calendars come over, but their saved passwords can't be read on the new machine (the key isn't in the backup): people re-enter their password once under Account.
 
 If a reverse proxy sits in front of Crewdesk and the upload fails with "too large", raise the proxy's upload size limit for the import, or copy the files by hand as shown under **Restore a backup** above.
 
-## Company calendar (CalDAV)
+## Connected calendars (CalDAV)
 
-People can show their own work calendar in Crewdesk, read-only (Calendar, Home timeline and "Up next"). It's off until an admin turns it on.
+Anyone can show their own calendars from another CalDAV server in Crewdesk, read-only (Calendar, Home timeline and "Up next"): a work calendar, Nextcloud, iCloud, Fastmail, Radicale and so on.
 
-1. **Admin › Users & roles › Company calendar server**: enter a name and the server's address, for example `https://calendar.company.local/`. Crewdesk only ever connects to the addresses listed here.
-2. Each person goes to **Account › Company calendar**, enters their work username and password, picks the calendars to show and their colors.
-3. Crewdesk reads each calendar every 15 minutes, from a month back to six months ahead. Only that person sees the events. Nothing is ever written to the company calendar.
+1. **Account › Connected calendars**: enter the calendar server's address, username and password (an app password where the provider offers one), then pick the calendars to show and their colors.
+2. Crewdesk reads each calendar every 15 minutes, from a month back to six months ahead. Only that person sees the events. Nothing is ever written to the other calendar.
 
 Things to know:
-- **The Crewdesk server must be able to reach the calendar server.** A calendar on the company intranet works only when Crewdesk runs inside that network too.
-- **Passwords** are stored encrypted with a key kept in `data/secret.key` (created automatically, never included in backups). After moving to a new machine, people re-enter their work password once (Account shows an "Update password" button), or copy `data/secret.key` across, or set the same `CALDAV_SECRET_KEY` on both.
-- **Company certificates:** if the calendar server uses a certificate from the company's own certificate authority, give Node that CA: save it (PEM) next to `docker-compose.yml`, mount it, and set `NODE_EXTRA_CA_CERTS` (see the commented lines in `docker-compose.yml`).
-- Works with standard CalDAV servers (Nextcloud, SOGo, Radicale, Baïkal, Zimbra, DAViCal and others). Microsoft Exchange/Outlook doesn't offer CalDAV.
+- **The Crewdesk server must be able to reach the calendar server.** A calendar on a company intranet works only when Crewdesk runs inside that network.
+- **Addresses that point back at the Crewdesk server itself** (localhost, 127.x, link-local) are refused, so the feature can't be used to probe the server's own services. Home and office network addresses (192.168.x, 10.x) are allowed. Set `CALDAV_ALLOW_LOCAL: "true"` only if you run a calendar server on the same machine.
+- **Passwords** are stored encrypted with a key kept in `data/secret.key` (created automatically, never included in backups). After moving to a new machine, people re-enter their password once (Account shows an "Update password" button), or copy `data/secret.key` across, or set the same `CALDAV_SECRET_KEY` on both.
+- **Internal certificates:** if a calendar server uses a certificate from a company's own certificate authority, give Node that CA: save it (PEM) next to `docker-compose.yml`, mount it, and set `NODE_EXTRA_CA_CERTS` (see the commented lines in `docker-compose.yml`).
+- Microsoft Exchange/Outlook doesn't offer CalDAV. Google Calendar's CalDAV needs Google sign-in (OAuth), which isn't supported.
 
 ## Settings
 
@@ -156,8 +156,9 @@ Set these under `environment:` in `docker-compose.yml`:
 | `BACKUP_KEEP_MONTHLY` | `6` | Months to keep one backup for. |
 | `PORT` | `8080` | Port inside the container (change the `ports:` mapping instead). |
 | `DATA_DIR` | `/data` | Where the database lives inside the container. |
-| `CALDAV_SECRET_KEY` | (key file) | Optional: 64 hex characters used to encrypt saved company-calendar passwords instead of `data/secret.key`. |
-| `NODE_EXTRA_CA_CERTS` | (none) | Optional: path to a PEM file with your company's certificate authority, for an internal calendar server. |
+| `CALDAV_SECRET_KEY` | (key file) | Optional: 64 hex characters used to encrypt saved calendar passwords instead of `data/secret.key`. |
+| `NODE_EXTRA_CA_CERTS` | (none) | Optional: path to a PEM file with a company's certificate authority, for an internal calendar server. |
+| `CALDAV_ALLOW_LOCAL` | `false` | Allow connected calendars on this same machine (localhost). |
 
 The container uses the host's time zone (`/etc/localtime` is mounted read-only), which decides what "today" is and when the nightly backup runs.
 
