@@ -168,7 +168,7 @@ function shell(active, inner) {
     '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + '</div>' + navNotesLinks(a) +
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Notes', 'notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/activity', 'Activity', 'activity', 'activity') + '</div>' : '') +
-    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><div class="meid">' + av(S.me.name, 'lg') + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><button data-act="logout">Sign out</button></div></div></nav>' +
+    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><div class="meid">' + av(S.me.name, 'lg') + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div></div></nav>' +
     phoneBar() + '<main class="content" id="main"><div class="page">' + inner + '</div></main>' + phoneNav(active) + '</div>';
   S.painted = routing; paintBadges();
 }
@@ -298,7 +298,7 @@ async function viewHome(teamId) {
   const upcoming = holidaysBetween(todayD(), addDays(todayD(), 120)).slice(0, 4);
   shell('attendance',
     (isDir() ? '<a href="#/attendance" style="font-size:13px;text-decoration:none" class="noprint">← All teams</a>' : '') +
-    '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
+    '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team attendance') + helpLink(isDir() ? 'teams-overview' : 'team-attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
     '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/report/' + team.id + '">Monthly report</a>' + (['owner', 'director'].includes(team.level) ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Share</button>' : '') + (canManage ? '<button class="btn" data-act="importTeam" data-id="' + team.id + '">Import</button><button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
     '<div class="teamtabs" role="tablist" aria-label="Teams">' + teams.map((t) => '<button role="tab" aria-selected="' + (t.id === team.id) + '" class="' + (t.id === team.id ? 'on' : '') + '" data-act="pickTeam" data-id="' + t.id + '">' + esc(t.name) + '<small>' + ({ owner: 'Yours', director: 'Your department', admin: 'Admin', edit: 'Shared · edit', view: 'Shared · view' }[t.level]) + '</small></button>').join('') + '</div>' +
     (team.grant ? '<p class="banner info" style="margin:0">Shared with you' + (team.grant.by ? ' by <b>' + esc(team.grant.by) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[team.grant.level] || 'shared') + (team.grant.until ? ' until ' + nice(parse(team.grant.until)) : ', ongoing') + '. 1x1s aren’t shared.</p>' : '') +
@@ -365,7 +365,7 @@ async function viewDirector() {
       tr: [0, 1, 2, 3, 4, 5].map((k) => avg(rows.map((r) => r.tr[k]))), out: people.filter((p) => p.entries.some((e) => e.date === today)).length }; });
   const all = per.flatMap((x) => x.rows), allPeople = per.flatMap((x) => x.people), A = avg(all.map((r) => r.v));
   per.sort((a, b) => b.avg - a.avg);
-  shell('attendance', '<header class="between"><div><h1>' + (depNames.length === 1 ? esc(depNames[0]) : 'Teams overview') + '</h1><p class="sub">' + (manyDeps ? depNames.map(esc).join(', ') + ' · ' : '') + mine.length + (mine.length === 1 ? ' team' : ' teams') + ', ' + all.length + (all.length === 1 ? ' agent' : ' agents') + '. Click a team to see it the way its manager does.</p></div>' +
+  shell('attendance', '<header class="between"><div><h1>' + (depNames.length === 1 ? esc(depNames[0]) : 'Teams overview') + helpLink('teams-overview') + '</h1><p class="sub">' + (manyDeps ? depNames.map(esc).join(', ') + ' · ' : '') + mine.length + (mine.length === 1 ? ' team' : ' teams') + ', ' + all.length + (all.length === 1 ? ' agent' : ' agents') + '. Click a team to see it the way its manager does.</p></div>' +
       '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/director">Managers &amp; teams</a></div></header>' +
     '<section class="stats" style="--n:5">' + stat('Teams', mine.length, mine.filter((t) => !t.owner).length ? mine.filter((t) => !t.owner).length + ' without a manager' : 'All have a manager') +
       stat('Agents', all.length, 'across your teams') +
@@ -387,7 +387,7 @@ async function viewDirectorAdmin() {
   const mgrs = D.accounts.filter((a) => a.role === 'manager'), agents = D.accounts.filter((a) => a.role === 'agent');
   const mgrOpts = (cur) => '<option value="">No manager</option><option value="' + S.me.id + '"' + (cur === S.me.id ? ' selected' : '') + '>' + esc(S.me.name) + ' (you, until you choose a manager)</option>' + mgrs.map((m) => '<option value="' + m.id + '"' + (cur === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
   const deps = D.departments || [];
-  shell('director', '<header class="between"><div><h1>Managers &amp; teams</h1>' + (deps.length ? '<p class="deptline">' + (deps.length === 1 ? 'Department: ' : 'Departments: ') + '<b>' + deps.map((d) => esc(d.name)).join('</b>, <b>') + '</b></p>' : '<p class="banner warn" style="margin:6px 0">You don’t have a department yet, so you have no teams. An admin can create one for you under Teams &amp; access.</p>') + '<p class="sub">Each team keeps its own manager, who runs it day to day; you oversee all of them. Create teams, choose who manages each one, and make people managers. Agents are moved from a team’s page (select them, then <b>Move to team</b>).</p></div>' + (deps.length ? '<button class="btn primary" data-act="dirNewTeam">New team</button>' : '') + '</header>' +
+  shell('director', '<header class="between"><div><h1>Managers &amp; teams' + helpLink('teams-overview') + '</h1>' + (deps.length ? '<p class="deptline">' + (deps.length === 1 ? 'Department: ' : 'Departments: ') + '<b>' + deps.map((d) => esc(d.name)).join('</b>, <b>') + '</b></p>' : '<p class="banner warn" style="margin:6px 0">You don’t have a department yet, so you have no teams. An admin can create one for you under Teams &amp; access.</p>') + '<p class="sub">Each team keeps its own manager, who runs it day to day; you oversee all of them. Create teams, choose who manages each one, and make people managers. Agents are moved from a team’s page (select them, then <b>Move to team</b>).</p></div>' + (deps.length ? '<button class="btn primary" data-act="dirNewTeam">New team</button>' : '') + '</header>' +
     '<section class="card"><div class="cardhead"><h2>Your teams</h2><span class="muted" style="font-size:12px">' + D.teams.length + '</span></div>' +
       (D.teams.length ? D.teams.map((t) => '<div class="dirline"><span><a href="#/team/' + t.id + '" style="font-weight:650;color:inherit;text-decoration:none">' + esc(t.name) + '</a> <span class="muted" style="font-size:12px">' + t.count + (t.count === 1 ? ' agent' : ' agents') + '</span></span>' +
         '<label class="row" style="gap:8px;align-items:center;font-size:13px">Manager<select data-change="dirOwner" data-id="' + t.id + '" style="height:34px;min-width:190px">' + mgrOpts(t.owner_id) + '</select></label></div>').join('') : '<p class="empty">No teams yet. Use <b>New team</b>.</p>') + '</section>' +
@@ -518,7 +518,7 @@ async function viewPerson(id) {
   const typeOpts = TYPES[S.cat].map((t) => '<option>' + esc(t) + '</option>').join('');
   shell(person.own ? 'me' : 'attendance',
     (person.team && isMgr() && !person.own ? '<a href="#/team/' + person.team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(person.team.name) + '</a>' : '') +
-    '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away, and your manager can see them.' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you.') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b>' : 'No sign-in yet') + (person.team ? '' : ' · Not on a team')) + '</p><p class="sub dwin">Counting ' + MON[c.start.getMonth()] + ' ' + c.start.getDate() + (c.start.getFullYear() !== c.end.getFullYear() ? ', ' + c.start.getFullYear() : '') + ' – ' + MON[c.end.getMonth()] + ' ' + c.end.getDate() + ', ' + c.end.getFullYear() + ' (the last ' + c.s.months + ' months)</p></div>' +
+    '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + helpLink(own ? 'my-attendance' : 'adding-time') + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away, and your manager can see them.' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you.') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b>' : 'No sign-in yet') + (person.team ? '' : ' · Not on a team')) + '</p><p class="sub dwin">Counting ' + MON[c.start.getMonth()] + ' ' + c.start.getDate() + (c.start.getFullYear() !== c.end.getFullYear() ? ', ' + c.start.getFullYear() : '') + ' – ' + MON[c.end.getMonth()] + ' ' + c.end.getDate() + ', ' + c.end.getFullYear() + ' (the last ' + c.s.months + ' months)</p></div>' +
     '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button><button class="btn" data-act="importMine">Import CSV</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + '</div></header>' +
     '<section class="stats" style="--n:5">' + stat('Hours scheduled', hrs(c.scheduled), '(' + c.s.weeks + '×' + c.s.days + '×' + c.s.hours + ') − ' + hrs(c.holHrs) + ' holiday') +
       stat('Holidays in window', hrs(c.holHrs) + ' hrs', c.hol.length ? c.hol.map((h) => esc(h.name)).join(', ') : 'None') +
@@ -826,7 +826,7 @@ function parseCsv(text, fallbackName) {
 // ---------- my account ----------
 async function viewAccount() {
   const pw = S.me.hasPassword;
-  shell('account', '<h1>Account</h1><p class="sub">Signed in as <b>' + esc(S.me.username) + '</b>.</p>' +
+  shell('account', '<h1>Account' + helpLink('password') + '</h1><p class="sub">Signed in as <b>' + esc(S.me.username) + '</b>.</p>' +
     '<div class="cols"><section class="card pad main" style="max-width:520px"><h2 style="margin-bottom:12px">' + (pw ? 'Change password' : 'Set a password') + '</h2>' +
       (pw ? '' : '<p class="sub" style="font-size:13px;margin:-4px 0 12px">You sign in with single sign-on. A password is optional: it lets you sign in with your username too, for example if single sign-on is down.</p>') +
       '<form data-form="changePw" style="display:flex;flex-direction:column;gap:12px">' +
@@ -1049,7 +1049,7 @@ async function viewUsers() {
   S.adminTeams = at; S.users = users; S.signupOn = st.signup;
   S.utab = S.utab || 'people'; S.filter = S.filter || 'all'; S.ustatus = S.ustatus || 'any'; S.uq = S.uq || '';
   const tab = (k, l) => '<button role="tab" class="' + (S.utab === k ? 'on' : '') + '" data-act="uTab" data-v="' + k + '" aria-selected="' + (S.utab === k) + '">' + l + '</button>';
-  shell('users', '<header class="between"><div><h1>Users &amp; roles</h1><p class="sub">Accounts and what each person can do. Admins run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
+  shell('users', '<header class="between"><div><h1>Users &amp; roles' + helpLink('admin-users') + '</h1><p class="sub">Accounts and what each person can do. Admins run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
     (rest ? '<p class="banner ok">Imported ' + rest.users + ' account' + (rest.users === 1 ? '' : 's') + ', ' + rest.people + ' attendance record' + (rest.people === 1 ? '' : 's') + ', ' + rest.teams + ' team' + (rest.teams === 1 ? '' : 's') + (rest.pictures ? ' and ' + rest.pictures + ' picture' + (rest.pictures === 1 ? '' : 's') : '') + '. Your account ' + esc(rest.you || 'is an admin') + '. Check the roles below: admins from the backup are still admins here.</p>' : '') +
     '<div class="utabs" role="tablist">' + tab('people', 'People <span class="muted">' + users.length + '</span>') + tab('signin', 'Sign-in options') + '</div><div id="uBody"></div>');
   if (S.utab === 'signin') return usersSignin();
@@ -1185,7 +1185,7 @@ async function viewTeams(sel) {
   const at = await api('GET', '/api/admin/teams'); S.adminTeams = at;
   const t = at.teams.find((x) => x.id === +sel) || at.teams[0];
   const mgrOpts = (cur) => at.managers.map((m) => '<option value="' + m.id + '"' + (m.id === cur ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
-  shell('teams', '<header class="between"><div><h1>Teams &amp; access</h1><p class="sub">Group teams into departments (a department’s director oversees its teams), set each team’s manager, and move people between teams. Managers and directors share teams with each other themselves. History always moves with the person.</p></div><div class="row"><button class="btn" data-act="newDept">New department</button><button class="btn primary" data-act="newTeam">New team</button></div></header>' +
+  shell('teams', '<header class="between"><div><h1>Teams &amp; access' + helpLink('admin-teams') + '</h1><p class="sub">Group teams into departments (a department’s director oversees its teams), set each team’s manager, and move people between teams. Managers and directors share teams with each other themselves. History always moves with the person.</p></div><div class="row"><button class="btn" data-act="newDept">New department</button><button class="btn primary" data-act="newTeam">New team</button></div></header>' +
     '<section class="card"><div class="cardhead"><h2>Departments</h2><span class="muted" style="font-size:12px">' + at.departments.length + '</span></div>' + (at.departments.length ? at.departments.map((d) => '<div class="dirline"><span><b>' + esc(d.name) + '</b> <span class="muted" style="font-size:12px">' + d.teams + (d.teams === 1 ? ' team' : ' teams') + '</span></span>' +
       '<span class="row" style="gap:10px;align-items:center"><label class="row" style="gap:8px;align-items:center;font-size:13px">Director<select data-change="deptDir" data-id="' + d.id + '" style="height:34px;min-width:180px"><option value="">No director</option>' + at.directors.map((m) => '<option value="' + m.id + '"' + (m.id === d.director_id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></label>' +
       '<button class="linkbtn" data-act="renameDept" data-id="' + d.id + '">Rename</button><button class="linkbtn" style="color:var(--red)" data-act="delDept" data-id="' + d.id + '">Delete</button></span></div>').join('') : '<p class="empty">No departments. Departments are optional: add one when a director should oversee a group of teams.</p>') + '</section>' +
@@ -1229,7 +1229,7 @@ async function viewHolidays() {
   const { holidays } = await api('GET', '/api/holidays'); S.holidays = holidays;
   const rule = (h) => h.kind === 'fixed' ? MONTHS[h.month - 1] + ' ' + h.day + ', every year' : h.kind === 'nth' ? ['', '1st', '2nd', '3rd', '4th', 'Last'][h.nth] + ' ' + WD[h.weekday] + ' of ' + MONTHS[h.month - 1] : 'Once: ' + fmt(h.date);
   const t = todayD(), prev = holidaysBetween(t, addDays(edate(t, 12), -1)), tdy = iso(t);
-  shell('holidays', '<header class="between"><div><h1>Holidays</h1><p class="sub">Company-wide. Holiday hours come out of everyone’s scheduled hours. A change only applies from its start date, so past windows keep their numbers.</p></div><button class="btn primary" data-act="holidayForm">Add holiday</button></header>' +
+  shell('holidays', '<header class="between"><div><h1>Holidays' + helpLink('admin-holidays') + '</h1><p class="sub">Company-wide. Holiday hours come out of everyone’s scheduled hours. A change only applies from its start date, so past windows keep their numbers.</p></div><button class="btn primary" data-act="holidayForm">Add holiday</button></header>' +
     '<div class="cols"><section class="card scroll main"><table><thead><tr><th>Holiday</th><th>Date rule</th><th>Weekends</th><th class="num">Hours</th><th>Active</th><th class="right"><span class="sr">Actions</span></th></tr></thead><tbody>' +
       holidays.map((h) => { const retired = h.active_until && h.active_until < tdy; return '<tr' + (retired ? ' style="opacity:.55"' : '') + '><td><b>' + esc(h.name) + '</b></td><td>' + rule(h) + '</td><td>' + (h.kind === 'once' ? '—' : h.shift ? 'Nearest weekday' : 'No shift') + '</td><td class="num">' + hrs(h.hours) + '</td>' +
         '<td class="muted">' + (h.active_from > '2000-01-01' ? 'From ' + fmt(h.active_from) : 'Always') + (h.active_until ? (retired ? ' · ended ' : ' · until ') + fmt(h.active_until) : '') + '</td>' +
@@ -1267,7 +1267,7 @@ async function viewStorage() {
   const crew = st.db + P.bytes + bkExtra, opt = P.toOptimize;
   const seg = (n, cls, label) => (st.disk && n > 0 ? '<i class="' + cls + '" style="width:' + Math.max(0.6, (n / st.disk.total) * 100) + '%" title="' + label + ': ' + bytesTxt(n) + '"></i>' : '');
   const other = st.disk ? Math.max(0, st.disk.total - st.disk.free - crew) : 0;
-  shell('storage', '<header class="between"><div><h1>Storage &amp; backups</h1><p class="sub">Nothing here ever removes a picture that’s in a post.</p></div><a class="btn primary" href="/api/admin/backup" style="display:inline-flex;align-items:center;text-decoration:none">Download a backup</a></header>' +
+  shell('storage', '<header class="between"><div><h1>Storage &amp; backups' + helpLink('admin-storage') + '</h1><p class="sub">Nothing here ever removes a picture that’s in a post.</p></div><a class="btn primary" href="/api/admin/backup" style="display:inline-flex;align-items:center;text-decoration:none">Download a backup</a></header>' +
     (st.disk ? '<section class="card pad"><div class="between" style="align-items:baseline"><h2>Drive</h2><span class="muted">' + bytesTxt(st.disk.free) + ' free of ' + bytesTxt(st.disk.total) + '</span></div>' +
       '<div class="sbar">' + seg(st.db, 's-db', 'Database') + seg(P.bytes, 's-pic', 'Pictures') + seg(bkExtra, 's-bk', 'Backups') + seg(other, 's-oth', 'Everything else on the drive') + '</div>' +
       '<div class="slegend"><span><i class="s-db"></i>Database ' + bytesTxt(st.db) + '</span><span><i class="s-pic"></i>Pictures ' + bytesTxt(P.bytes) + '</span><span><i class="s-bk"></i>Backups ' + bytesTxt(bkExtra) + '</span><span><i class="s-oth"></i>Everything else on the drive ' + bytesTxt(other) + '</span><span><i class="s-free"></i>Free ' + bytesTxt(st.disk.free) + '</span></div>' +
@@ -1313,7 +1313,7 @@ ACT.stOpt = async (b) => {
 };
 async function viewActivity() {
   const { history } = await api('GET', '/api/admin/audit');
-  shell('activity', '<header><h1>Activity</h1><p class="sub">Every change, sign-in and admin action. Backups are under <a href="#/admin/storage">Storage &amp; backups</a>.</p></header>' +
+  shell('activity', '<header><h1>Activity' + helpLink('admin-activity') + '</h1><p class="sub">Every change, sign-in and admin action. Backups are under <a href="#/admin/storage">Storage &amp; backups</a>.</p></header>' +
     '<section class="card pad"><div class="list">' + history.map((h) => '<div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<div class="muted" style="font-size:12px">' + when(h.at) + '</div></div>').join('') + '</div></section>');
 }
 
@@ -1478,7 +1478,7 @@ async function viewCalendar() {
   if (!PL.month) { const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); }
   const [a, b] = calRange();
   PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories;
-  shell('calendar', '<header class="between"><div><h1>Calendar</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.</p></div>' +
+  shell('calendar', '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.</p></div>' +
     '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
     '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">+ Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button></div></header>' +
     alertSettings() + catBar() +
@@ -1693,7 +1693,7 @@ async function viewNotes() {
   flushDayNote();
   PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes;
   if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null;
-  shell('notes', '<header class="between"><div><h1>Notes</h1><p class="sub">Private to you. Markdown works: # heading, **bold**, - list, - [ ] checkbox.</p></div></header>' +
+  shell('notes', '<header class="between"><div><h1>Notes' + helpLink('notes') + '</h1><p class="sub">Private to you. Markdown works: # heading, **bold**, - list, - [ ] checkbox.</p></div></header>' +
     '<div class="notesgrid' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">+ New</button></div><div id="nitems"></div></section>' +
     '<section class="card neditor" id="neditor"></section></div>');
   let tm; $('#nq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { PL.nq = e.target.value.trim(); PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; renderNoteList(); }, 250); });
@@ -2197,7 +2197,7 @@ async function viewTeamNotes(teamId, extra) {
   if (extra && extra.print) return printMonth(d, extra.print);
   const A = d.access, today = d.today;
   const sh = A.shared;
-  shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : team.shared ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← ' + (own.length ? 'Your team’s notes' : 'Team notes') + '</a>' : notesSwitch('team')) + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>.' + (team.shared ? '' : ' Only people on this team' + (A.shareAdmin ? ' and anyone you share it with' : '') + ' can see them.') + '</p></div>' +
+  shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : team.shared ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← ' + (own.length ? 'Your team’s notes' : 'Team notes') + '</a>' : notesSwitch('team')) + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + helpLink(isDir() ? 'team-notes-director' : team.shared ? 'covering' : isMgr() ? 'writing-team-notes' : 'reading-team-notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>.' + (team.shared ? '' : ' Only people on this team' + (A.shareAdmin ? ' and anyone you share it with' : '') + ' can see them.') + '</p></div>' +
     '<div class="row noprint">' + (!isDir() && others.length && !team.shared ? '<button class="btn" data-act="tnOthers">Other teams <span class="muted">' + others.length + '</span></button>' : '') + (A.shareAdmin ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Sharing</button>' : '') + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
     (sh ? '<p class="banner info noprint" style="margin:0">' + (sh.readOnly ? 'Shared with your manager' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + '. You can read these notes.' : 'Shared with you' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[sh.level]) + (sh.until ? ' until ' + nice(parse(sh.until)) : ', ongoing') + '. You can read and write the notes.') + '</p>' : '') +
@@ -2235,7 +2235,7 @@ async function viewDeptNotes(deptId, extra) {
   if (extra && extra.print) return printMonth(d, extra.print);
   const A = d.access, today = d.today;
   shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : notesSwitch('dept')) +
-    '<header class="between"><div><h1>' + esc(dept.name) + '</h1><p class="sub">Notes from the ' + esc(dept.name) + ' department meeting. Everyone in the department can read them; its managers' + (dept.director ? ' and director' : '') + ' write them.</p></div>' +
+    '<header class="between"><div><h1>' + esc(dept.name) + helpLink(isMgr() ? 'dept-notes-write' : 'dept-notes-read') + '</h1><p class="sub">Notes from the ' + esc(dept.name) + ' department meeting. Everyone in the department can read them; its managers' + (dept.director ? ' and director' : '') + ' write them.</p></div>' +
     '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnHeader">Edit department header</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">✏️ Add meeting notes</button>' : '') + '</div></header>' +
     (ds.length > 1 ? '<div class="teamtabs noprint">' + ds.map((x) => '<button data-act="dnDept" data-id="' + x.id + '"' + (x.id === dept.id ? ' class="on"' : '') + '>' + esc(x.name) + (x.unread.count && x.id !== dept.id ? ' <span class="nbadge">' + x.unread.count + '</span>' : '') + '</button>').join('') + '</div>' : '') +
@@ -2433,7 +2433,7 @@ async function viewOneOnes(threadId) {
   const solo = isMgr();   // managers and directors: one 1x1 at a time, with the picker one click back
   if (solo && !t) { location.replace('#/oneones'); return; }
   shell('oneones', solo ? (t.role === 'director' ? '' : '<a href="#/oneones" class="noprint" style="font-size:13px;text-decoration:none">← All ' + (isDir() ? 'managers' : 'agents') + '</a>') +
-    '<div class="oosolo"><section class="oothread">' + ooThreadHtml(t, th, other) + '</section></div>' : '<header class="between"><div><h1>1x1s</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. To read an agent’s 1x1s with their manager, open the agent from their team. Admins can’t see any 1x1s.' : L.canStart.length ? 'Private notes you keep for each of your agents. Only you, that agent and your director can see them (read-only for the agent); admins can’t.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
+    '<div class="oosolo"><section class="oothread">' + ooThreadHtml(t, th, other) + '</section></div>' : '<header class="between"><div><h1>1x1s' + helpLink(isDir() ? 'oneones-director' : isMgr() ? 'oneones-manager' : 'oneones-agent') + '</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. To read an agent’s 1x1s with their manager, open the agent from their team. Admins can’t see any 1x1s.' : L.canStart.length ? 'Private notes you keep for each of your agents. Only you, that agent and your director can see them (read-only for the agent); admins can’t.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
     (L.canStart.length ? '<form data-form="ooStart" class="row noprint" style="gap:8px"><label class="sr" for="ooWho">Start a 1x1 with</label><select id="ooWho" name="agentId"><option value="">Start a 1x1 with…</option>' +
       L.canStart.filter((a) => !L.threads.some((x) => x.role === 'manager' && x.with.id === a.id)).map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.team) + ')</option>').join('') + '</select><button class="btn primary" type="submit">Start</button></form>' : '') + '</header>' +
     (L.threads.length || t ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + (L.threads.length ? '' : '<p class="sub" style="padding:14px 16px;margin:0">No 1x1s of your own yet.</p>') + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '">' + av(x.with.name, 'lg') + '<span class="ootxt"><b>' + esc(x.with.name) + (x.role === 'director' && x.manager ? '<span class="oomgr">with ' + esc(x.manager.name) + '</span>' : '') + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? (isDir() ? 'Your manager' : 'Your agent') : x.role === 'director' ? 'On your team' : x.with.role === 'director' ? 'Your director' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></span></button>').join('') + '</section>' +
@@ -2472,7 +2472,7 @@ async function viewOneOnesPicker() {
   const up = L.threads.filter((x) => x.role === 'agent');   // a manager's own 1x1s with their director
   const keys = Object.keys(groups).sort(), grid = (h) => '<div class="tnpicks">' + h + '</div>', h2 = (t) => '<h2 style="font-size:16px;margin:8px 0 -4px">' + esc(t) + '</h2>';
   const due = L.canStart.filter((a) => { const th = mine(a.id); return !(th && ((th.last && th.last >= mon) || th.skipWeek === mon)); }).length;
-  shell('oneones', '<header><h1>1x1s</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. Only you and that manager see them. To read an agent’s 1x1s, open the agent from their team.' : 'Private notes you keep for each of your agents. Only you, that agent and your director (read-only) see them; admins can’t.') +
+  shell('oneones', '<header><h1>1x1s' + helpLink(isDir() ? 'oneones-director' : isMgr() ? 'oneones-manager' : 'oneones-agent') + '</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. Only you and that manager see them. To read an agent’s 1x1s, open the agent from their team.' : 'Private notes you keep for each of your agents. Only you, that agent and your director (read-only) see them; admins can’t.') +
       (L.canStart.length ? ' <b>' + (due ? due + ' still due this week.' : 'All done this week.') + '</b>' : '') + '</p></header>' +
     (L.canStart.length ? keys.map((k) => (keys.length > 1 && k ? h2(k) : '') + grid(groups[k].join(''))).join('') : '<div class="card pad"><p class="sub">' + (isDir() ? 'No managers yet. When a team in your department has a manager, they show up here.' : 'No agents yet. When people with a sign-in join your team, they show up here.') + '</p></div>') +
     (up.length ? h2('With your director') + grid(up.map((x) => card(x.with, x, 'Your director', true)).join('')) : '') +
@@ -2866,6 +2866,46 @@ function skeleton(h) {
 // initials in a colored circle, the same color for the same name everywhere
 const avHue = (nm) => { let h = 0; for (const c of String(nm)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const av = (nm, cls) => '<span class="av' + (cls ? ' ' + cls : '') + '" style="--h:' + avHue(nm) + '" aria-hidden="true">' + esc(String(nm).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?') + '</span>';
+// ---------- user guide (text in guide.js) ----------
+// Shows only the topics for the reader's role and the features in use. Managers and directors can switch to the agent view.
+const GUIDE = () => window.CREWDESK_GUIDE || { areas: [], topics: [], news: [] };
+const helpLink = (id) => '<a class="helpq noprint" href="#/guide/' + id + '" title="Help with this page" aria-label="Help with this page">?</a>';
+const gMd = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((#\/guide\/[a-z0-9-]+)\)/g, '<a href="$2">$1</a>');
+function guideFits(x, role) {
+  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup };
+  return x.roles.includes(role) && (x.needs || []).every((n) => have[n]);
+}
+const guideRole = () => (S.guideAs && isMgr() ? 'agent' : S.me.role);
+async function viewGuide(id) {
+  if (!S.nav.depts && !isAdmin()) S.nav.depts = (await api('GET', '/api/dept-notes').catch(() => ({ departments: [] }))).departments;
+  const G = GUIDE(), role = guideRole(), q = (S.guideQ || '').trim().toLowerCase();
+  const topics = G.topics.filter((x) => guideFits(x, role)), news = G.news.filter((x) => guideFits(x, role));
+  const text = (x) => [x.title, x.intro].concat(x.steps, x.tips || []).join(' ').toLowerCase();
+  const shown = q ? topics.filter((x) => text(x).includes(q)) : topics;
+  const cur = id === 'whats-new' ? 'whats-new' : topics.find((x) => x.id === id) || null;
+  if (id && !cur) { location.replace('#/guide'); return; }
+  const list = G.areas.filter((a) => a !== 'What’s new').map((a) => { const ts = shown.filter((x) => x.area === a); return ts.length ? '<div class="ggrp"><p>' + esc(a) + '</p>' + ts.map((x) => '<a href="#/guide/' + x.id + '"' + (cur === x ? ' class="on" aria-current="page"' : '') + '>' + esc(x.title) + '</a>').join('') + '</div>' : ''; }).join('') +
+    (!q && news.length ? '<div class="ggrp"><p>What’s new</p><a href="#/guide/whats-new"' + (cur === 'whats-new' ? ' class="on"' : '') + '>Recent changes</a></div>' : '') +
+    (q && !shown.length ? '<p class="sub" style="padding:8px 4px">Nothing matches “' + esc(S.guideQ.trim()) + '”. Try a shorter word.</p>' : '');
+  let art;
+  if (cur === 'whats-new') art = '<h2>What’s new</h2>' + (news.length ? '<ul class="gnews">' + news.map((x) => '<li><span class="sub">' + fmt(x.date) + '</span>' + gMd(x.text) + '</li>').join('') + '</ul>' : '<p class="sub">Nothing new for you lately.</p>');
+  else if (cur) {
+    const near = topics.filter((x) => x.area === cur.area && x !== cur);
+    art = '<p class="garea">' + esc(cur.area) + '</p><h2>' + esc(cur.title) + '</h2><p>' + gMd(cur.intro) + '</p>' +
+      '<ol class="gsteps">' + cur.steps.map((s) => '<li>' + gMd(s) + '</li>').join('') + '</ol>' +
+      (cur.tips && cur.tips.length ? '<div class="gtips"><b>Good to know</b><ul>' + cur.tips.map((s) => '<li>' + gMd(s) + '</li>').join('') + '</ul></div>' : '') +
+      (near.length ? '<p class="sub gnear">Also in ' + esc(cur.area) + ': ' + near.map((x) => '<a href="#/guide/' + x.id + '">' + esc(x.title) + '</a>').join(' · ') + '</p>' : '');
+  } else art = '<h2>Welcome to the guide</h2><p>Choose a topic, or search for what you want to do. You only see what applies to you' + (role !== S.me.role ? ' (right now, what an agent sees)' : '') + '.</p>' +
+      '<div class="gstart">' + topics.filter((x) => x.area === 'Getting started').map((x) => '<a class="card pad" href="#/guide/' + x.id + '"><b>' + esc(x.title) + '</b><span class="sub">' + gMd(x.intro) + '</span></a>').join('') + '</div>' +
+      (news.length ? '<p class="sub" style="margin-top:16px"><a href="#/guide/whats-new">What’s new</a>: ' + gMd(news[0].text) + '</p>' : '');
+  shell('guide', '<header class="between"><div><h1>User guide</h1><p class="sub">How to do things in Crewdesk' + (isMgr() ? ', as ' + (role === 'agent' ? 'an agent sees it' : 'a ' + S.me.role) : '') + '.</p></div>' +
+    (isMgr() ? '<label class="gas"><input type="checkbox" data-change="guideAs"' + (S.guideAs ? ' checked' : '') + '>See what agents see</label>' : '') + '</header>' +
+    '<div class="guide' + (cur ? ' hasart' : '') + '"><aside class="glist card pad"><input type="search" id="gq" placeholder="Search the guide" value="' + esc(S.guideQ || '') + '" autocomplete="off">' + list + '</aside>' +
+    '<article class="gart card pad">' + (cur ? '<a href="#/guide" class="gback">← All topics</a>' : '') + art + '</article></div>');
+  const box = $('#gq'); let tm;
+  box.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(async () => { S.guideQ = box.value; const at = box.selectionStart; await viewGuide(id); const b = $('#gq'); b.focus(); b.setSelectionRange(at, at); }, 200); });
+}
+CHANGE.guideAs = (el) => { S.guideAs = el.checked; const r = location.hash.match(/^#\/guide\/(.+)$/); const id = r && r[1]; viewGuide(id && GUIDE().topics.some((x) => x.id === id && guideFits(x, guideRole())) ? id : null); };
 async function route() {
   const h = location.hash || '', n = ++routing;
   if (!S.me) return;
@@ -2879,6 +2919,7 @@ async function route() {
     else if (h === '#/me' && (isMgr() || isAdmin())) { location.replace('#/attendance'); return; }
     else if (h === '#/me' && S.me.personId) await viewPerson(S.me.personId);
     else if (h === '#/account') await viewAccount();
+    else if ((r = m(/^#\/guide(?:\/([a-z0-9-]+))?$/))) await viewGuide(r[1]);
     else if (h === '#/team-notes/others') await viewTeamNotesPicker('others');
     else if ((r = m(/^#\/dept-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewDeptNotes(r[1], r[2] ? { print: r[2] } : null);
     else if ((r = m(/^#\/team-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewTeamNotes(r[1], r[2] ? { print: r[2] } : null);

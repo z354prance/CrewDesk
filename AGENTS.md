@@ -22,6 +22,9 @@ anything structural; this file is the short list of rules.
   duplicate names.
 - **Escape everything** that goes into HTML with `esc()`. Rich text from users goes through the server-side
   sanitizer in `server/teamnotes.js` (`sanitize`), never straight to the page.
+- **Keep the User guide current.** Its text is `server/public/guide.js` (topics tagged by role and by feature in use;
+  `?` links on page titles come from `helpLink(id)` in `app.js`). When you add or change a feature, update its topic,
+  using the button and page names exactly as the app shows them, and add a line to `news`. `tests/guide.test.js` checks it.
 - **Writing style for the UI:** plain, friendly sentences; American English; times like "2pm", dates like
   "Mon, Nov 2". Error messages say what to do next.
 

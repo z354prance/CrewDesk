@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { ROOT } = require('./helpers');
 
-const files = ['server/server.js', 'server/teamnotes.js', 'server/dav.js', 'server/extcal.js', 'server/sso.js', 'server/teamdata.js', 'server/public/app.js', 'server/public/noteimport.js', 'server/public/paycom.js', 'server/public/theme.js'];
+const files = ['server/server.js', 'server/teamnotes.js', 'server/dav.js', 'server/extcal.js', 'server/sso.js', 'server/teamdata.js', 'server/public/app.js', 'server/public/noteimport.js', 'server/public/paycom.js', 'server/public/theme.js', 'server/public/guide.js'];
 
 test('every JavaScript file parses', () => {
   for (const f of files) {
