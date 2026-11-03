@@ -45,6 +45,9 @@ anything structural; this file is the short list of rules.
   department, never taking over a same-named team outside it.
   Imports add what's missing and never change or delete existing data. Imported pictures are checked by their bytes.
   Audit entries for these hold counts only, and are hidden from the admin's log.
+- **Deleting an account** (`POST /api/admin/users/:id/delete`): admins only, never their own or the last admin, and
+  only with the username typed to confirm. Their planner, 1x1s and sign-in go; teams and departments they ran stay
+  without a manager or director; their attendance record stays on the team unless the admin asks to erase it.
 - **Managers', directors' and admins' own attendance is not tracked:** their records are hidden from rosters,
   averages and lists (`u.role='agent'` filters), not deleted.
 - **Directors and departments are optional.** Everything must keep working with no departments at all.

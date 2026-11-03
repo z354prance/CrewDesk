@@ -667,6 +667,44 @@ route('PATCH', '/api/admin/users/:id', ({ user, params, body }) => {
   }
   return { ok: true };
 });
+// deleting an account for good. Shown first: what it affects (no attendance or 1x1 contents, only that they exist).
+function deletePlan(u) {
+  const p = u.person_id ? q('SELECT p.id, p.deleted, t.name AS team FROM people p LEFT JOIN teams t ON t.id=p.team_id WHERE p.id=?').get(u.person_id) : null;
+  return {
+    id: u.id, name: u.name, username: u.username, role: u.role,
+    record: p && !p.deleted ? { team: p.team || null } : null,
+    teams: q('SELECT name FROM teams WHERE owner_id=? ORDER BY name').all(u.id).map((t) => t.name),
+    departments: q('SELECT name FROM departments WHERE director_id=? ORDER BY name').all(u.id).map((d) => d.name),
+    oneones: q('SELECT COUNT(*) c FROM oneone_threads WHERE manager_id=? OR agent_id=?').get(u.id, u.id).c,
+  };
+}
+route('GET', '/api/admin/users/:id/delete', ({ user, params }) => {
+  requireAdmin(user);
+  const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) bad('That account wasn’t found.');
+  return deletePlan(u);
+});
+route('POST', '/api/admin/users/:id/delete', ({ user, params, body }) => {
+  requireAdmin(user);
+  const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) bad('That account wasn’t found.');
+  if (u.id === user.id) bad('You can’t delete your own account. Ask another admin.');
+  if (u.role === 'admin' && !u.disabled && activeAdmins() <= 1) bad(u.name + ' is the last admin. Make someone else an admin first.');
+  if (String(body.confirm || '').trim().toLowerCase() !== u.username.toLowerCase()) bad('Type their username, ' + u.username + ', to confirm.');
+  const plan = deletePlan(u), eraseRecord = !!body.record && !!plan.record;
+  tx(() => {
+    q('UPDATE teams SET owner_id=NULL WHERE owner_id=?').run(u.id);                // their teams stay, without a manager
+    q('UPDATE departments SET director_id=NULL WHERE director_id=?').run(u.id); syncDirectors();
+    const threads = q('SELECT id FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(u.id, u.id).map((t) => t.id);
+    for (const id of threads) { q('DELETE FROM oneone_seen WHERE entry_id IN (SELECT id FROM oneone_entries WHERE thread_id=?)').run(id); q("DELETE FROM note_images WHERE scope='oneone' AND scope_id=?").run(id); }
+    for (const t of ['team_note_seen', 'team_note_reacts', 'team_note_mentions', 'oneone_seen']) q('DELETE FROM ' + t + ' WHERE user_id=?').run(u.id);
+    if (eraseRecord) {   // their attendance record and every entry on it
+      q('DELETE FROM entries WHERE person_id=?').run(u.person_id);
+      q('DELETE FROM people WHERE id=?').run(u.person_id);
+    }
+    q('DELETE FROM users WHERE id=?').run(u.id);   // sessions, 1x1s, planner, connected calendars, SSO link and team access go with it
+    audit(user.id, 'user.deleted', { detail: { user: u.username, name: u.name, role: u.role, recordErased: eraseRecord, teamsLeftWithoutManager: plan.teams, departmentsLeftWithoutDirector: plan.departments } });
+  });
+  return { ok: true, recordKept: !!plan.record && !eraseRecord };
+});
 route('POST', '/api/admin/users/:id/reset-password', ({ user, params }) => {
   requireAdmin(user);
   const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) deny();

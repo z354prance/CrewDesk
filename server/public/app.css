@@ -792,3 +792,34 @@ button.oopick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .oopick .tnpick-top>.av{flex:none}
 .oodue{color:var(--c1);font-weight:600}
 .oosolo{max-width:900px}
+/* admin: users & roles */
+.utabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:-4px}
+.utabs button{all:unset;cursor:pointer;padding:10px 14px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.utabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
+.utabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.utools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.utools #uSearch{flex:1 1 240px;max-width:340px}
+.utools select{height:38px}
+.uchips{display:flex;gap:6px;flex-wrap:wrap}
+.uchip{height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--input);background:transparent;cursor:pointer;font-weight:600;color:var(--ink)}
+.uchip span{opacity:.6;margin-left:4px;font-weight:500}
+.uchip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.uattn{margin:0;font-size:13px;color:var(--muted)}
+.uattn .linkbtn{font-weight:600}
+.utable .ugroup td{background:var(--panel2);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:8px 14px;color:var(--muted)}
+.utable .urow.off{opacity:.6}
+.utable .uname{color:var(--ink);font-size:14px;text-align:left}
+.utable .uname:hover{color:var(--accent);text-decoration:underline}
+.ubadges{display:block;font-size:12px}
+.ubadges .pill{font-size:11px;padding:0 6px;line-height:16px;margin-left:4px}
+.ufacts{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin:14px 0;padding:14px;border:1px solid var(--line);border-radius:12px}
+.ufacts dt{font-size:12px;font-weight:600;color:var(--muted)}.ufacts dd{margin:2px 0 0;font-size:14px}
+.uacts{display:flex;flex-wrap:wrap;gap:8px}
+.udanger{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--red) 35%,transparent);border-radius:12px}
+.udanger .sub{margin:2px 0 0}
+.ulist{margin:6px 0 14px;padding-left:20px;line-height:1.6}
+@media (max-width:560px){.ufacts{grid-template-columns:1fr}}
+.uattn{margin-top:-4px}
+@media (max-width:700px){.utable th:nth-child(3),.utable td:nth-child(3),.utable th:nth-child(4),.utable td:nth-child(4){display:none}.utools #uSearch{max-width:none}}
+#uBody{display:flex;flex-direction:column;gap:14px}
+#uBody .uattn{margin-top:-6px}

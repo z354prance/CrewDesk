@@ -74,7 +74,7 @@ Open the site right away: **the first visitor creates the admin account**. Then:
 
 1. *Teams & access* → **New team** (optional — people can track without a team).
 2. *Home* → **Import** to bring in a CSV export or a backup from the older single-file tracker.
-3. *Users & roles* → create accounts, or leave **Self sign-up** on so agents can create their own.
+3. *Users & roles* → create accounts, or leave **Self sign-up** (under *Sign-in options*) on so agents can create their own. Click a person there to reset their password, disable their account or delete it.
 
 ## Updating
 
@@ -155,7 +155,7 @@ People can sign in with the company's Keycloak (or any OpenID Connect provider) 
    - **Valid post logout redirect URIs:** `https://<your Crewdesk address>/`
    - **Web origins:** `https://<your Crewdesk address>`
    - Copy the **Client secret** from the client's **Credentials** tab.
-2. **In Crewdesk**, as an admin: **Users & roles › Single sign-on**. Enter the issuer address (`https://<keycloak>/realms/<realm>`), the client ID and secret, and optionally the button text, then **Turn on single sign-on**. The card shows the exact addresses to paste into Keycloak.
+2. **In Crewdesk**, as an admin: **Users & roles › Sign-in options › Single sign-on**. Enter the issuer address (`https://<keycloak>/realms/<realm>`), the client ID and secret, and optionally the button text, then **Turn on single sign-on**. The card shows the exact addresses to paste into Keycloak.
 
 What happens when someone signs in this way:
 - **The first time**, Crewdesk links them to the existing account with the same username (Keycloak's username; for an email address, the part before the @). If there isn't one, it creates a new **agent** account with no team, which shows up under unassigned people for a manager to add.

@@ -1045,29 +1045,84 @@ FORM.tfaOff = async (d) => { await api('POST', '/api/me/totp/disable', d); S.me.
 // ---------- admin: users ----------
 async function viewUsers() {
   let rest = null; try { rest = JSON.parse(lsGet('at.restored', 'null')); localStorage.removeItem('at.restored'); } catch {}
-  const restBanner = () => { const pg = $('#main .page'); if (rest && pg) pg.insertAdjacentHTML('afterbegin', '<p class="banner ok">Imported ' + rest.users + ' account' + (rest.users === 1 ? '' : 's') + ', ' + rest.people + ' attendance record' + (rest.people === 1 ? '' : 's') + ', ' + rest.teams + ' team' + (rest.teams === 1 ? '' : 's') + (rest.pictures ? ' and ' + rest.pictures + ' picture' + (rest.pictures === 1 ? '' : 's') : '') + '. Your account ' + esc(rest.you || 'is an admin') + '. Check the roles below: admins from the backup are still admins here.</p>'); };
-  const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]); S.adminTeams = at;
-  const shown = users.filter((u) => S.filter === 'all' || u.role === S.filter), count = (r) => users.filter((u) => r === 'all' || u.role === r).length;
-  shell('users', '<header class="between"><div><h1>Users &amp; roles</h1><p class="sub">Everyone signs in with their own account. <b>Directors</b> run a department of teams and choose their managers (directors are optional); <b>admins</b> run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
-    '<div class="row">' + [['all', 'All'], ['admin', 'Admins'], ['director', 'Directors'], ['manager', 'Managers'], ['agent', 'Agents']].map(([k, l]) => '<button class="btn sm" style="border-radius:999px;' + (S.filter === k ? 'background:var(--ink);color:var(--bg);border-color:var(--ink)' : '') + '" data-act="filter" data-v="' + k + '">' + l + ' <span style="opacity:.7">' + count(k) + '</span></button>').join('') + '</div>' +
-    '<section class="card scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Team or department</th><th>Two-step</th><th>Status</th><th>Last sign-in</th><th class="right">Actions</th></tr></thead><tbody>' +
-    shown.map((u) => '<tr' + (u.disabled ? ' style="opacity:.6"' : '') + '><td><b>' + esc(u.name) + '</b><div class="muted" style="font-size:12px">' + esc(u.username) + (u.sso ? ' · <span title="Can sign in with single sign-on">SSO</span>' : '') + '</div></td>' +
+  const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]);
+  S.adminTeams = at; S.users = users; S.signupOn = st.signup;
+  S.utab = S.utab || 'people'; S.filter = S.filter || 'all'; S.ustatus = S.ustatus || 'any'; S.uq = S.uq || '';
+  const tab = (k, l) => '<button role="tab" class="' + (S.utab === k ? 'on' : '') + '" data-act="uTab" data-v="' + k + '" aria-selected="' + (S.utab === k) + '">' + l + '</button>';
+  shell('users', '<header class="between"><div><h1>Users &amp; roles</h1><p class="sub">Accounts and what each person can do. Admins run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
+    (rest ? '<p class="banner ok">Imported ' + rest.users + ' account' + (rest.users === 1 ? '' : 's') + ', ' + rest.people + ' attendance record' + (rest.people === 1 ? '' : 's') + ', ' + rest.teams + ' team' + (rest.teams === 1 ? '' : 's') + (rest.pictures ? ' and ' + rest.pictures + ' picture' + (rest.pictures === 1 ? '' : 's') : '') + '. Your account ' + esc(rest.you || 'is an admin') + '. Check the roles below: admins from the backup are still admins here.</p>' : '') +
+    '<div class="utabs" role="tablist">' + tab('people', 'People <span class="muted">' + users.length + '</span>') + tab('signin', 'Sign-in options') + '</div><div id="uBody"></div>');
+  if (S.utab === 'signin') return usersSignin();
+  usersPeople();
+}
+const ROLE_LABEL = { admin: 'Admins', director: 'Directors', manager: 'Managers', agent: 'Agents' };
+const uWhere = (u) => (u.role === 'director' ? (u.directs.length ? 'Director of ' + esc(u.directs.join(', ')) : '<span class="muted">No department yet</span>') : u.role === 'manager' ? (u.manages.length ? 'Manages ' + esc(u.manages.join(', ')) : '<span class="muted">No team yet</span>') : u.role === 'admin' ? '<span class="muted">Back end</span>' : u.team ? esc(u.team) : u.person_id ? '<span class="muted">Not on a team</span>' : '<span class="muted">No attendance record</span>');
+const uState = (u) => (u.disabled ? 'disabled' : u.locked ? 'locked' : u.must_change ? 'temp' : !u.last_login ? 'never' : 'active');
+const U_STATUS = { active: ['', 'Active'], never: ['', 'Never signed in'], temp: ['warn', 'Temporary password'], locked: ['warn', 'Locked'], disabled: ['bad', 'Disabled'] };
+function usersPeople() {
+  const users = S.users, body = $('#uBody'), n = (f) => users.filter(f).length;
+  const attn = [['locked', 'locked', (u) => uState(u) === 'locked'], ['temp', 'with a temporary password', (u) => uState(u) === 'temp'], ['never', 'never signed in', (u) => uState(u) === 'never'], ['disabled', 'disabled', (u) => u.disabled]].map(([k, l, f]) => [k, l, n(f)]).filter((x) => x[2]);
+  body.innerHTML = '<div class="utools"><input type="search" id="uSearch" placeholder="🔎 Search by name or username" value="' + esc(S.uq) + '" aria-label="Search people">' +
+      '<div class="uchips">' + [['all', 'Everyone']].concat(Object.entries(ROLE_LABEL)).map(([k, l]) => '<button class="uchip' + (S.filter === k ? ' on' : '') + '" data-act="filter" data-v="' + k + '">' + l + ' <span>' + n((u) => k === 'all' || u.role === k) + '</span></button>').join('') + '</div>' +
+      '<label class="sr" for="uStatus">Status</label><select id="uStatus" data-change="uStatus"><option value="any">Any status</option>' + Object.entries(U_STATUS).map(([k, [, l]]) => '<option value="' + k + '"' + (S.ustatus === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+    (attn.length ? '<p class="uattn">Needs a look: ' + attn.map(([k, l, c]) => '<button class="linkbtn" data-act="uAttn" data-v="' + k + '">' + c + ' ' + l + '</button>').join(' · ') + '</p>' : '') +
+    '<section class="card scroll"><table class="utable"><thead><tr><th>Person</th><th>Role</th><th>Team or department</th><th>Last sign-in</th><th>Status</th><th class="right"><span class="sr">Manage</span></th></tr></thead><tbody id="uRows"></tbody></table></section>' +
+    '<p class="sub" style="font-size:13px">Click a person to reset their password or two-step sign-in, disable their account or delete it. The last remaining admin can’t be disabled, demoted or deleted.</p>';
+  $('#uSearch').addEventListener('input', (e) => { S.uq = e.target.value; paintUserRows(); });
+  paintUserRows();
+}
+function paintUserRows() {
+  const q = S.uq.trim().toLowerCase(), rows = S.users.filter((u) => (S.filter === 'all' || u.role === S.filter) && (S.ustatus === 'any' || uState(u) === S.ustatus || (S.ustatus === 'disabled' && u.disabled)) && (!q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)));
+  const row = (u) => { const [cls, lab] = U_STATUS[uState(u)];
+    return '<tr class="urow' + (u.disabled ? ' off' : '') + '"><td><span class="whoav">' + av(u.name) + '<span><button class="linkbtn uname" data-act="uManage" data-id="' + u.id + '">' + esc(u.name) + '</button><span class="muted ubadges">' + esc(u.username) + (u.sso ? ' <span class="pill">SSO</span>' : '') + (u.totp_enabled ? ' <span class="pill ok">2-step</span>' : '') + '</span></span></span></td>' +
       '<td><label class="sr" for="r' + u.id + '">Role for ' + esc(u.name) + '</label><select id="r' + u.id + '" data-change="role" data-id="' + u.id + '" style="height:34px">' + ['agent', 'manager', 'director', 'admin'].map((r) => '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join('') + '</select></td>' +
-      '<td class="muted">' + (u.role === 'director' ? (u.directs.length ? 'Director of ' + esc(u.directs.join(', ')) : 'No department yet') : u.role === 'manager' ? (u.manages.length ? 'Manages ' + esc(u.manages.join(', ')) : 'No team yet') : u.role === 'admin' ? '—' : u.team ? esc(u.team) : u.person_id ? 'Not on a team' : '<button class="linkbtn" data-act="linkPerson" data-id="' + u.id + '" style="font-weight:500">Link to a person</button>') + '</td>' +
-      '<td>' + (u.totp_enabled ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>') + '</td>' +
-      '<td>' + (u.disabled ? '<span class="pill bad">Disabled</span>' : u.locked ? '<span class="pill warn">Locked</span>' : u.must_change ? '<span class="pill warn">Must change password</span>' : '<span class="pill">Active</span>') + '</td>' +
-      '<td class="muted">' + (u.last_login ? when(u.last_login) : 'Never') + '</td>' +
-      '<td class="right nowrap"><button class="btn sm" data-act="resetPw" data-id="' + u.id + '">Reset password</button>' + (u.totp_enabled ? ' <button class="btn sm" data-act="resetTfa" data-id="' + u.id + '">Reset 2-step</button>' : '') +
-      ' <button class="btn sm ' + (u.disabled ? '' : 'danger') + '" data-act="toggleUser" data-id="' + u.id + '" data-v="' + (u.disabled ? 0 : 1) + '">' + (u.disabled ? 'Enable' : 'Disable') + '</button></td></tr>').join('') +
-    '</tbody></table></section>' +
-    '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (st.signup ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
-    '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (st.signup ? ' checked' : '') + '>Allow</label></section>' +
-    '<section class="card pad" id="ssoAdmin"></section>' +
-    '<p class="sub" style="font-size:13px">Disabling someone signs them out everywhere at once. Their teams become unowned until you hand them over. The last remaining admin can’t be disabled or demoted.</p>');
-  restBanner();
-  S.users = users;
+      '<td>' + uWhere(u) + '</td><td class="muted nowrap">' + (u.last_login ? when(u.last_login) : 'Never') + '</td><td><span class="pill' + (cls ? ' ' + cls : '') + '">' + lab + '</span></td>' +
+      '<td class="right"><button class="btn sm" data-act="uManage" data-id="' + u.id + '">Manage</button></td></tr>'; };
+  let h = '';
+  if (!rows.length) h = '<tr><td colspan="6" class="muted" style="padding:18px">No one matches.</td></tr>';
+  else if (S.filter === 'all' && !q) for (const r of Object.keys(ROLE_LABEL)) { const g = rows.filter((u) => u.role === r); if (g.length) h += '<tr class="ugroup"><td colspan="6">' + ROLE_LABEL[r] + ' <span class="muted">' + g.length + '</span></td></tr>' + g.map(row).join(''); }
+  else h = rows.map(row).join('');
+  $('#uRows').innerHTML = h;
+}
+function usersSignin() {
+  $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
+    '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
+    '<section class="card pad" id="ssoAdmin"></section>';
   ssoAdminPaint();
 }
+ACT.uTab = (b) => { S.utab = b.dataset.v; route(); };
+CHANGE.uStatus = (el) => { S.ustatus = el.value; paintUserRows(); };
+ACT.uAttn = (b) => { S.ustatus = b.dataset.v; S.filter = 'all'; S.uq = ''; usersPeople(); };
+// one person: everything an admin can do to their account, in one place
+ACT.uManage = (b) => {
+  const u = S.users.find((x) => x.id === +b.dataset.id); if (!u) return;
+  const [cls, lab] = U_STATUS[uState(u)], me = u.id === S.me.id;
+  const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>';
+  modal('<div class="whoav" style="gap:12px;margin-bottom:8px">' + av(u.name, 'lg') + '<span><h2 style="margin:0">' + esc(u.name) + '</h2><span class="muted">' + esc(u.username) + ' · ' + esc(u.role[0].toUpperCase() + u.role.slice(1)) + '</span></span></div>' +
+    '<dl class="ufacts">' + fact('Status', '<span class="pill' + (cls ? ' ' + cls : '') + '">' + lab + '</span>') + fact('Team or department', uWhere(u)) + fact('Last sign-in', u.last_login ? when(u.last_login) : 'Never') +
+      fact('Signs in with', ['Password', u.sso ? 'single sign-on' : '', u.totp_enabled ? 'two-step codes' : ''].filter(Boolean).join(', ')) + '</dl>' +
+    '<div class="uacts"><button class="btn" data-act="resetPw" data-id="' + u.id + '">Give a temporary password</button>' + (u.totp_enabled ? '<button class="btn" data-act="resetTfa" data-id="' + u.id + '">Turn off two-step</button>' : '') +
+      (u.role === 'agent' && !u.person_id ? '<button class="btn" data-act="linkPerson" data-id="' + u.id + '">Link to an attendance record</button>' : '') +
+      (me ? '' : '<button class="btn ' + (u.disabled ? '' : 'danger') + '" data-act="toggleUser" data-id="' + u.id + '" data-v="' + (u.disabled ? 0 : 1) + '">' + (u.disabled ? 'Enable account' : 'Disable account') + '</button>') + '</div>' +
+    (me ? '<p class="sub" style="font-size:13px">This is your own account. Another admin can disable or delete it.</p>' : '<div class="udanger"><div><b>Delete account</b><p class="sub" style="font-size:13px">Removes the sign-in for good. Use <b>Disable</b> instead if they might come back.</p></div><button class="btn danger" data-act="uDelete" data-id="' + u.id + '">Delete…</button></div>') +
+    '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+};
+ACT.uDelete = async (b) => {
+  const P = await api('GET', '/api/admin/users/' + b.dataset.id + '/delete');
+  const li = (t) => '<li>' + t + '</li>';
+  modal('<h2>Delete ' + esc(P.name) + '?</h2><p class="sub">This can’t be undone. Their sign-in is removed for good, along with:</p><ul class="ulist">' +
+      li('their personal calendar, notes and connected calendars') + (P.oneones ? li('their 1x1s (' + P.oneones + '), for both people in each') : '') +
+      (P.teams.length ? li('them as manager of ' + esc(P.teams.join(', ')) + '. The team' + (P.teams.length === 1 ? ' stays' : 's stay') + ', with no manager until you choose one') : '') +
+      (P.departments.length ? li('them as director of ' + esc(P.departments.join(', ')) + '. The department' + (P.departments.length === 1 ? ' stays' : 's stay') + ' without a director') : '') + '</ul>' +
+    '<form data-form="uDelete" style="display:flex;flex-direction:column;gap:12px"><input type="hidden" name="id" value="' + P.id + '">' +
+      (P.record ? '<label class="expfmt" style="display:block"><span style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px"><input type="checkbox" name="record" style="margin-top:3px"><span><b>Also erase their attendance record</b><br><span class="muted">Otherwise it stays' + (P.record.team ? ' on ' + esc(P.record.team) : '') + ' without a sign-in, so the team’s history isn’t lost. Erasing removes every entry on it.</span></span></span></label>' : '') +
+      '<label class="f"><span>Type <b>' + esc(P.username) + '</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><div class="err"></div>' +
+      '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn danger solid" type="submit">Delete for good</button></div></form>');
+};
+FORM.uDelete = async (d) => {
+  const u = S.users.find((x) => x.id === +d.id), r = await api('POST', '/api/admin/users/' + d.id + '/delete', { confirm: d.confirm, record: !!d.record });
+  closeModal(); toast((u ? u.name : 'The account') + ' was deleted.' + (r.recordKept ? ' Their attendance record stays on the team.' : '')); route();
+};
 // ---------- admin: single sign-on (Keycloak or another OpenID Connect provider) ----------
 async function ssoAdminPaint(edit) {
   const box = $('#ssoAdmin'); if (!box) return;
@@ -1101,13 +1156,13 @@ FORM.ssoSave = async (d) => {
   await api('PATCH', '/api/admin/sso', body); toast('Single sign-on is on.'); ssoAdminPaint();
 };
 ACT.ssoOff = async () => { if (!(await ask('Turn off single sign-on? People sign in with their passwords. Accounts created by single sign-on have no password until an admin resets it.', 'Turn off', true))) return; await api('PATCH', '/api/admin/sso', { on: false }); toast('Single sign-on is off.'); ssoAdminPaint(); };
-ACT.filter = (b) => { S.filter = b.dataset.v; route(); };
+ACT.filter = (b) => { S.filter = b.dataset.v; usersPeople(); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
 CHANGE.role = async (el) => { try { await api('PATCH', '/api/admin/users/' + el.dataset.id, { role: el.value }); toast(uname(el.dataset.id) + ' is now ' + (el.value === 'admin' ? 'an admin' : 'a ' + el.value) + '.'); } catch (e) { toast(e.message); } route(); };
 ACT.resetPw = async (b) => { if (!(await ask('Give ' + uname(b.dataset.id) + ' a temporary password? They’ll be signed out and must choose a new one.', 'Give a temporary password', false))) return; const r = await api('POST', '/api/admin/users/' + b.dataset.id + '/reset-password'); const u = S.users.find((x) => x.id === +b.dataset.id); showTemp(u.name, u.username, r.tempPassword); route(); };
-ACT.resetTfa = async (b) => { if (!(await ask('Turn off two-step sign-in for ' + uname(b.dataset.id) + '? They can set it up again.', 'Turn off two-step sign-in', true))) return; await api('POST', '/api/admin/users/' + b.dataset.id + '/reset-totp'); toast('Two-step sign-in reset.'); route(); };
-ACT.toggleUser = async (b) => { const off = b.dataset.v === '1'; if (off && !(await ask('Disable ' + uname(b.dataset.id) + '? They’ll be signed out everywhere.', 'Disable', true))) return; try { await api('PATCH', '/api/admin/users/' + b.dataset.id, { disabled: off }); toast(off ? uname(b.dataset.id) + ' was disabled. Hand over their teams under Teams & access.' : uname(b.dataset.id) + ' can sign in again.'); } catch (e) { toast(e.message); } route(); };
+ACT.resetTfa = async (b) => { if (!(await ask('Turn off two-step sign-in for ' + uname(b.dataset.id) + '? They can set it up again.', 'Turn off two-step sign-in', true))) return; await api('POST', '/api/admin/users/' + b.dataset.id + '/reset-totp'); closeModal(); toast('Two-step sign-in reset.'); route(); };
+ACT.toggleUser = async (b) => { const off = b.dataset.v === '1'; if (off && !(await ask('Disable ' + uname(b.dataset.id) + '? They’ll be signed out everywhere.', 'Disable', true))) return; try { await api('PATCH', '/api/admin/users/' + b.dataset.id, { disabled: off }); closeModal(); toast(off ? uname(b.dataset.id) + ' was disabled. Hand over their teams under Teams & access.' : uname(b.dataset.id) + ' can sign in again.'); } catch (e) { toast(e.message); } route(); };
 const teamOpts = (sel) => S.adminTeams.teams.map((t) => '<option value="' + t.id + '"' + (+sel === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
 const peopleOpts = () => S.adminTeams.teams.map((t) => '<optgroup label="' + esc(t.name) + '">' + t.people.filter((p) => !p.username).map((p) => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</optgroup>').join('');
 ACT.newUser = () => modal('<h2>New user</h2><form data-form="newUser"><label class="f">Full name<input name="name" required></label><label class="f">Username<input name="username" required autocomplete="off"></label>' +
