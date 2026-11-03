@@ -675,12 +675,13 @@ route('POST', '/api/admin/users/:id/reset-totp', ({ user, params }) => {
 route('GET', '/api/admin/teams', ({ user }) => {
   requireAdmin(user);
   return { teams: q('SELECT t.id, t.name, t.owner_id, u.name AS owner, t.director_id, d.name AS director, t.department_id, dp.name AS department FROM teams t LEFT JOIN users u ON u.id=t.owner_id LEFT JOIN users d ON d.id=t.director_id LEFT JOIN departments dp ON dp.id=t.department_id ORDER BY t.name').all().map((t) => ({ ...t,
-    people: q('SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 ORDER BY p.name').all(t.id),
+    people: q("SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name").all(t.id),
     access: q('SELECT a.user_id, a.level, a.until, u.name FROM team_access a JOIN users u ON u.id=a.user_id WHERE a.team_id=? ORDER BY u.name').all(t.id) })),
     managers: q("SELECT id, name, role FROM users WHERE role IN ('manager','director') AND disabled=0 ORDER BY name").all(),
     directors: q("SELECT id, name FROM users WHERE role='director' AND disabled=0 ORDER BY name").all(),
     departments: q('SELECT dp.id, dp.name, dp.director_id, u.name AS director, (SELECT COUNT(*) FROM teams WHERE department_id=dp.id) AS teams FROM departments dp LEFT JOIN users u ON u.id=dp.director_id ORDER BY dp.name').all(),
-    unassigned: q('SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id IS NULL AND p.deleted=0 ORDER BY p.name').all() };
+    // agents only: directors', managers' and admins' own records aren't tracked, so they're never "not on a team"
+    unassigned: q("SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id IS NULL AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name").all() };
 });
 route('DELETE', '/api/admin/teams/:id', ({ user, params }) => {
   requireAdmin(user);
