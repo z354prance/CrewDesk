@@ -94,6 +94,7 @@ Your data in `data/` is never touched by an update.
 - Kept: the last **7** days, the newest backup of each of the last **4** weeks, and of each of the last **6** months. Older backups from before this layout (`absence-YYYY-MM-DD.db`) age out on the same schedule.
 - Before each backup, pictures that haven't been in any post for 7 days are cleaned up, and the database is compacted.
 - Admins can see sizes, clean up, optimize pictures and download a backup (a `.tar` with the database and pictures) under *Admin* → **Storage & backups**.
+- **Smaller, per-person and per-team copies** live under **Account › Backup & restore**. Anyone can download their own calendar, notes and absence entries, and import them back (an import only adds what's missing). Managers (and a team's director) can download a whole team: the roster, attendance entries, team notes and the downloader's own 1x1s (a manager's with the team's agents; a director's with the team's manager), pictures included. Restoring into a team matches people by username, then by name, and never changes or deletes anything that's there. Admins can't use team backups, since they never see team data.
 - The backups live on the same disk as the app. To keep a copy elsewhere, use `rsync -aH data/backups/ <somewhere else>/` (`-H` keeps shared pictures shared).
 
 **Restore a backup:**

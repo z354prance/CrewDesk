@@ -758,3 +758,18 @@ a.dmteam,a.dmteam:hover{color:inherit}
 .ssoform{display:flex;flex-direction:column;gap:12px;margin-top:14px}
 .ssohelp{font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;line-height:1.5}
 .ssocopy{user-select:all;word-break:break-all;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+/* calendar export */
+.expfmt{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.expfmt legend{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;padding:0}
+.expfmt label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;font-size:14px;line-height:1.4}
+.expfmt label:has(input:checked){border-color:var(--accent)}
+.expfmt input{margin-top:3px}
+/* backup & restore (Account) */
+.databox>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px}
+.databox>summary::-webkit-details-marker{display:none}
+.databox>summary::after{content:"›";margin-left:auto;font-size:20px;color:var(--muted);transition:transform .15s}
+.databox[open]>summary::after{transform:rotate(90deg)}
+.datarow{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 0 0;margin-top:14px;border-top:1px solid var(--line2)}
+.datarow>div{flex:1 1 280px}
+.expfmt input[type=checkbox]{margin-top:3px}
+.expfmt label:has(input:disabled){opacity:.6;cursor:default}

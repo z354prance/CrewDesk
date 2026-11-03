@@ -852,7 +852,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1041,6 +1041,131 @@ route('GET', '/api/cal', ({ user, url }) => {
   const dayNotes = q('SELECT id, title, body, date FROM notes WHERE user_id=? AND date BETWEEN ? AND ? ORDER BY updated_at DESC').all(user.id, from, to);
   return { events, absences, dayNotes, categories: cats.map(catOut) };
 });
+// download my own events (all categories, or one) as a calendar file or a spreadsheet. Only ever the signed-in person's.
+route('GET', '/api/cal/export', { raw: true }, ({ user, url, res }) => {
+  const cats = categories(user.id), catId = url.searchParams.get('cat'), cat = catId && catId !== 'all' ? cats.find((c) => c.id === +catId) : null;
+  if (catId && catId !== 'all' && !cat) bad('That category doesn’t exist.');
+  const names = new Map(cats.map((c) => [c.id, c.name]));
+  const rows = q('SELECT * FROM cal_events WHERE user_id=?' + (cat ? ' AND category_id=?' : '') + ' ORDER BY date, start_time, title').all(...(cat ? [user.id, cat.id] : [user.id]))
+    .map((r) => ({ ...eventOut(r), categoryName: names.get(r.category_id) || cats[0].name }));
+  const base = 'crewdesk-' + (cat ? cat.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'calendar' : 'calendar') + '-' + new Date().toLocaleDateString('en-CA');
+  let body, type, ext;
+  if (url.searchParams.get('format') === 'csv') {
+    const WDN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const cell = (v) => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };   // no spreadsheet formulas
+    const repeats = (e) => e.repeat === 'none' ? '' : (e.interval > 1 ? 'Every ' + e.interval + ' ' + { daily: 'days', weekly: 'weeks', monthly: 'months', yearly: 'years' }[e.repeat] : e.repeat[0].toUpperCase() + e.repeat.slice(1)) +
+      (e.weekdays.length ? ' on ' + e.weekdays.map((i) => WDN[i]).join(', ') : '') + (e.until ? ' until ' + e.until : '');
+    const lines = [['Title', 'Category', 'Start date', 'Start time', 'End date', 'End time', 'All day', 'Repeats', 'Details']]
+      .concat(rows.map((e) => [e.title, e.categoryName, e.date, e.start_time || '', e.end_date || (e.end_time && e.end_time < e.start_time ? ds(new Date(D(e.date).getTime() + 86400e3)) : e.date), e.end_time || '', e.start_time ? 'No' : 'Yes', repeats(e), e.details]));
+    body = '\uFEFF' + lines.map((l) => l.map(cell).join(',')).join('\r\n') + '\r\n'; type = 'text/csv; charset=utf-8'; ext = '.csv';
+  } else { body = dav.exportIcs(rows, cat ? cat.name : 'Crewdesk'); type = 'text/calendar; charset=utf-8'; ext = '.ics'; }
+  res.writeHead(200, { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="' + base + ext + '"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(body);
+});
+// ---------- my data: one file with my calendar, notes and absence entries, and importing it (or any .ics) back ----------
+// Only ever the signed-in person's own things. Importing adds what's missing and skips what's already there; it never
+// changes or deletes anything. Absence entries go on the person's own record, as if they added them by hand.
+const ownsAbsences = (user) => user.role === 'agent' && !!user.person_id && !!q('SELECT 1 FROM people WHERE id=? AND deleted=0').get(user.person_id);
+const fileDate = () => new Date().toLocaleDateString('en-CA');
+route('GET', '/api/me/export', { raw: true }, ({ user, res }) => {
+  const cats = categories(user.id), name = new Map(cats.map((c) => [c.id, c.name]));
+  const out = {
+    crewdesk: 'personal-export', version: 1, exported: new Date().toISOString(), from: { username: user.username, name: user.name },
+    categories: cats.map((c) => ({ name: c.name, color: c.color })),
+    events: q('SELECT * FROM cal_events WHERE user_id=? ORDER BY date, id').all(user.id).map((r) => { const e = eventOut(r); return { uid: e.uid, category: name.get(e.category_id) || cats[0].name, ...Object.fromEntries(EV_COLS.filter((k) => k !== 'category_id').map((k) => [k, e[k]])), created_at: e.created_at, updated_at: e.updated_at }; }),
+    notes: q('SELECT title, body, date, pinned, created_at, updated_at FROM notes WHERE user_id=? ORDER BY id').all(user.id).map((n) => ({ ...n, pinned: !!n.pinned })),
+    absences: user.person_id ? q('SELECT date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 ORDER BY date, id').all(user.person_id) : [],
+  };
+  const body = JSON.stringify(out, null, 1);
+  res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="crewdesk-my-data-' + fileDate() + '.json"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(body);
+});
+function readText(req, max) {
+  return new Promise((ok, no) => {
+    const chunks = []; let size = 0, done = false;
+    req.on('data', (c) => { size += c.length; if (size > max) { if (!done) { done = true; no(new HttpError(413, 'That file is too large (' + Math.round(max / 1e6) + ' MB at most).')); } req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { if (!done) { done = true; ok(Buffer.concat(chunks).toString('utf8').replace(/^﻿/, '')); } });
+    req.on('error', (e) => { if (!done) { done = true; no(e); } });
+  });
+}
+route('POST', '/api/me/import', { stream: true }, async ({ user, req, url }) => {
+  rateLimit('import:' + user.id, 30, 15 * 60e3);
+  const text = await readText(req, 30e6), dry = url.searchParams.get('dry') === '1';
+  const want = new Set((url.searchParams.get('parts') || 'events,notes,absences').split(','));
+  let data = null, kind;
+  if (/^\s*\{/.test(text)) { try { data = JSON.parse(text); } catch { bad('That file couldn’t be read. Choose a file you exported from Crewdesk, or a calendar (.ics) file.'); } if (data.crewdesk !== 'personal-export') bad('That isn’t a Crewdesk export. Use “Export my data” to make one.'); kind = 'crewdesk'; }
+  else if (/BEGIN:VCALENDAR/i.test(text.slice(0, 2000))) kind = 'ics';
+  else bad('Choose a file you exported from Crewdesk (.json) or a calendar file (.ics).');
+
+  const cats = categories(user.id), byName = new Map(cats.map((c) => [c.name.toLowerCase(), c]));
+  const res = { kind, from: kind === 'crewdesk' ? { name: String(data.from && data.from.name || ''), exported: String(data.exported || '') } : null,
+    events: { add: 0, skip: 0, bad: 0 }, notes: { add: 0, skip: 0, bad: 0 }, absences: { add: 0, skip: 0, bad: 0, allowed: ownsAbsences(user) }, newCategories: [] };
+
+  // --- events ---
+  let evs = [];   // [{ uid, fields, category }]
+  if (kind === 'ics') {
+    const r = dav.icsToEvents(text); if (!r) bad('That calendar file has no calendar in it.');
+    const into = cats.find((c) => c.id === +url.searchParams.get('cat')) || cats[0];
+    evs = r.events.map((x) => ({ ...x, category: into.name })); res.events.bad += r.skipped; res.calName = r.name;
+  } else evs = (Array.isArray(data.events) ? data.events : []).map((e) => ({ uid: typeof e.uid === 'string' && e.uid.length <= 300 ? e.uid : null, fields: e, category: String(e.category || '').slice(0, 60) }));
+  const catColor = new Map((kind === 'crewdesk' && Array.isArray(data.categories) ? data.categories : []).map((c) => [String(c.name || '').toLowerCase(), c.color]));
+  const seen = new Set(q('SELECT uid FROM cal_events WHERE user_id=?').all(user.id).map((r) => r.uid));
+  const evPlan = [];
+  for (const x of want.has('events') ? evs : []) {
+    let e; try { e = cleanEvent({ ...x.fields, category_id: null }); } catch { res.events.bad++; continue; }
+    if (x.uid && seen.has(x.uid)) { res.events.skip++; continue; }
+    if (x.uid) seen.add(x.uid);
+    const cn = x.category && x.category.trim() ? x.category.trim() : cats[0].name;
+    if (!byName.has(cn.toLowerCase()) && !res.newCategories.some((n) => n.toLowerCase() === cn.toLowerCase())) res.newCategories.push(cn);
+    evPlan.push({ uid: x.uid, e, cn }); res.events.add++;
+  }
+  if (cats.length + res.newCategories.length > 30) bad('That would make more than 30 calendar categories. Remove some first.');
+
+  // --- notes ---
+  const notePlan = [];
+  if (kind === 'crewdesk' && want.has('notes')) {
+    const have = new Set(q('SELECT title, body, date FROM notes WHERE user_id=?').all(user.id).map((n) => n.title + '\u0000' + n.body + '\u0000' + (n.date || '')));
+    for (const n of Array.isArray(data.notes) ? data.notes : []) {
+      let c; try { c = cleanNote(n || {}); } catch { res.notes.bad++; continue; }
+      const k = c.title + '\u0000' + c.body + '\u0000' + (c.date || '');
+      if (have.has(k)) { res.notes.skip++; continue; }
+      have.add(k); notePlan.push({ ...c, created_at: +n.created_at > 0 ? +n.created_at : now(), updated_at: +n.updated_at > 0 ? +n.updated_at : now() }); res.notes.add++;
+    }
+    if (q('SELECT COUNT(*) c FROM notes WHERE user_id=?').get(user.id).c + notePlan.length > 5000) bad('That would go over the limit of 5,000 notes.');
+  }
+
+  // --- absence entries (agents, on their own record) ---
+  const absPlan = [];
+  if (kind === 'crewdesk' && want.has('absences') && Array.isArray(data.absences) && data.absences.length) {
+    if (!res.absences.allowed) res.absences.skip = data.absences.length;
+    else {
+      const have = new Set(q('SELECT date, cat, type, hours FROM entries WHERE person_id=? AND deleted=0').all(user.person_id).map((e) => [e.date, e.cat, e.type.toLowerCase(), e.hours].join('|')));
+      for (const a of data.absences) {
+        let c; try { c = cleanEntry(a || {}); } catch { res.absences.bad++; continue; }
+        const k = [c.date, c.cat, c.type.toLowerCase(), c.hours].join('|');
+        if (have.has(k)) { res.absences.skip++; continue; }
+        have.add(k); absPlan.push(c); res.absences.add++;
+      }
+    }
+  }
+  if (dry) return res;
+
+  tx(() => {
+    for (const n of res.newCategories) { const c = addCategory(user.id, n, catColor.get(n.toLowerCase())); byName.set(n.toLowerCase(), c); }
+    for (const p of evPlan) { const c = byName.get(p.cn.toLowerCase()) || cats[0]; const uid = p.uid || crypto.randomUUID(); let href = uid.replace(/[^A-Za-z0-9._@-]/g, '_').slice(0, 200) + '.ics';
+      if (q('SELECT 1 FROM cal_events WHERE user_id=? AND href=?').get(user.id, href)) href = crypto.randomUUID() + '.ics';
+      insertEvent(user.id, { ...p.e, category_id: c.id }, uid, href); }
+    for (const n of notePlan) q('INSERT INTO notes(user_id,title,body,date,pinned,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(user.id, n.title, n.body, n.date, n.pinned, n.created_at, n.updated_at);
+    if (absPlan.length) {
+      const p = q('SELECT * FROM people WHERE id=?').get(user.person_id);
+      for (const e of absPlan) {
+        const r = q('INSERT INTO entries(person_id,date,hours,cat,type,note,agent_touched,created_by,created_at) VALUES(?,?,?,?,?,?,1,?,?)').run(p.id, e.date, e.hours, e.cat, e.type, e.note, user.id, now());
+        audit(user.id, 'entry.added', { person: p.id, team: p.team_id, entry: r.lastInsertRowid, detail: { after: e, byOwner: true, imported: true } });
+      }
+    }
+  });
+  return res;
+});
 const ownCat = (userId, id) => { const list = categories(userId); return (list.find((c) => c.id === +id) || list[0]).id; };
 function insertEvent(userId, e, uid, href) {
   uid = uid || crypto.randomUUID(); e = { ...e, category_id: ownCat(userId, e.category_id) };
@@ -1127,6 +1252,7 @@ route('DELETE', '/api/me/dav', ({ user }) => {
   return { ok: true };
 });
 TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, visibleTeams, audit, bad, deny, isDate, HttpError, DATA_DIR });
+require('./teamdata.js')({ q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });

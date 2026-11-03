@@ -100,7 +100,15 @@ module.exports = function setupDav(x) {
     const wall = Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), +time.slice(0, 2), +time.slice(3, 5), +(time.slice(6, 8) || 0));
     let ms = wall - zoneOffsetMs(HOME_TZ, wall); ms = wall - zoneOffsetMs(HOME_TZ, ms); return stamp(ms);
   };
-  function eventIcs(ev) {
+  function eventIcs(ev) { const L = eventLines(ev); return cal(ev.start_time ? [...vtimezone(), ...L] : L); }
+  // one downloadable calendar file with many events (Calendar › Export), for importing into Outlook, Google, Apple...
+  function exportIcs(events, calName) {
+    const L = ['X-WR-CALNAME:' + icsText(calName), 'METHOD:PUBLISH'];
+    if (events.some((e) => e.start_time)) L.push(...vtimezone());
+    for (const e of events) { const v = eventLines(e); if (e.categoryName) v.splice(v.length - 1, 0, 'CATEGORIES:' + icsText(e.categoryName)); L.push(...v); }
+    return cal(L);
+  }
+  function eventLines(ev) {
     const allDay = !ev.start_time, dt = (date, time) => (allDay ? ';VALUE=DATE:' + compact(date) : ';TZID=' + HOME_TZ + ':' + compact(date) + 'T' + time.replace(':', '') + '00');
     const L = ['BEGIN:VEVENT', 'UID:' + ev.uid, 'DTSTAMP:' + stamp(ev.updated_at), 'CREATED:' + stamp(ev.created_at), 'LAST-MODIFIED:' + stamp(ev.updated_at),
       'SUMMARY:' + icsText(ev.title), 'DTSTART' + dt(ev.date, ev.start_time)];
@@ -121,7 +129,7 @@ module.exports = function setupDav(x) {
       else L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(ev.title), trig, 'X-AT-SOUND:' + a.sound, 'END:VALARM');
     }
     L.push('END:VEVENT');
-    return cal(allDay ? L : [...vtimezone(), ...L]);
+    return L;
   }
   function simpleIcs(uid, date, endExcl, summary, desc, cats, updated) {
     return cal(['BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:' + stamp(updated), 'SUMMARY:' + icsText(summary), 'DTSTART;VALUE=DATE:' + compact(date), 'DTEND;VALUE=DATE:' + compact(endExcl),
@@ -556,5 +564,29 @@ module.exports = function setupDav(x) {
       }
     } catch (e) { if (!res.headersSent) sendError(res, e); }
   }
-  return { handles, handle, ics: { parseIcs, prop, props, unText, readDT, dateList, durMinutes }, _test: { parseIcs, fromVevent, eventIcs, readDT, durMinutes } };
+  // a whole .ics file (from Outlook, Google, Apple, or our own export) → events ready for cleanEvent, for importing.
+  // Changed days of a repeating event become their own events and are skipped in the series, as with a calendar app.
+  function icsToEvents(text) {
+    const vcal = parseIcs(text).comps.find((c) => c.name === 'VCALENDAR'); if (!vcal) return null;
+    const groups = new Map(); let skipped = 0;
+    for (const v of vcal.comps.filter((c) => c.name === 'VEVENT')) { const uid = (prop(v, 'UID') || {}).value || crypto.randomUUID(); if (!groups.has(uid)) groups.set(uid, []); groups.get(uid).push(v); }
+    const out = [];
+    for (const [uid, evs] of groups) {
+      const master = evs.find((v) => !prop(v, 'RECURRENCE-ID'));
+      if (!master) { skipped += evs.length; continue; }
+      if ((prop(master, 'STATUS') || {}).value === 'CANCELLED') continue;
+      try {
+        const f = fromVevent(master), overrides = evs.filter((v) => v !== master);
+        for (const ov of overrides) { const r = readDT(prop(ov, 'RECURRENCE-ID')); if (r) f.exceptions.push(r.date); }
+        f.exceptions = [...new Set(f.exceptions)];
+        out.push({ uid, fields: f });
+        for (const ov of overrides) {
+          if ((prop(ov, 'STATUS') || {}).value === 'CANCELLED') continue;
+          try { out.push({ uid: uid + '-' + compact(readDT(prop(ov, 'RECURRENCE-ID')).date), fields: { ...fromVevent(ov), repeat: 'none', interval: 1, weekdays: [], until: null, exceptions: [] } }); } catch { skipped++; }
+        }
+      } catch { skipped += evs.length; }
+    }
+    return { events: out, skipped, name: unText((prop(vcal, 'X-WR-CALNAME') || {}).value || '') };
+  }
+  return { handles, handle, exportIcs, icsToEvents, ics: { parseIcs, prop, props, unText, readDT, dateList, durMinutes }, _test: { parseIcs, fromVevent, eventIcs, readDT, durMinutes } };
 };

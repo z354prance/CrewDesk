@@ -835,9 +835,106 @@ async function viewAccount() {
       (pw ? '<p class="sub" style="font-size:13px;margin-top:12px">Changing your password signs you out on your other devices.</p>' : '') + '</section>' +
     '<section class="card pad aside" id="tfaBox">' + tfaBox() + '</section></div>' +
     '<section class="card pad" id="ssoBox" hidden></section>' +
-    '<section class="card pad" id="extBox" hidden></section>');
-  ssoPaint(); extPaint();
+    '<section class="card pad" id="extBox" hidden></section>' +
+    '<section class="card pad" id="dataBox"></section>');
+  ssoPaint(); extPaint(); dataPaint();
 }
+// ---------- backup & restore: my own things, and (for managers) a whole team ----------
+const fileSlug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+async function dataPaint() {
+  const box = $('#dataBox'); if (!box) return;
+  const T = isAdmin() ? { teams: [] } : await api('GET', '/api/teams').catch(() => ({ teams: [] }));
+  S.dataTeams = T.teams.filter((t) => ['owner', 'edit', 'director'].includes(t.level));
+  box.innerHTML = '<details class="databox"><summary><span><b>Backup &amp; restore</b><span class="muted" style="font-size:13px;display:block;font-weight:400">Download a copy of your ' + (S.dataTeams.length ? 'own and your team’s ' : '') + 'information, or bring a copy back in.</span></span></summary>' +
+    '<div class="datarow"><div><b>Your calendar' + (S.me.role === 'agent' ? ', notes and absence entries' : ' and notes') + '</b><p class="sub" style="font-size:13px">Only yours. Calendar files also open in Outlook, Google Calendar and Apple Calendar.</p></div>' +
+      '<span class="row" style="gap:8px"><button class="btn sm" data-act="myExport">Download</button><button class="btn sm" data-act="myImport">Import</button></span></div>' +
+    (S.dataTeams.length ? '<div class="datarow"><div><b>' + (S.dataTeams.length > 1 ? 'A team' : esc(S.dataTeams[0].name)) + '</b><p class="sub" style="font-size:13px">The roster and attendance, team notes' + (S.me.role === 'manager' ? ' and your 1x1s with the team' : isDir() ? ' and your 1x1s with its manager' : '') + ', pictures included. For moving to a new Crewdesk or getting things back after a mistake.</p></div>' +
+      '<span class="row" style="gap:8px">' + (S.dataTeams.length > 1 ? '<select id="dataTeam" style="height:34px" aria-label="Team">' + S.dataTeams.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select>' : '') +
+      '<button class="btn sm" data-act="teamExport">Download</button><button class="btn sm" data-act="teamImport">Restore</button></span></div>' : '') +
+    '<p class="sub" style="font-size:12px;margin:10px 0 0">Importing only adds what’s missing. It never changes or deletes anything that’s already here, so it’s safe to run twice.</p></details>';
+}
+const dataTeam = () => { const sel = $('#dataTeam'); return S.dataTeams.find((t) => t.id === +(sel ? sel.value : S.dataTeams[0].id)); };
+ACT.myExport = async () => {
+  const cats = (await api('GET', '/api/cal/categories').catch(() => ({ categories: [] }))).categories;
+  modal('<h2>Download a copy</h2><form data-form="myExport" style="display:flex;flex-direction:column;gap:14px;margin-top:12px"><fieldset class="expfmt"><legend>What to download</legend>' +
+      '<label><input type="radio" name="format" value="json" checked data-change="expFmt"><span><b>Everything (.json)</b><br><span class="muted">Your calendar, notes' + (S.me.role === 'agent' ? ' and absence entries' : '') + ', to import into Crewdesk later or somewhere else.</span></span></label>' +
+      '<label><input type="radio" name="format" value="ics" data-change="expFmt"><span><b>Calendar file (.ics)</b><br><span class="muted">Your events, for Outlook, Google Calendar, Apple Calendar or Thunderbird.</span></span></label>' +
+      '<label><input type="radio" name="format" value="csv" data-change="expFmt"><span><b>Calendar spreadsheet (.csv)</b><br><span class="muted">Your events, for Excel or Google Sheets.</span></span></label></fieldset>' +
+    (cats.length > 1 ? '<label class="f" id="expCat" hidden>Events from<select name="cat"><option value="all">All categories</option>' + cats.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('') + '</select></label>' : '') +
+    '<div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div></form>');
+};
+CHANGE.expFmt = (el) => { const c = $('#expCat'); if (c) c.hidden = el.value === 'json'; };
+FORM.myExport = (d) => { location.href = d.format === 'json' ? '/api/me/export' : '/api/cal/export?format=' + (d.format === 'csv' ? 'csv' : 'ics') + '&cat=' + encodeURIComponent(d.cat || 'all'); closeModal(); };
+ACT.teamExport = () => {
+  const t = dataTeam();
+  modal('<h2>Download ' + esc(t.name) + '</h2><form data-form="teamExport" style="display:flex;flex-direction:column;gap:14px;margin-top:12px"><fieldset class="expfmt"><legend>Include</legend>' +
+    '<label><input type="checkbox" name="attendance" checked><span><b>Roster and attendance</b><br><span class="muted">Everyone on the team and all their entries.</span></span></label>' +
+    '<label><input type="checkbox" name="notes" checked><span><b>Team notes</b><br><span class="muted">Every day’s notes, with pictures.</span></span></label>' +
+    (S.me.role === 'manager' ? '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s</b><br><span class="muted">Your 1x1s with the agents on this team, with pictures. Keep this file somewhere private.</span></span></label>' : '') +
+    (isDir() ? '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s with ' + esc(t.owner || 'the manager') + '</b><br><span class="muted">With pictures. Agents’ 1x1s belong to their manager and aren’t included. Keep this file somewhere private.</span></span></label>' : '') +
+    '</fieldset><div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div></form>');
+};
+FORM.teamExport = (d) => {
+  const parts = ['attendance', 'notes', 'oneones'].filter((k) => d[k]); if (!parts.length) throw new Error('Choose at least one thing to include.');
+  location.href = '/api/teams/' + dataTeam().id + '/backup?parts=' + parts.join(','); closeModal();
+};
+// importing: choose a file, see what would be added, then add it
+const impNum = (o, one, many) => o.add + ' ' + (o.add === 1 ? one : many) + (o.skip ? ' <span class="muted">(' + o.skip + ' already here)</span>' : '') + (o.bad ? ' <span class="muted">(' + o.bad + ' couldn’t be read)</span>' : '');
+ACT.myImport = () => impModal('me');
+ACT.teamImport = () => impModal('team');
+function impModal(kind) {
+  S.imp = { kind, team: kind === 'team' ? dataTeam() : null, text: null };
+  modal('<h2>' + (kind === 'team' ? 'Restore ' + esc(S.imp.team.name) : 'Import into your account') + '</h2><p class="sub" style="margin-bottom:12px">' +
+    (kind === 'team' ? 'Choose a team file downloaded from Crewdesk (this team or another one). People are matched by username, then by name.' : 'Choose a file you downloaded from Crewdesk (.json), or a calendar file (.ics) from Outlook, Google Calendar or another app.') +
+    ' You’ll see what will be added before anything changes.</p>' +
+    '<label class="f">File<input type="file" accept="' + (kind === 'team' ? '.json' : '.json,.ics') + '" data-change="impFile" style="height:auto;padding:8px"></label><div class="err" id="impErr"></div><div id="impPrev"></div>');
+}
+async function impSend(dry, extra) {
+  const I = S.imp, url = (I.kind === 'team' ? '/api/teams/' + I.team.id + '/backup' : '/api/me/import') + '?dry=' + (dry ? 1 : 0) + (extra || '');
+  const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Requested-With': 'AbsenceTracker' }, body: I.text });
+  let j = {}; try { j = await r.json(); } catch {}
+  if (!r.ok) throw new Error(j.error || 'That file couldn’t be imported.');
+  return j;
+}
+CHANGE.impFile = async (el) => {
+  const f = el.files[0], err = $('#impErr'), prev = $('#impPrev'); err.textContent = ''; prev.innerHTML = ''; if (!f) return;
+  if (f.size > (S.imp.kind === 'team' ? 150e6 : 30e6)) { err.textContent = 'That file is too large.'; return; }
+  S.imp.text = await f.text(); prev.innerHTML = '<p class="muted">Checking the file…</p>';
+  let P; try { P = await impSend(true); } catch (e) { prev.innerHTML = ''; err.textContent = e.message; return; }
+  S.imp.preview = P;
+  const box = (name, label, on, note) => '<label><input type="checkbox" name="' + name + '"' + (on ? ' checked' : ' disabled') + '><span>' + label + (note ? '<br><span class="muted">' + note + '</span>' : '') + '</span></label>';
+  let h;
+  if (S.imp.kind === 'team') {
+    const pp = P.people, who = [pp.matched ? pp.matched + ' matched to people on the team' : '', pp.unassigned ? pp.unassigned + ' unassigned ' + (pp.unassigned === 1 ? 'person' : 'people') + ' added to the team' : '', pp.created ? pp.created + ' new ' + (pp.created === 1 ? 'record' : 'records') + ' without a sign-in (an admin can link them to accounts later)' : ''].filter(Boolean).join(', ');
+    h = '<p style="margin:12px 0 6px"><b>From “' + esc(P.team.from) + '”</b>' + (P.exported ? ', downloaded ' + esc(nice(parse(P.exported.slice(0, 10)))) : '') + (P.by ? ' by ' + esc(P.by) : '') + '.</p>' +
+      (who ? '<p class="sub" style="font-size:13px">People: ' + who + '.</p>' : '') +
+      (P.elsewhere.length ? '<p class="banner warn" style="font-size:13px">Left out because their account is on another team or isn’t an agent: ' + P.elsewhere.map(esc).join(', ') + '.</p>' : '') +
+      '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px;margin-top:10px"><fieldset class="expfmt"><legend>Add</legend>' +
+      (P.has.attendance ? box('attendance', impNum(P.attendance, 'attendance entry', 'attendance entries'), P.attendance.add > 0) : '') +
+      (P.has.notes ? box('notes', impNum(P.notes, 'day of team notes', 'days of team notes'), P.notes.add > 0, 'Days that already have notes here are left as they are.') : '') +
+      (P.has.oneones ? box('oneones', impNum(P.oneones, 'day of 1x1 notes', 'days of 1x1 notes'), ['manager', 'director'].includes(S.me.role) && P.oneones.add > 0,
+        isDir() ? (P.oneones.manager ? (P.oneones.manager.matched ? 'Added as your 1x1s with ' + esc(P.oneones.manager.here) + '.' : 'These are 1x1s with ' + esc(P.oneones.manager.from) + ', who doesn’t manage this team here' + (P.oneones.manager.here ? ' (' + esc(P.oneones.manager.here) + ' does)' : '') + '.') : 'These are a manager’s 1x1s with agents. Only that team’s manager can restore them.')
+          : S.me.role === 'manager' ? (P.oneones.manager ? 'Added as your 1x1s. 1x1s a director held with the manager are left for the director to restore.' : 'Added as your 1x1s. Agents need a sign-in on this team.') : 'Only managers and directors can import 1x1s.') : '') + '</fieldset>';
+  } else {
+    h = '<p style="margin:12px 0 6px"><b>' + (P.kind === 'ics' ? 'Calendar file' + (P.calName ? ' “' + esc(P.calName) + '”' : '') : 'Crewdesk export' + (P.from && P.from.name ? ' from ' + esc(P.from.name) : '')) + '</b></p>' +
+      '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px"><fieldset class="expfmt"><legend>Add</legend>' + box('events', impNum(P.events, 'event', 'events'), P.events.add > 0, P.newCategories.length ? 'New calendar categories: ' + P.newCategories.map(esc).join(', ') + '.' : '') +
+      (P.kind === 'crewdesk' ? box('notes', impNum(P.notes, 'note', 'notes'), P.notes.add > 0) + ((P.absences.add || P.absences.skip || P.absences.bad) ? box('absences', P.absences.allowed ? impNum(P.absences, 'absence entry', 'absence entries') : 'Absence entries', P.absences.allowed && P.absences.add > 0, P.absences.allowed ? 'Added to your own attendance record. Your manager sees them as entries you added.' : 'Only agents with an attendance record can import absence entries.') : '') : '') + '</fieldset>' +
+      (P.kind === 'ics' ? '<label class="f">Add events to<select name="cat">' + (await api('GET', '/api/cal/categories')).categories.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('') + '</select></label>' : '');
+  }
+  const any = /<input type="checkbox" name="\w+" checked/.test(h);
+  prev.innerHTML = h + (any ? '<div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Import</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div>'
+    : '<p class="banner ok" style="font-size:13px">Everything in this file is already here. There’s nothing to add.</p><div class="row"><button class="btn" type="button" data-act="closeModal">Close</button></div>') + '</form>';
+};
+FORM.impGo = async (d, f) => {
+  const parts = [...f.querySelectorAll('fieldset input[type=checkbox]')].filter((c) => c.checked && !c.disabled).map((c) => c.name);
+  if (!parts.length) throw new Error('Choose at least one thing to add.');
+  f.querySelector('[type=submit]').disabled = true; f.querySelector('[type=submit]').textContent = 'Importing…';
+  let r; try { r = await impSend(false, '&parts=' + parts.join(',') + (d.cat ? '&cat=' + encodeURIComponent(d.cat) : '')); } catch (e) { f.querySelector('[type=submit]').disabled = false; f.querySelector('[type=submit]').textContent = 'Import'; throw e; }
+  const got = S.imp.kind === 'team' ? [['attendance', 'attendance entry', 'attendance entries'], ['notes', 'day of notes', 'days of notes'], ['oneones', 'day of 1x1 notes', 'days of 1x1 notes']] : [['events', 'event', 'events'], ['notes', 'note', 'notes'], ['absences', 'absence entry', 'absence entries']];
+  const msg = got.filter(([k]) => parts.includes(k) && r[k] && r[k].add).map(([k, one, many]) => r[k].add + ' ' + (r[k].add === 1 ? one : many)).join(', ');
+  closeModal(); toast(msg ? 'Added ' + msg + '.' : 'Nothing new to add. Everything in the file is already here.');
+  S.imp = null;
+};
 // ---------- single sign-on (Keycloak) link on my account ----------
 async function ssoPaint() {
   const box = $('#ssoBox'); if (!box) return;

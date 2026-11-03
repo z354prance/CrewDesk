@@ -10,6 +10,7 @@ server/teamnotes.js    team notes (one rich page per team per day), 1x1s, pictur
 server/dav.js          CalDAV server: people's calendar apps sync with their Crewdesk planner (app passwords)
 server/extcal.js       CalDAV client: shows a person's other calendars (any CalDAV server) read-only in Crewdesk
 server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE)
+server/teamdata.js     team backup & restore: one JSON file with roster, attendance, team notes, 1x1s and pictures
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags
   app.js               the whole front end (one IIFE): router, every screen, editors, dashboards

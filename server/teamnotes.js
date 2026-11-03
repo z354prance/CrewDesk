@@ -573,5 +573,5 @@ module.exports = function setupTeamNotes(x) {
   });
   route('GET', '/api/notes-unread', ({ user }) => ({ team: unreadFor(user), oneone: oneoneUnread(user) }));
 
-  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats };
+  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, members };
 };
