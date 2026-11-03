@@ -2132,7 +2132,8 @@ const TN = { team: null, data: null, q: '', around: null };
 const meMention = (html) => html.replace(new RegExp('class="mention" data-user="' + S.me.id + '"|data-user="' + S.me.id + '" class="mention"', 'g'), 'class="mention me" data-user="' + S.me.id + '"');
 async function viewTeamNotes(teamId, extra) {
   if (!S.nav.teams.length) await loadNav();
-  if (!S.nav.teams.length) return shell('teamnotes', '<h1>Team notes</h1><div class="card pad"><p class="sub">You’re not on a team yet.</p></div>');
+  if (!S.nav.teams.length) return shell('teamnotes', '<h1>Team notes</h1><div class="card pad"><p class="sub">' + (isDir() ? 'Your department has no teams yet.' : 'You’re not on a team yet.') + '</p></div>');
+  if (isDir() && !teamId) return viewTeamNotesPicker();   // a director starts from all their teams, then opens one
   const id = +(teamId || TN.team || lsGet('at.tnTeam', '') || S.nav.teams[0].id), team = S.nav.teams.find((t) => t.id === id) || S.nav.teams[0];
   if (team.id !== TN.team) { TN.q = ''; TN.around = null; }
   TN.team = team.id; lsSet('at.tnTeam', String(team.id));
@@ -2140,10 +2141,10 @@ async function viewTeamNotes(teamId, extra) {
   const d = TN.data = await api('GET', '/api/teams/' + team.id + '/notes' + qs);
   if (extra && extra.print) return printMonth(d, extra.print);
   const A = d.access, today = d.today;
-  shell('teamnotes', '<header class="between"><div><h1>Team notes</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>. Only people on this team can see them.</p></div>' +
+  shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : '') + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>. Only people on this team can see them.</p></div>' +
     '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
-    (S.nav.teams.length > 1 ? '<div class="teamtabs noprint">' + S.nav.teams.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
+    (S.nav.teams.length > 1 && !isDir() ? '<div class="teamtabs noprint">' + S.nav.teams.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
     teamHeader(d) + remindersBox(d) +
     '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="🔎 Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
     '<label class="sr" for="tnJump">Jump to date</label><input type="date" id="tnJump" data-change="tnJump" value="' + (TN.around || '') + '" title="Jump to a date">' +
@@ -2184,6 +2185,22 @@ function noteCard(n, d) {
     '<div class="reacts noprint">' + d.reactions.map((e) => { const r = n.reactions.find((x) => x.emoji === e); return r ? '<button class="react' + (r.mine ? ' on' : '') + '" data-act="tnReact" data-id="' + n.id + '" data-e="' + e + '" title="' + esc(r.names.join(', ')) + '">' + e + ' ' + r.count + '</button>' : ''; }).join('') +
       '<span class="tmenu"><button class="react add" data-act="tnReactMenu" data-id="' + n.id + '" aria-label="Add a reaction">☺+</button><span class="tpop" id="rp' + n.id + '" hidden>' + d.reactions.map((e) => '<button data-act="tnReact" data-id="' + n.id + '" data-e="' + e + '">' + e + '</button>').join('') + '</span></span>' +
       (mgr ? '<button class="seen linkbtn" data-act="tnSeen" data-id="' + n.id + '">Seen by ' + n.seenCount + ' of ' + Math.max(0, d.memberCount - 1) + '</button>' : '<span class="seen">Seen by ' + n.seenCount + '</span>') + '</div></article>';
+}
+// a director's Team notes: every team in their department at a glance; choosing one opens its notes
+async function viewTeamNotesPicker() {
+  const r = await api('GET', '/api/team-notes'); S.nav.teams = r.teams; S.nav.unread.team = r.unread;
+  const byDept = {}; for (const t of r.teams) (byDept[t.department || ''] ||= []).push(t);
+  const ago = (d) => { if (!d) return 'No notes yet'; const n = Math.round((parse(r.today) - parse(d)) / 864e5); return 'Last notes ' + (n === 0 ? 'today' : n === 1 ? 'yesterday' : nice(parse(d))); };
+  const tile = (t) => '<a class="tnpick card" href="#/team-notes/' + t.id + '">' +
+    '<span class="tnpick-top">' + (t.logo ? '<img src="' + esc(t.logo) + '" alt="">' : '<span class="tnpick-ini">' + esc(t.name.trim().slice(0, 1).toUpperCase()) + '</span>') +
+      '<span><b>' + esc(t.name) + '</b><span class="muted" style="display:block;font-size:13px">' + (t.owner ? 'Manager: ' + esc(t.owner) : 'No manager yet') + '</span></span>' +
+      (t.unread.count ? '<span class="nbadge' + (t.unread.mention ? ' mention' : '') + '" title="Unread">' + t.unread.count + '</span>' : '') + '</span>' +
+    '<span class="tnpick-stats"><span class="' + (t.todayWritten ? 'dok' : 'muted') + '">' + (t.todayWritten ? '✓ Today’s notes are in' : 'No notes today yet') + '</span>' +
+      '<span class="muted">' + t.week + ' day' + (t.week === 1 ? '' : 's') + ' this week · ' + esc(ago(t.last)) + '</span></span></a>';
+  const groups = Object.keys(byDept).sort();
+  shell('teamnotes', '<header><h1>Team notes</h1><p class="sub">Choose a team to read its daily notes. Teams with notes you haven’t read show a count.</p></header>' +
+    groups.map((g) => (groups.length > 1 && g ? '<h2 style="font-size:16px;margin:8px 0 -4px">' + esc(g) + '</h2>' : '') + '<div class="tnpicks">' + byDept[g].map(tile).join('') + '</div>').join(''));
+  paintBadges(); dropComposer();
 }
 ACT.tnTeam = (b) => { location.hash = '#/team-notes/' + b.dataset.id; };
 ACT.tnEdit = (b) => openComposer(b.dataset.date);
@@ -2267,20 +2284,20 @@ ACT.doPrint = () => window.print();
 // ---------- 1x1s ----------
 const OO = { list: null, cur: null, q: '' };
 async function viewOneOnes(threadId) {
+  if (isMgr() && !threadId) return viewOneOnesPicker();   // managers and directors start from everyone they hold 1x1s with
   OO.list = await api('GET', '/api/oneones');
   const L = OO.list, id = +(threadId || 0) || (OO.cur && L.threads.some((t) => t.id === OO.cur) ? OO.cur : L.threads[0] && L.threads[0].id);
   OO.cur = id || null;
   const th = id ? await api('GET', '/api/oneones/' + id + (OO.q ? '?q=' + encodeURIComponent(OO.q) : '')) : null;
   const t = th && th.thread, other = t ? t.with : null;
-  shell('oneones', '<header class="between"><div><h1>1x1s</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. To read an agent’s 1x1s with their manager, open the agent from their team. Admins can’t see any 1x1s.' : L.canStart.length ? 'Private notes you keep for each of your agents. Only you, that agent and your director can see them (read-only for the agent); admins can’t.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
+  const solo = isMgr();   // managers and directors: one 1x1 at a time, with the picker one click back
+  if (solo && !t) { location.replace('#/oneones'); return; }
+  shell('oneones', solo ? (t.role === 'director' ? '' : '<a href="#/oneones" class="noprint" style="font-size:13px;text-decoration:none">← All ' + (isDir() ? 'managers' : 'agents') + '</a>') +
+    '<div class="oosolo"><section class="oothread">' + ooThreadHtml(t, th, other) + '</section></div>' : '<header class="between"><div><h1>1x1s</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. To read an agent’s 1x1s with their manager, open the agent from their team. Admins can’t see any 1x1s.' : L.canStart.length ? 'Private notes you keep for each of your agents. Only you, that agent and your director can see them (read-only for the agent); admins can’t.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
     (L.canStart.length ? '<form data-form="ooStart" class="row noprint" style="gap:8px"><label class="sr" for="ooWho">Start a 1x1 with</label><select id="ooWho" name="agentId"><option value="">Start a 1x1 with…</option>' +
       L.canStart.filter((a) => !L.threads.some((x) => x.role === 'manager' && x.with.id === a.id)).map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.team) + ')</option>').join('') + '</select><button class="btn primary" type="submit">Start</button></form>' : '') + '</header>' +
     (L.threads.length || t ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + (L.threads.length ? '' : '<p class="sub" style="padding:14px 16px;margin:0">No 1x1s of your own yet.</p>') + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '">' + av(x.with.name, 'lg') + '<span class="ootxt"><b>' + esc(x.with.name) + (x.role === 'director' && x.manager ? '<span class="oomgr">with ' + esc(x.manager.name) + '</span>' : '') + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? (isDir() ? 'Your manager' : 'Your agent') : x.role === 'director' ? 'On your team' : x.with.role === 'director' ? 'Your director' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></span></button>').join('') + '</section>' +
-      '<section class="oothread">' + (t && t.role === 'director' && t.personId ? '<a href="#/person/' + t.personId + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(other.name) + '’s record</a>' : '') + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'director' ? '<span class="pill">Director view · read-only</span>' : '<span class="pill">Read-only</span>') + '</span></div>' +
-        (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen ? '<span class="new-flag">New</span>' : '') + '</div>' +
-          '<article class="card tn-post"><div class="tn-meta"><span class="whoav">' + av(e.contributors[0] || '?', 'sm') + '<span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span></span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">✅ Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
-          (t.role === 'manager' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">✕</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>'; }).join('')
-          : '<div class="card pad"><p class="sub">' + (OO.q ? 'Nothing matches.' : (t.role === 'manager' ? 'No notes yet. Use <b>Add today’s notes</b> to start: goals, wins, things to work on, follow-ups. ' + esc(other.name.split(' ')[0]) + ' can read them but not change them.' : 'No notes yet. Your manager\u2019s notes from your 1x1s will show up here.')) + '</p></div>') : '') + '</section></div>'
+      '<section class="oothread">' + ooThreadHtml(t, th, other) + '</section></div>'
       : '<div class="card pad"><p class="sub">' + (L.canStart.length ? 'No 1x1s yet. Pick someone above to start one.' : 'No 1x1s yet. When your manager starts one with you, it shows up here.') + '</p></div>'));
   paintBadges();
   if (t && t.role === 'manager') {
@@ -2290,6 +2307,43 @@ async function viewOneOnes(threadId) {
   } else dropComposer();
   if (t) markSeen('/api/oneones/' + t.id + '/seen', th.entries);
 }
+function ooThreadHtml(t, th, other) {
+  return (t && t.role === 'director' && t.personId ? '<a href="#/person/' + t.personId + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(other.name) + '’s record</a>' : '') + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'director' ? '<span class="pill">Director view · read-only</span>' : '<span class="pill">Read-only</span>') + '</span></div>' +
+        (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen ? '<span class="new-flag">New</span>' : '') + '</div>' +
+          '<article class="card tn-post"><div class="tn-meta"><span class="whoav">' + av(e.contributors[0] || '?', 'sm') + '<span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span></span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">✅ Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
+          (t.role === 'manager' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">✕</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>'; }).join('')
+          : '<div class="card pad"><p class="sub">' + (OO.q ? 'Nothing matches.' : (t.role === 'manager' ? 'No notes yet. Use <b>Add today’s notes</b> to start: goals, wins, things to work on, follow-ups. ' + esc(other.name.split(' ')[0]) + ' can read them but not change them.' : 'No notes yet. Your manager\u2019s notes from your 1x1s will show up here.')) + '</p></div>') : '');
+}
+// managers and directors land here: a card for everyone they hold 1x1s with, and how this week is going
+async function viewOneOnesPicker() {
+  const L = OO.list = await api('GET', '/api/oneones'), td = todayD(), mon = iso(addDays(td, -((td.getDay() + 6) % 7)));
+  const mine = (uid) => L.threads.find((x) => x.role === 'manager' && x.with.id === uid);
+  const card = (p, th, sub, up) => {
+    const st = up ? ['muted', 'Your director’s notes, read-only'] : !th ? ['muted', 'No 1x1s yet'] : th.last && th.last >= mon ? ['dok', '✓ 1x1 this week'] : th.skipWeek === mon ? ['muted', 'Skipped this week'] : ['oodue', 'Due this week'];
+    return '<button class="tnpick card oopick" data-act="ooPick"' + (th ? ' data-id="' + th.id + '"' : ' data-uid="' + p.id + '"') + '>' +
+      '<span class="tnpick-top">' + av(p.name, 'lg') + '<span><b>' + esc(p.name) + '</b><span class="muted" style="display:block;font-size:13px">' + esc(sub || '') + '</span></span>' +
+      (th && th.unread ? '<span class="nbadge" title="Unread">' + th.unread + '</span>' : '') + '</span>' +
+      '<span class="tnpick-stats"><span class="' + st[0] + '">' + st[1] + '</span><span class="muted">' + (th && th.last ? 'Last 1x1 ' + (th.last === iso(td) ? 'today' : nice(parse(th.last))) : th ? 'No notes yet' : 'Click to start one') + '</span></span></button>';
+  };
+  // the people I hold 1x1s with, grouped by team (for a director: their managers)
+  const groups = {};
+  for (const a of L.canStart) (groups[isDir() ? '' : a.team || ''] ||= []).push(card(a, mine(a.id), isDir() ? (a.team ? 'Manages ' + a.team : 'No team yet') : null));
+  const gone = L.threads.filter((x) => x.role === 'manager' && !L.canStart.some((a) => a.id === x.with.id));   // e.g. someone who moved off my teams
+  const up = L.threads.filter((x) => x.role === 'agent');   // a manager's own 1x1s with their director
+  const keys = Object.keys(groups).sort(), grid = (h) => '<div class="tnpicks">' + h + '</div>', h2 = (t) => '<h2 style="font-size:16px;margin:8px 0 -4px">' + esc(t) + '</h2>';
+  const due = L.canStart.filter((a) => { const th = mine(a.id); return !(th && ((th.last && th.last >= mon) || th.skipWeek === mon)); }).length;
+  shell('oneones', '<header><h1>1x1s</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. Only you and that manager see them. To read an agent’s 1x1s, open the agent from their team.' : 'Private notes you keep for each of your agents. Only you, that agent and your director (read-only) see them; admins can’t.') +
+      (L.canStart.length ? ' <b>' + (due ? due + ' still due this week.' : 'All done this week.') + '</b>' : '') + '</p></header>' +
+    (L.canStart.length ? keys.map((k) => (keys.length > 1 && k ? h2(k) : '') + grid(groups[k].join(''))).join('') : '<div class="card pad"><p class="sub">' + (isDir() ? 'No managers yet. When a team in your department has a manager, they show up here.' : 'No agents yet. When people with a sign-in join your team, they show up here.') + '</p></div>') +
+    (up.length ? h2('With your director') + grid(up.map((x) => card(x.with, x, 'Your director', true)).join('')) : '') +
+    (gone.length ? h2('Earlier 1x1s') + grid(gone.map((x) => card(x.with, x, 'No longer on your teams')).join('')) : ''));
+  paintBadges(); dropComposer();
+}
+ACT.ooPick = async (b) => {
+  OO.q = '';
+  if (b.dataset.id) { location.hash = '#/oneones/' + b.dataset.id; return; }
+  b.disabled = true; try { const r = await api('POST', '/api/oneones', { agentId: +b.dataset.uid }); location.hash = '#/oneones/' + r.id; } catch (e) { b.disabled = false; toast(e.message); }
+};
 ACT.ooOpen = (b) => { OO.q = ''; location.hash = '#/oneones/' + b.dataset.id; };
 FORM.ooStart = async (d) => { if (!d.agentId) throw new Error('Choose someone.'); const r = await api('POST', '/api/oneones', { agentId: +d.agentId }); location.hash = '#/oneones/' + r.id; };
 FORM.ooSearch = (d) => { OO.q = d.q.trim(); route(); };

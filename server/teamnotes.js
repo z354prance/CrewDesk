@@ -129,23 +129,32 @@ module.exports = function setupTeamNotes(x) {
       unseen: !mine || mine.version < n.version,
       mentionsMe: !!q('SELECT 1 FROM team_note_mentions WHERE note_id=? AND user_id=?').get(n.id, user.id) };
   }
-  function unreadFor(user) {   // for the sidebar badge: notes from the last 30 days not yet seen (or changed since)
+  function teamUnread(user, teamId) {   // notes from the last 30 days not yet seen (or changed since)
     const since = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
     let count = 0, mention = false;
-    for (const t of noteTeams(user)) {
-      for (const n of q(`SELECT n.id, n.version, n.updated_by, s.version AS seen FROM team_notes n LEFT JOIN team_note_seen s ON s.note_id=n.id AND s.user_id=? WHERE n.team_id=? AND n.date>=? AND n.html<>''`).all(user.id, t.id, since)) {
-        if (n.updated_by === user.id) continue;
-        if (n.seen == null || n.seen < n.version) { count++; if (q('SELECT 1 FROM team_note_mentions WHERE note_id=? AND user_id=?').get(n.id, user.id)) mention = true; }
-      }
+    for (const n of q(`SELECT n.id, n.version, n.updated_by, s.version AS seen FROM team_notes n LEFT JOIN team_note_seen s ON s.note_id=n.id AND s.user_id=? WHERE n.team_id=? AND n.date>=? AND n.html<>''`).all(user.id, teamId, since)) {
+      if (n.updated_by === user.id) continue;
+      if (n.seen == null || n.seen < n.version) { count++; if (q('SELECT 1 FROM team_note_mentions WHERE note_id=? AND user_id=?').get(n.id, user.id)) mention = true; }
     }
+    return { count, mention };
+  }
+  function unreadFor(user) {   // for the sidebar badge: all of their teams together
+    let count = 0, mention = false;
+    for (const t of noteTeams(user)) { const u = teamUnread(user, t.id); count += u.count; mention = mention || u.mention; }
     return { count, mention };
   }
 
   // ---------- routes ----------
   route('GET', '/api/team-notes', ({ user }) => {
     const today = localToday();
+    const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); const monday = d.toISOString().slice(0, 10);
     return { teams: noteTeams(user).map((t) => { let w = false; try { w = !!need(user, t.id, 'read').write; } catch {}
-      return { ...t, write: w, todayWritten: !!q("SELECT 1 FROM team_notes WHERE team_id=? AND date=? AND html<>''").get(t.id, today) }; }), unread: unreadFor(user) };
+      const row = q('SELECT t.owner_id, u.name AS owner, dp.name AS department FROM teams t LEFT JOIN users u ON u.id=t.owner_id LEFT JOIN departments dp ON dp.id=t.department_id WHERE t.id=?').get(t.id) || {}, b = q('SELECT logo_ver FROM team_board WHERE team_id=? AND logo IS NOT NULL').get(t.id);
+      return { ...t, write: w, todayWritten: !!q("SELECT 1 FROM team_notes WHERE team_id=? AND date=? AND html<>''").get(t.id, today),
+        owner: row.owner || null, department: row.department || null, logo: b ? '/api/teams/' + t.id + '/logo?v=' + b.logo_ver : null,
+        last: (q("SELECT MAX(date) d FROM team_notes WHERE team_id=? AND html<>'' AND date<=?").get(t.id, today) || {}).d || null,
+        week: q("SELECT COUNT(*) c FROM team_notes WHERE team_id=? AND html<>'' AND date BETWEEN ? AND ?").get(t.id, monday, today).c,
+        unread: teamUnread(user, t.id) }; }), unread: unreadFor(user), today, monday };
   });
   route('GET', '/api/teams/:id/notes', ({ user, params, url }) => {
     const a = need(user, params.id, 'read'), t = a.team;

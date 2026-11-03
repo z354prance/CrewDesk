@@ -28,6 +28,14 @@ test('team notes', async (t) => {
     assert.ok(html.includes('href="https://example.com"'));
   });
 
+  await t.test('a director’s team list says who runs each team, what’s new and how this week is going', async () => {
+    const r = (await W.dina.get('/api/team-notes')).json, a = r.teams.find((x) => x.id === A);
+    assert.deepStrictEqual([a.name, a.owner, a.department], ['Team A', 'Tay Rivers', 'Support']);
+    assert.ok(a.unread.count >= 1, 'notes Dina hasn’t read');
+    assert.strictEqual(typeof a.week, 'number'); assert.ok(a.last);
+    assert.ok(!(await W.dina.get('/api/team-notes')).json.teams.some((x) => x.id === W.teams.B), 'only her department');
+  });
+
   await t.test('seen-by counts the team, not the author', async () => {
     const n = (await W.tay.get('/api/teams/' + A + '/notes')).json.notes[0];
     await W.lani.post('/api/teams/' + A + '/notes/seen', { notes: [{ id: n.id, version: n.version }], ids: [n.id] });
