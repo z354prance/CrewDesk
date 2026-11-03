@@ -87,7 +87,21 @@ CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT NOT NUL
     console.log('Users table updated for the director role');
   }
   if (!db.prepare('PRAGMA table_info(teams)').all().some((c) => c.name === 'director_id')) db.exec('ALTER TABLE teams ADD COLUMN director_id INTEGER REFERENCES users(id)');
+  // departments: a director runs a department; its teams are theirs. teams.director_id is kept as a copy of the
+  // department's director (syncDirectors) so the access checks stay one simple lookup.
+  db.exec('CREATE TABLE IF NOT EXISTS departments(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, director_id INTEGER REFERENCES users(id), created_at INTEGER NOT NULL)');
+  if (!db.prepare('PRAGMA table_info(teams)').all().some((c) => c.name === 'department_id')) {
+    db.exec('ALTER TABLE teams ADD COLUMN department_id INTEGER REFERENCES departments(id)');
+    // teams that already had a director: one department per director, named after them (rename it any time)
+    for (const r of db.prepare('SELECT DISTINCT t.director_id AS id, u.name FROM teams t JOIN users u ON u.id=t.director_id WHERE t.director_id IS NOT NULL').all()) {
+      let name = r.name + '’s department', n = 2; while (db.prepare('SELECT 1 FROM departments WHERE name=?').get(name)) name = r.name + '’s department ' + n++;
+      const d = db.prepare('INSERT INTO departments(name,director_id,created_at) VALUES(?,?,?)').run(name, r.id, Date.now()).lastInsertRowid;
+      db.prepare('UPDATE teams SET department_id=? WHERE director_id=?').run(d, r.id);
+    }
+  }
 }
+const syncDirectors = () => db.prepare('UPDATE teams SET director_id=(SELECT director_id FROM departments d WHERE d.id=teams.department_id)').run();
+syncDirectors();
 if (!db.prepare('SELECT COUNT(*) c FROM holidays').get().c) {
   const ins = db.prepare('INSERT INTO holidays(name,kind,month,day,nth,weekday,hours,shift) VALUES(?,?,?,?,?,?,?,?)');
   ins.run("New Year's Day", 'fixed', 1, 1, null, null, 8, 1);
@@ -168,7 +182,7 @@ function personAccess(user, personId) {
 }
 function visibleTeams(user) {
   if (!LEADERS.includes(user.role)) return [];
-  const rows = q(`SELECT t.*, o.name AS owner FROM teams t LEFT JOIN users o ON o.id=t.owner_id LEFT JOIN team_access a ON a.team_id=t.id AND a.user_id=?
+  const rows = q(`SELECT t.*, o.name AS owner, dp.name AS department FROM teams t LEFT JOIN users o ON o.id=t.owner_id LEFT JOIN departments dp ON dp.id=t.department_id LEFT JOIN team_access a ON a.team_id=t.id AND a.user_id=?
       WHERE t.owner_id=? OR (t.director_id=? AND ?='director') OR (a.user_id IS NOT NULL AND (a.until IS NULL OR a.until>=?)) ORDER BY t.name`).all(user.id, user.id, user.id, user.role, today());
   return rows.map((t) => ({ ...t, level: teamLevel(user, t.id) })).filter((t) => t.level);
 }
@@ -422,7 +436,7 @@ route('GET', '/api/holidays', () => ({ holidays: q('SELECT * FROM holidays ORDER
 
 // --- teams & people ---
 route('GET', '/api/teams', ({ user }) => ({
-  teams: visibleTeams(user).map((t) => ({ id: t.id, name: t.name, level: t.level, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name : null,
+  teams: visibleTeams(user).map((t) => ({ id: t.id, name: t.name, level: t.level, department: t.department || null, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name : null,
     count: q("SELECT COUNT(*) c FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent')").get(t.id).c,
     grant: t.level === 'view' || t.level === 'edit' ? q('SELECT level, until FROM team_access WHERE team_id=? AND user_id=?').get(t.id, user.id) : null })),
 }));
@@ -585,14 +599,16 @@ const requireAdmin = (user) => { if (user.role !== 'admin') deny(); };
 // someone stops being a manager or director: their teams lose them as manager / director
 function clearLeadRoles(uid, role) {
   if (!LEADERS.includes(role)) { q('UPDATE teams SET owner_id=NULL WHERE owner_id=?').run(uid); q('DELETE FROM team_access WHERE user_id=?').run(uid); }
-  if (role !== 'director') q('UPDATE teams SET director_id=NULL WHERE director_id=?').run(uid);
+  if (role !== 'director') { q('UPDATE departments SET director_id=NULL WHERE director_id=?').run(uid); syncDirectors(); }
 }
 const activeAdmins = () => q("SELECT COUNT(*) c FROM users WHERE role='admin' AND disabled=0").get().c;
 route('GET', '/api/admin/users', ({ user }) => {
   requireAdmin(user);
   return { users: q(`SELECT u.id, u.username, u.name, u.role, u.totp_enabled, u.disabled, u.must_change, u.last_login, u.locked_until, u.person_id, t.name AS team
     FROM users u LEFT JOIN people p ON p.id=u.person_id AND p.deleted=0 LEFT JOIN teams t ON t.id=p.team_id ORDER BY u.name`).all()
-    .map((u) => ({ ...u, locked: u.locked_until > now() })) };
+    .map((u) => ({ ...u, locked: u.locked_until > now(),
+      directs: u.role === 'director' ? q('SELECT name FROM departments WHERE director_id=? ORDER BY name').all(u.id).map((d) => d.name) : [],
+      manages: LEADERS.includes(u.role) ? q('SELECT name FROM teams WHERE owner_id=? ORDER BY name').all(u.id).map((t) => t.name) : [] })) };
 });
 route('POST', '/api/admin/users', ({ user, body }) => {
   const role = ['agent', 'manager', 'director', 'admin'].includes(body.role) ? body.role : bad('Choose a role.');
@@ -658,11 +674,12 @@ route('POST', '/api/admin/users/:id/reset-totp', ({ user, params }) => {
 // --- admin: teams & access ---
 route('GET', '/api/admin/teams', ({ user }) => {
   requireAdmin(user);
-  return { teams: q('SELECT t.id, t.name, t.owner_id, u.name AS owner, t.director_id, d.name AS director FROM teams t LEFT JOIN users u ON u.id=t.owner_id LEFT JOIN users d ON d.id=t.director_id ORDER BY t.name').all().map((t) => ({ ...t,
+  return { teams: q('SELECT t.id, t.name, t.owner_id, u.name AS owner, t.director_id, d.name AS director, t.department_id, dp.name AS department FROM teams t LEFT JOIN users u ON u.id=t.owner_id LEFT JOIN users d ON d.id=t.director_id LEFT JOIN departments dp ON dp.id=t.department_id ORDER BY t.name').all().map((t) => ({ ...t,
     people: q('SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 ORDER BY p.name').all(t.id),
     access: q('SELECT a.user_id, a.level, a.until, u.name FROM team_access a JOIN users u ON u.id=a.user_id WHERE a.team_id=? ORDER BY u.name').all(t.id) })),
     managers: q("SELECT id, name, role FROM users WHERE role IN ('manager','director') AND disabled=0 ORDER BY name").all(),
     directors: q("SELECT id, name FROM users WHERE role='director' AND disabled=0 ORDER BY name").all(),
+    departments: q('SELECT dp.id, dp.name, dp.director_id, u.name AS director, (SELECT COUNT(*) FROM teams WHERE department_id=dp.id) AS teams FROM departments dp LEFT JOIN users u ON u.id=dp.director_id ORDER BY dp.name').all(),
     unassigned: q('SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id IS NULL AND p.deleted=0 ORDER BY p.name').all() };
 });
 route('DELETE', '/api/admin/teams/:id', ({ user, params }) => {
@@ -682,19 +699,21 @@ route('POST', '/api/admin/teams', ({ user, body }) => {
   requireAdmin(user);
   const name = str(body.name, 80, 'Team name');
   if (q('SELECT 1 FROM teams WHERE name=?').get(name)) bad('A team with that name already exists.');
-  const r = q('INSERT INTO teams(name,owner_id,director_id,created_at) VALUES(?,?,?,?)').run(name, body.ownerId ? +body.ownerId : null, body.directorId ? +body.directorId : null, now());
+  const dep = body.departmentId ? q('SELECT id FROM departments WHERE id=?').get(+body.departmentId) : null; if (body.departmentId && !dep) bad('Choose a department.');
+  const r = q('INSERT INTO teams(name,owner_id,department_id,created_at) VALUES(?,?,?,?)').run(name, body.ownerId ? +body.ownerId : null, dep ? dep.id : null, now());
+  syncDirectors();
   audit(user.id, 'team.created', { team: r.lastInsertRowid, detail: { name } });
   return { id: r.lastInsertRowid };
 });
 route('PATCH', '/api/teams/:id', ({ user, params, body }) => {
   const lvl = teamLevel(user, +params.id); if (user.role !== 'admin' && lvl !== 'owner' && lvl !== 'director') deny();
   const t = q('SELECT * FROM teams WHERE id=?').get(+params.id); if (!t) deny();
-  if (body.directorId !== undefined) {
-    if (user.role !== 'admin') deny();
-    const d = body.directorId ? q("SELECT * FROM users WHERE id=? AND role='director' AND disabled=0").get(+body.directorId) : null;
-    if (body.directorId && !d) bad('Choose an active director.');
-    q('UPDATE teams SET director_id=? WHERE id=?').run(d ? d.id : null, t.id);
-    audit(user.id, 'team.director_set', { team: t.id, detail: { to: d ? d.name : null } });
+  if (body.departmentId !== undefined) {
+    const d = body.departmentId ? q('SELECT * FROM departments WHERE id=?').get(+body.departmentId) : null;
+    if (body.departmentId && !d) bad('Choose a department.');
+    if (user.role !== 'admin' && !(user.role === 'director' && t.director_id === user.id && d && d.director_id === user.id)) deny();
+    q('UPDATE teams SET department_id=? WHERE id=?').run(d ? d.id : null, t.id); syncDirectors();
+    audit(user.id, 'team.department_set', { team: t.id, detail: { to: d ? d.name : null } });
   }
   if (body.name != null) { q('UPDATE teams SET name=? WHERE id=?').run(str(body.name, 80, 'Team name'), t.id); audit(user.id, 'team.renamed', { team: t.id, detail: { from: t.name, to: body.name } }); }
   if (body.ownerId !== undefined) {
@@ -721,14 +740,38 @@ route('DELETE', '/api/teams/:id/access/:uid', ({ user, params }) => {
   return { ok: true };
 });
 
+// --- departments (admin): each has an optional director, who oversees every team in it ---
+function cleanDirector(id) { if (!id) return null; const d = q("SELECT id FROM users WHERE id=? AND role='director' AND disabled=0").get(+id); if (!d) bad('Choose an active director (make someone a director under Users & roles first).'); return d.id; }
+route('POST', '/api/admin/departments', ({ user, body }) => {
+  requireAdmin(user);
+  const name = str(body.name, 80, 'Department name'); if (q('SELECT 1 FROM departments WHERE name=?').get(name)) bad('A department with that name already exists.');
+  const r = q('INSERT INTO departments(name,director_id,created_at) VALUES(?,?,?)').run(name, cleanDirector(body.directorId), now());
+  audit(user.id, 'department.created', { detail: { name } }); return { id: r.lastInsertRowid };
+});
+route('PATCH', '/api/admin/departments/:id', ({ user, params, body }) => {
+  requireAdmin(user);
+  const d = q('SELECT * FROM departments WHERE id=?').get(+params.id); if (!d) deny();
+  if (body.name != null) { const name = str(body.name, 80, 'Department name'); if (q('SELECT 1 FROM departments WHERE name=? AND id<>?').get(name, d.id)) bad('A department with that name already exists.'); q('UPDATE departments SET name=? WHERE id=?').run(name, d.id); }
+  if (body.directorId !== undefined) { q('UPDATE departments SET director_id=? WHERE id=?').run(cleanDirector(body.directorId), d.id); syncDirectors(); }
+  audit(user.id, 'department.changed', { detail: { name: body.name ?? d.name } }); return { ok: true };
+});
+route('DELETE', '/api/admin/departments/:id', ({ user, params }) => {
+  requireAdmin(user);
+  const d = q('SELECT * FROM departments WHERE id=?').get(+params.id); if (!d) deny();
+  const n = q('SELECT COUNT(*) c FROM teams WHERE department_id=?').get(d.id).c;
+  q('UPDATE teams SET department_id=NULL WHERE department_id=?').run(d.id); q('DELETE FROM departments WHERE id=?').run(d.id); syncDirectors();
+  audit(user.id, 'department.deleted', { detail: { name: d.name, teams: n } }); return { teams: n };
+});
+
 // --- directors: their teams and managers ---
 const requireDirector = (user) => { if (user.role !== 'director') deny(); };
 route('GET', '/api/director', ({ user }) => {
   requireDirector(user);
-  const mine = directorTeams(user), mineIds = new Set(mine.map((t) => t.id));
+  const mine = directorTeams(user), mineIds = new Set(mine.map((t) => t.id)), departments = q('SELECT id, name FROM departments WHERE director_id=? ORDER BY name').all(user.id);
   const owns = (uid) => q('SELECT id, name, director_id FROM teams WHERE owner_id=?').all(uid);
   return {
-    teams: mine.map((t) => ({ id: t.id, name: t.name, owner_id: t.owner_id, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null,
+    departments,
+    teams: mine.map((t) => ({ id: t.id, name: t.name, department_id: t.department_id, owner_id: t.owner_id, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null,
       count: q("SELECT COUNT(*) c FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent')").get(t.id).c })),
     // every sign-in that can be made a manager (or already is one), with what they run and where they sit
     accounts: q(`SELECT u.id, u.name, u.username, u.role, u.created_at, u.last_login, p.team_id, tm.name AS team FROM users u LEFT JOIN people p ON p.id=u.person_id AND p.deleted=0 LEFT JOIN teams tm ON tm.id=p.team_id
@@ -742,7 +785,10 @@ route('POST', '/api/director/teams', ({ user, body }) => {
   if (q('SELECT 1 FROM teams WHERE name=?').get(name)) bad('A team with that name already exists.');
   const o = body.ownerId ? q("SELECT * FROM users WHERE id=? AND role IN ('manager','director') AND disabled=0").get(+body.ownerId) : null;
   if (body.ownerId && !o) bad('Choose an active manager.');
-  const r = q('INSERT INTO teams(name,owner_id,director_id,created_at) VALUES(?,?,?,?)').run(name, o ? o.id : null, user.id, now());
+  const deps = q('SELECT id FROM departments WHERE director_id=?').all(user.id).map((d) => d.id);
+  if (!deps.length) bad('You don’t have a department yet. An admin sets that up under Teams & access.');
+  const dep = body.departmentId ? +body.departmentId : deps.length === 1 ? deps[0] : null; if (!deps.includes(dep)) bad('Choose which of your departments the team goes in.');
+  const r = q('INSERT INTO teams(name,owner_id,department_id,created_at) VALUES(?,?,?,?)').run(name, o ? o.id : null, dep, now()); syncDirectors();
   audit(user.id, 'team.created', { team: r.lastInsertRowid, detail: { name, manager: o ? o.name : null } });
   return { id: r.lastInsertRowid };
 });
@@ -808,7 +854,7 @@ route('GET', '/api/admin/overview', ({ user }) => {
     neverSignedIn: active.filter((u) => !u.last_login).map((u) => ({ id: u.id, name: u.name, username: u.username, mustChange: !!u.must_change })),
     newAccounts: active.filter((u) => u.created_at >= week).map((u) => ({ id: u.id, name: u.name, username: u.username, role: u.role, at: u.created_at })),
     signup: signupOpen(),
-    teams: { total: teams.length, noManager: teams.filter((t) => !t.owner_id || t.odis).map((t) => ({ id: t.id, name: t.name })), withDirector: teams.filter((t) => t.director_id).length },
+    teams: { total: teams.length, noManager: teams.filter((t) => !t.owner_id || t.odis).map((t) => ({ id: t.id, name: t.name })), departments: q('SELECT COUNT(*) c FROM departments').get().c, noDirector: q('SELECT id, name FROM departments WHERE director_id IS NULL ORDER BY name').all(), withDirector: teams.filter((t) => t.director_id).length },
     unassigned: q("SELECT COUNT(*) c FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id IS NULL AND p.deleted=0 AND (u.id IS NULL OR u.role='agent')").get().c,
     storage: { db: ['absence.db', 'absence.db-wal'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0), disk },
     backups: { count: bk.length, last: bk.length ? bk[0].date : null },
