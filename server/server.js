@@ -145,12 +145,10 @@ function audit(userId, action, o = {}) {
 
 // ---------- permissions ----------
 const today = () => new Date().toISOString().slice(0, 10);
-// Who sees a team's data: its director, its manager (owner), and managers it's shared with. Directors are optional:
-// admins oversee every team that has no director (as before directors existed); once a team has a director, admins
-// only run its back end (users, teams, holidays, storage, activity).
+// Who sees a team's data: its director (optional), its manager (owner), and managers it's shared with. Admins run the
+// back end only (users, teams and who's on them, holidays, storage, backups, activity) and never see team data.
 const LEADERS = ['manager', 'director'];
 function teamLevel(user, teamId) {
-  if (user && user.role === 'admin') { if (teamId == null) return 'admin'; const t = q('SELECT director_id FROM teams WHERE id=?').get(teamId); return t && !t.director_id ? 'admin' : null; }
   if (!user || teamId == null || !LEADERS.includes(user.role)) return null;
   const t = q('SELECT owner_id, director_id FROM teams WHERE id=?').get(teamId);
   if (!t) return null;
@@ -169,7 +167,6 @@ function personAccess(user, personId) {
   return { p, own, lvl, view: own || !!lvl, edit: own || canManageTeam(lvl) };
 }
 function visibleTeams(user) {
-  if (user.role === 'admin') return q('SELECT t.*, o.name AS owner FROM teams t LEFT JOIN users o ON o.id=t.owner_id WHERE t.director_id IS NULL ORDER BY t.name').all().map((t) => ({ ...t, level: 'admin' }));
   if (!LEADERS.includes(user.role)) return [];
   const rows = q(`SELECT t.*, o.name AS owner FROM teams t LEFT JOIN users o ON o.id=t.owner_id LEFT JOIN team_access a ON a.team_id=t.id AND a.user_id=?
       WHERE t.owner_id=? OR (t.director_id=? AND ?='director') OR (a.user_id IS NOT NULL AND (a.until IS NULL OR a.until>=?)) ORDER BY t.name`).all(user.id, user.id, user.id, user.role, today());
@@ -793,7 +790,31 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 });
 
 // --- admin: audit & backup ---
-route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows('1=1', [], 300) }; });
+// what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
+// changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','person.updated')";
+route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
+// the admin's Home: accounts, structure, storage and backups at a glance
+route('GET', '/api/admin/overview', ({ user }) => {
+  requireAdmin(user);
+  const users = q('SELECT id, name, username, role, disabled, must_change, locked_until, last_login, created_at FROM users').all(), active = users.filter((u) => !u.disabled);
+  const teams = q('SELECT t.id, t.name, t.owner_id, t.director_id, o.disabled AS odis FROM teams t LEFT JOIN users o ON o.id=t.owner_id ORDER BY t.name').all();
+  const week = now() - 7 * 86400e3, bk = listBackups();
+  let disk = null; try { const st = fs.statfsSync(DATA_DIR); disk = { total: st.blocks * st.bsize, free: st.bavail * st.bsize }; } catch {}
+  return {
+    roles: ['admin', 'director', 'manager', 'agent'].reduce((o, r) => ({ ...o, [r]: active.filter((u) => u.role === r).length }), {}),
+    disabled: users.length - active.length,
+    locked: active.filter((u) => u.locked_until > now()).map((u) => ({ id: u.id, name: u.name, username: u.username })),
+    neverSignedIn: active.filter((u) => !u.last_login).map((u) => ({ id: u.id, name: u.name, username: u.username, mustChange: !!u.must_change })),
+    newAccounts: active.filter((u) => u.created_at >= week).map((u) => ({ id: u.id, name: u.name, username: u.username, role: u.role, at: u.created_at })),
+    signup: signupOpen(),
+    teams: { total: teams.length, noManager: teams.filter((t) => !t.owner_id || t.odis).map((t) => ({ id: t.id, name: t.name })), withDirector: teams.filter((t) => t.director_id).length },
+    unassigned: q("SELECT COUNT(*) c FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id IS NULL AND p.deleted=0 AND (u.id IS NULL OR u.role='agent')").get().c,
+    storage: { db: ['absence.db', 'absence.db-wal'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0), disk },
+    backups: { count: bk.length, last: bk.length ? bk[0].date : null },
+    activity: historyRows(ADMIN_AUDIT, [], 8),
+  };
+});
 route('GET', '/api/admin/backup', { raw: true }, async ({ user, res }) => {
   requireAdmin(user);
   const dir = backupNow(path.join(BACKUP_DIR, '.download-' + crypto.randomBytes(6).toString('hex')));

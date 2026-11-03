@@ -403,8 +403,10 @@ module.exports = function setupTeamNotes(x) {
   `);
   if (!q('PRAGMA table_info(oneone_threads)').all().some((c) => c.name === 'skip_week')) db.exec('ALTER TABLE oneone_threads ADD COLUMN skip_week TEXT');   // Monday of a week the manager chose to skip
   // agents a manager may start 1x1s with: people with a sign-in on teams the manager can manage
+  // who someone can hold 1x1s with: a manager, the agents on their teams; a director, the managers of their teams
   function myAgents(user) {
-    if (user.role === 'agent') return [];
+    if (user.role === 'director') return q(`SELECT DISTINCT u.id, u.name, u.username, (SELECT group_concat(name, ', ') FROM teams WHERE owner_id=u.id AND director_id=?) AS team FROM teams t JOIN users u ON u.id=t.owner_id AND u.disabled=0 AND u.id<>? WHERE t.director_id=? ORDER BY u.name`).all(user.id, user.id, user.id);
+    if (user.role !== 'manager') return [];
     const teams = visibleTeams(user).filter((t) => canManageTeam(t.level));
     const out = []; for (const t of teams) for (const m of q(`SELECT u.id, u.name, u.username, tm.name AS team FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 JOIN teams tm ON tm.id=p.team_id WHERE p.team_id=? AND p.deleted=0`).all(t.id)) if (m.id !== user.id && !out.some((o) => o.id === m.id)) out.push(m);
     return out.sort((a, b) => a.name.localeCompare(b.name));
@@ -419,9 +421,10 @@ module.exports = function setupTeamNotes(x) {
     if (isDirectorFor(user, t)) {   // a director looking in: shown as the agent's 1x1 with their manager
       const ag = q('SELECT id, name, username FROM users WHERE id=?').get(t.agent_id), mg = q('SELECT id, name, username FROM users WHERE id=?').get(t.manager_id);
       const last = q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id);
-      return { id: t.id, role: 'director', with: ag, manager: mg, last: last ? last.date : null, unread: 0 };
+      const pid = (q('SELECT person_id FROM users WHERE id=?').get(t.agent_id) || {}).person_id || null;
+      return { id: t.id, role: 'director', with: ag, manager: mg, personId: pid, last: last ? last.date : null, unread: 0 };
     }
-    const other = q('SELECT id, name, username FROM users WHERE id=?').get(t.manager_id === user.id ? t.agent_id : t.manager_id);
+    const other = q('SELECT id, name, username, role FROM users WHERE id=?').get(t.manager_id === user.id ? t.agent_id : t.manager_id);
     const last = q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id);
     const unread = q(`SELECT COUNT(*) c FROM oneone_entries e LEFT JOIN oneone_seen s ON s.entry_id=e.id AND s.user_id=? WHERE e.thread_id=? AND e.html<>'' AND e.updated_by<>? AND (s.version IS NULL OR s.version<e.version)`).get(user.id, t.id, user.id).c;
     const prep = t.manager_id === user.id && last ? q("SELECT text FROM oneone_entries WHERE thread_id=? AND date=?").get(t.id, last.date) : null;
@@ -429,11 +432,15 @@ module.exports = function setupTeamNotes(x) {
   }
   function oneoneUnread(user) { return q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).reduce((n, t) => n + threadSummary(t, user).unread, 0); }
   route('GET', '/api/oneones', ({ user }) => ({
-    threads: q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).concat(user.role === 'director' ? q('SELECT * FROM oneone_threads WHERE manager_id<>? AND agent_id<>?').all(user.id, user.id).filter((t) => isDirectorFor(user, t)) : []).map((t) => threadSummary(t, user)).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.with.name.localeCompare(b.with.name)),
+    threads: q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).map((t) => threadSummary(t, user)).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.with.name.localeCompare(b.with.name)),
     canStart: myAgents(user).map((a) => ({ id: a.id, name: a.name, username: a.username, team: a.team })),
   }));
+  route('GET', '/api/oneones/with/:uid', ({ user, params }) => {
+    const rows = q('SELECT * FROM oneone_threads WHERE agent_id=?').all(+params.uid).filter((t) => t.manager_id === user.id || isDirectorFor(user, t));
+    return { threads: rows.map((t) => threadSummary(t, user)) };
+  });
   route('POST', '/api/oneones', ({ user, body }) => {
-    const agent = myAgents(user).find((a) => a.id === +body.agentId); if (!agent) bad('Choose someone on a team you manage.');
+    const agent = myAgents(user).find((a) => a.id === +body.agentId); if (!agent) bad(user.role === 'director' ? 'Directors hold 1x1s with the managers of their teams.' : 'Choose someone on a team you manage.');
     q('INSERT OR IGNORE INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(user.id, agent.id, now());
     const t = q('SELECT * FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, agent.id);
     audit(user.id, 'oneone.started');   // no names: who has 1x1s with whom stays between them

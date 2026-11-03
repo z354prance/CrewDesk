@@ -141,8 +141,8 @@ const TYPES = { absent: ['UPTO', 'Sick', 'Tardy', 'Left early', 'No call/no show
 
 // ---------- layout ----------
 const isAdmin = () => S.me && S.me.role === 'admin';
-// managers and directors lead teams; admins run the back end, and also oversee any team that has no director
-const isMgr = () => S.me && (S.me.role === 'manager' || S.me.role === 'director' || S.me.role === 'admin');
+// managers and directors lead teams; admins run the back end only and never see team data
+const isMgr = () => S.me && (S.me.role === 'manager' || S.me.role === 'director');
 const isDir = () => S.me && S.me.role === 'director';
 // simple line icons (24x24, drawn with the text color)
 const ICONS = {
@@ -517,8 +517,8 @@ async function viewPerson(id) {
 }
 // a manager's or director's view of an agent: their 1x1s, right on the agent's page
 async function personOneOnes(person) {
-  const box = $('#p1x1'), L = await api('GET', '/api/oneones').catch(() => null); if (!box || !L) return;
-  const ts = L.threads.filter((x) => x.with && x.with.id === person.userId), mineOpen = ts.some((x) => x.role === 'manager'), canStart = !mineOpen && L.canStart.some((a) => a.id === person.userId);
+  const box = $('#p1x1'), [W, L] = await Promise.all([api('GET', '/api/oneones/with/' + person.userId).catch(() => null), api('GET', '/api/oneones').catch(() => null)]); if (!box || !W || !L) return;
+  const ts = W.threads, mineOpen = ts.some((x) => x.role === 'manager'), canStart = !mineOpen && L.canStart.some((a) => a.id === person.userId);
   if (!ts.length && !canStart) return;
   box.hidden = false;
   box.innerHTML = '<div class="between" style="align-items:baseline"><h2>1x1s</h2><span class="muted" style="font-size:12px">' + (isDir() ? 'You can read and add to these' : 'Private to you and ' + esc(person.name.split(' ')[0])) + '</span></div><div class="pooh">' +
@@ -932,9 +932,9 @@ async function viewTeams(sel) {
       '<div class="card"><div class="cardhead"><h2>Shared with</h2><span class="muted" style="font-size:12px">Access can end on a date by itself</span></div>' +
         (t.access.length ? t.access.map((a) => '<div class="between" style="align-items:center;padding:12px 20px;border-top:1px solid var(--line2)"><span><b>' + esc(a.name) + '</b> · ' + (a.level === 'edit' ? 'Can edit' : 'Can view') + ' · ' + (a.until ? (a.until < iso(todayD()) ? 'Ended ' : 'Until ') + fmt(a.until) : 'No end date') + '</span><button class="btn sm danger" data-act="revoke" data-team="' + t.id + '" data-id="' + a.user_id + '">Remove access</button></div>').join('') : '<p class="empty">Not shared with anyone.</p>') +
         '<form class="row" data-form="grant" style="padding:14px 20px;background:var(--panel2);border-top:1px solid var(--line)"><input type="hidden" name="team" value="' + t.id + '"><label class="f">Manager<select name="userId">' + mgrOpts() + '</select></label><label class="f">Access<select name="level"><option value="view">Can view</option><option value="edit">Can edit</option></select></label><label class="f">Until (optional)<input type="date" name="until"></label><button class="btn primary" type="submit">Grant access</button><div class="err" style="flex-basis:100%"></div></form></div>' +
-      '<div class="card"><div class="cardhead"><h2>People on this team</h2></div>' + (t.people.length ? t.people.map((p) => moveRow(p, at.teams.filter((x) => x.id !== t.id), true, !t.director_id)).join('') : '<p class="empty">No one yet.</p>') + '</div>' +
+      '<div class="card"><div class="cardhead"><h2>People on this team</h2></div>' + (t.people.length ? t.people.map((p) => moveRow(p, at.teams.filter((x) => x.id !== t.id), true, false)).join('') : '<p class="empty">No one yet.</p>') + '</div>' +
     '</section></div>' : '<div class="card pad"><p class="sub">No teams yet. Create the first one.</p></div>') +
-    (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false, true)).join('') + '</div>' : ''));
+    (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false, false)).join('') + '</div>' : ''));
   S.selTeam = t && t.id;
 }
 const moveRow = (p, teams, canUnassign, link) => '<div class="between" style="align-items:center;padding:10px 20px;border-top:1px solid var(--line2)"><span>' + (link ? '<a href="#/person/' + p.id + '" style="color:inherit;text-decoration:none;font-weight:600">' + esc(p.name) + '</a>' : '<b>' + esc(p.name) + '</b>') + (p.username ? ' <span class="muted" style="font-size:12px">' + esc(p.username) + '</span>' : '') + '</span>' +
@@ -1893,7 +1893,7 @@ async function loadNav() {
   try {
     const none = { teams: [], unread: { count: 0, mention: false } };
     const [t, o] = await Promise.all([api('GET', '/api/team-notes').catch(() => none), api('GET', '/api/oneones').catch(() => ({ threads: [], canStart: [] }))]);
-    S.nav.teams = t.teams; S.nav.oneones = true;   // always in the sidebar, like Team notes; empty until a manager starts one S.nav.unread.team = t.unread;
+    S.nav.teams = t.teams; S.nav.oneones = !isAdmin();   // always in the sidebar, like Team notes; empty until a manager starts one S.nav.unread.team = t.unread;
     S.nav.unread.oneone = o.threads.reduce((n, x) => n + x.unread, 0);
   } catch {}
 }
@@ -2055,11 +2055,11 @@ async function viewOneOnes(threadId) {
   OO.cur = id || null;
   const th = id ? await api('GET', '/api/oneones/' + id + (OO.q ? '?q=' + encodeURIComponent(OO.q) : '')) : null;
   const t = th && th.thread, other = t ? t.with : null;
-  shell('oneones', '<header class="between"><div><h1>1x1s</h1><p class="sub">' + (isDir() ? 'Your own 1x1s, plus the 1x1s of agents on your teams with their managers. You can read and add to all of them; admins can’t see any.' : L.canStart.length ? 'Private notes you keep for each of your agents. Only you, that agent and your director can see them (read-only for the agent); admins can’t.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
+  shell('oneones', '<header class="between"><div><h1>1x1s</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. To read an agent’s 1x1s with their manager, open the agent from their team. Admins can’t see any 1x1s.' : L.canStart.length ? 'Private notes you keep for each of your agents. Only you, that agent and your director can see them (read-only for the agent); admins can’t.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
     (L.canStart.length ? '<form data-form="ooStart" class="row noprint" style="gap:8px"><label class="sr" for="ooWho">Start a 1x1 with</label><select id="ooWho" name="agentId"><option value="">Start a 1x1 with…</option>' +
       L.canStart.filter((a) => !L.threads.some((x) => x.role === 'manager' && x.with.id === a.id)).map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.team) + ')</option>').join('') + '</select><button class="btn primary" type="submit">Start</button></form>' : '') + '</header>' +
-    (L.threads.length ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '">' + av(x.with.name, 'lg') + '<span class="ootxt"><b>' + esc(x.with.name) + (x.role === 'director' && x.manager ? '<span class="oomgr">with ' + esc(x.manager.name) + '</span>' : '') + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? 'Your agent' : x.role === 'director' ? 'On your team' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></span></button>').join('') + '</section>' +
-      '<section class="oothread">' + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'director' ? '<span class="pill">Director view</span>' : '<span class="pill">Read-only</span>') + '</span></div>' +
+    (L.threads.length || t ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + (L.threads.length ? '' : '<p class="sub" style="padding:14px 16px;margin:0">No 1x1s of your own yet.</p>') + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '">' + av(x.with.name, 'lg') + '<span class="ootxt"><b>' + esc(x.with.name) + (x.role === 'director' && x.manager ? '<span class="oomgr">with ' + esc(x.manager.name) + '</span>' : '') + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? (isDir() ? 'Your manager' : 'Your agent') : x.role === 'director' ? 'On your team' : x.with.role === 'director' ? 'Your director' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></span></button>').join('') + '</section>' +
+      '<section class="oothread">' + (t && t.role === 'director' && t.personId ? '<a href="#/person/' + t.personId + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(other.name) + '’s record</a>' : '') + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'director' ? '<span class="pill">Director view</span>' : '<span class="pill">Read-only</span>') + '</span></div>' +
         (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen ? '<span class="new-flag">New</span>' : '') + '</div>' +
           '<article class="card tn-post"><div class="tn-meta"><span class="whoav">' + av(e.contributors[0] || '?', 'sm') + '<span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span></span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">✅ Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
           (t.role === 'manager' || t.role === 'director' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">✕</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>'; }).join('')
@@ -2202,13 +2202,14 @@ async function viewDashboard() {
   const t = todayD(), first = S.me.name.split(' ')[0], hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening';
   const jobs = {
     mine: S.me.personId && !isMgr() && !isAdmin() ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,   // managers' own attendance isn't tracked
-    teams: isMgr() ? api('GET', '/api/teams').then(async (r) => Promise.all(r.teams.slice(0, 6).map(async (tm) => ({ tm, d: await api('GET', '/api/teams/' + tm.id).catch(() => null) })))).catch(() => []) : null,
+    teams: isMgr() ? api('GET', '/api/teams').then(async (r) => Promise.all(r.teams.slice(0, isDir() ? 24 : 6).map(async (tm) => ({ tm, d: await api('GET', '/api/teams/' + tm.id).catch(() => null) })))).catch(() => []) : null,
     cal: api('GET', '/api/cal?from=' + iso(addDays(t, -1)) + '&to=' + iso(addDays(t, 8))).catch(() => null),   // yesterday too: last night's shift may still be going
     pins: api('GET', '/api/notes').then((r) => r.notes.filter((n) => n.pinned)).catch(() => []),
     oo: isMgr() ? api('GET', '/api/oneones').catch(() => null) : null,
     nav: api('GET', '/api/team-notes').catch(() => null),
     extra: api('GET', '/api/home-extra').catch(() => null),
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
+    admin: isAdmin() ? api('GET', '/api/admin/overview').catch(() => null) : null,
   };
   const R = {}; for (const [k, p] of Object.entries(jobs)) R[k] = await p;
   if (gen !== DASHGEN) return;
@@ -2243,7 +2244,7 @@ async function viewDashboard() {
   const un = S.nav.unread || {}, ut = (un.team && un.team.count) || 0, uo = un.oneone || 0;
   if (ut) arow(aic('📬'), '<b>' + ut + ' new team note' + (ut === 1 ? '' : 's') + '</b>' + (un.team.mention ? ', and you’re mentioned' : ''), '<a class="btn sm" href="#/team-notes">Read</a>');
   if (uo) arow(aic('🤝'), '<b>' + uo + ' new 1x1 note' + (uo === 1 ? '' : 's') + '</b> from your manager', '<a class="btn sm" href="#/oneones">Read</a>');
-  for (const n of S.nav.teams || []) if (n.write && !n.todayWritten) arow(aic('✏️'), 'Today’s notes for <b>' + esc(n.name) + '</b> aren’t written yet', '<button class="btn sm primary" data-act="dfWrite" data-team="' + n.id + '">Write today’s notes</button>');
+  for (const n of isDir() ? [] : S.nav.teams || []) if (n.write && !n.todayWritten) arow(aic('✏️'), 'Today’s notes for <b>' + esc(n.name) + '</b> aren’t written yet', '<button class="btn sm primary" data-act="dfWrite" data-team="' + n.id + '">Write today’s notes</button>');
   let ooFoot = '';
   if (R.oo) {
     const mine = R.oo.threads.filter((x) => x.role === 'manager'), started = new Set(mine.map((x) => x.with.id));
@@ -2252,6 +2253,14 @@ async function viewDashboard() {
     R.oo.canStart.filter((a) => !started.has(a.id)).forEach((a) => arow(av(a.name, 'sm'), '<b>' + esc(a.name) + '</b> doesn’t have a 1x1 yet', '<button class="btn sm" data-act="ooStartQ" data-agent="' + a.id + '">Start one</button>'));
     if (mine.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
   }
+  if (R.admin) {
+    const A = R.admin;
+    if (A.locked.length) arow(aic('🔒'), '<b>' + A.locked.map((u) => esc(u.name)).join(', ') + '</b> ' + (A.locked.length === 1 ? 'is' : 'are') + ' locked out after too many wrong passwords (it clears in 15 minutes)', '<a class="btn sm" href="#/admin/users">Users</a>');
+    if (A.teams.noManager.length) arow(aic('🧭'), (A.teams.noManager.length === 1 ? '<b>' + esc(A.teams.noManager[0].name) + '</b> has' : '<b>' + A.teams.noManager.length + ' teams</b> have') + ' no manager', '<a class="btn sm" href="#/admin/teams/' + A.teams.noManager[0].id + '">Teams &amp; access</a>');
+    if (A.unassigned) arow(aic('🙋'), '<b>' + A.unassigned + ' ' + (A.unassigned === 1 ? 'person isn’t' : 'people aren’t') + ' on a team</b>', '<a class="btn sm" href="#/admin/teams">Teams &amp; access</a>');
+    if (!A.backups.last || A.backups.last < iso(addDays(t, -2))) arow(aic('💾'), A.backups.last ? 'The last nightly backup was on <b>' + nice(parse(A.backups.last)) + '</b>' : '<b>No backups yet</b>', '<a class="btn sm" href="#/admin/storage">Storage</a>');
+    if (A.storage.disk && A.storage.disk.free < A.storage.disk.total * 0.1) arow(aic('⚠️'), 'The drive is almost full: <b>' + bytesTxt(A.storage.disk.free) + '</b> free', '<a class="btn sm" href="#/admin/storage">Storage</a>');
+  }
   const waiting = R.un && R.un.people ? R.un.people.length : 0;
   if (waiting) arow(aic('🙋'), '<b>' + waiting + ' ' + (waiting === 1 ? 'person signed up and is' : 'people signed up and are') + ' waiting for a team</b>', '<a class="btn sm" href="#/attendance">Add to a team</a>');
   const attention = '<section class="card pad dash dattn"><div class="between"><h2>Needs your attention</h2>' + (att.length ? '<span class="acount">' + att.length + '</span>' : '') + '</div>' +
@@ -2259,7 +2268,23 @@ async function viewDashboard() {
   // ===== My team (managers) =====
   const sections = [], quiet = (texts) => (texts.length ? '<p class="dquiet">' + texts.map((x) => '<span>' + x + '</span>').join('') + '</p>' : '');
   const teams = (R.teams || []).filter((x) => x.d);
-  if (teams.length) {
+  if (teams.length && isDir()) {   // a director's Home: their managers and how each one's teams are doing
+    const nt = S.nav.teams || [], byMgr = new Map(), my = R.oo ? R.oo.threads.filter((x) => x.role === 'manager') : [];
+    for (const x of teams) { const k = x.tm.owner || ''; if (!byMgr.has(k)) byMgr.set(k, []); byMgr.get(k).push(x); }
+    const avgOf = (ppl) => { const v = ppl.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; }); return { v, a: v.length ? v.reduce((s2, x) => s2 + x, 0) / v.length : 0 }; };
+    const allP = teams.flatMap((x) => x.d.people), tot = avgOf(allP);
+    const cards = [...byMgr.entries()].sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || a[0].localeCompare(b[0])).map(([name, list]) => {
+      const th = name ? my.find((x) => x.with.name === name) : null;
+      const oo = !name ? '' : th ? (th.last && th.last >= wk ? '<span class="dok">✓ 1x1 done this week</span>' : th.skipWeek === wk ? '<span class="muted">1x1 skipped this week</span>' : '<span class="muted">1x1 ' + (th.last ? 'last ' + nice(parse(th.last)) : 'not held yet') + '</span>') + ' <a class="dashlink" href="#/oneones/' + th.id + '">Open</a>'
+        : (R.oo && R.oo.canStart.find((a) => a.name === name) ? '<button class="linkbtn" data-act="ooStartQ" data-agent="' + R.oo.canStart.find((a) => a.name === name).id + '">Start a 1x1</button>' : '');
+      return '<section class="card pad dash dmgr"><div class="between"><span class="whoav">' + (name ? av(name, 'sm') + '<h2>' + esc(name) + '</h2>' : '<h2 class="dwarn">No manager yet</h2>') + '</span></div>' +
+        list.map(({ tm, d }) => { const s2 = avgOf(d.people), crit = s2.v.filter((x) => x >= 0.06).length, risk = s2.v.filter((x) => x >= 0.04 && x < 0.06).length, n = nt.find((x) => x.id === tm.id);
+          return '<a class="dmteam" href="#/team/' + tm.id + '"><span><b>' + esc(tm.name) + '</b><span class="muted"> · ' + d.people.length + ' agent' + (d.people.length === 1 ? '' : 's') + '</span></span><span class="dtpills">' + (d.people.length ? '<span class="badge lv' + lv(s2.a) + '">' + pct(s2.a) + '</span>' : '') + (crit ? '<span class="pill bad">' + crit + ' critical</span>' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + '</span>' +
+            (n ? '<span class="dtnote">' + (n.todayWritten ? '<span class="dok">✓ Today’s notes written</span>' : '<span class="muted">Today’s notes not written yet</span>') + '</span>' : '') + '</a>'; }).join('') +
+        (oo ? '<p class="dmoo">' + oo + '</p>' : '') + '</section>';
+    });
+    sections.push('<h2 class="dsec">My managers</h2><p class="dquiet"><span>' + teams.length + ' team' + (teams.length === 1 ? '' : 's') + ', ' + allP.length + ' agents</span><span>Average absent <b class="lvt' + lv(tot.a) + '">' + pct(tot.a) + '</b></span><span><a href="#/attendance">Teams overview</a></span></p>' + row(cards));
+  } else if (teams.length) {
     const people = teams.flatMap(({ tm, d }) => d.people.map((p) => ({ ...p, team: tm.name }))), full = [], calm = [];
     // who's out
     const end = iso(addDays(t, 6)), outs = [];
@@ -2312,6 +2337,17 @@ async function viewDashboard() {
       '<div class="tgrid"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>' + cells.join('') + '</div><p class="tday" id="tocDay">Pick a day to see who’s off.</p></section>';
     sections.push('<h2 class="dsec">My team</h2><section class="card pad dcovs">' + cov + '</section>' + row(full) + quiet(calm) + cal30);
   }
+  // ===== Admin (back end only: accounts, teams and who's on them, storage, activity) =====
+  if (R.admin) {
+    const A = R.admin, ac = [];
+    ac.push(card('Accounts', link('#/admin/users', 'Users &amp; roles'), '<div class="admroles">' + [['agent', 'Agents'], ['manager', 'Managers'], ['director', 'Directors'], ['admin', 'Admins']].map(([k, l]) => '<span><b>' + A.roles[k] + '</b>' + l + '</span>').join('') + '</div>' +
+      '<p class="dsent">' + (A.newAccounts.length ? '<b>' + A.newAccounts.length + ' new</b> this week: ' + A.newAccounts.slice(0, 4).map((u) => esc(u.name)).join(', ') + (A.newAccounts.length > 4 ? ' and ' + (A.newAccounts.length - 4) + ' more' : '') + '. ' : 'No new accounts this week. ') +
+      (A.neverSignedIn.length ? A.neverSignedIn.length + ' ' + (A.neverSignedIn.length === 1 ? 'hasn’t' : 'haven’t') + ' signed in yet. ' : '') + (A.disabled ? A.disabled + ' disabled. ' : '') + 'Self sign-up is <b>' + (A.signup ? 'on' : 'off') + '</b>.</p>'));
+    ac.push(card('Teams', link('#/admin/teams', 'Teams &amp; access'), '<div class="admroles"><span><b>' + A.teams.total + '</b>Teams</span><span><b>' + A.teams.withDirector + '</b>With a director</span><span><b class="' + (A.teams.noManager.length ? 'dwarn' : '') + '">' + A.teams.noManager.length + '</b>Without a manager</span><span><b>' + A.unassigned + '</b>Not on a team</span></div>'));
+    ac.push(card('Storage &amp; backups', link('#/admin/storage', 'Storage'), '<p class="dsent">Database <b>' + bytesTxt(A.storage.db) + '</b>' + (A.storage.disk ? ' · <b>' + bytesTxt(A.storage.disk.free) + '</b> free on the drive' : '') + '</p><p class="dsent">' + (A.backups.last ? 'Last backup <b>' + nice(parse(A.backups.last)) + '</b> · ' + A.backups.count + ' kept' : 'No backups yet') + '</p>'));
+    ac.push(card('Recent activity', link('#/admin/activity', 'Activity'), A.activity.length ? '<div class="admact">' + A.activity.map((h) => '<div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<span class="muted">' + when(h.at) + '</span></div>').join('') + '</div>' : '<p class="muted">Nothing yet.</p>'));
+    sections.push('<h2 class="dsec">Admin</h2>' + row(ac));
+  }
   // ===== Me =====
   const me = [], meCalm = [];
   if (R.mine) {
@@ -2343,7 +2379,7 @@ async function viewDashboard() {
   else meCalm.push('No pinned notes. Pin one in <a href="#/notes">Notes</a> to keep it here');
   sections.push('<h2 class="dsec">Me</h2>' + row(me) + quiet(meCalm));
   // quick actions: what people most often open the app to do
-  const writable = (S.nav.teams || []).filter((n) => n.write);
+  const writable = isDir() ? [] : (S.nav.teams || []).filter((n) => n.write);
   const qa = (R.mine && R.mine.person && R.mine.person.canEdit ? '<button class="qbtn" data-act="qLogOff">' + icon('attendance') + 'Log time off</button>' : '') +
     '<button class="qbtn" data-act="qEvent">' + icon('calendar') + 'Add an event</button>' +
     (writable.length ? '<button class="qbtn" data-act="dfWrite" data-team="' + writable[0].id + '">' + icon('teamnotes') + (writable[0].todayWritten ? 'Edit' : 'Write') + ' today’s notes</button>' : '');
