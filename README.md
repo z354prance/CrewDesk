@@ -11,6 +11,7 @@ Attendance math:
 ## Features
 
 - Individual logins (username + password, optional two-step codes with backup codes); agents can create their own account.
+- Single sign-on with Keycloak (or any OpenID Connect provider) as an alternative to passwords. Roles stay in Crewdesk; someone new gets an agent account with no team.
 - Roles: **agent** (own record), **manager** (own teams + teams shared with them), **director** (a set of teams: overview of all of them, drill into any team or agent including their 1x1s, creates teams, makes accounts managers and moves agents between their teams), **admin** (back end only: users, teams and who's on them, holidays, storage, backups and the activity log; never sees attendance, notes or 1x1s). Directors are optional; their Home shows their managers and their 1x1s with them, and they drill into a team or agent for the rest.
 - Teams are optional: people can track on their own; managers add them to a team when needed.
 - Per-person page: entries, history with restore, 6-month trend chart, "when you'll be under 6% / 4%" outlook, what-if preview, date-range (bulk) entry.
@@ -36,6 +37,7 @@ server/server.js        API, auth, database, planner
 server/teamnotes.js     team notes and 1x1s
 server/dav.js           CalDAV calendar sync
 server/extcal.js        connected calendars (read-only CalDAV client)
+server/sso.js           single sign-on (Keycloak / OpenID Connect)
 server/public/          app.js, app.css, index.html, logos
 Dockerfile, docker-compose.yml
 branding/               logo SVGs

@@ -752,3 +752,9 @@ path.c0,path.c1,path.c2,path.c3,path.c4,path.c5{stroke:var(--panel);stroke-width
 .dirsum{display:flex;flex-wrap:wrap;gap:6px 22px;margin:6px 0 10px;font-size:13px}.dirsum .dok{color:var(--c0)}
 .dooa a.btn{text-decoration:none}
 a.dmteam,a.dmteam:hover{color:inherit}
+/* single sign-on */
+.ssoor{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:13px;margin:-4px 0}
+.ssoor::before,.ssoor::after{content:"";flex:1;border-top:1px solid var(--line)}
+.ssoform{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.ssohelp{font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;line-height:1.5}
+.ssocopy{user-select:all;word-break:break-all;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 6px}

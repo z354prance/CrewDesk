@@ -9,6 +9,7 @@ server/server.js       HTTP server, sessions, permissions, attendance, users/tea
 server/teamnotes.js    team notes (one rich page per team per day), 1x1s, pictures, the HTML sanitizer, director status
 server/dav.js          CalDAV server: people's calendar apps sync with their Crewdesk planner (app passwords)
 server/extcal.js       CalDAV client: shows a person's other calendars (any CalDAV server) read-only in Crewdesk
+server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE)
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags
   app.js               the whole front end (one IIFE): router, every screen, editors, dashboards
@@ -31,6 +32,8 @@ No build step and no npm packages: Node 24 built-ins only (`node:sqlite` for the
    `opts.raw` means the handler writes the response itself; `opts.stream` means the body isn't read as JSON (uploads).
 3. Every non-GET request must carry `X-Requested-With: AbsenceTracker` and a same-origin `Origin` (CSRF guard).
 4. The session cookie is `at_session` (hashed in the `sessions` table; 8 h idle, 30 days with "keep me signed in").
+   It is `SameSite=Strict`, so single sign-on returns through a tiny same-site page (`back()` in `sso.js`) before
+   loading the app; the sign-in-in-progress cookie `at_sso` is `SameSite=Lax` and scoped to `/api/sso`.
 5. The handler gets `{ req, res, url, body, sess, user, params }` and returns JSON (or throws `HttpError` via
    `bad()` = 400 / `deny()` = 403).
 
@@ -60,13 +63,14 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | Table | What |
 |---|---|
 | `users` | accounts: username, name, password hash, `role` (agent/manager/director/admin), two-step, `person_id`, CalDAV app password |
-| `sessions` | signed-in browsers |
+| `sessions` | signed-in browsers; `sso_idt` keeps the id_token of an SSO sign-in for signing out of Keycloak |
+| `sso_links` | single sign-on identity (issuer + subject) → one Crewdesk account |
 | `people` | attendance records (an agent's record; can exist without a sign-in), `team_id`, settings (weeks/days/hours/months) |
 | `entries` | attendance entries: date, hours, `cat` absent/planned, type, note, soft-deleted |
 | `teams`, `team_access`, `departments` | structure and sharing (see above) |
 | `holidays` | company holidays (fixed date, nth weekday, or one-off), with hours |
 | `audit` | activity log (actions and small details; never 1x1 or planner contents) |
-| `app_settings` | key/value settings (for example `signup`) |
+| `app_settings` | key/value settings (`signup`; single sign-on: `sso_on`, `sso_issuer`, `sso_client_id`, `sso_secret` (encrypted), `sso_label`) |
 | `team_board`, `team_notes`, `team_note_takers`, `team_note_seen`, `team_note_reacts`, `team_note_mentions`, `team_reminders` | team notes |
 | `oneone_threads`, `oneone_entries`, `oneone_seen` | 1x1s (a thread is one manager + one agent, or a director + one of their managers) |
 | `note_images` | pictures in team notes and 1x1s (files in `data/images/`, named by SHA-256, stored once) |

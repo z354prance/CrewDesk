@@ -17,5 +17,6 @@ services:
       BACKUP_KEEP_DAILY: "7"      # nightly backups: last 7 days,
       BACKUP_KEEP_WEEKLY: "4"     # plus one a week for 4 weeks,
       BACKUP_KEEP_MONTHLY: "6"    # plus one a month for 6 months
-      # A connected calendar on a server with an internal certificate: uncomment, and the volume line below
+      # PUBLIC_URL: "https://absence.junq.cc"   # only if single sign-on shows the wrong return address
+      # A connected calendar or Keycloak with an internal certificate: uncomment, and the volume line below
       # NODE_EXTRA_CA_CERTS: "/certs/company-ca.pem"

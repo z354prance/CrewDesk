@@ -188,7 +188,7 @@ ACT.navOpen = () => { document.body.classList.add('navopen'); const f = document
 ACT.navClose = () => document.body.classList.remove('navopen');
 window.addEventListener('hashchange', () => document.body.classList.remove('navopen'));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.body.classList.remove('navopen'); });
-ACT.logout = async () => { await api('POST', '/api/logout').catch(() => {}); S.me = null; location.hash = '#/login'; };
+ACT.logout = async () => { const r = await api('POST', '/api/logout').catch(() => ({})); S.me = null; if (r.redirect) { location.href = r.redirect; return; } location.hash = '#/login'; };
 const themeNow = () => (window.AT_THEME ? AT_THEME.get() : 'light');
 const themeLabel = () => (themeNow() === 'dark' ? '\u2600\ufe0e Light mode' : '\u263e Dark mode');
 ACT.theme = () => { AT_THEME.set(themeNow() === 'dark' ? 'light' : 'dark'); document.querySelectorAll('[data-act=theme]').forEach((x) => { x.textContent = themeLabel(); x.setAttribute('aria-pressed', themeNow() === 'dark'); }); };
@@ -245,10 +245,19 @@ function viewLogin() {
   authPage('<form data-form="login"><div><h2 style="font-size:24px">Sign in</h2><p class="sub">Use the username your admin gave you.</p></div>' +
     '<label class="f">Username<input name="username" required autocomplete="username"></label><label class="f">Password<input name="password" type="password" required autocomplete="current-password"></label>' +
     '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="remember">Keep me signed in on this computer</label>' +
-    '<div class="err"></div><button class="btn primary" type="submit">Sign in</button><p class="sub" style="font-size:13px">Forgot your password? Your admin can give you a temporary one.</p>' +
+    '<div class="err"></div><button class="btn primary" type="submit">Sign in</button>' +
+    (S.sso ? '<div class="ssoor"><span>or</span></div><button type="button" class="btn" data-act="ssoGo">' + esc(S.sso) + '</button>' : '') +
+    '<p class="sub" style="font-size:13px">Forgot your password? Your admin can give you a temporary one.</p>' +
     (S.signup ? '<p class="sub" style="font-size:14px;border-top:1px solid var(--line);padding-top:16px">New here? <button type="button" class="linkbtn" data-act="toSignup">Create an account</button></p>' : '') + '</form>');
 }
 ACT.toSignup = () => viewSignup();
+ACT.ssoGo = (b) => { const r = b.closest('form').querySelector('[name=remember]'); location.href = '/api/sso/start' + (r && r.checked ? '?remember=1' : ''); };
+// what came back from a single sign-on round trip (?sso=… on the address, read once at start-up)
+const SSO_MSG = { denied: 'Single sign-on was canceled.', expired: 'That sign-in took too long or was started in another tab. Try again.',
+  failed: 'Single sign-on didn’t work. Try again or use your password. If it keeps happening, tell your admin (the details are in the activity log).',
+  disabled: 'This account has been disabled. Contact an admin.', off: 'Single sign-on isn’t set up on this site.', busy: 'Too many attempts. Wait a few minutes and try again.',
+  taken: 'That single sign-on account is already linked to a different Crewdesk account.', linked: 'Your single sign-on account is linked. You can use it on the sign-in page now.', new: 'Welcome! Your account is ready. A manager can add you to their team.' };
+const ssoNote = (() => { const v = new URLSearchParams(location.search).get('sso'); if (v) history.replaceState(null, '', location.pathname + location.hash); return SSO_MSG[v] ? v : null; })();
 function viewSignup() {
   authPage('<form data-form="signup"><div><h2 style="font-size:24px">Create your account</h2><p class="sub">Track your own attendance. A manager can add you to their team later.</p></div>' +
     '<label class="f">Your name<input name="name" required autocomplete="name"></label><label class="f">Choose a username<input name="username" required autocomplete="username"></label>' +
@@ -816,15 +825,31 @@ function parseCsv(text, fallbackName) {
 
 // ---------- my account ----------
 async function viewAccount() {
+  const pw = S.me.hasPassword;
   shell('account', '<h1>Account</h1><p class="sub">Signed in as <b>' + esc(S.me.username) + '</b>.</p>' +
-    '<div class="cols"><section class="card pad main" style="max-width:520px"><h2 style="margin-bottom:12px">Change password</h2><form data-form="changePw" style="display:flex;flex-direction:column;gap:12px">' +
-      '<label class="f">Current password<input name="current" type="password" required autocomplete="current-password"></label><label class="f">New password (10+ characters)<input name="password" type="password" required autocomplete="new-password"></label>' +
-      '<label class="f">Confirm new password<input name="password2" type="password" required autocomplete="new-password"></label><div class="err"></div><button class="btn primary" type="submit" style="align-self:flex-start">Change password</button></form>' +
-      '<p class="sub" style="font-size:13px;margin-top:12px">Changing your password signs you out on your other devices.</p></section>' +
+    '<div class="cols"><section class="card pad main" style="max-width:520px"><h2 style="margin-bottom:12px">' + (pw ? 'Change password' : 'Set a password') + '</h2>' +
+      (pw ? '' : '<p class="sub" style="font-size:13px;margin:-4px 0 12px">You sign in with single sign-on. A password is optional: it lets you sign in with your username too, for example if single sign-on is down.</p>') +
+      '<form data-form="changePw" style="display:flex;flex-direction:column;gap:12px">' +
+      (pw ? '<label class="f">Current password<input name="current" type="password" required autocomplete="current-password"></label>' : '') + '<label class="f">New password (10+ characters)<input name="password" type="password" required autocomplete="new-password"></label>' +
+      '<label class="f">Confirm new password<input name="password2" type="password" required autocomplete="new-password"></label><div class="err"></div><button class="btn primary" type="submit" style="align-self:flex-start">' + (pw ? 'Change password' : 'Set password') + '</button></form>' +
+      (pw ? '<p class="sub" style="font-size:13px;margin-top:12px">Changing your password signs you out on your other devices.</p>' : '') + '</section>' +
     '<section class="card pad aside" id="tfaBox">' + tfaBox() + '</section></div>' +
+    '<section class="card pad" id="ssoBox" hidden></section>' +
     '<section class="card pad" id="extBox" hidden></section>');
-  extPaint();
+  ssoPaint(); extPaint();
 }
+// ---------- single sign-on (Keycloak) link on my account ----------
+async function ssoPaint() {
+  const box = $('#ssoBox'); if (!box) return;
+  const M = await api('GET', '/api/me/sso').catch(() => null); if (!M || (!M.on && !M.linked)) return;
+  box.hidden = false;
+  box.innerHTML = '<div class="between" style="align-items:center;gap:16px;flex-wrap:wrap"><div><h2>Single sign-on</h2><p class="sub" style="font-size:13px;margin-top:4px">' +
+    (M.linked ? 'Linked as <b>' + esc(M.linked.as || 'your company account') + '</b>' + (M.linked.lastUsed ? ', last used ' + when(M.linked.lastUsed).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) : '') + '. You can use “' + esc(M.label) + '” on the sign-in page' + (M.hasPassword ? ' or your password.' : '.') + (M.on ? '' : ' Single sign-on is turned off right now.')
+      : 'Link your company sign-in so you can use “' + esc(M.label) + '” instead of your password. Your password keeps working.') + '</p></div>' +
+    (M.linked ? (M.hasPassword ? '<button class="btn sm" data-act="ssoUnlink">Unlink</button>' : '') : '<button class="btn primary sm" data-act="ssoLink">Link my account</button>') + '</div>';
+}
+ACT.ssoLink = () => { location.href = '/api/sso/start?link=1'; };
+ACT.ssoUnlink = async () => { if (!(await ask('Unlink single sign-on? You’ll sign in with your username and password until you link it again.', 'Unlink', true))) return; await api('DELETE', '/api/me/sso'); toast('Single sign-on unlinked.'); ssoPaint(); };
 // ---------- connected calendars (any CalDAV server), read-only, per person ----------
 const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' hr ago' : Math.round(m / 1440) + ' days ago'; };
 const hostOf = (u) => { try { return new URL(u).host; } catch { return u; } };
@@ -870,7 +895,7 @@ function tfaBox() {
   return '<h2>Two-step sign-in <span class="pill ' + (S.me.totp ? 'ok' : '') + '">' + (S.me.totp ? 'On' : 'Off') + '</span></h2><p class="sub">' + (S.me.totp ? 'You’ll be asked for a code from your authenticator app each time you sign in.' : 'Optional. Adds a 6-digit code from an authenticator app (Microsoft Authenticator, Google Authenticator, Authy) after your password.') + '</p>' +
     (S.me.totp ? '<button class="btn danger" data-act="tfaOff" style="align-self:flex-start">Turn off</button>' : '<button class="btn primary" data-act="tfaStart" style="align-self:flex-start">Set up</button>');
 }
-FORM.changePw = async (d, f) => { if (d.password !== d.password2) throw new Error('The new passwords don’t match.'); await api('POST', '/api/me/password', d); f.reset(); toast('Password changed.'); };
+FORM.changePw = async (d, f) => { if (d.password !== d.password2) throw new Error('The new passwords don’t match.'); await api('POST', '/api/me/password', d); f.reset(); if (!S.me.hasPassword) { await loadMe(); toast('Password set.'); return viewAccount(); } toast('Password changed.'); };
 ACT.tfaStart = async () => {
   const r = await api('POST', '/api/me/totp/start');
   $('#tfaBox').innerHTML = '<h2>Set up two-step sign-in</h2><ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:10px"><li>In your authenticator app, choose <b>add account</b> → <b>enter a setup key</b>, and enter this key (time-based):<div class="codes mono" style="grid-template-columns:1fr;margin-top:6px;word-break:break-all">' + r.secret.replace(/(.{4})/g, '$1 ').trim() + '</div><a href="' + esc(r.uri) + '" style="font-size:13px">Or open it in an authenticator app on this computer</a></li>' +
@@ -891,10 +916,10 @@ async function viewUsers() {
   const restBanner = () => { const pg = $('#main .page'); if (rest && pg) pg.insertAdjacentHTML('afterbegin', '<p class="banner ok">Imported ' + rest.users + ' account' + (rest.users === 1 ? '' : 's') + ', ' + rest.people + ' attendance record' + (rest.people === 1 ? '' : 's') + ', ' + rest.teams + ' team' + (rest.teams === 1 ? '' : 's') + (rest.pictures ? ' and ' + rest.pictures + ' picture' + (rest.pictures === 1 ? '' : 's') : '') + '. Your account ' + esc(rest.you || 'is an admin') + '. Check the roles below: admins from the backup are still admins here.</p>'); };
   const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]); S.adminTeams = at;
   const shown = users.filter((u) => S.filter === 'all' || u.role === S.filter), count = (r) => users.filter((u) => r === 'all' || u.role === r).length;
-  shell('users', '<header class="between"><div><h1>Users &amp; roles</h1><p class="sub">Everyone signs in with their own account. <b>Directors</b> run a set of teams and choose their managers; <b>admins</b> run the back end and look after any team that has no director (directors are optional).</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
+  shell('users', '<header class="between"><div><h1>Users &amp; roles</h1><p class="sub">Everyone signs in with their own account. <b>Directors</b> run a department of teams and choose their managers (directors are optional); <b>admins</b> run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
     '<div class="row">' + [['all', 'All'], ['admin', 'Admins'], ['director', 'Directors'], ['manager', 'Managers'], ['agent', 'Agents']].map(([k, l]) => '<button class="btn sm" style="border-radius:999px;' + (S.filter === k ? 'background:var(--ink);color:var(--bg);border-color:var(--ink)' : '') + '" data-act="filter" data-v="' + k + '">' + l + ' <span style="opacity:.7">' + count(k) + '</span></button>').join('') + '</div>' +
     '<section class="card scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Team or department</th><th>Two-step</th><th>Status</th><th>Last sign-in</th><th class="right">Actions</th></tr></thead><tbody>' +
-    shown.map((u) => '<tr' + (u.disabled ? ' style="opacity:.6"' : '') + '><td><b>' + esc(u.name) + '</b><div class="muted" style="font-size:12px">' + esc(u.username) + '</div></td>' +
+    shown.map((u) => '<tr' + (u.disabled ? ' style="opacity:.6"' : '') + '><td><b>' + esc(u.name) + '</b><div class="muted" style="font-size:12px">' + esc(u.username) + (u.sso ? ' · <span title="Can sign in with single sign-on">SSO</span>' : '') + '</div></td>' +
       '<td><label class="sr" for="r' + u.id + '">Role for ' + esc(u.name) + '</label><select id="r' + u.id + '" data-change="role" data-id="' + u.id + '" style="height:34px">' + ['agent', 'manager', 'director', 'admin'].map((r) => '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join('') + '</select></td>' +
       '<td class="muted">' + (u.role === 'director' ? (u.directs.length ? 'Director of ' + esc(u.directs.join(', ')) : 'No department yet') : u.role === 'manager' ? (u.manages.length ? 'Manages ' + esc(u.manages.join(', ')) : 'No team yet') : u.role === 'admin' ? '—' : u.team ? esc(u.team) : u.person_id ? 'Not on a team' : '<button class="linkbtn" data-act="linkPerson" data-id="' + u.id + '" style="font-weight:500">Link to a person</button>') + '</td>' +
       '<td>' + (u.totp_enabled ? '<span class="pill ok">On</span>' : '<span class="pill">Off</span>') + '</td>' +
@@ -905,10 +930,45 @@ async function viewUsers() {
     '</tbody></table></section>' +
     '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (st.signup ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (st.signup ? ' checked' : '') + '>Allow</label></section>' +
+    '<section class="card pad" id="ssoAdmin"></section>' +
     '<p class="sub" style="font-size:13px">Disabling someone signs them out everywhere at once. Their teams become unowned until you hand them over. The last remaining admin can’t be disabled or demoted.</p>');
   restBanner();
   S.users = users;
+  ssoAdminPaint();
 }
+// ---------- admin: single sign-on (Keycloak or another OpenID Connect provider) ----------
+async function ssoAdminPaint(edit) {
+  const box = $('#ssoAdmin'); if (!box) return;
+  const C = S.ssoCfg = await api('GET', '/api/admin/sso');
+  const copy = (v) => '<code class="ssocopy">' + esc(v) + '</code>';
+  const head = '<div class="between" style="align-items:center;gap:12px;flex-wrap:wrap"><div><h2>Single sign-on (Keycloak)</h2><p class="sub" style="font-size:13px;margin-top:4px">' +
+    (C.on ? 'On. The sign-in page shows “' + esc(C.label || 'Sign in with SSO') + '” under the password form. ' + (C.linked ? C.linked + ' account' + (C.linked === 1 ? ' is' : 's are') + ' linked to it.' : 'No one has used it yet.')
+      : 'Off. Let people sign in with your company’s Keycloak (or any OpenID Connect provider) as well as their password.') + '</p></div>' +
+    (C.on && !edit ? '<span class="row" style="gap:8px"><button class="btn sm" data-act="ssoEdit">Change</button><button class="btn sm danger" data-act="ssoOff">Turn off</button></span>' : '') + '</div>';
+  if (C.on && !edit) { box.innerHTML = head; return; }
+  box.innerHTML = head + '<form data-form="ssoSave" class="ssoform">' +
+    '<label class="f">Issuer address<input name="issuer" value="' + esc(C.issuer) + '" placeholder="https://keycloak.example.com/realms/your-realm" autocomplete="off" required></label>' +
+    '<div class="row"><label class="f" style="flex:1 1 200px">Client ID<input name="clientId" value="' + esc(C.clientId) + '" placeholder="crewdesk" autocomplete="off" required></label>' +
+    '<label class="f" style="flex:1 1 200px">Client secret<input name="secret" type="password" autocomplete="off" placeholder="' + (C.hasSecret ? 'Saved (leave blank to keep it)' : 'From the client’s Credentials tab') + '"></label></div>' +
+    '<label class="f">Button text<input name="label" value="' + esc(C.label) + '" placeholder="Sign in with SSO" maxlength="40"></label>' +
+    '<div class="ssohelp"><div><b>In Keycloak</b>, create an OpenID Connect client with <i>Client authentication</i> on and the <i>Standard flow</i>, then set:</div>' +
+      '<div>Valid redirect URI: ' + copy(C.callback) + '</div><div>Valid post logout redirect URI: ' + copy(C.home) + '</div><div>Web origin: ' + copy(C.home.replace(/\/$/, '')) + '</div></div>' +
+    '<p class="sub" style="font-size:12px;margin:0">Roles stay in Crewdesk. The first time someone signs in this way, Crewdesk links them to the account with the same username, or creates a new agent account with no team. Admin accounts are never linked automatically: an admin links their own from Account.</p>' +
+    '<div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">' + (C.on ? 'Save' : 'Turn on single sign-on') + '</button><button class="btn" type="button" data-act="ssoTest">Test the address</button>' + (edit ? '<button class="btn" type="button" data-act="ssoCancel">Cancel</button>' : '') + '</div></form>';
+}
+ACT.ssoEdit = () => ssoAdminPaint(true);
+ACT.ssoCancel = () => ssoAdminPaint();
+ACT.ssoTest = async (b) => {
+  const f = b.closest('form'), err = f.querySelector('.err'); err.textContent = ''; b.disabled = true;
+  try { const r = await api('POST', '/api/admin/sso/test', { issuer: f.elements.issuer.value }); toast('Found ' + r.issuer + (r.logout ? '.' : '. It doesn’t offer sign-out, so signing out of Crewdesk won’t sign people out of Keycloak.')); }
+  catch (e) { err.textContent = e.message; } b.disabled = false;
+};
+FORM.ssoSave = async (d) => {
+  const body = { on: true, issuer: d.issuer, clientId: d.clientId, label: d.label };
+  if (d.secret) body.secret = d.secret;
+  await api('PATCH', '/api/admin/sso', body); toast('Single sign-on is on.'); ssoAdminPaint();
+};
+ACT.ssoOff = async () => { if (!(await ask('Turn off single sign-on? People sign in with their passwords. Accounts created by single sign-on have no password until an admin resets it.', 'Turn off', true))) return; await api('PATCH', '/api/admin/sso', { on: false }); toast('Single sign-on is off.'); ssoAdminPaint(); };
 ACT.filter = (b) => { S.filter = b.dataset.v; route(); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
@@ -2515,11 +2575,12 @@ async function route() {
 window.addEventListener('hashchange', () => { if (location.hash !== '#/login') { S.tab = S.tab || 'entries'; route(); } });
 async function boot() {
   try {
-    const s = await api('GET', '/api/setup'); S.signup = s.signup; if (s.needed) return viewSetup();
+    const s = await api('GET', '/api/setup'); S.signup = s.signup; S.sso = s.sso; if (s.needed) return viewSetup();
     await loadMe();
     if (location.hash === '#/login' || !location.hash) location.hash = homeHash();
     route();
-  } catch { viewLogin(); }
+    if (ssoNote) toast(SSO_MSG[ssoNote]);
+  } catch { viewLogin(); const e = ssoNote && document.querySelector('.auth .err'); if (e) e.textContent = SSO_MSG[ssoNote]; }
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use

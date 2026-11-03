@@ -322,5 +322,5 @@ module.exports = function setupExtCal(x) {
     }
     return out;
   }
-  return { eventsFor, syncCal, _test: { rowsFromIcs, expandDates, xml, discover } };
+  return { eventsFor, syncCal, enc, dec, _test: { rowsFromIcs, expandDates, xml, discover } };
 };

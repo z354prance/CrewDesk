@@ -143,6 +143,32 @@ Things to know:
 - **Internal certificates:** if a calendar server uses a certificate from a company's own certificate authority, give Node that CA: save it (PEM) next to `docker-compose.yml`, mount it, and set `NODE_EXTRA_CA_CERTS` (see the commented lines in `docker-compose.yml`).
 - Microsoft Exchange/Outlook doesn't offer CalDAV. Google Calendar's CalDAV needs Google sign-in (OAuth), which isn't supported.
 
+## Single sign-on (Keycloak)
+
+People can sign in with the company's Keycloak (or any OpenID Connect provider) as well as with their password. Password sign-in keeps working for everyone, and roles, teams and departments are still managed in Crewdesk.
+
+1. **In Keycloak**, in the realm people sign in to, go to **Clients › Create client**:
+   - Client type **OpenID Connect**, Client ID for example `crewdesk`.
+   - Turn on **Client authentication**; keep **Standard flow** on (the other flows can be off).
+   - **Valid redirect URIs:** `https://<your Crewdesk address>/api/sso/callback`
+   - **Valid post logout redirect URIs:** `https://<your Crewdesk address>/`
+   - **Web origins:** `https://<your Crewdesk address>`
+   - Copy the **Client secret** from the client's **Credentials** tab.
+2. **In Crewdesk**, as an admin: **Users & roles › Single sign-on**. Enter the issuer address (`https://<keycloak>/realms/<realm>`), the client ID and secret, and optionally the button text, then **Turn on single sign-on**. The card shows the exact addresses to paste into Keycloak.
+
+What happens when someone signs in this way:
+- **The first time**, Crewdesk links them to the existing account with the same username (Keycloak's username; for an email address, the part before the @). If there isn't one, it creates a new **agent** account with no team, which shows up under unassigned people for a manager to add.
+- **Admin accounts are never linked automatically.** An admin links their own from **Account › Single sign-on** while signed in. Anyone else can link or unlink theirs there too.
+- Accounts made by single sign-on have no password. People can set one under Account, or an admin can reset it, so they can still sign in if Keycloak is down.
+- Signing out of Crewdesk also signs them out of Keycloak.
+- Keycloak handles its own two-step sign-in; Crewdesk's two-step codes apply to password sign-ins.
+
+Things to know:
+- **Both the browser and the Crewdesk server must reach Keycloak.** The browser is sent to Keycloak to sign in, and the server talks to Keycloak directly to finish the sign-in. With an internal certificate, set `NODE_EXTRA_CA_CERTS` as for connected calendars.
+- **Crewdesk works out its own address** from the request (through the reverse proxy's `X-Forwarded-*` headers). If the redirect address shown in the card is wrong, set `PUBLIC_URL` (for example `https://crewdesk.example.com`).
+- The client secret is encrypted with `data/secret.key`, like calendar passwords. After a move to a new machine, an admin enters it again (unless `secret.key` or `CALDAV_SECRET_KEY` moves too).
+- Failed SSO sign-ins are recorded in the admin's activity log with the reason.
+
 ## Settings
 
 Set these under `environment:` in `docker-compose.yml`:
@@ -156,9 +182,10 @@ Set these under `environment:` in `docker-compose.yml`:
 | `BACKUP_KEEP_MONTHLY` | `6` | Months to keep one backup for. |
 | `PORT` | `8080` | Port inside the container (change the `ports:` mapping instead). |
 | `DATA_DIR` | `/data` | Where the database lives inside the container. |
-| `CALDAV_SECRET_KEY` | (key file) | Optional: 64 hex characters used to encrypt saved calendar passwords instead of `data/secret.key`. |
-| `NODE_EXTRA_CA_CERTS` | (none) | Optional: path to a PEM file with a company's certificate authority, for an internal calendar server. |
+| `CALDAV_SECRET_KEY` | (key file) | Optional: 64 hex characters used to encrypt saved calendar passwords and the single sign-on client secret instead of `data/secret.key`. |
+| `NODE_EXTRA_CA_CERTS` | (none) | Optional: path to a PEM file with a company's certificate authority, for an internal calendar or Keycloak server. |
 | `CALDAV_ALLOW_LOCAL` | `false` | Allow connected calendars on this same machine (localhost). |
+| `PUBLIC_URL` | (from the request) | Optional: the address people use, for example `https://crewdesk.example.com`. Only needed if single sign-on shows the wrong return address. |
 
 The container uses the host's time zone (`/etc/localtime` is mounted read-only), which decides what "today" is and when the nightly backup runs.
 

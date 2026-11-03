@@ -35,6 +35,9 @@ anything structural; this file is the short list of rules.
   (read-only). Only the thread's manager writes. Admins never see 1x1s. 1x1 contents never go into the audit log
   (log the action only, with no names or text).
 - **Planner data** (personal calendar, notes, connected calendars) is visible only to its owner.
+- **Single sign-on** (`server/sso.js`) only proves who someone is; roles stay in Crewdesk. It never links to an admin
+  account automatically (admins link from Account), keeps password sign-in working, and must keep checking the
+  id_token's signature, issuer, audience, expiry and nonce, plus state and PKCE.
 - **Managers', directors' and admins' own attendance is not tracked:** their records are hidden from rosters,
   averages and lists (`u.role='agent'` filters), not deleted.
 - **Directors and departments are optional.** Everything must keep working with no departments at all.

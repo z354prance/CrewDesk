@@ -215,13 +215,14 @@ function setCookie(res, token, maxAgeMs) {
   const parts = ['at_session=' + (token || ''), 'Path=/', 'HttpOnly', 'SameSite=Strict'];
   if (COOKIE_SECURE) parts.push('Secure');
   parts.push(token ? 'Max-Age=' + Math.floor(maxAgeMs / 1000) : 'Max-Age=0');
-  res.setHeader('Set-Cookie', parts.join('; '));
+  res.appendHeader('Set-Cookie', parts.join('; '));
 }
 function newSession(res, userId, stage, remember) {
   const token = crypto.randomBytes(32).toString('base64url');
   const life = stage === 'totp' ? 5 * 60e3 : remember ? SESSION_REMEMBER_MS : SESSION_IDLE_MS;
   q('INSERT INTO sessions(token_hash,user_id,stage,remember,created,last_seen,expires) VALUES(?,?,?,?,?,?,?)').run(sha256(token), userId, stage, remember ? 1 : 0, now(), now(), now() + life);
   setCookie(res, token, life);
+  return sha256(token);
 }
 function getSession(req) {
   const tok = parseCookies(req.headers.cookie).at_session; if (!tok) return null;
@@ -235,7 +236,7 @@ function getSession(req) {
   }
   return { s, u };
 }
-const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null });
+const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null });
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -245,6 +246,12 @@ function rateLimit(key, max, windowMs) {
   if (arr.length > max) throw new HttpError(429, 'Too many attempts. Wait a few minutes and try again.');
 }
 setInterval(() => { const t = now(); for (const [k, v] of hits) if (!v.some((x) => t - x < 15 * 60e3)) hits.delete(k); q('DELETE FROM sessions WHERE expires<?').run(t); }, 10 * 60e3).unref();
+// the address people use to reach the app (for SSO return addresses): PUBLIC_URL if set, otherwise from the request
+function baseUrl(req) {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.trim().replace(/\/+$/, '');
+  const fwd = (h) => (TRUST_PROXY && String(req.headers[h] || '').split(',')[0].trim()) || '';
+  return (fwd('x-forwarded-proto') || (req.socket.encrypted || COOKIE_SECURE ? 'https' : 'http')) + '://' + (fwd('x-forwarded-host') || req.headers.host);
+}
 function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?'; }
 
 // ---------- backups ----------
@@ -312,7 +319,7 @@ const route = (method, pattern, opts, fn) => { if (typeof opts === 'function') {
 const getSetting = (k, d) => { const r = db.prepare('SELECT value FROM app_settings WHERE key=?').get(k); return r ? r.value : d; };
 const setSetting = (k, v) => db.prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
 const signupOpen = () => getSetting('signup', '1') === '1';
-route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) c FROM users').get().c === 0, signup: signupOpen() }));
+route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) c FROM users').get().c === 0, signup: signupOpen(), sso: SSO && SSO.ready() ? SSO.label() : null }));
 route('POST', '/api/signup', { auth: false }, ({ body, req, res }) => {
   if (!q('SELECT COUNT(*) c FROM users').get().c) bad('Set up the admin account first.');
   if (!signupOpen()) throw new HttpError(403, 'New accounts are turned off. Ask your manager or admin for one.');
@@ -396,12 +403,17 @@ route('POST', '/api/login/totp', { auth: 'totp' }, ({ body, sess, req, res }) =>
   audit(u.id, 'login');
   return { next: u.must_change ? 'change-password' : 'app' };
 });
-route('POST', '/api/logout', { auth: 'any' }, ({ sess, res }) => { if (sess) q('DELETE FROM sessions WHERE token_hash=?').run(sess.s.token_hash); setCookie(res, '', 0); return { ok: true }; });
+route('POST', '/api/logout', { auth: 'any' }, async ({ sess, req, res }) => {
+  const redirect = await SSO.logoutUrl(req, sess);   // signed in through Keycloak: sign out there too
+  if (sess) q('DELETE FROM sessions WHERE token_hash=?').run(sess.s.token_hash); setCookie(res, '', 0);
+  return { ok: true, redirect };
+});
 
 // --- my account ---
 route('GET', '/api/me', ({ user }) => ({ user: publicUser(user) }));
 route('POST', '/api/me/password', { allowMustChange: true }, ({ user, body, sess, res }) => {
-  if (!checkPassword(body.current || '', user.pass_hash)) bad('Your current password is incorrect.');
+  const hasPw = String(user.pass_hash).startsWith('scrypt$');   // accounts made by single sign-on start without one
+  if (hasPw && !checkPassword(body.current || '', user.pass_hash)) bad('Your current password is incorrect.');
   const pp = pwProblem(body.password); if (pp) bad(pp);
   if (body.password === body.current) bad('Choose a password different from the current one.');
   q('UPDATE users SET pass_hash=?, must_change=0 WHERE id=?').run(hashPassword(body.password), user.id);
@@ -604,9 +616,10 @@ function clearLeadRoles(uid, role) {
 const activeAdmins = () => q("SELECT COUNT(*) c FROM users WHERE role='admin' AND disabled=0").get().c;
 route('GET', '/api/admin/users', ({ user }) => {
   requireAdmin(user);
+  const SSO_IDS = SSO.linkedIds();
   return { users: q(`SELECT u.id, u.username, u.name, u.role, u.totp_enabled, u.disabled, u.must_change, u.last_login, u.locked_until, u.person_id, t.name AS team
     FROM users u LEFT JOIN people p ON p.id=u.person_id AND p.deleted=0 LEFT JOIN teams t ON t.id=p.team_id ORDER BY u.name`).all()
-    .map((u) => ({ ...u, locked: u.locked_until > now(),
+    .map((u) => ({ ...u, locked: u.locked_until > now(), sso: SSO_IDS.has(u.id),
       directs: u.role === 'director' ? q('SELECT name FROM departments WHERE director_id=? ORDER BY name').all(u.id).map((d) => d.name) : [],
       manages: LEADERS.includes(u.role) ? q('SELECT name FROM teams WHERE owner_id=? ORDER BY name').all(u.id).map((t) => t.name) : [] })) };
 });
@@ -1012,7 +1025,7 @@ function occurrences(ev, from, to) {
   return out;
 }
 const ownEvent = (user, id) => q('SELECT * FROM cal_events WHERE id=? AND user_id=?').get(+id, user.id) || deny();
-let EXT = null;
+let EXT = null, SSO = null;
 route('GET', '/api/cal', ({ user, url }) => {
   const from = url.searchParams.get('from'), to = url.searchParams.get('to');
   if (!isDate(from) || !isDate(to) || to < from) bad('Choose a date range.');
@@ -1117,6 +1130,7 @@ TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, v
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
+SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies });
 
 // ---------- HTTP server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
