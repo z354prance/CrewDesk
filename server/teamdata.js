@@ -1,11 +1,12 @@
 'use strict';
-// Team backup: a manager downloads one file with their team's roster and attendance, team notes, and their own
-// 1x1s with the team's agents (pictures included), and can import it into a team they manage, here or on another
-// Crewdesk. Importing only adds what's missing: it never changes or deletes anything that's already there.
-// Rules: only people who can manage the team (owner, edit access, the team's director); never admins. 1x1s are
-// only ever the exporting manager's own threads, and are imported as the importing manager's threads.
+// Team and department backups. A manager downloads one file with a team's roster and attendance, team notes and
+// their own 1x1s with the team's agents; a director downloads their whole department: every team, plus their own
+// 1x1s with each team's manager. Pictures are included. Restoring (here or on another Crewdesk) only adds what's
+// missing: it never changes or deletes anything that's already there.
+// Rules: only people who can manage the team (owner, edit access, the team's director); never admins. 1x1s are only
+// ever the exporter's own threads, and are restored as the restorer's own threads.
 module.exports = function setupTeamData(x) {
-  const { q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, TN } = x;
+  const { q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN } = x;
   const fs = require('node:fs'), path = require('node:path');
   const fileDate = () => new Date().toLocaleDateString('en-CA');
   const manageable = (user, teamId) => { const t = q('SELECT * FROM teams WHERE id=?').get(+teamId); if (!t || !canManageTeam(teamLevel(user, t.id))) deny(); return t; };
@@ -36,21 +37,25 @@ module.exports = function setupTeamData(x) {
     });
   }
 
-  route('GET', '/api/teams/:id/backup', { raw: true }, ({ user, params, url, res }) => {
-    const t = manageable(user, params.id), want = new Set((url.searchParams.get('parts') || PARTS.join(',')).split(',').filter((p) => PARTS.includes(p)));
-    if (!want.size) bad('Choose what to include.');
-    const pics = {};
+  const partsOf = (url) => { const w = new Set((url.searchParams.get('parts') || PARTS.join(',')).split(',').filter((p) => PARTS.includes(p))); if (!w.size) bad('Choose what to include.'); return w; };
+  const download = (res, name, out) => {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="' + name + '-' + fileDate() + '.json"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.end(JSON.stringify(out));
+  };
+  const slug = (s, d) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || String(d);
+  const leadOf = (t, user) => (t.owner_id && t.owner_id !== user.id ? q("SELECT id, name, username FROM users WHERE id=? AND role IN ('manager','director')").get(t.owner_id) : null);
+  function exportTeam(user, t, want, pics) {
     const people = q(`SELECT p.id, p.name, p.settings, u.username, u.id AS uid FROM people p LEFT JOIN users u ON u.person_id=p.id
       WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name`).all(t.id);
+    const lead = leadOf(t, user);
     const out = { crewdesk: 'team-export', version: 1, exported: new Date().toISOString(), team: { name: t.name }, by: { name: user.name, username: user.username }, parts: [...want],
+      manager: lead ? { name: lead.name, username: lead.username } : null,
       people: people.map((p) => ({ key: 'p' + p.id, name: p.name, username: p.username || null, settings: JSON.parse(p.settings || '{}'),
         entries: want.has('attendance') ? q('SELECT date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 ORDER BY date, id').all(p.id) : [] })) };
     if (want.has('notes')) out.notes = q('SELECT date, html, created_at, updated_at FROM team_notes WHERE team_id=? ORDER BY date').all(t.id).map((n) => ({ ...n, html: pack(n.html, pics) }));
-    const leadOf = (team) => (team.owner_id && team.owner_id !== user.id ? q("SELECT id, name, username FROM users WHERE id=? AND role IN ('manager','director')").get(team.owner_id) : null);
     const oneEntries = (thId) => q('SELECT date, html, created_at, updated_at FROM oneone_entries WHERE thread_id=? ORDER BY date').all(thId).map((e) => ({ ...e, html: pack(e.html, pics) }));
     if (want.has('oneones') && user.role === 'director' && t.director_id === user.id) {   // a director's own 1x1s with this team's manager
-      const m = leadOf(t), th = m && q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, m.id);
-      out.manager = m ? { name: m.name, username: m.username } : null;
+      const th = lead && q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, lead.id);
       out.oneones = th ? [{ person: 'manager', entries: oneEntries(th.id) }] : [];
     }
     if (want.has('oneones') && user.role === 'manager') {   // a manager's own 1x1s with the team's agents
@@ -58,10 +63,13 @@ module.exports = function setupTeamData(x) {
       out.oneones = q('SELECT * FROM oneone_threads WHERE manager_id=? ORDER BY id').all(user.id).filter((th) => byUid.has(th.agent_id))
         .map((th) => ({ person: byUid.get(th.agent_id), entries: oneEntries(th.id) }));
     }
-    out.pictures = pics;
     audit(user.id, 'team.data_exported', { team: t.id, detail: { parts: [...want], people: out.people.length, notes: (out.notes || []).length, oneones: (out.oneones || []).length } });   // counts only
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="crewdesk-team-' + (t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || t.id) + '-' + fileDate() + '.json"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-    res.end(JSON.stringify(out));
+    return out;
+  }
+  route('GET', '/api/teams/:id/backup', { raw: true }, ({ user, params, url, res }) => {
+    const t = manageable(user, params.id), pics = {}, out = exportTeam(user, t, partsOf(url), pics);
+    out.pictures = pics;
+    download(res, 'crewdesk-team-' + slug(t.name, t.id), out);
   });
 
   // who in the file is who here. Order: same username on this team; same username, unassigned (added to the team);
@@ -86,13 +94,12 @@ module.exports = function setupTeamData(x) {
     return { plan, sum };
   }
 
-  route('POST', '/api/teams/:id/backup', { stream: true }, async ({ user, params, req, url }) => {
-    const t = manageable(user, params.id); rateLimit('teamimport:' + user.id, 20, 15 * 60e3);
-    let data; try { data = JSON.parse(await readText(req, 150e6)); } catch (e) { if (e instanceof HttpError) throw e; bad('That file couldn’t be read. Choose a team file you downloaded from Crewdesk.'); }
-    if (!data || data.crewdesk !== 'team-export') bad(data && data.crewdesk === 'personal-export' ? 'That’s someone’s personal export. Import it from Account › Your data.' : 'That isn’t a Crewdesk team file. Use “Back up” on a team to make one.');
-    const dry = url.searchParams.get('dry') === '1', want = new Set((url.searchParams.get('parts') || PARTS.join(',')).split(',').filter((p) => PARTS.includes(p)));
+  async function readJson(req) {
+    try { return JSON.parse(await readText(req, 150e6)); } catch (e) { if (e instanceof HttpError) throw e; bad('That file couldn’t be read. Choose a file you downloaded from Crewdesk.'); }
+  }
+  // restore one team's part of a file into team t. dry: only count. t may be a team that doesn't exist yet (id -1).
+  function importTeam(user, t, data, want, dry, pics) {
     const people = (Array.isArray(data.people) ? data.people : []).filter((p) => p && typeof p.key === 'string');
-    const pics = data.pictures && typeof data.pictures === 'object' ? data.pictures : {};
     const { plan, sum } = matchPeople(t, people, want.has('attendance'));
     const res = { team: { from: String((data.team || {}).name || ''), into: t.name }, exported: String(data.exported || ''), by: String((data.by || {}).name || ''), people: sum,
       elsewhere: [...plan.values()].filter((p) => p.how === 'elsewhere').map((p) => p.name).slice(0, 20),
@@ -184,5 +191,54 @@ module.exports = function setupTeamData(x) {
     });
     audit(user.id, 'team.data_imported', { team: t.id, detail: { people: sum, attendance: res.attendance.add, notes: res.notes.add, oneones: res.oneones.add } });   // counts only
     return res;
+  }
+  const kindError = (data, want) => {
+    const k = data && data.crewdesk, names = { 'personal-export': 'someone’s personal export (import it under “Your calendar”)', 'team-export': 'a team file (restore it from a team)', 'department-export': 'a department file (a director restores it)' };
+    bad(names[k] ? 'That’s ' + names[k] + '.' : 'That isn’t a Crewdesk ' + want + ' file.');
+  };
+  route('POST', '/api/teams/:id/backup', { stream: true }, async ({ user, params, req, url }) => {
+    const t = manageable(user, params.id); rateLimit('teamimport:' + user.id, 20, 15 * 60e3);
+    const data = await readJson(req); if (!data || data.crewdesk !== 'team-export') kindError(data, 'team');
+    const pics = data.pictures && typeof data.pictures === 'object' ? data.pictures : {};
+    return importTeam(user, t, data, partsOf(url), url.searchParams.get('dry') === '1', pics);
+  });
+
+  // ---------- a director's whole department ----------
+  const myDept = (user, id) => { if (user.role !== 'director') deny(); return q('SELECT * FROM departments WHERE id=? AND director_id=?').get(+id, user.id) || deny(); };
+  route('GET', '/api/departments/:id/backup', { raw: true }, ({ user, params, url, res }) => {
+    const d = myDept(user, params.id), want = partsOf(url), pics = {};
+    const teams = q('SELECT * FROM teams WHERE department_id=? ORDER BY name').all(d.id).map((t) => { const o = exportTeam(user, t, want, pics); delete o.crewdesk; delete o.version; delete o.exported; delete o.by; delete o.parts; return o; });
+    download(res, 'crewdesk-department-' + slug(d.name, d.id), { crewdesk: 'department-export', version: 1, exported: new Date().toISOString(), department: { name: d.name }, by: { name: user.name, username: user.username }, parts: [...want], teams, pictures: pics });
+  });
+  // teams are matched by name. A team that isn't in the department yet is created there (with its manager, when that
+  // account is a manager here), unless a team with that name already exists outside the department.
+  route('POST', '/api/departments/:id/backup', { stream: true }, async ({ user, params, req, url }) => {
+    const d = myDept(user, params.id); rateLimit('teamimport:' + user.id, 20, 15 * 60e3);
+    const data = await readJson(req); if (!data || data.crewdesk !== 'department-export') kindError(data, 'department');
+    const dry = url.searchParams.get('dry') === '1', want = partsOf(url), pics = data.pictures && typeof data.pictures === 'object' ? data.pictures : {};
+    const only = url.searchParams.get('teams') ? new Set(url.searchParams.get('teams').split(',').map((n) => decodeURIComponent(n).toLowerCase())) : null;
+    const mine = q('SELECT * FROM teams WHERE department_id=?').all(d.id);
+    const out = { department: { from: String((data.department || {}).name || ''), into: d.name }, exported: String(data.exported || ''), by: String((data.by || {}).name || ''), teams: [] };
+    for (const td of (Array.isArray(data.teams) ? data.teams : []).slice(0, 200)) {
+      const name = String((td && td.team && td.team.name) || '').trim().slice(0, 80); if (!name) continue;
+      const row = { from: name, into: null, create: false, conflict: false, manager: null, skipped: !!(only && !only.has(name.toLowerCase())) };
+      let t = mine.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (!t) {
+        if (q('SELECT 1 FROM teams WHERE name=? COLLATE NOCASE').get(name)) { row.conflict = true; out.teams.push(row); continue; }   // that name belongs to a team outside the department
+        const fm = td.manager && td.manager.username ? q("SELECT id, name FROM users WHERE lower(username)=lower(?) AND role='manager' AND disabled=0").get(String(td.manager.username)) : null;
+        row.create = true; row.manager = fm ? fm.name : null;
+        t = { id: -1, name, owner_id: fm ? fm.id : null, director_id: user.id, department_id: d.id };
+      } else row.manager = t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null;
+      row.into = t.name;
+      if (row.skipped) { out.teams.push(row); continue; }
+      if (!dry && row.create) {
+        t = { ...t, id: q('INSERT INTO teams(name,owner_id,department_id,created_at) VALUES(?,?,?,?)').run(name, t.owner_id, d.id, now()).lastInsertRowid };
+        syncDirectors(); t = q('SELECT * FROM teams WHERE id=?').get(t.id);
+        audit(user.id, 'team.created', { team: t.id, detail: { name, manager: row.manager, imported: true } });
+      }
+      row.result = importTeam(user, t, { ...td, crewdesk: 'team-export' }, want, dry, pics);
+      out.teams.push(row);
+    }
+    return out;
   });
 };

@@ -843,16 +843,34 @@ async function viewAccount() {
 const fileSlug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 async function dataPaint() {
   const box = $('#dataBox'); if (!box) return;
-  const T = isAdmin() ? { teams: [] } : await api('GET', '/api/teams').catch(() => ({ teams: [] }));
-  S.dataTeams = T.teams.filter((t) => ['owner', 'edit', 'director'].includes(t.level));
-  box.innerHTML = '<details class="databox"><summary><span><b>Backup &amp; restore</b><span class="muted" style="font-size:13px;display:block;font-weight:400">Download a copy of your ' + (S.dataTeams.length ? 'own and your team’s ' : '') + 'information, or bring a copy back in.</span></span></summary>' +
+  const T = isAdmin() || isDir() ? { teams: [] } : await api('GET', '/api/teams').catch(() => ({ teams: [] }));
+  S.dataTeams = T.teams.filter((t) => ['owner', 'edit'].includes(t.level));
+  S.dataDepts = isDir() ? (await api('GET', '/api/director').catch(() => ({ departments: [] }))).departments : [];   // a director backs up their whole department
+  box.innerHTML = '<details class="databox"><summary><span><b>Backup &amp; restore</b><span class="muted" style="font-size:13px;display:block;font-weight:400">Download a copy of your ' + (S.dataTeams.length ? 'own and your team’s ' : S.dataDepts.length ? 'own and your department’s ' : '') + 'information, or bring a copy back in.</span></span></summary>' +
     '<div class="datarow"><div><b>Your calendar' + (S.me.role === 'agent' ? ', notes and absence entries' : ' and notes') + '</b><p class="sub" style="font-size:13px">Only yours. Calendar files also open in Outlook, Google Calendar and Apple Calendar.</p></div>' +
       '<span class="row" style="gap:8px"><button class="btn sm" data-act="myExport">Download</button><button class="btn sm" data-act="myImport">Import</button></span></div>' +
     (S.dataTeams.length ? '<div class="datarow"><div><b>' + (S.dataTeams.length > 1 ? 'A team' : esc(S.dataTeams[0].name)) + '</b><p class="sub" style="font-size:13px">The roster and attendance, team notes' + (S.me.role === 'manager' ? ' and your 1x1s with the team' : isDir() ? ' and your 1x1s with its manager' : '') + ', pictures included. For moving to a new Crewdesk or getting things back after a mistake.</p></div>' +
       '<span class="row" style="gap:8px">' + (S.dataTeams.length > 1 ? '<select id="dataTeam" style="height:34px" aria-label="Team">' + S.dataTeams.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select>' : '') +
       '<button class="btn sm" data-act="teamExport">Download</button><button class="btn sm" data-act="teamImport">Restore</button></span></div>' : '') +
+    (S.dataDepts.length ? '<div class="datarow"><div><b>' + (S.dataDepts.length > 1 ? 'A department' : esc(S.dataDepts[0].name)) + '</b><p class="sub" style="font-size:13px">Every team in the department (rosters and attendance, team notes) and your 1x1s with your managers, pictures included. For moving to a new Crewdesk or getting things back after a mistake.</p></div>' +
+      '<span class="row" style="gap:8px">' + (S.dataDepts.length > 1 ? '<select id="dataDept" style="height:34px" aria-label="Department">' + S.dataDepts.map((d) => '<option value="' + d.id + '">' + esc(d.name) + '</option>').join('') + '</select>' : '') +
+      '<button class="btn sm" data-act="deptExport">Download</button><button class="btn sm" data-act="deptImport">Restore</button></span></div>' : '') +
     '<p class="sub" style="font-size:12px;margin:10px 0 0">Importing only adds what’s missing. It never changes or deletes anything that’s already here, so it’s safe to run twice.</p></details>';
 }
+const dataDept = () => { const sel = $('#dataDept'); return S.dataDepts.find((d) => d.id === +(sel ? sel.value : S.dataDepts[0].id)); };
+ACT.deptExport = () => {
+  const d = dataDept();
+  modal('<h2>Download ' + esc(d.name) + '</h2><form data-form="deptExport" style="display:flex;flex-direction:column;gap:14px;margin-top:12px"><fieldset class="expfmt"><legend>Include, for every team in the department</legend>' +
+    '<label><input type="checkbox" name="attendance" checked><span><b>Rosters and attendance</b><br><span class="muted">Everyone on each team and all their entries.</span></span></label>' +
+    '<label><input type="checkbox" name="notes" checked><span><b>Team notes</b><br><span class="muted">Every day’s notes, with pictures.</span></span></label>' +
+    '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s with your managers</b><br><span class="muted">With pictures. Agents’ 1x1s belong to their managers and aren’t included. Keep this file somewhere private.</span></span></label>' +
+    '</fieldset><div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div></form>');
+};
+FORM.deptExport = (d) => {
+  const parts = ['attendance', 'notes', 'oneones'].filter((k) => d[k]); if (!parts.length) throw new Error('Choose at least one thing to include.');
+  location.href = '/api/departments/' + dataDept().id + '/backup?parts=' + parts.join(','); closeModal();
+};
+ACT.deptImport = () => impModal('dept');
 const dataTeam = () => { const sel = $('#dataTeam'); return S.dataTeams.find((t) => t.id === +(sel ? sel.value : S.dataTeams[0].id)); };
 ACT.myExport = async () => {
   const cats = (await api('GET', '/api/cal/categories').catch(() => ({ categories: [] }))).categories;
@@ -883,14 +901,14 @@ const impNum = (o, one, many) => o.add + ' ' + (o.add === 1 ? one : many) + (o.s
 ACT.myImport = () => impModal('me');
 ACT.teamImport = () => impModal('team');
 function impModal(kind) {
-  S.imp = { kind, team: kind === 'team' ? dataTeam() : null, text: null };
-  modal('<h2>' + (kind === 'team' ? 'Restore ' + esc(S.imp.team.name) : 'Import into your account') + '</h2><p class="sub" style="margin-bottom:12px">' +
-    (kind === 'team' ? 'Choose a team file downloaded from Crewdesk (this team or another one). People are matched by username, then by name.' : 'Choose a file you downloaded from Crewdesk (.json), or a calendar file (.ics) from Outlook, Google Calendar or another app.') +
+  S.imp = { kind, team: kind === 'team' ? dataTeam() : null, dept: kind === 'dept' ? dataDept() : null, text: null };
+  modal('<h2>' + (kind === 'team' ? 'Restore ' + esc(S.imp.team.name) : kind === 'dept' ? 'Restore ' + esc(S.imp.dept.name) : 'Import into your account') + '</h2><p class="sub" style="margin-bottom:12px">' +
+    (kind === 'team' ? 'Choose a team file downloaded from Crewdesk (this team or another one). People are matched by username, then by name.' : kind === 'dept' ? 'Choose a department file downloaded from Crewdesk. Teams are matched by name, and a team that isn’t here yet is created in your department. People are matched by username, then by name.' : 'Choose a file you downloaded from Crewdesk (.json), or a calendar file (.ics) from Outlook, Google Calendar or another app.') +
     ' You’ll see what will be added before anything changes.</p>' +
-    '<label class="f">File<input type="file" accept="' + (kind === 'team' ? '.json' : '.json,.ics') + '" data-change="impFile" style="height:auto;padding:8px"></label><div class="err" id="impErr"></div><div id="impPrev"></div>');
+    '<label class="f">File<input type="file" accept="' + (kind !== 'me' ? '.json' : '.json,.ics') + '" data-change="impFile" style="height:auto;padding:8px"></label><div class="err" id="impErr"></div><div id="impPrev"></div>');
 }
 async function impSend(dry, extra) {
-  const I = S.imp, url = (I.kind === 'team' ? '/api/teams/' + I.team.id + '/backup' : '/api/me/import') + '?dry=' + (dry ? 1 : 0) + (extra || '');
+  const I = S.imp, url = (I.kind === 'team' ? '/api/teams/' + I.team.id + '/backup' : I.kind === 'dept' ? '/api/departments/' + I.dept.id + '/backup' : '/api/me/import') + '?dry=' + (dry ? 1 : 0) + (extra || '');
   const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Requested-With': 'AbsenceTracker' }, body: I.text });
   let j = {}; try { j = await r.json(); } catch {}
   if (!r.ok) throw new Error(j.error || 'That file couldn’t be imported.');
@@ -898,13 +916,27 @@ async function impSend(dry, extra) {
 }
 CHANGE.impFile = async (el) => {
   const f = el.files[0], err = $('#impErr'), prev = $('#impPrev'); err.textContent = ''; prev.innerHTML = ''; if (!f) return;
-  if (f.size > (S.imp.kind === 'team' ? 150e6 : 30e6)) { err.textContent = 'That file is too large.'; return; }
+  if (f.size > (S.imp.kind !== 'me' ? 150e6 : 30e6)) { err.textContent = 'That file is too large.'; return; }
   S.imp.text = await f.text(); prev.innerHTML = '<p class="muted">Checking the file…</p>';
   let P; try { P = await impSend(true); } catch (e) { prev.innerHTML = ''; err.textContent = e.message; return; }
   S.imp.preview = P;
   const box = (name, label, on, note) => '<label><input type="checkbox" name="' + name + '"' + (on ? ' checked' : ' disabled') + '><span>' + label + (note ? '<br><span class="muted">' + note + '</span>' : '') + '</span></label>';
   let h;
-  if (S.imp.kind === 'team') {
+  if (S.imp.kind === 'dept') {
+    const sum = (k) => P.teams.reduce((a, t) => { const r = t.result && t.result[k]; return r ? { add: a.add + r.add, skip: a.skip + r.skip, bad: a.bad + r.bad } : a; }, { add: 0, skip: 0, bad: 0 });
+    const tot = { attendance: sum('attendance'), notes: sum('notes'), oneones: sum('oneones') };
+    const line = (t) => { const r = t.result;
+      if (t.conflict) return '<span class="muted">Can’t be created: a team called ' + esc(t.from) + ' already exists outside your department.</span>';
+      const pl = (n, one, many) => (n ? n + ' ' + (n === 1 ? one : many) : '');
+      const bits = [pl(r.attendance.add, 'attendance entry', 'attendance entries'), pl(r.notes.add, 'day of notes', 'days of notes'), pl(r.oneones.add, 'day of 1x1 notes', 'days of 1x1 notes')].filter(Boolean).join(', ');
+      return '<span class="muted">' + (t.create ? 'New team' + (t.manager ? ', managed by ' + esc(t.manager) : ', no manager yet') + '. ' : '') + (bits ? 'Adds ' + bits + '.' : 'Nothing new.') +
+        (r.oneones.manager && !r.oneones.manager.matched && r.has.oneones ? ' Your 1x1s with ' + esc(r.oneones.manager.from) + ' are left out: they don’t manage this team here.' : '') + (r.elsewhere.length ? ' Left out (on another team): ' + r.elsewhere.map(esc).join(', ') + '.' : '') + '</span>'; };
+    h = '<p style="margin:12px 0 6px"><b>From “' + esc(P.department.from) + '”</b>' + (P.exported ? ', downloaded ' + esc(nice(parse(P.exported.slice(0, 10)))) : '') + (P.by ? ' by ' + esc(P.by) : '') + '.</p>' +
+      '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px;margin-top:6px"><fieldset class="expfmt imteams"><legend>Teams</legend>' +
+      P.teams.map((t, i) => '<label><input type="checkbox" name="team' + i + '" data-team="' + esc(t.from) + '"' + (t.conflict ? ' disabled' : ' checked') + '><span><b>' + esc(t.from) + '</b><br>' + line(t) + '</span></label>').join('') + '</fieldset>' +
+      '<fieldset class="expfmt"><legend>Add</legend>' + box('attendance', impNum(tot.attendance, 'attendance entry', 'attendance entries'), tot.attendance.add > 0) + box('notes', impNum(tot.notes, 'day of team notes', 'days of team notes'), tot.notes.add > 0, 'Days that already have notes here are left as they are.') +
+      box('oneones', impNum(tot.oneones, 'day of 1x1 notes', 'days of 1x1 notes'), tot.oneones.add > 0, 'Added as your 1x1s with each team’s manager.') + '</fieldset>';
+  } else if (S.imp.kind === 'team') {
     const pp = P.people, who = [pp.matched ? pp.matched + ' matched to people on the team' : '', pp.unassigned ? pp.unassigned + ' unassigned ' + (pp.unassigned === 1 ? 'person' : 'people') + ' added to the team' : '', pp.created ? pp.created + ' new ' + (pp.created === 1 ? 'record' : 'records') + ' without a sign-in (an admin can link them to accounts later)' : ''].filter(Boolean).join(', ');
     h = '<p style="margin:12px 0 6px"><b>From “' + esc(P.team.from) + '”</b>' + (P.exported ? ', downloaded ' + esc(nice(parse(P.exported.slice(0, 10)))) : '') + (P.by ? ' by ' + esc(P.by) : '') + '.</p>' +
       (who ? '<p class="sub" style="font-size:13px">People: ' + who + '.</p>' : '') +
@@ -926,11 +958,14 @@ CHANGE.impFile = async (el) => {
     : '<p class="banner ok" style="font-size:13px">Everything in this file is already here. There’s nothing to add.</p><div class="row"><button class="btn" type="button" data-act="closeModal">Close</button></div>') + '</form>';
 };
 FORM.impGo = async (d, f) => {
-  const parts = [...f.querySelectorAll('fieldset input[type=checkbox]')].filter((c) => c.checked && !c.disabled).map((c) => c.name);
+  const parts = [...f.querySelectorAll('fieldset:not(.imteams) input[type=checkbox]')].filter((c) => c.checked && !c.disabled).map((c) => c.name);
+  const teams = [...f.querySelectorAll('.imteams input[type=checkbox]')].filter((c) => c.checked && !c.disabled).map((c) => c.dataset.team);
+  if (S.imp.kind === 'dept' && !teams.length) throw new Error('Choose at least one team.');
   if (!parts.length) throw new Error('Choose at least one thing to add.');
   f.querySelector('[type=submit]').disabled = true; f.querySelector('[type=submit]').textContent = 'Importing…';
-  let r; try { r = await impSend(false, '&parts=' + parts.join(',') + (d.cat ? '&cat=' + encodeURIComponent(d.cat) : '')); } catch (e) { f.querySelector('[type=submit]').disabled = false; f.querySelector('[type=submit]').textContent = 'Import'; throw e; }
-  const got = S.imp.kind === 'team' ? [['attendance', 'attendance entry', 'attendance entries'], ['notes', 'day of notes', 'days of notes'], ['oneones', 'day of 1x1 notes', 'days of 1x1 notes']] : [['events', 'event', 'events'], ['notes', 'note', 'notes'], ['absences', 'absence entry', 'absence entries']];
+  let r; try { r = await impSend(false, '&parts=' + parts.join(',') + (d.cat ? '&cat=' + encodeURIComponent(d.cat) : '') + (S.imp.kind === 'dept' ? '&teams=' + teams.map((n) => encodeURIComponent(encodeURIComponent(n))).join(',') : '')); } catch (e) { f.querySelector('[type=submit]').disabled = false; f.querySelector('[type=submit]').textContent = 'Import'; throw e; }
+  if (S.imp.kind === 'dept') { const sum = (k) => r.teams.reduce((a, t) => a + (t.result && !t.skipped && parts.includes(k) ? t.result[k].add : 0), 0); r = { attendance: { add: sum('attendance') }, notes: { add: sum('notes') }, oneones: { add: sum('oneones') } }; }
+  const got = S.imp.kind !== 'me' ? [['attendance', 'attendance entry', 'attendance entries'], ['notes', 'day of notes', 'days of notes'], ['oneones', 'day of 1x1 notes', 'days of 1x1 notes']] : [['events', 'event', 'events'], ['notes', 'note', 'notes'], ['absences', 'absence entry', 'absence entries']];
   const msg = got.filter(([k]) => parts.includes(k) && r[k] && r[k].add).map(([k, one, many]) => r[k].add + ' ' + (r[k].add === 1 ? one : many)).join(', ');
   closeModal(); toast(msg ? 'Added ' + msg + '.' : 'Nothing new to add. Everything in the file is already here.');
   S.imp = null;

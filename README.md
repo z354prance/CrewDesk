@@ -11,7 +11,7 @@ Attendance math:
 ## Features
 
 - Individual logins (username + password, optional two-step codes with backup codes); agents can create their own account.
-- Backup & restore under Account: anyone can download their own calendar, notes and absence entries (or just the calendar as .ics/.csv) and import them back (or import an .ics from Outlook/Google); managers and directors can download a whole team, with their own 1x1s and pictures, and restore it into a team here or on another Crewdesk. Importing only adds what's missing.
+- Backup & restore under Account: anyone can download their own calendar, notes and absence entries (or just the calendar as .ics/.csv) and import them back (or import an .ics from Outlook/Google); managers can download a whole team and directors a whole department, with their own 1x1s and pictures, and restore it into a team here or on another Crewdesk. Importing only adds what's missing.
 - Single sign-on with Keycloak (or any OpenID Connect provider) as an alternative to passwords. Roles stay in Crewdesk; someone new gets an agent account with no team.
 - Roles: **agent** (own record), **manager** (own teams + teams shared with them), **director** (a set of teams: overview of all of them, drill into any team or agent including their 1x1s, creates teams, makes accounts managers and moves agents between their teams), **admin** (back end only: users, teams and who's on them, holidays, storage, backups and the activity log; never sees attendance, notes or 1x1s). Directors are optional; their Home shows their managers and their 1x1s with them, and they drill into a team or agent for the rest.
 - Teams are optional: people can track on their own; managers add them to a team when needed.

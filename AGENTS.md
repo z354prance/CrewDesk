@@ -40,7 +40,9 @@ anything structural; this file is the short list of rules.
   id_token's signature, issuer, audience, expiry and nonce, plus state and PKCE.
 - **Backups from Account** (`/api/me/export|import`, `server/teamdata.js`): a person only ever exports or imports their own
   things; a team backup needs `canManageTeam` (never admins) and carries only the exporter's own 1x1s: a manager's with
-  the team's agents, or a director's with the team's manager (restored only by a director, onto that team's manager).
+  the team's agents, or a director's with the team's manager (restored only by a director, onto that team's manager). A director
+  backs up a whole department (`/api/departments/:id/backup`): teams matched by name, missing ones created in the
+  department, never taking over a same-named team outside it.
   Imports add what's missing and never change or delete existing data. Imported pictures are checked by their bytes.
   Audit entries for these hold counts only, and are hidden from the admin's log.
 - **Managers', directors' and admins' own attendance is not tracked:** their records are hidden from rosters,
