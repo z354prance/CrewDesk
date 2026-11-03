@@ -953,7 +953,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {

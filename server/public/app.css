@@ -830,3 +830,9 @@ button.oopick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .shareform{display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line);padding-top:14px}
 .dcover{margin:0}
 #shareUntil[hidden]{display:none}
+/* Team | Department switch on Team notes */
+.lvlswitch{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--panel);align-self:flex-start}
+.lvlswitch a{padding:6px 14px;border-radius:8px;text-decoration:none;color:var(--muted);font-weight:600;font-size:14px}
+.lvlswitch a.on{background:var(--ink);color:var(--bg)}
+.lvlswitch .nbadge{margin-left:4px}
+.tnpick-dept{border-style:dashed}

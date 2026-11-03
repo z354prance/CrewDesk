@@ -254,8 +254,8 @@ function niHtmlOf(blocks, pills) {
 }
 
 // ---------- the import window ----------
-const niTitle = () => (NI.target.kind === 'oneone' ? 'Import past 1x1 notes with ' + esc(NI.target.name) : 'Import past team notes');
-ACT.tnImport = () => niOpen({ kind: 'team', id: TN.team });
+const niTitle = () => (NI.target.kind === 'oneone' ? 'Import past 1x1 notes with ' + esc(NI.target.name) : NI.target.dept ? 'Import past meeting notes' : 'Import past team notes');
+ACT.tnImport = () => niOpen({ kind: 'team', id: TN.kind === 'dept' ? TN.dept : TN.team, base: TN.base, dept: TN.kind === 'dept' });   // department notes import the same way
 ACT.ooImport = (b) => niOpen({ kind: 'oneone', id: OO.cur, name: b.dataset.name || 'this agent' });
 ACT.niReopen = () => niOpen(NI.target);
 function niOpen(target) {
@@ -365,7 +365,7 @@ ACT.niGo = async (b) => {
     let blurb = useBlurb ? niHtmlOf(NI.preface, false) : null;
     if (blurb && NI.logoKey != null) blurb = blurb.replace('<img data-ni="' + NI.logoKey + '" alt="">', '').replace(/^(<p>(<br>)?<\/p>)+/, '');   // the logo isn't repeated in the blurb
     const keys = [...new Set(entries.flatMap((e) => niKeys(e.html)).concat(blurb ? niKeys(blurb) : []))], urls = {};
-    const upTo = NI.target.kind === 'oneone' ? '/api/oneones/' + NI.target.id + '/images' : '/api/teams/' + NI.target.id + '/images';
+    const upTo = NI.target.kind === 'oneone' ? '/api/oneones/' + NI.target.id + '/images' : (NI.target.base || '/api/teams/' + NI.target.id) + '/images';
     for (let i = 0; i < keys.length; i++) {
       b.textContent = 'Adding pictures ' + (i + 1) + ' of ' + keys.length + '…';
       try { urls[keys[i]] = (await api('POST', upTo, { data: await niPrep(NI.pics[keys[i]]) })).url; } catch { failed++; }
@@ -374,11 +374,11 @@ ACT.niGo = async (b) => {
     entries.forEach((e) => { e.html = swap(e.html); }); if (blurb) blurb = swap(blurb);
     b.textContent = 'Saving notes…';
     for (let i = 0; i < entries.length; i += 200) {   // keep each request small
-      const r = await api('POST', NI.target.kind === 'oneone' ? '/api/oneones/' + NI.target.id + '/import' : '/api/teams/' + NI.target.id + '/notes/import', { mode, entries: entries.slice(i, i + 200) });
+      const r = await api('POST', NI.target.kind === 'oneone' ? '/api/oneones/' + NI.target.id + '/import' : (NI.target.base || '/api/teams/' + NI.target.id) + '/notes/import', { mode, entries: entries.slice(i, i + 200) });
       for (const k in total) total[k] += r[k] || 0;
     }
-    if (useBlurb) await api('PUT', '/api/teams/' + NI.target.id + '/board', { blurb });
-    if (useLogo && NI.logo) { try { await api('PUT', '/api/teams/' + NI.target.id + '/board', { logo: await niShrink(NI.logo) }); } catch (e) { toast('Notes imported, but the logo didn’t upload: ' + e.message); } }
+    if (useBlurb) await api('PUT', (NI.target.base || '/api/teams/' + NI.target.id) + '/board', { blurb });
+    if (useLogo && NI.logo) { try { await api('PUT', (NI.target.base || '/api/teams/' + NI.target.id) + '/board', { logo: await niShrink(NI.logo) }); } catch (e) { toast('Notes imported, but the logo didn’t upload: ' + e.message); } }
     closeModal();
     const parts = [total.added && total.added + ' added', total.appended && total.appended + ' added to existing days', total.replaced && total.replaced + ' replaced', total.skipped && total.skipped + ' skipped'].filter(Boolean);
     toast('Imported: ' + (parts.join(', ') || 'nothing new') + '.' + (keys.length ? ' ' + (keys.length - failed) + ' picture' + (keys.length - failed === 1 ? '' : 's') + ' added.' : '') + (failed ? ' ' + failed + ' picture' + (failed === 1 ? '' : 's') + ' couldn’t be added.' : ''));

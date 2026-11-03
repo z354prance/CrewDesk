@@ -69,6 +69,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `sso_links` | single sign-on identity (issuer + subject) → one Crewdesk account |
 | `people` | attendance records (an agent's record; can exist without a sign-in), `team_id`, settings (weeks/days/hours/months) |
 | `entries` | attendance entries: date, hours, `cat` absent/planned, type, note, soft-deleted |
+| `dept_notes`, `dept_note_seen`, `dept_note_reacts`, `dept_note_mentions`, `dept_board` | department meeting notes: the same shape as team notes, keyed by `department_id`; pictures use scope `dept` |
 | `teams`, `team_access`, `departments` | structure and sharing. `team_access.level` is `notes`/`attview`/`full`, `until` (null = ongoing), `agents`, `granted_by`; `shareFor()` in server.js returns a share that's in force |
 | `holidays` | company holidays (fixed date, nth weekday, or one-off), with hours |
 | `audit` | activity log (actions and small details; never 1x1 or planner contents) |
