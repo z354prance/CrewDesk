@@ -112,6 +112,10 @@ sudo docker compose up -d
 
 From a downloaded `.tar`: unpack it (`tar xf crewdesk-2026-10-20.tar`), then use its `crewdesk.db` and `images/` the same way.
 
+## How big it gets
+
+A crew of 2,000 people with two years of history comes to roughly 300 MB of database plus pictures. The nightly backups keep up to 17 copies (7 daily, 4 weekly, 6 monthly); pictures are shared between copies, so plan on a few GB for `data/` at that size. Crewdesk is light on the disk otherwise: it writes in small pieces and doesn't rewrite anything that hasn't changed.
+
 ## Moving to a new machine (or handing the data to someone else)
 
 Everything people use in the app (accounts and passwords, teams, attendance, team notes, 1x1s, calendars, holidays and pictures) moves as one file. Machine settings like the port and time zone stay in `docker-compose.yml` and are set up fresh on the new install.

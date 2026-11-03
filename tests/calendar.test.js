@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { startServer, seed, Client } = require('./helpers');
+const http = require('node:http');
 
 test('planner calendar', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
@@ -41,4 +42,32 @@ test('repeat rules (connected calendars)', () => {
   assert.deepStrictEqual(E(st(2026, 1, 30), 'FREQ=MONTHLY;BYDAY=-1FR', '2026-09-01', '2026-12-31'), ['2026-09-25', '2026-10-30', '2026-11-27', '2026-12-25']);
   assert.deepStrictEqual(E(st(2020, 11, 26), 'FREQ=YEARLY;BYMONTH=11;BYDAY=4TH', '2025-01-01', '2027-12-31'), ['2025-11-27', '2026-11-26', '2027-11-25']);
   assert.deepStrictEqual(E(st(2026, 1, 31), 'FREQ=MONTHLY', '2026-01-01', '2026-06-30'), ['2026-01-31', '2026-03-31', '2026-05-31']);
+});
+
+test('connected calendars only rewrite their events when something changed', async (t) => {
+  let title = 'Standup';
+  const day = new Date().toLocaleDateString('en-CA').replace(/-/g, '');
+  const cal = http.createServer((req, res) => {
+    const ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:e1\r\nDTSTART:' + day + 'T150000Z\r\nDTEND:' + day + 'T153000Z\r\nSUMMARY:' + title + '\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n';
+    res.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' });
+    res.end('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/cal/e1.ics</d:href><d:propstat><d:prop><c:calendar-data>' + ics + '</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>');
+  });
+  await new Promise((ok) => cal.listen(0, '127.0.0.1', ok)); t.after(() => cal.close());
+  const srv = await startServer({ CALDAV_ALLOW_LOCAL: 'true' }); t.after(() => srv.stop());
+  const W = await seed(srv.url), url = 'http://127.0.0.1:' + cal.address().port + '/cal/';
+  const r = await W.lani.post('/api/extcal', { username: 'x', password: 'y', calendars: [{ url, name: 'Work', color: '#2F5BEA' }] });
+  assert.strictEqual(r.status, 200, r.text); const id = r.json.results[0].id;
+  const today = new Date().toLocaleDateString('en-CA'), ev = async () => (await W.lani.get('/api/cal?from=' + today + '&to=' + today)).json.events.filter((e) => e.ext);
+  assert.strictEqual((await ev()).length, 1);
+  // count writes to the saved events from the outside (the test's own throwaway database)
+  const { DatabaseSync } = require('node:sqlite'), fs = require('node:fs'), path = require('node:path');
+  const db = new DatabaseSync(path.join(srv.dir, fs.readdirSync(srv.dir).find((f) => f.endsWith('.db'))));
+  db.exec('CREATE TABLE IF NOT EXISTS t_writes(n INTEGER); INSERT INTO t_writes VALUES(0); CREATE TRIGGER t_ext AFTER INSERT ON ext_events BEGIN UPDATE t_writes SET n=n+1; END;');
+  const writes = () => db.prepare('SELECT n FROM t_writes').get().n;
+  await W.lani.post('/api/extcal/' + id + '/sync');
+  assert.strictEqual(writes(), 0, 'unchanged: nothing rewritten');
+  title = 'Standup (moved)'; await W.lani.post('/api/extcal/' + id + '/sync');
+  assert.strictEqual(writes(), 1, 'changed: rewritten');
+  assert.strictEqual((await ev())[0].title, 'Standup (moved)');
+  db.close();
 });

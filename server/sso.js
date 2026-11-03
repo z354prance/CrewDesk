@@ -84,7 +84,8 @@ module.exports = function setupSso(x) {
   route('GET', '/api/sso/start', { auth: false, raw: true }, async ({ req, res, url, sess }) => {
     const link = url.searchParams.get('link') === '1' && sess && sess.s.stage === 'full' ? sess.u.id : null;
     const fail = (code) => redirect(res, link ? '/?sso=' + code + '#/account' : '/?sso=' + code);
-    try { rateLimit('sso:' + clientIp(req), 30, 15 * 60e3); } catch { return fail('busy'); }
+    // a whole office signs in from one address, so this only stops floods
+    try { rateLimit('sso:' + clientIp(req), 3000, 15 * 60e3); } catch { return fail('busy'); }
     if (!ready()) return fail('off');
     const c = cfg(); let doc;
     try { doc = await discover(c.issuer); } catch (e) { console.error('SSO:', e.message); audit(null, 'sso.failed', { detail: { why: e.message } }); return fail('failed'); }

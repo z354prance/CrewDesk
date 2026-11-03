@@ -110,6 +110,19 @@ Levels: under 4% green, 4% / 5% warnings, 6% critical.
   tables and charts). The server re-sanitizes everything.
 - `window.CD` exposes a few helpers to `noteimport.js`, which runs outside the IIFE.
 
+## Size and disk use
+
+- Tested with 2,000 accounts (100 teams in 10 departments, about two years of attendance, 30,000 days of team
+  notes, 75,000 days of 1x1s, 300,000 activity-log rows; a 290 MB database): every page's data came back in
+  under 50 ms, most under 10 ms, on an ordinary x86 machine. A Pi is a few times slower.
+- One Node process and one SQLite file. Writes take their turn, but each is tiny. Downloading a backup or the
+  nightly copy pauses requests for a few seconds at that size.
+- Disk writes are kept low: WAL with `synchronous=NORMAL`; sessions note "last seen" every 5 minutes; connected
+  calendars are only rewritten when they changed (`ext_cals.content_hash`); the nightly job only compacts the
+  database when over 10% of it is free space.
+- Sign-in limits assume a whole office may share one address: only wrong sign-ins count against an address
+  (100 per 15 minutes), and each account locks after 5 wrong passwords.
+
 ## Adding a feature (checklist)
 
 1. Server: add the route next to related ones; check access with `teamLevel` / `personAccess` / `requireAdmin`.

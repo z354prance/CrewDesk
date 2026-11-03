@@ -32,7 +32,9 @@ let RESTORED = null;
   }
 }
 const db = new DatabaseSync(path.join(DATA_DIR, 'absence.db'));
-db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+// WAL with synchronous=NORMAL: far fewer forced disk flushes. A power cut can lose the last moments of changes,
+// never corrupt the database.
+db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
 db.exec(`
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
@@ -232,7 +234,7 @@ function getSession(req) {
   if (!u || u.disabled) return null;
   if (s.stage === 'full') {   // sliding expiry
     const life = s.remember ? SESSION_REMEMBER_MS : SESSION_IDLE_MS;
-    if (now() - s.last_seen > 60e3) q('UPDATE sessions SET last_seen=?, expires=? WHERE token_hash=?').run(now(), now() + life, s.token_hash);
+    if (now() - s.last_seen > 5 * 60e3) q('UPDATE sessions SET last_seen=?, expires=? WHERE token_hash=?').run(now(), now() + life, s.token_hash);
   }
   return { s, u };
 }
@@ -245,6 +247,9 @@ function rateLimit(key, max, windowMs) {
   arr.push(t); hits.set(key, arr);
   if (arr.length > max) throw new HttpError(429, 'Too many attempts. Wait a few minutes and try again.');
 }
+// for things that only count when they fail (wrong passwords): check first, record a failure afterwards
+const rateFull = (key, max, windowMs) => { const t = now(); return (hits.get(key) || []).filter((x) => t - x < windowMs).length >= max; };
+const rateHit = (key) => { const arr = hits.get(key) || []; arr.push(now()); hits.set(key, arr); };
 setInterval(() => { const t = now(); for (const [k, v] of hits) if (!v.some((x) => t - x < 15 * 60e3)) hits.delete(k); q('DELETE FROM sessions WHERE expires<?').run(t); }, 10 * 60e3).unref();
 // the address people use to reach the app (for SSO return addresses): PUBLIC_URL if set, otherwise from the request
 function baseUrl(req) {
@@ -287,7 +292,10 @@ function pruneBackups() {
 }
 function nightly() {
   if (TNX) { const r = TNX.cleanupImages(7); if (r.pictures || r.files) console.log('cleaned up ' + r.pictures + ' unused pictures, ' + r.files + ' files'); }
-  db.exec('VACUUM'); backupNow(); pruneBackups();
+  // compact only when there's real space to win back (a whole rewrite of the database otherwise); the backup itself is always compact
+  const pg = (k) => db.prepare('PRAGMA ' + k).get()[k], free = pg('freelist_count'), pages = pg('page_count');
+  if (free > 256 && free / pages > 0.1) db.exec('VACUUM');
+  backupNow(); pruneBackups();
 }
 let lastBackupDay = '';
 setInterval(() => { const d = new Date(); if (d.getHours() === 2 && d.getMinutes() >= 15 && lastBackupDay !== today()) { lastBackupDay = today(); try { nightly(); } catch (e) { console.error('backup failed', e); } } }, 60e3).unref();
@@ -323,7 +331,7 @@ route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) 
 route('POST', '/api/signup', { auth: false }, ({ body, req, res }) => {
   if (!q('SELECT COUNT(*) c FROM users').get().c) bad('Set up the admin account first.');
   if (!signupOpen()) throw new HttpError(403, 'New accounts are turned off. Ask your manager or admin for one.');
-  rateLimit('signup:' + clientIp(req), 5, 15 * 60e3);
+  rateLimit('signup:' + clientIp(req), 60, 15 * 60e3);   // generous: a whole office may sign up from one address
   const name = str(body.name, 80, 'Name'), username = str(body.username, 40, 'Username');
   if (!/^[A-Za-z0-9._-]+$/.test(username)) bad('Usernames can use letters, numbers, dots, dashes and underscores.');
   if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
@@ -367,10 +375,14 @@ route('POST', '/api/setup', { auth: false }, ({ body, res }) => {
   return { ok: true };
 });
 route('POST', '/api/login', { auth: false }, ({ body, req, res }) => {
-  rateLimit('login:' + clientIp(req), 20, 15 * 60e3);
+  // a whole office can share one address, so only wrong sign-ins count against it (each account also locks after 5)
+  const ipKey = 'loginfail:' + clientIp(req);
+  if (rateFull(ipKey, 100, 15 * 60e3)) throw new HttpError(429, 'Too many wrong sign-ins from this network. Wait a few minutes and try again.');
+  rateLimit('login:' + clientIp(req), 3000, 15 * 60e3);   // only a flood
   const u = q('SELECT * FROM users WHERE username=?').get(String(body.username || '').trim());
   const ok = checkPassword(body.password || '', u ? u.pass_hash : DUMMY_HASH);
   const fail = 'That username and password don’t match.';
+  if (!u || !ok) rateHit(ipKey);
   if (!u) throw new HttpError(401, fail);
   if (u.locked_until > now()) throw new HttpError(423, 'Too many wrong passwords. This account is locked for 15 minutes, or until an admin resets it.');
   if (!ok) {
@@ -955,6 +967,13 @@ CREATE TABLE IF NOT EXISTS notes(
 CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, updated_at);
 `);
 // columns added later (CalDAV sync, multi-day events, calendar app passwords)
+// indexes for lookups that get slow with thousands of people (cheap to add, built once on startup)
+db.exec(`CREATE INDEX IF NOT EXISTS people_team ON people(team_id);
+CREATE INDEX IF NOT EXISTS users_person ON users(person_id);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS teams_owner ON teams(owner_id);
+CREATE INDEX IF NOT EXISTS teams_department ON teams(department_id);
+CREATE INDEX IF NOT EXISTS audit_at ON audit(at);`);
 const addCol = (table, col, ddl) => { if (!q(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`); };
 addCol('cal_events', 'end_date', 'TEXT');
 addCol('cal_events', 'uid', 'TEXT');

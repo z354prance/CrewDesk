@@ -57,3 +57,13 @@ test('deleting accounts', async (t) => {
     assert.strictEqual(acts.length, 4);
   });
 });
+
+test('sign-in limits suit an office behind one address', async (t) => {
+  const srv = await startServer(); t.after(() => srv.stop());
+  const W = await seed(srv.url), { Client } = require('./helpers');
+  for (let i = 0; i < 40; i++) assert.strictEqual((await new Client(srv.url).post('/api/login', { username: 'jake', password: W.PW })).status, 200, 'sign-in ' + (i + 1));
+  let last;
+  for (let i = 0; i < 101; i++) last = await new Client(srv.url).post('/api/login', { username: 'nobody' + i, password: 'wrong-password' });
+  assert.strictEqual(last.status, 429, 'lots of wrong sign-ins from one address are stopped');
+  assert.strictEqual((await new Client(srv.url).post('/api/login', { username: 'jake', password: W.PW })).status, 429, 'for a while, even right ones');
+});

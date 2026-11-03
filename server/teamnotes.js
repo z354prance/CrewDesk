@@ -410,6 +410,7 @@ module.exports = function setupTeamNotes(x) {
     created_by INTEGER, created_at INTEGER NOT NULL, updated_by INTEGER, updated_at INTEGER NOT NULL, UNIQUE(thread_id, date));
   CREATE TABLE IF NOT EXISTS oneone_seen(entry_id INTEGER NOT NULL REFERENCES oneone_entries(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, version INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(entry_id, user_id));
   `);
+  db.exec('CREATE INDEX IF NOT EXISTS oneone_threads_agent ON oneone_threads(agent_id)');
   if (!q('PRAGMA table_info(oneone_threads)').all().some((c) => c.name === 'skip_week')) db.exec('ALTER TABLE oneone_threads ADD COLUMN skip_week TEXT');   // Monday of a week the manager chose to skip
   // agents a manager may start 1x1s with: people with a sign-in on teams the manager can manage
   // who someone can hold 1x1s with: a manager, the agents on their teams; a director, the managers of their teams

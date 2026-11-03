@@ -16,6 +16,7 @@ module.exports = function setupExtCal(x) {
     title TEXT NOT NULL, date TEXT NOT NULL, end_date TEXT, start_time TEXT, end_time TEXT, location TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '');
   CREATE INDEX IF NOT EXISTS ext_events_cal ON ext_events(cal_id, date);
   `);
+  if (!q('PRAGMA table_info(ext_cals)').all().some((x) => x.name === 'content_hash')) db.exec('ALTER TABLE ext_cals ADD COLUMN content_hash TEXT');   // to skip rewriting unchanged calendars
   const BACK_DAYS = 31, AHEAD_DAYS = 183, EVERY_MS = 15 * 60e3, HEX = /^#[0-9a-fA-F]{6}$/;
   const pad = (n) => String(n).padStart(2, '0');
   const ds = (d) => d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
@@ -256,12 +257,15 @@ module.exports = function setupExtCal(x) {
     try {
       if (!c) return;
       const rows = await fetchEvents(c);
+      // nothing changed since the last check: just note the time, instead of rewriting every event (saves disk writes)
+      const hash = crypto.createHash('sha256').update(JSON.stringify(rows.slice(0, 5000).map((e) => [e.uid, e.title, e.date, e.end_date, e.start_time, e.end_time, e.location, e.details]))).digest('base64');
+      if (hash === c.content_hash && !c.error) { q('UPDATE ext_cals SET last_sync=?, last_ok=? WHERE id=?').run(now(), now(), c.id); return rows.length; }
       db.exec('BEGIN');
       try {
         q('DELETE FROM ext_events WHERE cal_id=?').run(c.id);
         const ins = db.prepare('INSERT INTO ext_events(cal_id,uid,title,date,end_date,start_time,end_time,location,details) VALUES(?,?,?,?,?,?,?,?,?)');
         for (const e of rows.slice(0, 5000)) ins.run(c.id, e.uid, e.title, e.date, e.end_date, e.start_time, e.end_time, e.location, e.details);
-        q('UPDATE ext_cals SET last_sync=?, last_ok=?, error=NULL WHERE id=?').run(now(), now(), c.id);
+        q('UPDATE ext_cals SET last_sync=?, last_ok=?, error=NULL, content_hash=? WHERE id=?').run(now(), now(), hash, c.id);
         db.exec('COMMIT');
       } catch (e) { db.exec('ROLLBACK'); throw e; }
       return rows.length;
