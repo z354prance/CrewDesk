@@ -416,7 +416,7 @@ module.exports = function setupTeamNotes(x) {
   const isDirectorFor = (user, t) => user.role === 'director' && t.manager_id !== user.id && t.agent_id !== user.id && directorOf(t.agent_id) === user.id;
   // only the two people, plus the agent's director; never admins or anyone else
   const threadFor = (user, id) => { const t = q('SELECT * FROM oneone_threads WHERE id=?').get(+id); if (!t || (t.manager_id !== user.id && t.agent_id !== user.id && !isDirectorFor(user, t))) deny(); return t; };
-  const canWriteThread = (user, t) => t.manager_id === user.id || isDirectorFor(user, t);
+  const canWriteThread = (user, t) => t.manager_id === user.id;   // only the manager writes; the agent and the director read
   function threadSummary(t, user) {
     if (isDirectorFor(user, t)) {   // a director looking in: shown as the agent's 1x1 with their manager
       const ag = q('SELECT id, name, username FROM users WHERE id=?').get(t.agent_id), mg = q('SELECT id, name, username FROM users WHERE id=?').get(t.manager_id);
@@ -435,6 +435,25 @@ module.exports = function setupTeamNotes(x) {
     threads: q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).map((t) => threadSummary(t, user)).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.with.name.localeCompare(b.with.name)),
     canStart: myAgents(user).map((a) => ({ id: a.id, name: a.name, username: a.username, team: a.team })),
   }));
+  // a director's view of how their teams are keeping up: this week's 1x1s (done / skipped / due) and team notes
+  route('GET', '/api/director/status', ({ user }) => {
+    if (user.role !== 'director') deny();
+    const today = localToday(), d0 = new Date(today + 'T12:00:00'), wk = (() => { const d = new Date(d0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); })();
+    let workdays = 0; for (const d = new Date(wk + 'T12:00:00'); d <= d0; d.setDate(d.getDate() + 1)) if (d.getDay() > 0 && d.getDay() < 6) workdays++;
+    const teams = visibleTeams(user).filter((t) => t.level === 'director').map((t) => {
+      const agents = q(`SELECT u.id, u.name, p.id AS person_id FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name`).all(t.id).map((a) => {
+        const th = q('SELECT * FROM oneone_threads WHERE agent_id=? AND manager_id<>? ORDER BY (manager_id=?) DESC, id DESC').get(a.id, user.id, t.owner_id || 0);
+        const last = th ? (q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(th.id) || {}).date || null : null;
+        const status = !th ? 'none' : last && last >= wk ? 'done' : th.skip_week === wk ? 'skipped' : 'due';
+        return { id: a.id, name: a.name, personId: a.person_id, threadId: th ? th.id : null, last, status };
+      });
+      const days = q("SELECT COUNT(DISTINCT date) n FROM team_notes WHERE team_id=? AND date BETWEEN ? AND ? AND html<>''").get(t.id, wk, today).n;
+      const todayDone = !!q("SELECT 1 FROM team_notes WHERE team_id=? AND date=? AND html<>''").get(t.id, today);
+      const n = (k) => agents.filter((a) => a.status === k).length;
+      return { id: t.id, name: t.name, oo: { done: n('done'), skipped: n('skipped'), due: n('due'), none: n('none'), agents }, notes: { today: todayDone, days, of: workdays } };
+    });
+    return { week: wk, today, teams };
+  });
   route('GET', '/api/oneones/with/:uid', ({ user, params }) => {
     const rows = q('SELECT * FROM oneone_threads WHERE agent_id=?').all(+params.uid).filter((t) => t.manager_id === user.id || isDirectorFor(user, t));
     return { threads: rows.map((t) => threadSummary(t, user)) };
