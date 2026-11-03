@@ -1,0 +1,58 @@
+# Working on Crewdesk (notes for AI assistants and developers)
+
+Crewdesk is a small self-hosted web app for a support crew: attendance on a rolling 6-month window, team notes,
+private 1x1s, a personal calendar/notes planner, and CalDAV sync. Read `docs/ARCHITECTURE.md` before changing
+anything structural; this file is the short list of rules.
+
+## Ground rules
+
+- **No dependencies.** Plain Node.js 24 (`node:http`, `node:sqlite`, `node:crypto`), vanilla browser JS, no build
+  step, no npm packages, no CDNs. Keep it that way unless the owner agrees otherwise.
+- **Strict Content Security Policy** (`server/server.js`, `SEC_HEADERS`): `script-src 'self'`, `img-src 'self' data:`,
+  `connect-src 'self'`. No inline `<script>`, no `eval`/`new Function`, no `blob:` images, no outside URLs.
+  Inline `style="..."` attributes are allowed.
+- **Cache busting:** after changing anything in `server/public/`, bump every `?v=YYYYMMDDNN` in
+  `server/public/index.html` (all tags share one value), or browsers keep serving the old files.
+- **Database changes upgrade in place.** Tables are created with `CREATE TABLE IF NOT EXISTS` at startup and new
+  columns added with an existence check (see `addCol`, the `director_id` / `department_id` migrations). Never
+  require a manual migration, and never drop user data. A SQLite `CHECK` change needs a table rebuild (see the
+  `users` rebuild for the `director` role).
+- **One global namespace in `app.js`.** The whole front end is one IIFE. A second top-level `function name()` with
+  the same name silently replaces the first. That once broke the Calendar page; `tests/static.test.js` checks for
+  duplicate names.
+- **Escape everything** that goes into HTML with `esc()`. Rich text from users goes through the server-side
+  sanitizer in `server/teamnotes.js` (`sanitize`), never straight to the page.
+- **Writing style for the UI:** plain, friendly sentences; American English; times like "2pm", dates like
+  "Mon, Nov 2". Error messages say what to do next.
+
+## Privacy and permission rules (do not weaken)
+
+- **Roles:** `agent` < `manager` < `director` < `admin`, but admin is a separate back-end role, not "more access".
+- **Admins never see team data:** no attendance, team notes, 1x1s or team dashboards. They manage accounts, teams
+  and who is on them, departments, holidays, storage, backups and the activity log. `teamLevel()` returns null for
+  admins; keep it that way.
+- **1x1s** are visible only to the manager and agent in the thread, plus the director of the agent's department
+  (read-only). Only the thread's manager writes. Admins never see 1x1s. 1x1 contents never go into the audit log
+  (log the action only, with no names or text).
+- **Planner data** (personal calendar, notes, connected calendars) is visible only to its owner.
+- **Managers', directors' and admins' own attendance is not tracked:** their records are hidden from rosters,
+  averages and lists (`u.role='agent'` filters), not deleted.
+- **Directors and departments are optional.** Everything must keep working with no departments at all.
+- Connected calendars (`server/extcal.js`) must refuse addresses that point at the server itself (loopback,
+  link-local) unless `CALDAV_ALLOW_LOCAL=true`.
+
+## How to check your work
+
+```sh
+node --test                    # API, permission and code checks; starts its own throwaway servers
+DATA_DIR=./data-dev COOKIE_SECURE=false node server/server.js   # run locally on http://localhost:8080
+```
+
+- Add or update a test in `tests/` with every feature or fix, especially anything about who can see what.
+- Check new screens at desktop and phone width (about 390 px) and in dark mode.
+- Run `node --check` on any JS file you edit.
+
+## Deploying
+
+The owner deploys with Docker (`docker-compose.yml`, see `DEPLOY.md`). Data lives in `data/` (database, pictures,
+backups, `secret.key`) and is never committed.

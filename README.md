@@ -41,6 +41,14 @@ Dockerfile, docker-compose.yml
 branding/               logo SVGs
 ```
 
+## Changing or extending it
+
+The repo is set up so a developer or an AI coding assistant (Claude Code, Copilot, Cursor and the like) can pick it up:
+
+- `AGENTS.md` (and `CLAUDE.md`, which points to it): the house rules, such as no dependencies, the security policy, and the privacy and permission rules that must not be weakened.
+- `docs/ARCHITECTURE.md`: how the code is laid out, the data model, who can see what, and a checklist for adding a feature.
+- `tests/`: run `node --test` from the project folder (Node 22 or newer, nothing to install). It starts its own throwaway servers and checks permissions, 1x1 privacy, team notes, calendars and backups.
+
 ## Run it
 
 **Full Docker deployment guide: [DEPLOY.md](DEPLOY.md)** (setup, HTTPS reverse proxy, updates, backups and restore, troubleshooting).

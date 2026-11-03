@@ -1,0 +1,116 @@
+# Crewdesk architecture
+
+A map of how Crewdesk is put together, for developers and AI assistants. The rules to follow are in `AGENTS.md`.
+
+## The pieces
+
+```
+server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore
+server/teamnotes.js    team notes (one rich page per team per day), 1x1s, pictures, the HTML sanitizer, director status
+server/dav.js          CalDAV server: people's calendar apps sync with their Crewdesk planner (app passwords)
+server/extcal.js       CalDAV client: shows a person's other calendars (any CalDAV server) read-only in Crewdesk
+server/public/
+  index.html           the one page; loads the scripts below with ?v= cache-busting tags
+  app.js               the whole front end (one IIFE): router, every screen, editors, dashboards
+  app.css              all styles, light and dark (dark = :root[data-theme=dark])
+  theme.js             sets light/dark before first paint
+  paycom.js            reads a Paycom timesheet (PDF text or paste) in the browser
+  noteimport.js        reads .docx/.doc/.htm/.txt notes for the team-notes and 1x1 importers
+Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production
+tests/                 node --test suite (no dependencies)
+```
+
+No build step and no npm packages: Node 24 built-ins only (`node:sqlite` for the database).
+
+## Request flow (server)
+
+1. `http.createServer` in `server.js` serves `/healthz`, CalDAV (`dav.handles()`), static files from `public/`, or
+   an API route.
+2. Routes are registered with `route(method, pattern, opts, fn)`. Patterns use `:id` for numeric ids. `opts.auth`:
+   `true` (default, signed in), `false` (public), `'totp'` (half-way through two-step sign-in), `'any'`.
+   `opts.raw` means the handler writes the response itself; `opts.stream` means the body isn't read as JSON (uploads).
+3. Every non-GET request must carry `X-Requested-With: AbsenceTracker` and a same-origin `Origin` (CSRF guard).
+4. The session cookie is `at_session` (hashed in the `sessions` table; 8 h idle, 30 days with "keep me signed in").
+5. The handler gets `{ req, res, url, body, sess, user, params }` and returns JSON (or throws `HttpError` via
+   `bad()` = 400 / `deny()` = 403).
+
+## Who can see what
+
+All team access goes through `teamLevel(user, teamId)` in `server.js`:
+
+| Level | Who | Can |
+|---|---|---|
+| `director` | the director of the team's department | everything a manager can, plus read the team's 1x1s |
+| `owner` | the team's manager (`teams.owner_id`) | full team access |
+| `edit` / `view` | managers the team is shared with (`team_access`) | as named; can end on a date |
+| `null` | everyone else, **including admins** | nothing |
+
+- `canManageTeam(lvl)` is true for director/owner/edit. `personAccess(user, personId)` adds "it's your own record".
+- `visibleTeams(user)` lists the teams someone can see, with their level.
+- Admin-only routes call `requireAdmin(user)`; director-only routes `requireDirector(user)`.
+- Departments: `departments(id, name, director_id)`; `teams.department_id`. `teams.director_id` is a **copy** of
+  the department's director, refreshed by `syncDirectors()` after any department change, so access checks stay one
+  lookup. Always call `syncDirectors()` after changing departments or a team's department.
+- 1x1 access lives in `teamnotes.js`: `threadFor()` (who may open), `canWriteThread()` (only the thread's manager),
+  `isDirectorFor()` (the agent's director reads).
+- Rosters only show agents: queries filter with `(u.id IS NULL OR u.role='agent')`.
+
+## Data model (SQLite, `data/absence.db`)
+
+| Table | What |
+|---|---|
+| `users` | accounts: username, name, password hash, `role` (agent/manager/director/admin), two-step, `person_id`, CalDAV app password |
+| `sessions` | signed-in browsers |
+| `people` | attendance records (an agent's record; can exist without a sign-in), `team_id`, settings (weeks/days/hours/months) |
+| `entries` | attendance entries: date, hours, `cat` absent/planned, type, note, soft-deleted |
+| `teams`, `team_access`, `departments` | structure and sharing (see above) |
+| `holidays` | company holidays (fixed date, nth weekday, or one-off), with hours |
+| `audit` | activity log (actions and small details; never 1x1 or planner contents) |
+| `app_settings` | key/value settings (for example `signup`) |
+| `team_board`, `team_notes`, `team_note_takers`, `team_note_seen`, `team_note_reacts`, `team_note_mentions`, `team_reminders` | team notes |
+| `oneone_threads`, `oneone_entries`, `oneone_seen` | 1x1s (a thread is one manager + one agent, or a director + one of their managers) |
+| `note_images` | pictures in team notes and 1x1s (files in `data/images/`, named by SHA-256, stored once) |
+| `cal_events`, `cal_categories`, `notes` | the personal planner |
+| `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |
+
+Attendance math (`calc()` in `app.js`, mirrored where the server needs it): absent % = missed hours ÷ (scheduled −
+pre-planned) over the rolling window; scheduled = weeks × days × hours − company-holiday hours in the window.
+Levels: under 4% green, 4% / 5% warnings, 6% critical.
+
+## Background jobs (server.js / extcal.js)
+
+- 2:15 AM nightly: clean up unused pictures (7-day grace), `VACUUM`, back up (`data/backups/YYYY-MM-DD/`, pictures
+  hard-linked), prune to 7 daily / 4 weekly / 6 monthly.
+- Every 5 minutes: refresh connected calendars that are due (each every 15 minutes).
+- Every 10 minutes: drop expired sessions and old rate-limit entries.
+- Restore (`/api/admin/restore`) saves `data/restore/pending.db` and restarts the process; the swap happens at
+  startup before the database opens (Docker's `restart: unless-stopped` brings it back).
+
+## Front end (`server/public/app.js`)
+
+- **State:** `S` (signed-in user, teams, nav badges, view state), plus per-feature state objects: `PL` (planner),
+  `TN` (team notes), `OO` (1x1s), `ED` (rich-text editors).
+- **Routing:** hash routes (`#/home`, `#/team/3`, `#/person/5`, `#/oneones/2`, `#/admin/users`, ...) handled by
+  `route()`, which calls a `view...()` function. Each view fetches what it needs with `api(method, path, body)` and
+  renders with `shell(activeNavKey, html)`.
+- **Events:** delegated, by data attribute. `data-act="name"` → `ACT.name(el, event)` on click;
+  `data-form="name"` → `FORM.name(formData, form)` on submit (thrown errors show in the form's `.err`);
+  `data-change="name"` → `CHANGE.name(el)`. Add handlers to those objects; don't attach listeners per element.
+- **Helpers:** `esc()` (always), `modal()` / `closeModal()`, `toast()`, `ask()` (styled confirm, returns a promise),
+  `av(name)` (initials avatar), `icon(name)`, `fmt()` / `nice()` / `parse()` / `iso()` for dates, `card()` / `row()`
+  for dashboard cards.
+- **Home (`viewDashboard`)** is one function with a section per role: everyone's day (timeline, next 7 days),
+  "Needs your attention", managers' "My team", directors' "My managers", admins' "Admin", and "Me".
+- **Rich text:** `editorHtml()` / `mountEditor()` for team notes and 1x1s (stat pills, colors, @mentions, pictures,
+  tables and charts). The server re-sanitizes everything.
+- `window.CD` exposes a few helpers to `noteimport.js`, which runs outside the IIFE.
+
+## Adding a feature (checklist)
+
+1. Server: add the route next to related ones; check access with `teamLevel` / `personAccess` / `requireAdmin`.
+2. Database: new table or column with an in-place upgrade at startup.
+3. Front end: a `view...()` and a `route()` line for a new screen, or extend an existing view; handlers in
+   `ACT` / `FORM` / `CHANGE`.
+4. Bump the `?v=` tags in `index.html`.
+5. Add tests in `tests/` (permissions first), then run `node --test` from the project folder.
+6. Update `README.md` (features), `DEPLOY.md` (settings or operations) and this file (structure), as needed.
