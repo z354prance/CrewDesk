@@ -45,6 +45,10 @@ anything structural; this file is the short list of rules.
   department, never taking over a same-named team outside it.
   Imports add what's missing and never change or delete existing data. Imported pictures are checked by their bytes.
   Audit entries for these hold counts only, and are hidden from the admin's log.
+- **Sharing a team** (`/api/teams/:id/shares`): granted by the team's manager or its director, never admins, only to
+  managers in the same department (any manager if the team has none). Levels `notes` / `attview` / `full`; never 1x1s
+  at any level (`myAgents()` only counts teams someone owns). A share ends on its date, when it's stopped, or when the
+  person stops being a manager; what they wrote stays.
 - **Deleting an account** (`POST /api/admin/users/:id/delete`): admins only, never their own or the last admin, and
   only with the username typed to confirm. Their planner, 1x1s and sign-in go; teams and departments they ran stay
   without a manager or director; their attendance record stays on the team unless the admin asks to erase it.

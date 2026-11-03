@@ -46,7 +46,8 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 |---|---|---|
 | `director` | the director of the team's department | everything a manager can, plus read the team's 1x1s |
 | `owner` | the team's manager (`teams.owner_id`) | full team access |
-| `edit` / `view` | managers the team is shared with (`team_access`) | as named; can end on a date |
+| `edit` / `view` | managers the team is shared with at "full cover" / "notes and attendance (view)" (`team_access`) | as named; never 1x1s; can end on a date |
+| (notes share) | managers shared "team notes" only: not a `teamLevel`, checked in `teamnotes.js` `access()` | read and write that team's notes; with `agents=1`, their agents read |
 | `null` | everyone else, **including admins** | nothing |
 
 - `canManageTeam(lvl)` is true for director/owner/edit. `personAccess(user, personId)` adds "it's your own record".
@@ -68,7 +69,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `sso_links` | single sign-on identity (issuer + subject) → one Crewdesk account |
 | `people` | attendance records (an agent's record; can exist without a sign-in), `team_id`, settings (weeks/days/hours/months) |
 | `entries` | attendance entries: date, hours, `cat` absent/planned, type, note, soft-deleted |
-| `teams`, `team_access`, `departments` | structure and sharing (see above) |
+| `teams`, `team_access`, `departments` | structure and sharing. `team_access.level` is `notes`/`attview`/`full`, `until` (null = ongoing), `agents`, `granted_by`; `shareFor()` in server.js returns a share that's in force |
 | `holidays` | company holidays (fixed date, nth weekday, or one-off), with hours |
 | `audit` | activity log (actions and small details; never 1x1 or planner contents) |
 | `app_settings` | key/value settings (`signup`; single sign-on: `sso_on`, `sso_issuer`, `sso_client_id`, `sso_secret` (encrypted), `sso_label`) |

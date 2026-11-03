@@ -3,7 +3,7 @@
 // and one shared entry per day. Readers: everyone on the team plus managers with access.
 // Writers: managers who can manage the team, plus agents they pick as note takers.
 module.exports = function setupTeamNotes(x) {
-  const { db, q, now, route, teamLevel, canManageTeam, visibleTeams, audit, bad, deny, isDate, HttpError, DATA_DIR } = x;
+  const { db, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR } = x;
   const fs = require('fs'), path = require('path'), crypto = require('crypto');
   db.exec(`
   CREATE TABLE IF NOT EXISTS note_images(id INTEGER PRIMARY KEY, scope TEXT NOT NULL, scope_id INTEGER NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, created_by INTEGER, created_at INTEGER NOT NULL);
@@ -39,14 +39,27 @@ module.exports = function setupTeamNotes(x) {
     const member = !!user.person_id && !!q('SELECT 1 FROM people WHERE id=? AND team_id=? AND deleted=0').get(user.person_id, team.id);
     const manage = canManageTeam(lvl);
     const taker = member && !!q('SELECT 1 FROM team_note_takers WHERE team_id=? AND user_id=?').get(team.id, user.id);
-    return { team, read: !!lvl || member, write: manage || taker, manage, taker, member };
+    const share = user.role === 'manager' ? shareFor(user.id, team.id) : null, agentRead = !share && agentShare(user, team.id);   // shared by its manager or director
+    return { team, read: !!lvl || member || !!share || agentRead, write: manage || taker || !!share, manage, taker, member, share, agentRead };
+  }
+  // an agent reads another team's notes when it's shared with their own manager, with "their agents can read" on
+  function agentShare(user, teamId) {
+    if (user.role !== 'agent' || !user.person_id) return false;
+    const mine = q('SELECT t.id, t.owner_id FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0').get(user.person_id);
+    if (!mine || !mine.owner_id || mine.id === teamId) return false;
+    const a = shareFor(mine.owner_id, teamId); return !!(a && a.agents);
   }
   const need = (user, teamId, what) => { const a = access(user, teamId); if (!a[what]) deny(); return a; };
-  function noteTeams(user) {   // teams whose notes this person can read
-    const ids = new Set();
-    visibleTeams(user).forEach((t) => ids.add(t.id));   // managers' and directors' teams (admins run the back end only)
-    if (user.person_id) { const p = q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id); if (p && p.team_id) ids.add(p.team_id); }
-    return [...ids].map((id) => q('SELECT id, name FROM teams WHERE id=?').get(id)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  function noteTeams(user) {   // teams whose notes this person can read; "shared" marks the ones that reach them through sharing
+    const ids = new Map(), today = localToday();
+    visibleTeams(user).forEach((t) => ids.set(t.id, t.level === 'view' || t.level === 'edit'));   // managers' and directors' teams (admins run the back end only)
+    if (user.person_id) { const p = q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id); if (p && p.team_id) ids.set(p.team_id, false); }
+    if (user.role === 'manager') for (const a of q('SELECT team_id FROM team_access WHERE user_id=? AND (until IS NULL OR until>=?)').all(user.id, today)) if (!ids.has(a.team_id)) ids.set(a.team_id, true);
+    if (user.role === 'agent' && user.person_id) {
+      const mine = q('SELECT t.id, t.owner_id FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0').get(user.person_id);
+      if (mine && mine.owner_id) for (const a of q('SELECT team_id FROM team_access WHERE user_id=? AND agents=1 AND (until IS NULL OR until>=?)').all(mine.owner_id, today)) if (!ids.has(a.team_id)) ids.set(a.team_id, true);
+    }
+    return [...ids].map(([id, shared]) => { const t = q('SELECT id, name FROM teams WHERE id=?').get(id); return t && { ...t, shared }; }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
   }
 
   // ---------- safe HTML: keep formatting, drop everything else ----------
@@ -150,7 +163,9 @@ module.exports = function setupTeamNotes(x) {
     const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); const monday = d.toISOString().slice(0, 10);
     return { teams: noteTeams(user).map((t) => { let w = false; try { w = !!need(user, t.id, 'read').write; } catch {}
       const row = q('SELECT t.owner_id, u.name AS owner, dp.name AS department FROM teams t LEFT JOIN users u ON u.id=t.owner_id LEFT JOIN departments dp ON dp.id=t.department_id WHERE t.id=?').get(t.id) || {}, b = q('SELECT logo_ver FROM team_board WHERE team_id=? AND logo IS NOT NULL').get(t.id);
-      return { ...t, write: w, todayWritten: !!q("SELECT 1 FROM team_notes WHERE team_id=? AND date=? AND html<>''").get(t.id, today),
+      const sh = t.shared ? (() => { const a = need(user, t.id, 'read'); const by = q('SELECT o.name FROM teams tm LEFT JOIN users o ON o.id=tm.owner_id WHERE tm.id=?').get(t.id) || {};
+        return a.share ? { level: a.share.level, until: a.share.until, owner: by.name || null } : { readOnly: true, owner: by.name || null }; })() : null;
+      return { ...t, shared: sh, write: w, todayWritten: !!q("SELECT 1 FROM team_notes WHERE team_id=? AND date=? AND html<>''").get(t.id, today),
         owner: row.owner || null, department: row.department || null, logo: b ? '/api/teams/' + t.id + '/logo?v=' + b.logo_ver : null,
         last: (q("SELECT MAX(date) d FROM team_notes WHERE team_id=? AND html<>'' AND date<=?").get(t.id, today) || {}).d || null,
         week: q("SELECT COUNT(*) c FROM team_notes WHERE team_id=? AND html<>'' AND date BETWEEN ? AND ?").get(t.id, monday, today).c,
@@ -175,7 +190,7 @@ module.exports = function setupTeamNotes(x) {
     notes = notes.filter((n) => n.html);
     const older = notes.length ? !!q('SELECT 1 FROM team_notes WHERE team_id=? AND date<? AND html<>\'\'').get(t.id, notes[notes.length - 1].date) : false;
     const mem = members(t.id);
-    return { team: { id: t.id, name: t.name }, access: { write: a.write, manage: a.manage, taker: a.taker }, today,
+    return { team: { id: t.id, name: t.name }, access: { write: a.write, manage: a.manage, taker: a.taker, shareAdmin: ['owner', 'director'].includes(teamLevel(user, t.id)), shared: a.share ? { level: a.share.level, until: a.share.until, owner: nameOf((q('SELECT owner_id FROM teams WHERE id=?').get(t.id) || {}).owner_id) } : a.agentRead ? { readOnly: true, owner: nameOf((q('SELECT owner_id FROM teams WHERE id=?').get(t.id) || {}).owner_id) } : null }, today,
       board: { blurb: board.blurb, logo: board.has_logo ? '/api/teams/' + t.id + '/logo?v=' + board.logo_ver : null },
       reminders, notes: notes.map((n) => noteOut(n, user, a.manage)), older, reactions: REACTIONS,
       members: mem.map((m) => ({ id: m.id, name: m.name, username: m.username })), memberCount: mem.length,
@@ -417,7 +432,7 @@ module.exports = function setupTeamNotes(x) {
   function myAgents(user) {
     if (user.role === 'director') return q(`SELECT DISTINCT u.id, u.name, u.username, (SELECT group_concat(name, ', ') FROM teams WHERE owner_id=u.id AND director_id=?) AS team FROM teams t JOIN users u ON u.id=t.owner_id AND u.disabled=0 AND u.id<>? WHERE t.director_id=? ORDER BY u.name`).all(user.id, user.id, user.id);
     if (user.role !== 'manager') return [];
-    const teams = visibleTeams(user).filter((t) => canManageTeam(t.level));
+    const teams = visibleTeams(user).filter((t) => t.level === 'owner');   // never through a share
     const out = []; for (const t of teams) for (const m of q(`SELECT u.id, u.name, u.username, tm.name AS team FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 JOIN teams tm ON tm.id=p.team_id WHERE p.team_id=? AND p.deleted=0`).all(t.id)) if (m.id !== user.id && !out.some((o) => o.id === m.id)) out.push(m);
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }

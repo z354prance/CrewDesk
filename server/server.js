@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS teams(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, owner_id INTEGER REFERENCES users(id), created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS team_access(
   team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  level TEXT NOT NULL CHECK(level IN ('view','edit')), until TEXT, PRIMARY KEY(team_id,user_id));
+  level TEXT NOT NULL CHECK(level IN ('notes','attview','full')), until TEXT, agents INTEGER NOT NULL DEFAULT 0,
+  granted_by INTEGER, granted_at INTEGER, PRIMARY KEY(team_id,user_id));
 CREATE TABLE IF NOT EXISTS people(
   id INTEGER PRIMARY KEY, team_id INTEGER REFERENCES teams(id), name TEXT NOT NULL,
   settings TEXT NOT NULL DEFAULT '{}', deleted INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
@@ -101,6 +102,15 @@ CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT NOT NUL
       db.prepare('UPDATE teams SET department_id=? WHERE director_id=?').run(d, r.id);
     }
   }
+}
+// team sharing: levels "notes" (team notes), "attview" (notes + attendance read-only), "full" (also edit attendance and
+// settings). Older shares were "view" / "edit" set by an admin; they carry over as attview / full.
+if (!/'notes'/.test((db.prepare("SELECT sql FROM sqlite_master WHERE name='team_access'").get() || {}).sql || '')) {
+  db.exec(`BEGIN;
+  CREATE TABLE team_access_new(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    level TEXT NOT NULL CHECK(level IN ('notes','attview','full')), until TEXT, agents INTEGER NOT NULL DEFAULT 0, granted_by INTEGER, granted_at INTEGER, PRIMARY KEY(team_id,user_id));
+  INSERT INTO team_access_new(team_id,user_id,level,until) SELECT team_id, user_id, CASE level WHEN 'edit' THEN 'full' ELSE 'attview' END, until FROM team_access WHERE team_id IN (SELECT id FROM teams) AND user_id IN (SELECT id FROM users);
+  DROP TABLE team_access; ALTER TABLE team_access_new RENAME TO team_access; COMMIT;`);
 }
 const syncDirectors = () => db.prepare('UPDATE teams SET director_id=(SELECT director_id FROM departments d WHERE d.id=teams.department_id)').run();
 syncDirectors();
@@ -170,9 +180,15 @@ function teamLevel(user, teamId) {
   if (!t) return null;
   if (user.role === 'director' && t.director_id === user.id) return 'director';
   if (t.owner_id === user.id) return 'owner';
-  const a = q('SELECT level, until FROM team_access WHERE team_id=? AND user_id=?').get(teamId, user.id);
-  if (a && (!a.until || a.until >= today())) return a.level;
-  return null;
+  const a = shareFor(user.id, teamId);
+  if (a && a.level === 'full') return 'edit';
+  if (a && a.level === 'attview') return 'view';
+  return null;   // a "team notes" share is checked in teamnotes.js
+}
+// a share that's in force: given to a manager, not past its end date
+function shareFor(userId, teamId) {
+  const a = q("SELECT a.* FROM team_access a JOIN users u ON u.id=a.user_id AND u.role='manager' AND u.disabled=0 WHERE a.team_id=? AND a.user_id=?").get(teamId, userId);
+  return a && (!a.until || a.until >= today()) ? a : null;
 }
 const canManageTeam = (lvl) => lvl === 'admin' || lvl === 'director' || lvl === 'owner' || lvl === 'edit';
 function personAccess(user, personId) {
@@ -250,7 +266,7 @@ function rateLimit(key, max, windowMs) {
 // for things that only count when they fail (wrong passwords): check first, record a failure afterwards
 const rateFull = (key, max, windowMs) => { const t = now(); return (hits.get(key) || []).filter((x) => t - x < windowMs).length >= max; };
 const rateHit = (key) => { const arr = hits.get(key) || []; arr.push(now()); hits.set(key, arr); };
-setInterval(() => { const t = now(); for (const [k, v] of hits) if (!v.some((x) => t - x < 15 * 60e3)) hits.delete(k); q('DELETE FROM sessions WHERE expires<?').run(t); }, 10 * 60e3).unref();
+setInterval(() => { const t = now(); for (const [k, v] of hits) if (!v.some((x) => t - x < 15 * 60e3)) hits.delete(k); q('DELETE FROM sessions WHERE expires<?').run(t); q('DELETE FROM team_access WHERE until IS NOT NULL AND until<?').run(today()); }, 10 * 60e3).unref();
 // the address people use to reach the app (for SSO return addresses): PUBLIC_URL if set, otherwise from the request
 function baseUrl(req) {
   if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.trim().replace(/\/+$/, '');
@@ -462,7 +478,7 @@ route('GET', '/api/holidays', () => ({ holidays: q('SELECT * FROM holidays ORDER
 route('GET', '/api/teams', ({ user }) => ({
   teams: visibleTeams(user).map((t) => ({ id: t.id, name: t.name, level: t.level, department: t.department || null, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name : null,
     count: q("SELECT COUNT(*) c FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent')").get(t.id).c,
-    grant: t.level === 'view' || t.level === 'edit' ? q('SELECT level, until FROM team_access WHERE team_id=? AND user_id=?').get(t.id, user.id) : null })),
+    grant: t.level === 'view' || t.level === 'edit' ? (({ level, until, granted_by }) => ({ level, until, by: granted_by ? (q('SELECT name FROM users WHERE id=?').get(granted_by) || {}).name || null : null }))(shareFor(user.id, t.id)) : null })),
 }));
 function entriesFor(personIds, since) {
   if (!personIds.length) return [];
@@ -622,7 +638,8 @@ route('POST', '/api/teams/:id/import', ({ user, params, body }) => {
 const requireAdmin = (user) => { if (user.role !== 'admin') deny(); };
 // someone stops being a manager or director: their teams lose them as manager / director
 function clearLeadRoles(uid, role) {
-  if (!LEADERS.includes(role)) { q('UPDATE teams SET owner_id=NULL WHERE owner_id=?').run(uid); q('DELETE FROM team_access WHERE user_id=?').run(uid); }
+  if (!LEADERS.includes(role)) q('UPDATE teams SET owner_id=NULL WHERE owner_id=?').run(uid);
+  if (role !== 'manager') q('DELETE FROM team_access WHERE user_id=?').run(uid);   // shares are for managers: anything they wrote stays
   if (role !== 'director') { q('UPDATE departments SET director_id=NULL WHERE director_id=?').run(uid); syncDirectors(); }
 }
 const activeAdmins = () => q("SELECT COUNT(*) c FROM users WHERE role='admin' AND disabled=0").get().c;
@@ -738,8 +755,7 @@ route('POST', '/api/admin/users/:id/reset-totp', ({ user, params }) => {
 route('GET', '/api/admin/teams', ({ user }) => {
   requireAdmin(user);
   return { teams: q('SELECT t.id, t.name, t.owner_id, u.name AS owner, t.director_id, d.name AS director, t.department_id, dp.name AS department FROM teams t LEFT JOIN users u ON u.id=t.owner_id LEFT JOIN users d ON d.id=t.director_id LEFT JOIN departments dp ON dp.id=t.department_id ORDER BY t.name').all().map((t) => ({ ...t,
-    people: q("SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name").all(t.id),
-    access: q('SELECT a.user_id, a.level, a.until, u.name FROM team_access a JOIN users u ON u.id=a.user_id WHERE a.team_id=? ORDER BY u.name').all(t.id) })),
+    people: q("SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name").all(t.id) })),
     managers: q("SELECT id, name, role FROM users WHERE role IN ('manager','director') AND disabled=0 ORDER BY name").all(),
     directors: q("SELECT id, name FROM users WHERE role='director' AND disabled=0 ORDER BY name").all(),
     departments: q('SELECT dp.id, dp.name, dp.director_id, u.name AS director, (SELECT COUNT(*) FROM teams WHERE department_id=dp.id) AS teams FROM departments dp LEFT JOIN users u ON u.id=dp.director_id ORDER BY dp.name').all(),
@@ -788,20 +804,55 @@ route('PATCH', '/api/teams/:id', ({ user, params, body }) => {
   }
   return { ok: true };
 });
-route('POST', '/api/teams/:id/access', ({ user, params, body }) => {
-  const lvl = teamLevel(user, +params.id); if (user.role !== 'admin' && lvl !== 'owner' && lvl !== 'director') deny();
-  const m = q("SELECT * FROM users WHERE id=? AND role IN ('manager','director') AND disabled=0").get(+body.userId); if (!m) bad('Choose a manager.');
-  if (!['view', 'edit'].includes(body.level)) bad('Choose view or edit.');
-  if (body.until && !isDate(body.until)) bad('Enter a valid end date.');
-  q('INSERT INTO team_access(team_id,user_id,level,until) VALUES(?,?,?,?) ON CONFLICT(team_id,user_id) DO UPDATE SET level=excluded.level, until=excluded.until').run(+params.id, m.id, body.level, body.until || null);
-  audit(user.id, 'team.access_granted', { team: +params.id, detail: { to: m.name, level: body.level, until: body.until || null } });
+// ---------- sharing a team with another manager (granted by the team's manager or its director; never admins) ----------
+const SHARE_LEVELS = { notes: 'Team notes', attview: 'Notes and attendance (view)', full: 'Full cover' };
+function shareAdmin(user, teamId) {   // the team's own manager, or its director
+  const t = q('SELECT * FROM teams WHERE id=?').get(+teamId); if (!t) deny();
+  const lvl = teamLevel(user, t.id); if (lvl !== 'owner' && lvl !== 'director') deny();
+  return t;
+}
+const shareCandidates = (t) => q(`SELECT u.id, u.name, u.username FROM users u WHERE u.role='manager' AND u.disabled=0 AND u.id<>COALESCE(?,0)` +
+  (t.department_id ? ' AND EXISTS (SELECT 1 FROM teams o WHERE o.owner_id=u.id AND o.department_id=?)' : '') + ' ORDER BY u.name').all(...(t.department_id ? [t.owner_id, t.department_id] : [t.owner_id]));
+const shareOut = (a) => ({ userId: a.user_id, name: a.name, level: a.level, label: SHARE_LEVELS[a.level], until: a.until, agents: !!a.agents, by: a.by || null, at: a.granted_at });
+route('GET', '/api/teams/:id/shares', ({ user, params }) => {
+  const t = shareAdmin(user, params.id);
+  q('DELETE FROM team_access WHERE team_id=? AND until IS NOT NULL AND until<?').run(t.id, today());
+  const list = q("SELECT a.*, u.name, g.name AS by FROM team_access a JOIN users u ON u.id=a.user_id AND u.role='manager' AND u.disabled=0 LEFT JOIN users g ON g.id=a.granted_by WHERE a.team_id=? ORDER BY u.name").all(t.id);
+  return { team: { id: t.id, name: t.name, department: !!t.department_id }, shares: list.map(shareOut), candidates: shareCandidates(t).filter((c) => !list.some((a) => a.user_id === c.id)), levels: SHARE_LEVELS, today: today() };
+});
+function cleanShare(b, cur) {
+  const level = b.level != null ? b.level : cur && cur.level; if (!SHARE_LEVELS[level]) bad('Choose what they can do.');
+  const until = b.until !== undefined ? (b.until || null) : cur ? cur.until : null;
+  if (until && (!isDate(until) || until < today())) bad('Choose an end date from today on, or make it ongoing.');
+  return { level, until, agents: b.agents !== undefined ? (b.agents ? 1 : 0) : cur ? cur.agents : 0 };
+}
+route('POST', '/api/teams/:id/shares', ({ user, params, body }) => {
+  const t = shareAdmin(user, params.id), m = shareCandidates(t).find((c) => c.id === +body.userId);
+  if (!m) bad(t.department_id ? 'Choose a manager in this team’s department.' : 'Choose a manager.');
+  const c = cleanShare(body);
+  q('INSERT INTO team_access(team_id,user_id,level,until,agents,granted_by,granted_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(team_id,user_id) DO UPDATE SET level=excluded.level, until=excluded.until, agents=excluded.agents, granted_by=excluded.granted_by, granted_at=excluded.granted_at')
+    .run(t.id, m.id, c.level, c.until, c.agents, user.id, now());
+  audit(user.id, 'team.shared', { team: t.id, detail: { with: m.name, level: c.level, until: c.until, agents: !!c.agents } });
   return { ok: true };
 });
-route('DELETE', '/api/teams/:id/access/:uid', ({ user, params }) => {
-  const lvl = teamLevel(user, +params.id); if (user.role !== 'admin' && lvl !== 'owner' && lvl !== 'director') deny();
-  q('DELETE FROM team_access WHERE team_id=? AND user_id=?').run(+params.id, +params.uid);
-  audit(user.id, 'team.access_removed', { team: +params.id, detail: { user: +params.uid } });
+route('PATCH', '/api/teams/:id/shares/:uid', ({ user, params, body }) => {
+  const t = shareAdmin(user, params.id), cur = q('SELECT * FROM team_access WHERE team_id=? AND user_id=?').get(t.id, +params.uid); if (!cur) bad('That share has ended.');
+  const c = cleanShare(body, cur);
+  q('UPDATE team_access SET level=?, until=?, agents=? WHERE team_id=? AND user_id=?').run(c.level, c.until, c.agents, t.id, cur.user_id);
+  audit(user.id, 'team.share_changed', { team: t.id, detail: { with: (q('SELECT name FROM users WHERE id=?').get(cur.user_id) || {}).name, level: c.level, until: c.until, agents: !!c.agents } });
   return { ok: true };
+});
+route('DELETE', '/api/teams/:id/shares/:uid', ({ user, params }) => {
+  const t = shareAdmin(user, params.id);
+  q('DELETE FROM team_access WHERE team_id=? AND user_id=?').run(t.id, +params.uid);
+  audit(user.id, 'team.share_ended', { team: t.id, detail: { with: (q('SELECT name FROM users WHERE id=?').get(+params.uid) || {}).name } });
+  return { ok: true };
+});
+// a manager's own: teams shared with them for a while (covering) and for good
+route('GET', '/api/shares/mine', ({ user }) => {
+  if (user.role !== 'manager') return { shares: [] };
+  const rows = q("SELECT a.*, t.name AS team, o.name AS owner FROM team_access a JOIN teams t ON t.id=a.team_id LEFT JOIN users o ON o.id=t.owner_id WHERE a.user_id=? AND (a.until IS NULL OR a.until>=?) ORDER BY t.name").all(user.id, today());
+  return { shares: rows.map((a) => ({ team: a.team_id, name: a.team, owner: a.owner, level: a.level, label: SHARE_LEVELS[a.level], until: a.until })) };
 });
 
 // --- departments (admin): each has an optional director, who oversees every team in it ---
@@ -1308,7 +1359,7 @@ route('DELETE', '/api/me/dav', ({ user }) => {
   audit(user.id, 'account.calendar_app_password_removed');
   return { ok: true };
 });
-TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, visibleTeams, audit, bad, deny, isDate, HttpError, DATA_DIR });
+TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
 require('./teamdata.js')({ q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });

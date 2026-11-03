@@ -823,3 +823,10 @@ button.oopick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (max-width:700px){.utable th:nth-child(3),.utable td:nth-child(3),.utable th:nth-child(4),.utable td:nth-child(4){display:none}.utools #uSearch{max-width:none}}
 #uBody{display:flex;flex-direction:column;gap:14px}
 #uBody .uattn{margin-top:-6px}
+/* sharing a team */
+.sharelist{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;margin-bottom:16px}
+.sharerow{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border-top:1px solid var(--line2)}.sharerow:first-child{border-top:0}
+.shareacts{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.shareacts select{height:34px}
+.shareform{display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line);padding-top:14px}
+.dcover{margin:0}
+#shareUntil[hidden]{display:none}

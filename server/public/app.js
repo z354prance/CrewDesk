@@ -299,9 +299,9 @@ async function viewHome(teamId) {
   shell('attendance',
     (isDir() ? '<a href="#/attendance" style="font-size:13px;text-decoration:none" class="noprint">← All teams</a>' : '') +
     '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
-    '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/report/' + team.id + '">Monthly report</a>' + (canManage ? '<button class="btn" data-act="importTeam" data-id="' + team.id + '">Import</button><button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
+    '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/report/' + team.id + '">Monthly report</a>' + (['owner', 'director'].includes(team.level) ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Share</button>' : '') + (canManage ? '<button class="btn" data-act="importTeam" data-id="' + team.id + '">Import</button><button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
     '<div class="teamtabs" role="tablist" aria-label="Teams">' + teams.map((t) => '<button role="tab" aria-selected="' + (t.id === team.id) + '" class="' + (t.id === team.id ? 'on' : '') + '" data-act="pickTeam" data-id="' + t.id + '">' + esc(t.name) + '<small>' + ({ owner: 'Yours', director: 'Your department', admin: 'Admin', edit: 'Shared · edit', view: 'Shared · view' }[t.level]) + '</small></button>').join('') + '</div>' +
-    (team.grant ? '<p class="banner info" style="margin:0">Shared with you by <b>' + esc(team.owner || 'its manager') + '</b> · ' + (team.grant.level === 'edit' ? 'edit' : 'view-only') + ' access' + (team.grant.until ? ' until ' + fmt(team.grant.until) : '') + '.</p>' : '') +
+    (team.grant ? '<p class="banner info" style="margin:0">Shared with you' + (team.grant.by ? ' by <b>' + esc(team.grant.by) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[team.grant.level] || 'shared') + (team.grant.until ? ' until ' + nice(parse(team.grant.until)) : ', ongoing') + '. 1x1s aren’t shared.</p>' : '') +
     '<section class="stats" style="--n:5">' +
       stat('Agents', rows.length, esc(team.name)) +
       stat('At risk', '<span style="color:' + (rows.some((r) => r.v >= 0.04 && r.v < 0.06) ? 'var(--c2)' : 'inherit') + '">' + rows.filter((r) => r.v >= 0.04 && r.v < 0.06).length + '</span>', '4% up to 6%') +
@@ -1185,18 +1185,15 @@ async function viewTeams(sel) {
   const at = await api('GET', '/api/admin/teams'); S.adminTeams = at;
   const t = at.teams.find((x) => x.id === +sel) || at.teams[0];
   const mgrOpts = (cur) => at.managers.map((m) => '<option value="' + m.id + '"' + (m.id === cur ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
-  shell('teams', '<header class="between"><div><h1>Teams &amp; access</h1><p class="sub">Group teams into departments (a department’s director oversees its teams), set each team’s manager, share teams with other managers, and move people between teams. History always moves with the person.</p></div><div class="row"><button class="btn" data-act="newDept">New department</button><button class="btn primary" data-act="newTeam">New team</button></div></header>' +
+  shell('teams', '<header class="between"><div><h1>Teams &amp; access</h1><p class="sub">Group teams into departments (a department’s director oversees its teams), set each team’s manager, and move people between teams. Managers and directors share teams with each other themselves. History always moves with the person.</p></div><div class="row"><button class="btn" data-act="newDept">New department</button><button class="btn primary" data-act="newTeam">New team</button></div></header>' +
     '<section class="card"><div class="cardhead"><h2>Departments</h2><span class="muted" style="font-size:12px">' + at.departments.length + '</span></div>' + (at.departments.length ? at.departments.map((d) => '<div class="dirline"><span><b>' + esc(d.name) + '</b> <span class="muted" style="font-size:12px">' + d.teams + (d.teams === 1 ? ' team' : ' teams') + '</span></span>' +
       '<span class="row" style="gap:10px;align-items:center"><label class="row" style="gap:8px;align-items:center;font-size:13px">Director<select data-change="deptDir" data-id="' + d.id + '" style="height:34px;min-width:180px"><option value="">No director</option>' + at.directors.map((m) => '<option value="' + m.id + '"' + (m.id === d.director_id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></label>' +
       '<button class="linkbtn" data-act="renameDept" data-id="' + d.id + '">Rename</button><button class="linkbtn" style="color:var(--red)" data-act="delDept" data-id="' + d.id + '">Delete</button></span></div>').join('') : '<p class="empty">No departments. Departments are optional: add one when a director should oversee a group of teams.</p>') + '</section>' +
     (at.teams.length ? '<div class="cols"><section class="aside" style="flex:1 1 280px" aria-label="Teams">' + at.teams.map((x) => '<button class="card pad" style="text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;font:inherit;' + (x.id === t.id ? 'border:2px solid var(--accent)' : '') + '" data-act="selTeam" data-id="' + x.id + '"><span class="between" style="align-items:center;width:100%"><b>' + esc(x.name) + '</b><span class="muted" style="font-size:13px">' + x.people.length + ' people</span></span>' +
-      '<span style="font-size:13px;' + (x.owner ? '' : 'color:var(--c2)') + '">' + (x.owner ? 'Manager: ' + esc(x.owner) : 'No manager') + (x.department ? ' · ' + esc(x.department) + (x.director ? ' (' + esc(x.director) + ')' : '') : '') + '</span><span class="muted" style="font-size:12px">' + (x.access.length ? 'Shared with ' + x.access.map((a) => esc(a.name)).join(', ') : 'Not shared') + '</span></button>').join('') + '</section>' +
+      '<span style="font-size:13px;' + (x.owner ? '' : 'color:var(--c2)') + '">' + (x.owner ? 'Manager: ' + esc(x.owner) : 'No manager') + (x.department ? ' · ' + esc(x.department) + (x.director ? ' (' + esc(x.director) + ')' : '') : '') + '</span></button>').join('') + '</section>' +
     '<section class="main" style="display:flex;flex-direction:column;gap:16px">' +
       '<form class="card pad between" data-form="teamOwner"><input type="hidden" name="id" value="' + t.id + '"><div><span class="stat" style="border:0;padding:0"><span class="l">Team</span></span><h2 style="font-size:22px">' + esc(t.name) + ' <button type="button" class="linkbtn" style="font-size:13px;font-weight:500" data-act="renameTeam" data-id="' + t.id + '">Rename</button> <button type="button" class="linkbtn" style="font-size:13px;font-weight:500;color:var(--red)" data-act="deleteTeam" data-id="' + t.id + '">Delete team</button></h2></div>' +
         '<div class="row"><label class="f">Department<select name="departmentId" style="min-width:180px"><option value="">No department</option>' + at.departments.map((d) => '<option value="' + d.id + '"' + (d.id === t.department_id ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select></label><label class="f">Manager<select name="ownerId" style="min-width:180px"><option value="">No manager</option>' + mgrOpts(t.owner_id) + '</select></label><button class="btn dark" type="submit">Save</button></div><div class="err" style="flex-basis:100%"></div></form>' +
-      '<div class="card"><div class="cardhead"><h2>Shared with</h2><span class="muted" style="font-size:12px">Access can end on a date by itself</span></div>' +
-        (t.access.length ? t.access.map((a) => '<div class="between" style="align-items:center;padding:12px 20px;border-top:1px solid var(--line2)"><span><b>' + esc(a.name) + '</b> · ' + (a.level === 'edit' ? 'Can edit' : 'Can view') + ' · ' + (a.until ? (a.until < iso(todayD()) ? 'Ended ' : 'Until ') + fmt(a.until) : 'No end date') + '</span><button class="btn sm danger" data-act="revoke" data-team="' + t.id + '" data-id="' + a.user_id + '">Remove access</button></div>').join('') : '<p class="empty">Not shared with anyone.</p>') +
-        '<form class="row" data-form="grant" style="padding:14px 20px;background:var(--panel2);border-top:1px solid var(--line)"><input type="hidden" name="team" value="' + t.id + '"><label class="f">Manager<select name="userId">' + mgrOpts() + '</select></label><label class="f">Access<select name="level"><option value="view">Can view</option><option value="edit">Can edit</option></select></label><label class="f">Until (optional)<input type="date" name="until"></label><button class="btn primary" type="submit">Grant access</button><div class="err" style="flex-basis:100%"></div></form></div>' +
       '<div class="card"><div class="cardhead"><h2>People on this team</h2></div>' + (t.people.length ? t.people.map((p) => moveRow(p, at.teams.filter((x) => x.id !== t.id), true, false)).join('') : '<p class="empty">No one yet.</p>') + '</div>' +
     '</section></div>' : '<div class="card pad"><p class="sub">No teams yet. Create the first one.</p></div>') +
     (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false, false)).join('') + '</div>' : ''));
@@ -1219,14 +1216,12 @@ FORM.newTeam = async (d) => { const r = await api('POST', '/api/admin/teams', { 
 ACT.renameTeam = (b) => { const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); modal('<h2>Rename team</h2><form data-form="renameTeam"><input type="hidden" name="id" value="' + t.id + '"><label class="f">Team name<input name="name" value="' + esc(t.name) + '" required></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>'); };
 ACT.deleteTeam = (b) => {
   const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); if (!t) return;
-  modal('<h2>Delete ' + esc(t.name) + '?</h2><p>' + (t.people.length ? 'Its <b>' + t.people.length + ' ' + (t.people.length === 1 ? 'person' : 'people') + '</b> will be set to <b>No team</b>. They keep their sign-ins and full history, and can be added to another team any time.' : 'No one is on this team.') + (t.access.length ? ' Sharing with ' + t.access.map((a) => esc(a.name)).join(', ') + ' ends.' : '') + '</p>' +
+  modal('<h2>Delete ' + esc(t.name) + '?</h2><p>' + (t.people.length ? 'Its <b>' + t.people.length + ' ' + (t.people.length === 1 ? 'person' : 'people') + '</b> will be set to <b>No team</b>. They keep their sign-ins and full history, and can be added to another team any time.' : 'No one is on this team.') + '</p>' +
     '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn danger" data-act="confirmDeleteTeam" data-id="' + t.id + '">Delete team</button></div>');
 };
 ACT.confirmDeleteTeam = async (b) => { const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); const r = await api('DELETE', '/api/admin/teams/' + b.dataset.id); closeModal(); toast(t.name + ' deleted. ' + r.moved + ' ' + (r.moved === 1 ? 'person is' : 'people are') + ' now on no team.'); if (S.homeTeam === +b.dataset.id) S.homeTeam = null; location.hash = '#/admin/teams'; route(); };
 FORM.renameTeam = async (d) => { await api('PATCH', '/api/teams/' + d.id, { name: d.name }); closeModal(); route(); };
 FORM.teamOwner = async (d) => { await api('PATCH', '/api/teams/' + d.id, { ownerId: d.ownerId ? +d.ownerId : null, departmentId: d.departmentId ? +d.departmentId : null }); toast('Saved. The team keeps all its people and history.'); route(); };
-FORM.grant = async (d) => { await api('POST', '/api/teams/' + d.team + '/access', { userId: +d.userId, level: d.level, until: d.until || null }); toast('Access granted.'); route(); };
-ACT.revoke = async (b) => { await api('DELETE', '/api/teams/' + b.dataset.team + '/access/' + b.dataset.id); toast('Access removed.'); route(); };
 CHANGE.move = async (el) => { if (!el.value) return; await api('POST', '/api/people/' + el.dataset.id + '/move', { teamId: el.value === 'none' ? null : +el.value }); toast(el.value === 'none' ? 'Removed from the team. They keep tracking on their own.' : 'Moved. Their full history went with them.'); route(); };
 
 // ---------- admin: holidays ----------
@@ -2189,17 +2184,22 @@ async function viewTeamNotes(teamId, extra) {
   if (!S.nav.teams.length) await loadNav();
   if (!S.nav.teams.length) return shell('teamnotes', '<h1>Team notes</h1><div class="card pad"><p class="sub">' + (isDir() ? 'Your department has no teams yet.' : 'You’re not on a team yet.') + '</p></div>');
   if (isDir() && !teamId) return viewTeamNotesPicker();   // a director starts from all their teams, then opens one
-  const id = +(teamId || TN.team || lsGet('at.tnTeam', '') || S.nav.teams[0].id), team = S.nav.teams.find((t) => t.id === id) || S.nav.teams[0];
+  // everyone else lands on their own team; teams shared with them sit under "Other teams"
+  const own = S.nav.teams.filter((t) => !t.shared), others = S.nav.teams.filter((t) => t.shared), isOwn = (v) => own.some((t) => t.id === +v);
+  if (!teamId && !own.length) return viewTeamNotesPicker('others');
+  const id = +(teamId || (isOwn(TN.team) && TN.team) || (isOwn(lsGet('at.tnTeam', '')) && lsGet('at.tnTeam', '')) || (own[0] || S.nav.teams[0]).id), team = S.nav.teams.find((t) => t.id === id) || own[0] || S.nav.teams[0];
   if (team.id !== TN.team) { TN.q = ''; TN.around = null; }
-  TN.team = team.id; lsSet('at.tnTeam', String(team.id));
+  if (!team.shared) { TN.team = team.id; lsSet('at.tnTeam', String(team.id)); }
   const qs = TN.q ? '?q=' + encodeURIComponent(TN.q) : TN.around ? '?around=' + TN.around : '';
   const d = TN.data = await api('GET', '/api/teams/' + team.id + '/notes' + qs);
   if (extra && extra.print) return printMonth(d, extra.print);
   const A = d.access, today = d.today;
-  shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : '') + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>. Only people on this team can see them.</p></div>' +
-    '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
+  const sh = A.shared;
+  shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : team.shared ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← ' + (own.length ? 'Your team’s notes' : 'Team notes') + '</a>' : '') + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>.' + (team.shared ? '' : ' Only people on this team' + (A.shareAdmin ? ' and anyone you share it with' : '') + ' can see them.') + '</p></div>' +
+    '<div class="row noprint">' + (!isDir() && others.length && !team.shared ? '<button class="btn" data-act="tnOthers">Other teams <span class="muted">' + others.length + '</span></button>' : '') + (A.shareAdmin ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Sharing</button>' : '') + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
-    (S.nav.teams.length > 1 && !isDir() ? '<div class="teamtabs noprint">' + S.nav.teams.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
+    (sh ? '<p class="banner info noprint" style="margin:0">' + (sh.readOnly ? 'Shared with your manager' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + '. You can read these notes.' : 'Shared with you' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[sh.level]) + (sh.until ? ' until ' + nice(parse(sh.until)) : ', ongoing') + '. You can read and write the notes.') + '</p>' : '') +
+    (own.length > 1 && !isDir() && !team.shared ? '<div class="teamtabs noprint">' + own.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
     teamHeader(d) + remindersBox(d) +
     '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="🔎 Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
     '<label class="sr" for="tnJump">Jump to date</label><input type="date" id="tnJump" data-change="tnJump" value="' + (TN.around || '') + '" title="Jump to a date">' +
@@ -2242,21 +2242,62 @@ function noteCard(n, d) {
       (mgr ? '<button class="seen linkbtn" data-act="tnSeen" data-id="' + n.id + '">Seen by ' + n.seenCount + ' of ' + Math.max(0, d.memberCount - 1) + '</button>' : '<span class="seen">Seen by ' + n.seenCount + '</span>') + '</div></article>';
 }
 // a director's Team notes: every team in their department at a glance; choosing one opens its notes
-async function viewTeamNotesPicker() {
+async function viewTeamNotesPicker(mode) {
   const r = await api('GET', '/api/team-notes'); S.nav.teams = r.teams; S.nav.unread.team = r.unread;
-  const byDept = {}; for (const t of r.teams) (byDept[t.department || ''] ||= []).push(t);
+  const byDept = {};
+  if (mode === 'others') for (const t of r.teams) (byDept[t.shared ? '2Shared with you' : '1Your team' + (r.teams.filter((x) => !x.shared).length > 1 ? 's' : '')] ||= []).push(t);
+  else for (const t of r.teams) (byDept[t.department || ''] ||= []).push(t);
   const ago = (d) => { if (!d) return 'No notes yet'; const n = Math.round((parse(r.today) - parse(d)) / 864e5); return 'Last notes ' + (n === 0 ? 'today' : n === 1 ? 'yesterday' : nice(parse(d))); };
   const tile = (t) => '<a class="tnpick card" href="#/team-notes/' + t.id + '">' +
     '<span class="tnpick-top">' + (t.logo ? '<img src="' + esc(t.logo) + '" alt="">' : '<span class="tnpick-ini">' + esc(t.name.trim().slice(0, 1).toUpperCase()) + '</span>') +
-      '<span><b>' + esc(t.name) + '</b><span class="muted" style="display:block;font-size:13px">' + (t.owner ? 'Manager: ' + esc(t.owner) : 'No manager yet') + '</span></span>' +
+      '<span><b>' + esc(t.name) + '</b><span class="muted" style="display:block;font-size:13px">' + (t.shared ? (t.shared.readOnly ? 'Shared with your manager · read-only' : 'Shared with you' + (t.shared.until ? ' until ' + nice(parse(t.shared.until)) : '')) : mode === 'others' ? 'Your team' : t.owner ? 'Manager: ' + esc(t.owner) : 'No manager yet') + '</span></span>' +
       (t.unread.count ? '<span class="nbadge' + (t.unread.mention ? ' mention' : '') + '" title="Unread">' + t.unread.count + '</span>' : '') + '</span>' +
     '<span class="tnpick-stats"><span class="' + (t.todayWritten ? 'dok' : 'muted') + '">' + (t.todayWritten ? '✓ Today’s notes are in' : 'No notes today yet') + '</span>' +
       '<span class="muted">' + t.week + ' day' + (t.week === 1 ? '' : 's') + ' this week · ' + esc(ago(t.last)) + '</span></span></a>';
   const groups = Object.keys(byDept).sort();
-  shell('teamnotes', '<header><h1>Team notes</h1><p class="sub">Choose a team to read its daily notes. Teams with notes you haven’t read show a count.</p></header>' +
-    groups.map((g) => (groups.length > 1 && g ? '<h2 style="font-size:16px;margin:8px 0 -4px">' + esc(g) + '</h2>' : '') + '<div class="tnpicks">' + byDept[g].map(tile).join('') + '</div>').join(''));
+  shell('teamnotes', (mode === 'others' && r.teams.some((t) => !t.shared) ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← Your team’s notes</a>' : '') +
+    '<header><h1>' + (mode === 'others' ? 'Other teams' : 'Team notes') + '</h1><p class="sub">' + (mode === 'others' ? 'Teams that share their notes with you, and your own. Teams with notes you haven’t read show a count.' : 'Choose a team to read its daily notes. Teams with notes you haven’t read show a count.') + '</p></header>' +
+    groups.map((g) => (groups.length > 1 && g ? '<h2 style="font-size:16px;margin:8px 0 -4px">' + esc(mode === 'others' ? g.slice(1) : g) + '</h2>' : '') + '<div class="tnpicks">' + byDept[g].map(tile).join('') + '</div>').join(''));
   paintBadges(); dropComposer();
 }
+// ---------- sharing a team with another manager (its manager or director decides) ----------
+const SHARE_LABEL = { notes: 'Team notes', attview: 'Notes and attendance (view)', full: 'Full cover' };
+const SHARE_HELP = { notes: 'Read and write the team notes.', attview: 'Team notes, plus seeing attendance.', full: 'Team notes, plus editing attendance and team settings.' };
+function coverNotice(nav) {
+  const c = ((nav && nav.teams) || []).filter((t) => t.shared && t.shared.level && t.shared.until);
+  return c.map((t) => '<p class="banner info dcover">You’re covering <b>' + esc(t.name) + '</b> (' + esc(SHARE_LABEL[t.shared.level].toLowerCase()) + ') until ' + nice(parse(t.shared.until)) + '. <a href="#/team-notes/' + t.id + '">Open its notes</a>' + (t.shared.level !== 'notes' ? ' · <a href="#/team/' + t.id + '">Attendance</a>' : '') + '</p>').join('');
+}
+ACT.teamShare = async (b) => shareModal(+b.dataset.id);
+async function shareModal(teamId) {
+  const S2 = await api('GET', '/api/teams/' + teamId + '/shares'); S.share = S2;
+  const lvlSel = (name, v, attrs) => '<select name="' + name + '"' + (attrs || '') + '>' + Object.entries(SHARE_LABEL).map(([k, l]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
+  modal('<h2>Share ' + esc(S2.team.name) + '</h2><p class="sub" style="margin-bottom:12px">Let another manager' + (S2.team.department ? ' in this department' : '') + ' read and write the team notes while you’re out, or for good. 1x1s are never shared.</p>' +
+    (S2.shares.length ? '<div class="sharelist">' + S2.shares.map((a) => '<div class="sharerow"><div class="whoav">' + av(a.name) + '<span><b>' + esc(a.name) + '</b><span class="muted" style="display:block;font-size:12px">' + (a.until ? 'Covering until ' + nice(parse(a.until)) : 'Ongoing, until turned off') + (a.by ? ' · shared by ' + esc(a.by) : '') + '</span></span></div>' +
+        '<div class="shareacts">' + lvlSel('lvl', a.level, ' data-change="shareLevel" data-id="' + a.userId + '" aria-label="What ' + esc(a.name) + ' can do"') +
+        '<label class="row" style="gap:6px;font-size:13px;align-items:center"><input type="checkbox" data-change="shareAgents" data-id="' + a.userId + '"' + (a.agents ? ' checked' : '') + '>Their agents can read the notes</label>' +
+        '<button class="btn sm danger" data-act="shareStop" data-id="' + a.userId + '" data-name="' + esc(a.name) + '">Stop</button></div></div>').join('') + '</div>' : '<p class="muted" style="margin:0 0 12px">Not shared with anyone.</p>') +
+    (S2.candidates.length ? '<form data-form="shareAdd" class="shareform"><h3 style="margin:0;font-size:15px">Share with</h3>' +
+      '<div class="row"><label class="f" style="flex:1 1 200px">Manager<select name="userId" required><option value="">Choose…</option>' + S2.candidates.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('') + '</select></label>' +
+      '<label class="f" style="flex:1 1 200px">What they get' + lvlSel('level', 'notes', ' data-change="shareHelp"') + '</label></div><p class="sub" id="shareHelp" style="font-size:12px;margin:-4px 0 0">' + SHARE_HELP.notes + '</p>' +
+      '<fieldset class="expfmt"><legend>For how long</legend><label><input type="radio" name="how" value="until" checked data-change="shareHow"><span><b>Covering, until a date</b><br><span class="muted">They see a reminder on Home, and it ends by itself.</span></span></label>' +
+        '<label class="f" id="shareUntil" style="margin:0 0 0 30px;max-width:220px">Last day<input type="date" name="until" min="' + S2.today + '"></label>' +
+        '<label><input type="radio" name="how" value="ongoing" data-change="shareHow"><span><b>Ongoing</b><br><span class="muted">Their Team notes shows this team under Other teams, until you turn it off.</span></span></label></fieldset>' +
+      '<label class="row" style="gap:8px;font-size:14px;align-items:center"><input type="checkbox" name="agents">Their agents can read the notes too (read-only)</label>' +
+      '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Close</button><button class="btn primary" type="submit">Share</button></div></form>'
+      : '<p class="sub" style="font-size:13px">' + (S2.shares.length ? 'Everyone who can be added already has access.' : S2.team.department ? 'There are no other managers in this department yet.' : 'There are no other managers yet.') + '</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>'), true);
+}
+CHANGE.shareHow = (el) => { const u = $('#shareUntil'); if (u) u.hidden = el.value !== 'until'; };
+CHANGE.shareHelp = (el) => { const h = $('#shareHelp'); if (h) h.textContent = SHARE_HELP[el.value]; };
+FORM.shareAdd = async (d) => {
+  if (!d.userId) throw new Error('Choose a manager.');
+  if (d.how === 'until' && !d.until) throw new Error('Choose the last day, or make it ongoing.');
+  await api('POST', '/api/teams/' + S.share.team.id + '/shares', { userId: +d.userId, level: d.level, until: d.how === 'until' ? d.until : null, agents: !!d.agents });
+  toast('Shared.'); shareModal(S.share.team.id);
+};
+CHANGE.shareLevel = async (el) => { try { await api('PATCH', '/api/teams/' + S.share.team.id + '/shares/' + el.dataset.id, { level: el.value }); toast('Updated.'); } catch (e) { toast(e.message); } shareModal(S.share.team.id); };
+CHANGE.shareAgents = async (el) => { try { await api('PATCH', '/api/teams/' + S.share.team.id + '/shares/' + el.dataset.id, { agents: el.checked }); toast(el.checked ? 'Their agents can read the notes.' : 'Only they can see it now.'); } catch (e) { toast(e.message); } };
+ACT.shareStop = async (b) => { if (!(await ask('Stop sharing with ' + b.dataset.name + '? Anything they wrote stays.', 'Stop sharing', true))) return; await api('DELETE', '/api/teams/' + S.share.team.id + '/shares/' + b.dataset.id); toast('Sharing stopped.'); shareModal(S.share.team.id); };
+ACT.tnOthers = () => { location.hash = '#/team-notes/others'; };
 ACT.tnTeam = (b) => { location.hash = '#/team-notes/' + b.dataset.id; };
 ACT.tnEdit = (b) => openComposer(b.dataset.date);
 FORM.tnSearch = (d) => { TN.q = d.q.trim(); TN.around = null; route(); };
@@ -2723,7 +2764,7 @@ async function viewDashboard() {
     back = '<section class="card pad dback"><span class="aic" aria-hidden="true">👋</span><div><b>Welcome back!</b><p>While you were out (' + rangeTxt(streak.from, streak.to) + ')' + (bits.length ? ': ' + bits.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : ', nothing new was posted.') + '</p></div><button class="linkbtn" data-act="backDone" data-k="' + streak.to + '">Dismiss</button></section>';
   }
   shell('home', '<div class="dhome"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><span class="dhr"><span class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</span>' + (R.cal ? link('#/calendar', 'Open calendar') : '') + '</span></div>' +
-    '<div class="qacts">' + qa + '</div>' + hero + '</section>' + back + rem + attention + sections.join('') + '</div>');
+    coverNotice(R.nav) + '<div class="qacts">' + qa + '</div>' + hero + '</section>' + back + rem + attention + sections.join('') + '</div>');
   layoutTimeline();
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);
@@ -2794,6 +2835,7 @@ async function route() {
     else if (h === '#/me' && (isMgr() || isAdmin())) { location.replace('#/attendance'); return; }
     else if (h === '#/me' && S.me.personId) await viewPerson(S.me.personId);
     else if (h === '#/account') await viewAccount();
+    else if (h === '#/team-notes/others') await viewTeamNotesPicker('others');
     else if ((r = m(/^#\/team-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewTeamNotes(r[1], r[2] ? { print: r[2] } : null);
     else if ((r = m(/^#\/oneones(?:\/(\d+))?$/))) await viewOneOnes(r[1]);
     else if (h === '#/calendar') await viewCalendar();
