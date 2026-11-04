@@ -38,7 +38,7 @@ label.f input,label.f select{font-weight:400;font-size:14px;color:var(--ink)}
 .linkbtn{border:0;background:none;padding:0;color:var(--accent);cursor:pointer;font-weight:600}
 .shell{min-height:100vh;display:flex;flex-wrap:wrap}
 nav.side{flex:0 0 248px;background:var(--nav);color:#CBD5E1;padding:24px 16px;display:flex;flex-direction:column;gap:28px}
-nav.side img{width:184px;margin:0 8px}
+nav.side .cdlogo{width:184px;height:auto;margin:0 8px;display:block}
 nav.side .grp{display:flex;flex-direction:column;gap:4px}
 nav.side .grp p{margin:0 12px 6px;font-size:12px;font-weight:600;letter-spacing:.01em;color:#7C8AA5}
 nav.side a{position:relative;display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:9px;color:#CBD5E1;text-decoration:none}
@@ -114,7 +114,7 @@ th:first-child,td:first-child{padding-left:20px}th:last-child,td:last-child{padd
 #toast[hidden]{display:none}
 .auth{min-height:100vh;display:flex;flex-wrap:wrap}
 .auth .brand{flex:1 1 520px;background:var(--nav);color:#E2E8F0;padding:56px 64px;display:flex;flex-direction:column;justify-content:space-between;gap:48px}
-.auth .brand img{width:240px}
+.auth .brand .cdlogo{width:240px;height:auto}
 .auth .brand h1{font-size:40px;line-height:1.15;color:#F8FAFC}
 .auth .brand p{color:#94A3B8;font-size:17px;line-height:1.6;max-width:440px}
 .auth .formside{flex:1 1 520px;display:flex;align-items:center;justify-content:center;padding:48px 24px}
@@ -410,7 +410,7 @@ td.chk input,th.chk input{vertical-align:middle}
   body.navopen .navshade{opacity:1;pointer-events:auto}
   .mbar{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;position:sticky;top:0;z-index:40;height:54px;padding:0 6px;background:var(--nav);border-bottom:1px solid var(--nav2)}
   .mbtn{width:44px;height:44px;border:0;background:none;color:#E2E8F0;display:grid;place-items:center;cursor:pointer;border-radius:10px}.mbtn .ico{width:24px;height:24px}
-  .mlogo{justify-self:center;display:flex}.mlogo img{height:26px}
+  .mlogo{justify-self:center;display:flex}.mlogo .cdlogo{height:26px;width:auto}
   .mtabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;position:fixed;left:0;right:0;bottom:0;z-index:45;background:var(--panel);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
   .mtabs a,.mtabs button{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;border:0;background:none;color:var(--faint);font:inherit;font-size:11px;font-weight:600;text-decoration:none;cursor:pointer;border-radius:10px}
   .mtabs .ico{width:23px;height:23px}
@@ -738,10 +738,10 @@ path.c0,path.c1,path.c2,path.c3,path.c4,path.c5{stroke:var(--panel);stroke-width
 .auth{display:block}
 .auth .formside{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:48px 24px}.auth .formside>.box{flex:none}
 .auth .brand{position:static;flex:none;background:none;padding:0;display:block}
-.auth .brand img{width:220px;margin:0 auto}
+.auth .brand .cdlogo{width:220px;height:auto;margin:0 auto;display:block}
 .auth .lg-dark{display:none}
 :root[data-theme=dark] .auth .lg-light{display:none}:root[data-theme=dark] .auth .lg-dark{display:block}
-@media (max-width:600px){.auth .formside{justify-content:flex-start;padding:64px 16px 32px;gap:22px}.auth .brand img{width:180px}}
+@media (max-width:600px){.auth .formside{justify-content:flex-start;padding:64px 16px 32px;gap:22px}.auth .brand .cdlogo{width:180px}}
 /* company calendar */
 .extlist{display:flex;flex-direction:column;margin-bottom:10px}
 .extrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line2)}.extrow:first-child{border-top:0}
@@ -892,12 +892,22 @@ button.oopick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .schpic{position:relative;display:block;width:100%;height:64px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
 .schpic i{position:absolute;left:0;top:0;bottom:0;width:28%;background:var(--nav)}
 .schpic b{position:absolute;left:36%;right:10%;top:22%;height:30%;border-radius:4px;background:var(--accent);opacity:.85}
-.schpic.lt{background:#F6F7F9}.schpic.dk{background:#0B1220}
-.schpic.sys{background:linear-gradient(90deg,#F6F7F9 0 50%,#0B1220 50% 100%)}
+.schpic{--lt:#F6F7F9;--dk:#0B1220}:root[data-palette]:not([data-palette=crewdesk]) .schpic{--lt:color-mix(in srgb,var(--accent) 4%,#F5F6F7);--dk:color-mix(in srgb,var(--accent) 6%,#0A0C10)}
+.schpic.lt{background:var(--lt)}.schpic.dk{background:var(--dk)}
+.schpic.sys{background:linear-gradient(90deg,var(--lt) 0 50%,var(--dk) 50% 100%)}
 .palgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
-.palpick{align-items:center;padding:12px 8px}.palpick span:last-child{display:flex;flex-direction:column;align-items:center;gap:2px}
+.palpick{align-items:center;padding:12px 8px}.palpick>span:last-child{display:flex;flex-direction:column;align-items:center;gap:2px}
 .palpick em{font-style:normal;font-size:11px;font-weight:500;color:var(--faint)}
-.pswatch{display:flex;gap:6px}.pswatch i{width:30px;height:30px;border-radius:50%;display:block;border:1px solid rgba(0,0,0,.08)}
+.pswatch{display:flex;width:100%;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.pwin{flex:1;display:flex;height:54px;--p:color-mix(in srgb,var(--a) 4%,#F6F7F9);--c:#fff;--l:color-mix(in srgb,var(--a) 10%,#E4E6E9)}
+.pwin.dk{--p:color-mix(in srgb,var(--a) 6%,#0B0D11);--c:color-mix(in srgb,var(--a) 8%,#14171D);--l:color-mix(in srgb,var(--a) 16%,#262B33)}
+.pwin.dk.crewdesk{--p:#0B1220;--c:#131C2E;--l:#26324A}.pwin.lt.crewdesk{--p:#F6F7F9;--l:#E2E8F0}
+.pwin>i{width:24%;background:var(--n);display:block}
+.pwin>span{flex:1;background:var(--p);padding:7px 6px;display:flex;flex-direction:column;gap:4px}
+.pwin b{display:block;height:6px;width:70%;border-radius:3px;background:var(--l)}
+.pwin u{display:block;flex:1;border-radius:4px;background:var(--c);border:1px solid var(--l)}
+.pwin s{display:block;height:8px;width:46%;border-radius:4px;background:var(--a)}
+.palpick{gap:10px}
 .lookrows{border:1px solid var(--line);border-radius:12px}
 .lookrow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 14px}.lookrow+.lookrow{border-top:1px solid var(--line)}
 .lookrow p{margin:2px 0 0;font-size:13px}.lookrow select{height:36px;min-width:150px}
@@ -975,3 +985,10 @@ a.filelink{font-weight:600}
 .flvtabs{display:flex;gap:4px;padding:8px 12px 0;flex-wrap:wrap}.flvtabs button{border:1px solid var(--line);background:var(--panel);border-radius:8px 8px 0 0;padding:6px 12px;cursor:pointer;color:var(--muted)}.flvtabs button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--panel)}
 .mdprev{flex:1}
 .flvgrid tr>th:first-child{width:44px}
+
+/* Themes reach the whole page, not just buttons and links: the page, cards and lines take a light tint of the theme's
+   color, and in dark mode a near-black tinted toward it, so the sidebar and the page match. Crewdesk keeps its own. */
+:root[data-palette]:not([data-palette=crewdesk]){--bg:color-mix(in srgb,var(--accent) 4%,#F5F6F7);--panel2:color-mix(in srgb,var(--accent) 3%,#F9FAFA);--line:color-mix(in srgb,var(--accent) 9%,#E3E5E8);--line2:color-mix(in srgb,var(--accent) 5%,#F0F1F3);--input:color-mix(in srgb,var(--accent) 12%,#CBCFD5)}
+:root[data-palette]:not([data-palette=crewdesk])[data-theme=dark]{--bg:color-mix(in srgb,var(--accent) 5%,#0A0C10);--panel:color-mix(in srgb,var(--accent) 7%,#12151B);--panel2:color-mix(in srgb,var(--accent) 9%,#171A21);--line:color-mix(in srgb,var(--accent) 14%,#252A32);--line2:color-mix(in srgb,var(--accent) 10%,#1C1F26);--input:color-mix(in srgb,var(--accent) 18%,#353B45);--ink:#E8EAED;--muted:color-mix(in srgb,var(--accent) 12%,#A4AAB4);--faint:color-mix(in srgb,var(--accent) 12%,#878E99)}
+/* dark mode accents are light, so things filled with them use the deeper --primary to keep white text readable */
+:root[data-theme=dark] .calcell.today .n,:root[data-theme=dark] .wdpick button.on,:root[data-theme=dark] .new-flag{background:var(--primary);border-color:var(--primary)}

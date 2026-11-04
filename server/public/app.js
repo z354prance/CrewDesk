@@ -167,7 +167,7 @@ const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox
 function shell(active, inner) {
   const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + '>' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
   const roleName = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' }[S.me.role];
-  $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><img src="/logo-dark.svg" alt="Crewdesk">' +
+  $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main">' + logo(true) + '' +
     '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + '</div>' + navNotesLinks(a) +
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Personal notes', 'notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/activity', 'Activity', 'activity', 'activity') + '</div>' : '') +
@@ -176,7 +176,15 @@ function shell(active, inner) {
   S.painted = routing; paintBadges();
 }
 // phones: a slim top bar and bottom tabs; the full menu slides in from the left
-const phoneBar = () => '<header class="mbar noprint"><button class="mbtn" data-act="navOpen" aria-label="Open the menu">' + icon('menu') + '</button><a href="#/home" class="mlogo"><img src="/logo-dark.svg" alt="Crewdesk"></a><span></span></header>';
+// the Crewdesk logo, drawn inline so its colors follow the theme (--brand1/--brand2); onDark is for the sidebar
+let logoN = 0;
+const logo = (onDark, cls) => { const g = 'lg' + (++logoN);
+  return '<svg class="cdlogo' + (cls ? ' ' + cls : '') + '" viewBox="0 0 300 64" role="img" aria-label="Crewdesk"><defs><linearGradient id="' + g + '" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58"><stop offset="0" style="stop-color:var(--brand1)"/><stop offset="1" style="stop-color:var(--brand2)"/></linearGradient></defs>' +
+    '<g fill="none" stroke="url(#' + g + ')" stroke-width="5.5" stroke-linecap="round"><path d="M45.41 43.25A17.5 17.5 0 0 1 18.59 43.25"/><path d="M15.56 37.99A17.5 17.5 0 0 1 28.96 14.77"/><path d="M35.04 14.77A17.5 17.5 0 0 1 48.44 37.99"/></g>' +
+    '<g fill="url(#' + g + ')"><circle cx="32" cy="58.4" r="4.6"/><circle cx="9.14" cy="18.8" r="4.6"/><circle cx="54.86" cy="18.8" r="4.6"/></g>' +
+    '<circle cx="32" cy="32" r="7.5" fill="none" stroke-width="5" style="stroke:' + (onDark ? '#E2E8F0' : 'var(--ink)') + '"/>' +
+    '<text x="76" y="42" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.6" style="fill:' + (onDark ? '#F1F5F9' : 'var(--ink)') + '">Crew<tspan font-weight="500" style="fill:' + (onDark ? 'color-mix(in srgb,var(--brand1) 35%,#94A3B8)' : 'var(--faint)') + '">desk</tspan></text></svg>'; };
+const phoneBar = () => '<header class="mbar noprint"><button class="mbtn" data-act="navOpen" aria-label="Open the menu">' + icon('menu') + '</button><a href="#/home" class="mlogo">' + logo(true) + '</a><span></span></header>';
 function phoneNav(active) {
   const att = isMgr() ? ['#/attendance', 'attendance', isDir() ? 'Teams' : 'Attendance'] : S.me.personId && !isAdmin() ? ['#/me', 'me', 'Attendance'] : null;
   const tabs = [['#/home', 'home', 'Home', 'home']].concat(att ? [[att[0], att[1], att[2], 'attendance']] : [])
@@ -197,7 +205,7 @@ const themeLabel = () => (themeNow() === 'dark' ? '\u2600\ufe0e Light mode' : '\
 const refreshThemeBtns = () => document.querySelectorAll('[data-act=theme]').forEach((x) => { x.textContent = themeLabel(); x.setAttribute('aria-pressed', themeNow() === 'dark'); });
 ACT.theme = () => { const t = themeNow() === 'dark' ? 'light' : 'dark'; if (S.me) return saveLook({ scheme: t }); AT_THEME.set(t); refreshThemeBtns(); };
 function authPage(inner) {
-  $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth"><main class="formside"><header class="brand"><img class="lg-light" src="/logo.svg" alt="Crewdesk"><img class="lg-dark" src="/logo-dark.svg" alt="Crewdesk"></header><div class="box">' + inner + '</div></main></div>';
+  $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth"><main class="formside"><header class="brand">' + logo(false) + '</header><div class="box">' + inner + '</div></main></div>';
   const f = $('#app input'); if (f) f.focus();
 }
 
@@ -861,28 +869,28 @@ const PALETTES = [['crewdesk', 'Crewdesk', '#2F5BEA', '#7B96FF', '#0F172A'], ['o
   ['grove', 'Grove', '#15803D', '#4ADE80', '#0D1F14'], ['ember', 'Ember', '#C2410C', '#FB923C', '#1F130D'], ['iris', 'Iris', '#6D28D9', '#A78BFA', '#1A1230'],
   ['orchid', 'Orchid', '#BE185D', '#F472B6', '#22101A'], ['slate', 'Slate', '#334155', '#CBD5E1', '#18181B']];
 const TEXT_SIZES = [[90, 'Smaller'], [100, 'Standard'], [110, 'Larger'], [125, 'Largest']];
-// what the account says, with anything unset falling back to Light and the company theme
+// what the account says, with anything unset falling back to Crewdesk Light
 const myLook = () => { const p = (S.me && S.me.prefs) || {}; return { scheme: p.scheme || 'light', palette: p.palette || null, size: p.size || 100, cb: !!p.cb }; };
 const applyLook = () => { if (window.AT_THEME) AT_THEME.use(myLook()); };
 async function saveLook(change) {
   const before = S.me.prefs; S.me.prefs = Object.assign({}, myLook(), change); applyLook(); lookPaint(); refreshThemeBtns();
   try { S.me.prefs = (await api('PUT', '/api/me/prefs', change)).prefs; } catch (e) { S.me.prefs = before; applyLook(); lookPaint(); refreshThemeBtns(); toast(e.message); }
 }
-const swatch = (p) => '<span class="pswatch"><i style="background:' + p[2] + '"></i><i style="background:' + p[3] + ';box-shadow:inset 0 0 0 3px ' + p[4] + '"></i></span>';
+const swatch = (p) => ['lt', 'dk'].map((m, i) => '<span class="pwin ' + m + ' ' + p[0] + '" style="--a:' + p[2 + i] + ';--n:' + p[4] + '"><i></i><span><b></b><u></u><s></s></span></span>').reduce((a, b) => a + b, '<span class="pswatch">') + '</span>';
 function lookPaint() {
   const box = $('#lookBox'); if (!box) return;
-  const L = myLook(), cur = L.palette || S.companyPalette || 'crewdesk';
+  const L = myLook(), cur = L.palette || 'crewdesk';
   const sch = (k, label, pic) => '<button class="schpick' + (L.scheme === k ? ' on' : '') + '" data-act="lookScheme" data-v="' + k + '" aria-pressed="' + (L.scheme === k) + '"><span class="schpic ' + pic + '"><i></i><b></b></span><span>' + label + '</span></button>';
   box.innerHTML = '<h2>Personalization</h2><p class="sub" style="font-size:13px;margin:2px 0 14px">Choose how Crewdesk looks for you, on every device you sign in on.</p>' +
     '<h3 class="lookh">Color scheme</h3><div class="schrow">' + sch('system', 'System', 'sys') + sch('light', 'Light', 'lt') + sch('dark', 'Dark', 'dk') + '</div>' +
-    '<h3 class="lookh">Theme</h3><div class="palgrid">' + PALETTES.map((p) => '<button class="palpick' + (p[0] === cur ? ' on' : '') + '" data-act="lookPalette" data-v="' + p[0] + '" aria-pressed="' + (p[0] === cur) + '">' + swatch(p) + '<span>' + p[1] + (p[0] === (S.companyPalette || 'crewdesk') ? '<em>Company default</em>' : '') + '</span></button>').join('') + '</div>' +
+    '<h3 class="lookh">Theme</h3><div class="palgrid">' + PALETTES.map((p) => '<button class="palpick' + (p[0] === cur ? ' on' : '') + '" data-act="lookPalette" data-v="' + p[0] + '" aria-pressed="' + (p[0] === cur) + '">' + swatch(p) + '<span>' + p[1] + (p[0] === 'crewdesk' ? '<em>Default</em>' : '') + '</span></button>').join('') + '</div>' +
     '<h3 class="lookh">Readability</h3><div class="lookrows">' +
       '<div class="lookrow"><div><b>Text size</b><p class="sub">Makes text and spacing larger or smaller everywhere.</p></div><select data-change="lookSize" aria-label="Text size">' + TEXT_SIZES.map((t) => '<option value="' + t[0] + '"' + (t[0] === L.size ? ' selected' : '') + '>' + t[1] + ' (' + t[0] + '%)</option>').join('') + '</select></div>' +
       '<div class="lookrow"><div><b>Colorblind-friendly status colors</b><p class="sub">Shows on-track and over-the-line in blue and orange instead of green and red.</p></div><label class="lookcb"><span class="cbdots"><i style="background:#0072B2"></i><i style="background:#E69F00"></i></span><input type="checkbox" data-change="lookCb"' + (L.cb ? ' checked' : '') + ' aria-label="Colorblind-friendly status colors"></label></div>' +
     '</div><div style="margin-top:14px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
 }
 ACT.lookScheme = (el) => saveLook({ scheme: el.dataset.v });
-ACT.lookPalette = (el) => saveLook({ palette: el.dataset.v === (S.companyPalette || 'crewdesk') ? null : el.dataset.v });
+ACT.lookPalette = (el) => saveLook({ palette: el.dataset.v === 'crewdesk' ? null : el.dataset.v });
 CHANGE.lookSize = (el) => saveLook({ size: +el.value });
 CHANGE.lookCb = (el) => saveLook({ cb: el.checked });
 ACT.lookReset = () => saveLook({ scheme: 'light', palette: null, size: 100, cb: false });
@@ -1135,9 +1143,7 @@ function usersSignin() {
   $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
     '<section class="card pad" id="ssoAdmin"></section>' +
-    '<section class="card pad" id="modAdmin"></section>' +
-    '<section class="card pad between" style="align-items:center"><div><h2>Company theme</h2><p class="sub" style="font-size:13px">The color theme everyone starts with, including on the sign-in page. People can pick their own under Account.</p></div>' +
-    '<select data-change="companyPalette" aria-label="Company theme">' + PALETTES.map((p) => '<option value="' + p[0] + '"' + (p[0] === (S.companyPalette || 'crewdesk') ? ' selected' : '') + '>' + p[1] + '</option>').join('') + '</select></section>';
+    '<section class="card pad" id="modAdmin"></section>';
   ssoAdminPaint(); modAdminPaint();
 }
 ACT.uTab = (b) => { S.utab = b.dataset.v; route(); };
@@ -1213,7 +1219,6 @@ async function modAdminPaint() {
     '<div class="lookrows" style="margin-top:10px">' + r.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + ' · ' + (x.teams === 1 ? '1 team uses it' : x.teams + ' teams use it') + '</p></div><label class="lookcb"><input type="checkbox" data-change="modAllow" data-mod="' + x.id + '"' + (x.allowed ? ' checked' : '') + ' aria-label="Offer ' + esc(x.name) + '"></label></div>').join('') + '</div>';
 }
 CHANGE.modAllow = async (el) => { await api('PUT', '/api/admin/modules', { module: el.dataset.mod, allowed: el.checked }); toast(el.checked ? 'Managers can turn it on for their teams.' : 'Turned off for every team. Nothing in it was deleted.'); };
-CHANGE.companyPalette = async (el) => { const r = await api('PATCH', '/api/admin/settings', { palette: el.value }); S.companyPalette = r.palette; if (window.AT_THEME) AT_THEME.companyDefault(r.palette); applyLook(); toast('Everyone who hasn’t picked their own theme now sees ' + PALETTES.find((p) => p[0] === r.palette)[1] + '.'); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
 CHANGE.role = async (el) => { try { await api('PATCH', '/api/admin/users/' + el.dataset.id, { role: el.value }); toast(uname(el.dataset.id) + ' is now ' + (el.value === 'admin' ? 'an admin' : 'a ' + el.value) + '.'); } catch (e) { toast(e.message); } route(); };
@@ -3280,7 +3285,7 @@ async function route() {
 window.addEventListener('hashchange', () => { if (location.hash !== '#/login') { flushShared(); S.tab = S.tab || 'entries'; route(); } });
 async function boot() {
   try {
-    const s = await api('GET', '/api/setup'); S.signup = s.signup; S.sso = s.sso; S.companyPalette = s.palette; if (window.AT_THEME) AT_THEME.companyDefault(s.palette); if (s.needed) return viewSetup();
+    const s = await api('GET', '/api/setup'); S.signup = s.signup; S.sso = s.sso; if (s.needed) return viewSetup();
     await loadMe();
     if (location.hash === '#/login' || !location.hash) location.hash = homeHash();
     route();

@@ -256,7 +256,7 @@ function getSession(req) {
 }
 // look and feel, chosen under Account › Personalization (stored per account, so it follows people between devices)
 const PALETTES = ['crewdesk', 'ocean', 'lagoon', 'grove', 'ember', 'iris', 'orchid', 'slate'], TEXT_SIZES = [90, 100, 110, 125];
-const companyPalette = () => { const p = getSetting('palette', 'crewdesk'); return PALETTES.includes(p) ? p : 'crewdesk'; };
+const companyPalette = () => 'crewdesk';   // everyone starts on Crewdesk Light; people pick their own under Account
 function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
 const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null });
 
@@ -371,10 +371,6 @@ route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return {
 route('PATCH', '/api/admin/settings', ({ user, body }) => {
   requireAdmin(user);
   if (body.signup != null) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
-  if (body.palette != null) {
-    if (!PALETTES.includes(body.palette)) throw new HttpError(400, 'Choose one of the themes in the list.');
-    setSetting('palette', body.palette); audit(user.id, 'settings.palette', { detail: { palette: body.palette } });
-  }
   return { signup: signupOpen(), palette: companyPalette() };
 });
 route('GET', '/api/unassigned', ({ user }) => {

@@ -29,11 +29,10 @@ test('personalization', async (t) => {
     for (const b of [{ scheme: 'neon' }, { palette: 'rainbow' }, { size: 300 }, { palette: '<script>' }]) assert.strictEqual((await W.lani.put('/api/me/prefs', b)).status, 400, JSON.stringify(b));
   });
 
-  await t.test('only admins set the company theme', async () => {
-    assert.strictEqual((await W.tay.patch('/api/admin/settings', { palette: 'grove' })).status, 403);
-    assert.strictEqual((await W.admin.patch('/api/admin/settings', { palette: 'bogus' })).status, 400);
-    assert.strictEqual((await W.admin.patch('/api/admin/settings', { palette: 'grove' })).json.palette, 'grove');
-    assert.strictEqual((await new Client(srv.url).get('/api/setup')).json.palette, 'grove', 'the sign-in page gets it too');
+  await t.test('everyone starts on Crewdesk; there is no company theme to change it', async () => {
+    await W.admin.patch('/api/admin/settings', { palette: 'grove' });
+    assert.strictEqual((await new Client(srv.url).get('/api/setup')).json.palette, 'crewdesk');
+    assert.strictEqual((await W.jake.get('/api/me')).json.user.prefs.palette, null);
   });
 });
 
