@@ -1036,3 +1036,8 @@ mark{background:color-mix(in srgb,var(--accent) 22%,transparent);color:inherit;b
 .flmi:hover,.flmi:focus-visible{background:var(--panel2)}.flmi.danger{color:var(--red)}
 .fltable td.flname{min-width:180px}
 .sidesearch{flex:none}.fltable td.num{white-space:nowrap}
+/* Files: the toolbar, one row */
+.fltrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fltrow #flq{flex:1 1 220px;min-width:0}
+.fltbtns{display:flex;gap:8px;align-items:center;margin-left:auto}
+a.flmi{text-decoration:none;display:block}label.flmi{display:block}
+@media (max-width:640px){.fltbtns{width:100%}.fltbtns .flmenu:last-child{margin-left:auto}}

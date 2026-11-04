@@ -5,7 +5,7 @@
 const { ACT, CHANGE, FORM, $, modal, closeModal, toast, api, esc, route, shell, ask, S, loadNav, when, helpLink, md } = window.CD;
 const FL = { lv: null, sp: null, folder: null, d: null, q: '', bin: false, queue: [], busy: false, sel: new Set(), selecting: false, view: (() => { try { return localStorage.getItem('at.flview') || 'list'; } catch { return 'list'; } })() };
 const GB = 1024 ** 3, MB = 1024 ** 2;
-const size = (n) => (n >= GB ? (n / GB).toFixed(n >= 10 * GB ? 0 : 1) + ' GB' : n >= MB ? (n / MB).toFixed(n >= 100 * MB ? 0 : 1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' bytes');
+const size = (n) => (n >= GB ? (n / GB).toFixed(n >= 10 * GB ? 0 : 1) + ' GB' : n >= MB ? (n / MB).toFixed(n >= 100 * MB ? 0 : 1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + (n === 1 ? ' byte' : ' bytes'));
 const ICON = (it) => it.kind === 'folder' ? '📁' : /^image\//.test(it.mime) ? '🖼️' : it.mime === 'application/pdf' ? '📕' : /^video\//.test(it.mime) ? '🎬' : /^audio\//.test(it.mime) ? '🎵' : /\.zip$/i.test(it.name) ? '🗜️' : /\.(xlsx?|csv|ods)$/i.test(it.name) ? '📊' : /\.(docx?|odt|rtf)$/i.test(it.name) ? '📝' : /\.(pptx?|odp|key)$/i.test(it.name) ? '📽️' : '📄';
 const hashFor = (sp, folder, bin) => '#/files/' + sp + (bin ? '/bin' : folder ? '/f/' + folder : '');
 
@@ -90,12 +90,16 @@ function paint() {
       (/^image\//.test(it.mime) && it.size < 8 * 1024 * 1024 ? '<img loading="lazy" src="/api/files/node/' + it.id + '/download?inline=1&thumb=1" alt="">' : '<span class="flbig">' + ICON(it) + '</span>') + '</a>' +
       '<div class="fltname" title="' + esc(it.name) + '">' + nameLink(it) + '</div><div class="sub fltmeta">' + (it.kind === 'folder' ? it.items + (it.items === 1 ? ' item' : ' items') : size(it.size)) + (it.pinned ? ' · 📌' : '') + '</div></div>';
   shell('files', head +
-    '<div class="card fltool"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><input id="flq" type="search" placeholder="Search names in ' + (s.kind === 'user' ? 'My files' : 'these files') + '" aria-label="Search files" value="' + esc(FL.q) + '" style="flex:1;min-width:180px">' +
-      (can.add ? '<label class="btn primary">Upload files<input type="file" multiple data-change="flPick" hidden></label><label class="btn">Upload a folder<input type="file" webkitdirectory multiple data-change="flPick" hidden></label><button class="btn" data-act="flNewFolder">New folder</button>' : '') +
-      (s.kind === 'shared' ? '' : '<button class="btn" data-act="flRecent">Recently changed</button><a class="btn" href="' + hashFor(s.id, null, true) + '">Recycle bin</a>') +
-      (d.items.length ? '<button class="btn' + (FL.selecting ? ' on' : '') + '" data-act="flSelect">' + (FL.selecting ? 'Done selecting' : 'Select') + '</button>' : '') +
+    // one tidy row: search, then Select and the view switch, a ⋯ for the occasional things, and + New for adding
+    '<div class="card fltool"><div class="fltrow"><input id="flq" type="search" placeholder="Search names in ' + (s.kind === 'user' ? 'My files' : 'these files') + '" aria-label="Search files" value="' + esc(FL.q) + '">' +
+      '<span class="fltbtns">' + (d.items.length ? '<button class="btn' + (FL.selecting ? ' on' : '') + '" data-act="flSelect">' + (FL.selecting ? 'Done selecting' : 'Select') + '</button>' : '') +
       '<span class="seg flviews" role="group" aria-label="View"><button data-act="flViewAs" data-v="list" class="' + (FL.view === 'list' ? 'on' : '') + '" aria-pressed="' + (FL.view === 'list') + '" title="List">☰</button><button data-act="flViewAs" data-v="grid" class="' + (FL.view === 'grid' ? 'on' : '') + '" aria-pressed="' + (FL.view === 'grid') + '" title="Grid">▦</button></span>' +
-      (d.folder ? '<button class="btn" data-act="flFollow" data-id="' + d.folder.id + '" data-on="' + (d.following ? '' : 1) + '" title="Get a note on Home when something new lands here">' + (d.following ? '✓ Following' : 'Follow this folder') + '</button>' : '') + '</div>' + crumbs + '</div>' +
+      (s.kind === 'shared' && !d.folder ? '' : '<span class="flmenu"><button class="btn flmbtn" data-act="flMenu" aria-haspopup="true" aria-expanded="false" title="More">⋯</button><span class="flmpop" role="menu" hidden>' +
+        (s.kind === 'shared' ? '' : '<button class="flmi" data-act="flRecent">Recently changed</button><a class="flmi" href="' + hashFor(s.id, null, true) + '">Recycle bin</a>') +
+        (d.folder ? '<button class="flmi" data-act="flFollow" data-id="' + d.folder.id + '" data-on="' + (d.following ? '' : 1) + '" title="Get a note on Home when something new lands here">' + (d.following ? '✓ Following this folder' : 'Follow this folder') + '</button>' : '') + '</span></span>') +
+      (can.add ? '<span class="flmenu"><button class="btn primary flmbtn" data-act="flMenu" aria-haspopup="true" aria-expanded="false">+ New</button><span class="flmpop" role="menu" hidden>' +
+        '<label class="flmi">Upload files<input type="file" multiple data-change="flPick" hidden></label><label class="flmi">Upload a folder<input type="file" webkitdirectory multiple data-change="flPick" hidden></label><button class="flmi" data-act="flNewFolder">New folder</button></span></span>' : '') +
+      '</span></div>' + (d.following ? '<span class="sub" style="font-size:12px">✓ You’re following this folder.</span>' : '') + crumbs + '</div>' +
     '<div class="card fldrop' + (can.add ? ' canadd' : '') + '" id="flDrop">' + (FL.selecting && d.items.length ? '<div class="flselall"><label class="nicb"><input type="checkbox" data-change="flSelAll"' + (FL.sel.size === d.items.length ? ' checked' : '') + '> Select everything here</label></div>' : '') +
       (d.items.length ? (FL.view === 'grid' ? '<div class="flgrid">' + d.items.map(tile).join('') + '</div>' : '<table class="fltable"><thead><tr><th>Name</th><th class="num">Size</th><th>Changed</th><th></th></tr></thead><tbody>' + d.items.map(row).join('') + '</tbody></table>')
       : '<div class="empty" style="padding:40px 20px;text-align:center">' + (d.search ? 'No names match “' + esc(d.search) + '”.' : can.add ? 'Nothing here yet. Drop files or a whole folder here, or use <b>Upload files</b>.' : 'Nothing here yet.') + '</div>') +
@@ -367,7 +371,7 @@ ACT.flVerRestore = async (el) => { await api('POST', '/api/files/node/' + el.dat
 // the ⋯ menu on a row: one open at a time; any click elsewhere (or Esc) closes it
 const closeMenus = (except) => document.querySelectorAll('.flmpop:not([hidden])').forEach((p) => { if (p !== except) { p.hidden = true; p.previousElementSibling.setAttribute('aria-expanded', 'false'); } });
 ACT.flMenu = (el) => { const pop = el.nextElementSibling, open = pop.hidden; closeMenus(pop); pop.hidden = !open; el.setAttribute('aria-expanded', String(open)); if (open) { const r = el.getBoundingClientRect(); pop.classList.toggle('up', r.bottom + 260 > window.innerHeight); } };
-document.addEventListener('click', (e) => { if (!e.target.closest || !e.target.closest('.flmbtn')) closeMenus(); }, true);
+document.addEventListener('click', (e) => { if (e.target.closest && (e.target.closest('.flmbtn') || e.target.closest('label.flmi'))) return; closeMenus(); }, true);   // an upload choice closes it once files are picked
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
 // ---------- moving by dragging: one item, or everything selected when a selected one is dragged ----------
 const DRAG_T = 'application/x-crewdesk-files';
@@ -395,7 +399,7 @@ document.addEventListener('drop', async (e) => {
   FL.sel = new Set(); reload();
 }, true);
 // ---------- uploading: picked files, a picked folder, or anything dropped (folders keep their shape) ----------
-CHANGE.flPick = (el) => { const list = [...el.files].map((f) => ({ file: f, path: (f.webkitRelativePath || '').split('/').slice(0, -1).join('/') })); el.value = ''; enqueue(list); };
+CHANGE.flPick = (el) => { closeMenus(); const list = [...el.files].map((f) => ({ file: f, path: (f.webkitRelativePath || '').split('/').slice(0, -1).join('/') })); el.value = ''; enqueue(list); };
 function dropZone(el) {
   el.addEventListener('dragover', (e) => { if (![...e.dataTransfer.types].includes('Files')) return; e.preventDefault(); el.classList.add('over'); });
   el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('over'); });
