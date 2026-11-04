@@ -142,19 +142,24 @@ ACT.flBulkDelete = async () => {
 // ---------- the viewer: a floating window over the list ----------
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|log|json|xml|yml|yaml|ini|conf|cfg|html?|css|sql|php|py|rb|go|java|c|h|cpp|ts|sh|ps1|bat|vbs|env)$/i;
 const kindOf = (it) => (/^image\//.test(it.mime) ? 'image' : it.mime === 'application/pdf' ? 'pdf' : /^video\//.test(it.mime) ? 'video' : /^audio\//.test(it.mime) ? 'audio' : /\.docx$/i.test(it.name) ? 'docx' : /\.xlsx$/i.test(it.name) ? 'xlsx' : /\.(csv|tsv)$/i.test(it.name) ? 'sheet' : /\.(md|markdown)$/i.test(it.name) ? 'md' : it.mime === 'text/plain' || TEXT_EXT.test(it.name) ? 'text' : 'other');
-const V = { id: null, edit: false, dirty: false, big: false };
-ACT.flView = (el, e) => { if (FL.selecting) { const c = document.querySelector('.flsel[data-id="' + el.dataset.id + '"]'); if (c) { c.checked = !c.checked; CHANGE.flSel(c); } } else openViewer(+el.dataset.id); if (e) e.preventDefault(); };
-function viewList() { return FL.d.items.filter((x) => x.kind === 'file'); }
+const canPreview = (it) => it.kind === 'file' && kindOf(it) !== 'other';
+const V = { id: null, big: false };
+// clicking a file opens the preview when there is one; anything else just downloads
+ACT.flView = (el, e) => {
+  if (e) e.preventDefault();
+  if (FL.selecting) { const c = document.querySelector('.flsel[data-id="' + el.dataset.id + '"]'); if (c) { c.checked = !c.checked; CHANGE.flSel(c); } return; }
+  const it = FL.d.items.find((x) => x.id === +el.dataset.id); if (!it) return;
+  if (canPreview(it)) openViewer(it.id); else location.href = '/api/files/node/' + it.id + '/download';
+};
+function viewList() { return FL.d.items.filter(canPreview); }
 async function openViewer(id) {
-  if (V.dirty && !(await ask('Leave without saving your changes?', 'Leave', true))) return;
   const it = FL.d.items.find((x) => x.id === id); if (!it) return;
-  Object.assign(V, { id, edit: false, dirty: false });
+  V.id = id;
   let box = $('#flViewer'); if (!box) { box = document.createElement('div'); box.id = 'flViewer'; box.className = 'flview-ov'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); document.body.appendChild(box); document.addEventListener('keydown', viewerKeys, true); }
   const list = viewList(), i = list.findIndex((x) => x.id === id), k = kindOf(it), src = '/api/files/node/' + it.id + '/download?inline=1';
-  const canEdit = ['text', 'md', 'sheet'].includes(k) && it.can && it.can.change && it.size <= 2 * 1024 * 1024;
   box.innerHTML = '<div class="flview' + (V.big ? ' big' : '') + '"><header class="flvhead"><span class="flico">' + ICON(it) + '</span><b class="flvname" title="' + esc(it.name) + '">' + esc(it.name) + '</b><span class="sub">' + size(it.size) + '</span>' +
     '<span class="flvbtns">' + (list.length > 1 ? '<button class="btn sm" data-act="flvPrev" title="Previous (←)" aria-label="Previous"' + (i <= 0 ? ' disabled' : '') + '>‹</button><button class="btn sm" data-act="flvNext" title="Next (→)" aria-label="Next"' + (i >= list.length - 1 ? ' disabled' : '') + '>›</button>' : '') +
-      (canEdit ? '<button class="btn sm" data-act="flvEdit" id="flvEditBtn">Edit</button>' : '') + '<a class="btn sm" href="' + src + '" target="_blank" rel="noopener">Open in a new tab</a><a class="btn sm" href="/api/files/node/' + it.id + '/download">Download</a>' +
+      '<a class="btn sm" href="' + src + '" target="_blank" rel="noopener">Open in a new tab</a><a class="btn sm" href="/api/files/node/' + it.id + '/download">Download</a>' +
       '<button class="btn sm" data-act="flvBig" title="Bigger or smaller" aria-label="Bigger or smaller">' + (V.big ? '🗗' : '⛶') + '</button><button class="btn sm" data-act="flvClose" aria-label="Close">✕</button></span></header><div class="flvbody" id="flvBody"><p class="sub" style="padding:20px">Opening…</p></div></div>';
   box.onclick = (e) => { if (e.target === box) ACT.flvClose(); };
   const body = $('#flvBody');
@@ -165,9 +170,8 @@ async function openViewer(id) {
   else if (k === 'text' || k === 'md' || k === 'sheet') {
     if (it.size > 5 * 1024 * 1024) { body.innerHTML = '<p class="sub" style="padding:20px">This file is too big to show here. Download it instead.</p>'; return; }
     const r = await fetch('/api/files/node/' + it.id + '/download'); const txt = await r.text(); if (V.id !== id) return;
-    V.text = txt; V.kind = k;
     if (k === 'md') body.innerHTML = '<div class="flvdoc rich mdprev">' + md(txt) + '</div>';
-    else if (k === 'sheet') { V.delim = /\.tsv$/i.test(it.name) || (!txt.includes(',') && txt.includes('\t')) ? '\t' : ','; body.innerHTML = sheetHtml(parseCsv(txt, V.delim), false); }
+    else if (k === 'sheet') body.innerHTML = sheetHtml(parseCsv(txt, /\.tsv$/i.test(it.name) || (!txt.includes(',') && txt.includes('\t')) ? '\t' : ','));
     else body.innerHTML = '<pre class="flvtext">' + esc(txt) + '</pre>';
   } else if (k === 'xlsx') {
     try { const buf = await (await fetch('/api/files/node/' + it.id + '/download')).arrayBuffer(); if (V.id !== id) return; V.book = await readXlsx(buf); V.sheet = 0; paintBook(); }
@@ -180,31 +184,15 @@ async function openViewer(id) {
 function viewerKeys(e) {
   if (!$('#flViewer')) return;
   if (e.key === 'Escape') { e.stopPropagation(); ACT.flvClose(); }
-  else if (!V.edit && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
+  else if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
 }
 const step = (n) => { const list = viewList(), i = list.findIndex((x) => x.id === V.id), nx = list[i + n]; if (nx) openViewer(nx.id); };
 ACT.flvPrev = () => step(-1); ACT.flvNext = () => step(1);
 ACT.flvBig = () => { V.big = !V.big; const w = document.querySelector('.flview'); if (w) w.classList.toggle('big', V.big); };
-ACT.flvClose = async () => {
-  if (V.dirty && !(await ask('Close without saving your changes?', 'Close', true))) return;
-  const box = $('#flViewer'); if (box) box.remove(); document.removeEventListener('keydown', viewerKeys, true); Object.assign(V, { id: null, edit: false, dirty: false });
+ACT.flvClose = () => {
+  const box = $('#flViewer'); if (box) box.remove(); document.removeEventListener('keydown', viewerKeys, true); V.id = null;
 };
-// the text editor: saving uploads it again under the same name, so the old one is kept as an earlier version
-ACT.flvEdit = async () => {
-  const it = FL.d.items.find((x) => x.id === V.id); if (!it) return;
-  if (V.edit) return saveText(it);
-  V.edit = true; const body = $('#flvBody'), bar = '<div class="flvsave"><span class="sub" id="flvState">Saving keeps the current one as an earlier version.</span><button class="btn" data-act="flvCancel">Cancel</button><button class="btn primary" data-act="flvEdit">Save</button></div>';
-  $('#flvEditBtn').textContent = 'Save';
-  if (V.kind === 'sheet') {   // a grid you type into; Tab and Enter move between cells
-    body.innerHTML = '<div class="flvsheetbar"><button class="btn sm" data-act="shAddRow">+ Row</button><button class="btn sm" data-act="shAddCol">+ Column</button><span class="sub" style="font-size:12px">Click a cell to change it.</span></div>' + sheetHtml(parseCsv(V.text || '', V.delim), true) + bar;
-    body.addEventListener('input', () => { V.dirty = true; }); const c = body.querySelector('td[contenteditable]'); if (c) c.focus(); return;
-  }
-  body.innerHTML = (V.kind === 'md' ? '<div class="flvsheetbar"><button class="btn sm" data-act="mdPreview" id="mdPrevBtn">Preview</button><span class="sub" style="font-size:12px"># heading, **bold**, *italic*, - list, - [ ] checkbox, [link](https://…)</span></div><div class="flvdoc rich mdprev" id="mdPrev" hidden></div>' : '') +
-    '<textarea class="flvedit" id="flvEdit" spellcheck="' + (V.kind === 'md') + '" aria-label="Edit ' + esc(it.name) + '">' + esc(V.text || '') + '</textarea>' + bar;
-  const ta = $('#flvEdit'); ta.focus(); ta.addEventListener('input', () => { V.dirty = true; });
-};
-ACT.flvCancel = async () => { if (V.dirty && !(await ask('Throw away your changes?', 'Throw away', true))) return; V.dirty = false; openViewer(V.id); };
-// ---------- spreadsheets: CSV and TSV (view and edit), .xlsx (view) ----------
+// ---------- spreadsheets: CSV, TSV and .xlsx, shown read-only ----------
 function parseCsv(text, d) {
   const rows = []; let row = [], f = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -215,24 +203,14 @@ function parseCsv(text, d) {
   if (f !== '' || row.length) { row.push(f); rows.push(row); }
   return rows.slice(0, 5000);
 }
-const toCsv = (rows, d) => rows.map((r) => r.map((v) => (/["\n\r]/.test(v) || v.includes(d) ? '"' + v.replace(/"/g, '""') + '"' : v)).join(d)).join('\n') + '\n';
 const colName = (i) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
-function sheetHtml(rows, edit) {
+function sheetHtml(rows) {
   const w = Math.max(1, ...rows.map((r) => r.length)), shown = rows.slice(0, 2000);
-  if (!rows.length && !edit) return '<p class="sub" style="padding:20px">This spreadsheet is empty.</p>';
-  if (!rows.length) rows = [['']];
+  if (!rows.length) return '<p class="sub" style="padding:20px">This spreadsheet is empty.</p>';
   return '<div class="flvsheet"><table class="flvgrid"><thead><tr><th></th>' + Array.from({ length: w }, (_, i) => '<th>' + colName(i) + '</th>').join('') + '</tr></thead><tbody>' +
-    (rows.length ? rows : [['']]).slice(0, 2000).map((r, ri) => '<tr><th>' + (ri + 1) + '</th>' + Array.from({ length: w }, (_, ci) => '<td' + (edit ? ' contenteditable="plaintext-only" spellcheck="false"' : '') + '>' + esc(r[ci] == null ? '' : String(r[ci])) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' +
+    shown.map((r, ri) => '<tr><th>' + (ri + 1) + '</th>' + Array.from({ length: w }, (_, ci) => '<td>' + esc(r[ci] == null ? '' : String(r[ci])) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' +
     (rows.length > shown.length ? '<p class="sub" style="padding:8px">Showing the first 2,000 rows of ' + rows.length.toLocaleString() + '.</p>' : '') + '</div>';
 }
-const readGrid = () => { const rows = [...document.querySelectorAll('.flvgrid tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent)); while (rows.length && rows[rows.length - 1].every((v) => !v)) rows.pop(); const w = Math.max(0, ...rows.map((r) => { let n = r.length; while (n && !r[n - 1]) n--; return n; })); return rows.map((r) => r.slice(0, w)); };
-ACT.shAddRow = () => { const tb = document.querySelector('.flvgrid tbody'), w = document.querySelectorAll('.flvgrid thead th').length - 1, n = tb.rows.length + 1; tb.insertAdjacentHTML('beforeend', '<tr><th>' + n + '</th>' + '<td contenteditable="plaintext-only" spellcheck="false"></td>'.repeat(w) + '</tr>'); V.dirty = true; tb.rows[n - 1].cells[1].focus(); };
-ACT.shAddCol = () => { const head = document.querySelector('.flvgrid thead tr'), w = head.cells.length - 1; head.insertAdjacentHTML('beforeend', '<th>' + colName(w) + '</th>'); document.querySelectorAll('.flvgrid tbody tr').forEach((tr) => tr.insertAdjacentHTML('beforeend', '<td contenteditable="plaintext-only" spellcheck="false"></td>')); V.dirty = true; };
-document.addEventListener('keydown', (e) => {   // Enter goes down a cell, like a spreadsheet
-  const td = e.target.closest && e.target.closest('.flvgrid td[contenteditable]'); if (!td || e.key !== 'Enter' || e.shiftKey) return;
-  e.preventDefault(); const tr = td.parentElement.nextElementSibling; if (tr) tr.cells[td.cellIndex].focus(); else { ACT.shAddRow(); document.querySelector('.flvgrid tbody').lastElementChild.cells[td.cellIndex].focus(); }
-});
-ACT.mdPreview = () => { const p = $('#mdPrev'), ta = $('#flvEdit'), on = p.hidden; p.hidden = !on; ta.hidden = on; if (on) p.innerHTML = md(ta.value); $('#mdPrevBtn').textContent = on ? 'Back to editing' : 'Preview'; };
 // .xlsx: every sheet's values (what Excel last calculated), read in the browser; changes are made in Excel
 async function readXlsx(buf) {
   const z = await window.CDUNZIP(buf), dom = (t) => new DOMParser().parseFromString(t || '', 'application/xml'), all = (d, tag) => [...d.getElementsByTagNameNS('*', tag)];
@@ -261,18 +239,9 @@ async function readXlsx(buf) {
 function paintBook() {
   const B = V.book, body = $('#flvBody'); if (!body) return;
   body.innerHTML = '<p class="flvnote">Values as Excel last saved them; dates may show as numbers. To change it, download it and open it in Excel.</p>' +
-    (B.length > 1 ? '<div class="flvtabs">' + B.map((s, i) => '<button class="' + (i === V.sheet ? 'on' : '') + '" data-act="xlSheet" data-i="' + i + '">' + esc(s.name) + '</button>').join('') + '</div>' : '') + sheetHtml(B[V.sheet].rows, false);
+    (B.length > 1 ? '<div class="flvtabs">' + B.map((s, i) => '<button class="' + (i === V.sheet ? 'on' : '') + '" data-act="xlSheet" data-i="' + i + '">' + esc(s.name) + '</button>').join('') + '</div>' : '') + sheetHtml(B[V.sheet].rows);
 }
 ACT.xlSheet = (el) => { V.sheet = +el.dataset.i; paintBook(); };
-async function saveText(it) {
-  const txt = V.kind === 'sheet' ? toCsv(readGrid(), V.delim) : $('#flvEdit').value, st = $('#flvState'); st.textContent = 'Saving…';
-  const qs = new URLSearchParams({ name: it.name }); if (it.parent) qs.set('parent', it.parent);
-  const r = await fetch('/api/files/space/' + FL.sp + '/upload?' + qs, { method: 'POST', headers: { 'X-Requested-With': 'AbsenceTracker', 'Content-Type': 'application/octet-stream' }, body: new Blob([txt]) });
-  let j = {}; try { j = await r.json(); } catch {}
-  if (!r.ok) { st.textContent = j.error || 'That didn’t save. Try again.'; return; }
-  V.dirty = false; V.text = txt; toast(j.same ? 'Nothing had changed.' : 'Saved. The earlier version is kept.');
-  await viewFiles(FL.sp, FL.folder); openViewer(j.item ? j.item.id : it.id);
-}
 ACT.flPin = async (el) => { await api('POST', '/api/files/node/' + el.dataset.id + '/pin', { on: !!el.dataset.on }); toast(el.dataset.on ? 'Pinned to the top of the ' + (FL.d.space.kind === 'dept' ? 'department notes.' : 'team notes.') : 'Unpinned.'); reload(); };
 ACT.flFollow = async (el) => { await api('POST', '/api/files/node/' + el.dataset.id + '/follow', { on: !!el.dataset.on }); toast(el.dataset.on ? 'Following. Home lets you know when something new lands here.' : 'Not following any more.'); reload(); };
 ACT.flOpens = async (el) => {
