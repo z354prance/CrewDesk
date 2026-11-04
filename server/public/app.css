@@ -38,7 +38,7 @@ label.f input,label.f select{font-weight:400;font-size:14px;color:var(--ink)}
 .linkbtn{border:0;background:none;padding:0;color:var(--accent);cursor:pointer;font-weight:600}
 .shell{min-height:100vh;display:flex;flex-wrap:wrap}
 nav.side{flex:0 0 248px;background:var(--nav);color:#CBD5E1;padding:24px 16px;display:flex;flex-direction:column;gap:28px}
-nav.side .cdlogo{width:184px;height:auto;margin:0 8px;display:block}
+nav.side .cdlogo{width:184px;height:auto;aspect-ratio:300/64;flex:none;margin:0 8px;display:block}
 nav.side .grp{display:flex;flex-direction:column;gap:4px}
 nav.side .grp p{margin:0 12px 6px;font-size:12px;font-weight:600;letter-spacing:.01em;color:#7C8AA5}
 nav.side a{position:relative;display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:9px;color:#CBD5E1;text-decoration:none}
@@ -1016,16 +1016,6 @@ body.fldragging .fltable tr[data-drop],body.fldragging .fltile[data-drop],body.f
 .flcmph{padding:8px 14px;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--panel);border-bottom:1px solid var(--line)}
 .fldiff span{display:block}.fldiff span.del{background:color-mix(in srgb,var(--c3) 14%,transparent);color:var(--ink)}.fldiff span.add{background:color-mix(in srgb,var(--c0) 14%,transparent);color:var(--ink)}
 @media (max-width:760px){.flcmp{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
-/* Files: dragging onto folders, comparing versions */
-body.fldragging .fltable tr[data-drop],body.fldragging .fltile[data-drop],body.fldragging .flcrumbs a[data-drop]{outline:1px dashed var(--accent-line);outline-offset:-1px}
-.fldropto{background:var(--accent-soft)!important;outline:2px solid var(--accent)!important;outline-offset:-2px;border-radius:6px}
-.fltable tr[draggable=true],.fltile[draggable=true]{cursor:grab}
-.fldragghost{position:fixed;top:-100px;left:0;padding:6px 12px;border-radius:999px;background:var(--accent);color:#fff;font-weight:600;font-size:13px}
-.flcmp{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);flex:1;min-height:0}
-.flcmpcol{display:flex;flex-direction:column;min-height:0;background:var(--panel2)}.flcmpcol .flvbody{flex:1;min-height:0;overflow:auto}
-.flcmph{padding:8px 14px;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--panel);border-bottom:1px solid var(--line)}
-.fldiff span{display:block;min-height:1.4em}.fldiff span.del{background:color-mix(in srgb,var(--c3) 14%,transparent)}.fldiff span.add{background:color-mix(in srgb,var(--c0) 14%,transparent)}
-@media (max-width:760px){.flcmp{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
 .fldiff span.gap{background:repeating-linear-gradient(135deg,transparent 0 4px,var(--line2) 4px 8px)}
 /* search */
 .sidesearch{position:relative;margin:4px 8px 10px}.sidesearch input{width:100%;height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#E2E8F0;padding:0 30px 0 11px;font-size:13px}
@@ -1038,3 +1028,11 @@ body.fldragging .fltable tr[data-drop],body.fldragging .fltile[data-drop],body.f
 .srow b{font-size:14px}.srow .sub{font-size:12.5px}.srsnip{font-size:13px;color:var(--muted)}
 mark{background:color-mix(in srgb,var(--accent) 22%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 .flhit{background:var(--accent-soft)}
+/* Files: the ⋯ menu on each row */
+.flmenu{position:relative;display:inline-block}
+.flmpop{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:170px;display:flex;flex-direction:column;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);text-align:left}
+.flmpop[hidden]{display:none}.flmpop.up{top:auto;bottom:calc(100% + 4px)}
+.flmi{border:0;background:none;color:var(--ink);font:inherit;font-size:13.5px;text-align:left;padding:8px 10px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.flmi:hover,.flmi:focus-visible{background:var(--panel2)}.flmi.danger{color:var(--red)}
+.fltable td.flname{min-width:180px}
+.sidesearch{flex:none}.fltable td.num{white-space:nowrap}

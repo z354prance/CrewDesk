@@ -73,11 +73,17 @@ function paint() {
     '<td class="num sub">' + (it.kind === 'folder' ? it.items + (it.items === 1 ? ' item' : ' items') : size(it.size)) + '</td>' +
     '<td class="sub flwhen">' + when(it.updated_at) + (it.updated_by ? ' · ' + esc(it.updated_by) : '') + (it.versions ? ' · <button class="linkbtn" data-act="flVersions" data-id="' + it.id + '">' + it.versions + (it.versions === 1 ? ' earlier version' : ' earlier versions') + '</button>' : '') + '</td>' +
     '<td class="flacts">' + (FL.selecting ? '' : rowActs(it)) + '</td></tr>';
-  const rowActs = (it) => (it.kind === 'file' ? '<a class="btn sm" href="/api/files/node/' + it.id + '/download" title="Download">Download</a>' : '<a class="btn sm" href="/api/files/node/' + it.id + '/zip" title="Download as a zip">Zip</a>') +
-      (it.kind === 'file' && d.canOpens ? '<button class="btn sm" data-act="flOpens" data-id="' + it.id + '" title="Who opened this">Opened by</button>' : '') +
-      (it.kind === 'file' && s.kind !== 'user' && s.kind !== 'shared' && it.can && it.can.manage ? '<button class="btn sm" data-act="flPin" data-id="' + it.id + '" data-on="' + (it.pinned ? '' : 1) + '">' + (it.pinned ? 'Unpin' : 'Pin') + '</button>' : '') +
-      (it.can && it.can.manage && (s.kind === 'user' || it.kind === 'folder') ? '<button class="btn sm" data-act="flAccess" data-id="' + it.id + '">' + (s.kind === 'user' ? 'Share' : 'Access') + '</button>' : '') +
-      (it.can && it.can.change ? '<button class="btn sm" data-act="flRename" data-id="' + it.id + '">Rename</button><button class="btn sm" data-act="flMove" data-id="' + it.id + '">Move</button><button class="btn sm danger" data-act="flDelete" data-id="' + it.id + '">Delete</button>' : '');
+  // each row: its main button (Download or Zip), and everything else under ⋯ so names keep their room
+  const rowActs = (it) => {
+    const b = (act, label, extra) => '<button class="flmi' + (act === 'flDelete' ? ' danger' : '') + '" data-act="' + act + '" data-id="' + it.id + '"' + (extra || '') + '>' + label + '</button>';
+    const more = (it.kind === 'file' && d.canOpens ? b('flOpens', 'Opened by') : '') +
+      (it.kind === 'file' && s.kind !== 'user' && s.kind !== 'shared' && it.can && it.can.manage ? b('flPin', it.pinned ? 'Unpin from notes' : 'Pin to notes', ' data-on="' + (it.pinned ? '' : 1) + '"') : '') +
+      (it.can && it.can.manage && (s.kind === 'user' || it.kind === 'folder') ? b('flAccess', s.kind === 'user' ? 'Share' : 'Access') : '') +
+      (it.versions ? b('flVersions', 'Earlier versions') : '') +
+      (it.can && it.can.change ? b('flRename', 'Rename') + b('flMove', 'Move') + b('flDelete', 'Delete') : '');
+    return (it.kind === 'file' ? '<a class="btn sm" href="/api/files/node/' + it.id + '/download" title="Download">Download</a>' : '<a class="btn sm" href="/api/files/node/' + it.id + '/zip" title="Download as a zip">Zip</a>') +
+      (more ? '<span class="flmenu"><button class="btn sm flmbtn" data-act="flMenu" aria-haspopup="true" aria-expanded="false" aria-label="More for ' + esc(it.name) + '" title="More">⋯</button><span class="flmpop" role="menu" hidden>' + more + '</span></span>' : '');
+  };
   // grid: a tile per item, pictures as thumbnails
   const tile = (it) => '<div class="fltile' + (FL.sel.has(it.id) ? ' on' : '') + '"' + dnd(it) + '>' + pick(it) +
       (it.kind === 'folder' ? '<a class="flthumb" href="' + hashFor(s.id, it.id) + '">' : '<a class="flthumb" href="/api/files/node/' + it.id + '/download" data-act="flView" data-id="' + it.id + '">') +
@@ -358,6 +364,11 @@ function lineDiff(a, b) {
 }
 ACT.flVerRestore = async (el) => { await api('POST', '/api/files/node/' + el.dataset.id + '/versions/' + el.dataset.v + '/restore'); closeModal(); toast('Restored. The version you replaced is kept too.'); reload(); };
 
+// the ⋯ menu on a row: one open at a time; any click elsewhere (or Esc) closes it
+const closeMenus = (except) => document.querySelectorAll('.flmpop:not([hidden])').forEach((p) => { if (p !== except) { p.hidden = true; p.previousElementSibling.setAttribute('aria-expanded', 'false'); } });
+ACT.flMenu = (el) => { const pop = el.nextElementSibling, open = pop.hidden; closeMenus(pop); pop.hidden = !open; el.setAttribute('aria-expanded', String(open)); if (open) { const r = el.getBoundingClientRect(); pop.classList.toggle('up', r.bottom + 260 > window.innerHeight); } };
+document.addEventListener('click', (e) => { if (!e.target.closest || !e.target.closest('.flmbtn')) closeMenus(); }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
 // ---------- moving by dragging: one item, or everything selected when a selected one is dragged ----------
 const DRAG_T = 'application/x-crewdesk-files';
 let dragIds = null;

@@ -11,7 +11,7 @@ These steps work on any Linux host with Docker, on arm64 (e.g. Raspberry Pi) or 
 
 ```sh
 sudo mkdir -p /srv/apps && cd /srv/apps
-sudo git clone https://github.com/z354prance/absence-tracker.git
+sudo git clone https://github.com/z354prance/CrewDesk.git absence-tracker
 cd absence-tracker
 ```
 

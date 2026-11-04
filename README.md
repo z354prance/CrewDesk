@@ -64,7 +64,7 @@ The repo is set up so a developer or an AI coding assistant (Claude Code, Copilo
 Quick start:
 
 ```sh
-git clone https://github.com/z354prance/absence-tracker.git && cd absence-tracker
+git clone https://github.com/z354prance/CrewDesk.git && cd CrewDesk
 mkdir -p data && sudo chown 1000:1000 data
 docker compose up -d --build      # serves on 127.0.0.1:8087
 ```
