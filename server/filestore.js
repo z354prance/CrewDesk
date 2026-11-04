@@ -6,7 +6,8 @@
 // Switching to Nextcloud moves everything there in the background (each copy checked by its size, local copies kept
 // 30 more days); switching back brings everything home (each copy checked by its SHA-256). Nothing waits on it:
 // new uploads land on Crewdesk's disk first and follow within seconds, and reads come from wherever a copy is.
-// Optional virus scanning: a clamd (ClamAV) next to Crewdesk; anything it flags is set aside, never saved as a file.
+// Optional virus scanning: ClamAV's clamd, which ships inside Crewdesk's Docker image (server/sidecars.js runs it);
+// anything it flags is set aside, never saved as a file.
 module.exports = function setupFileStore(x) {
   const { db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc, dec } = x;
   const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), net = require('node:net'), dns = require('node:dns').promises, zlib = require('node:zlib');
@@ -166,7 +167,13 @@ module.exports = function setupFileStore(x) {
   function retry() { q('UPDATE file_blobs SET tries=0, error=NULL WHERE error IS NOT NULL'); kick(); return status(); }
 
   // ---------- virus scanning (optional): clamd's INSTREAM ----------
-  const scanCfg = () => { const v = (getSetting('files_clamav', '') || process.env.CLAMAV_ADDRESS || '').trim(); if (!v) return null; const m = v.match(/^(.+?)(?::(\d+))?$/); return { host: m[1], port: +(m[2] || 3310), onDown: getSetting('files_clamav_down', 'allow') }; };
+  // the scanner: the one Crewdesk runs itself (server/sidecars.js), or another clamd by address (files_clamav / CLAMAV_ADDRESS)
+  const scanCfg = () => {
+    const onDown = getSetting('files_clamav_down', 'allow');
+    if (getSetting('files_clamav_builtin', '0') === '1') { const i = x.SIDE.avInfo(); return { host: i.host, port: i.port, onDown, builtin: true, state: i.state, msg: i.msg, installed: i.installed }; }
+    const v = (getSetting('files_clamav', '') || process.env.CLAMAV_ADDRESS || '').trim(); if (!v) return null;
+    const m = v.match(/^(.+?)(?::(\d+))?$/); return { host: m[1], port: +(m[2] || 3310), onDown };
+  };
   function clamd(cmd, file) {
     const c = scanCfg(); if (!c) return Promise.resolve(null);
     return new Promise((ok, no) => {
@@ -194,8 +201,9 @@ module.exports = function setupFileStore(x) {
   }
   async function scanStatus() {
     const c = scanCfg(); if (!c) return { on: false };
-    let ok = false, msg = ''; try { ok = (await clamd('PING')) === 'PONG'; if (!ok) msg = 'It didn’t answer PING.'; } catch (e) { msg = e.message; }
-    return { on: true, address: c.host + ':' + c.port, onDown: c.onDown, ok, msg, fromEnv: !getSetting('files_clamav', '') };
+    let ok = false, msg = ''; try { ok = (await clamd('PING')) === 'PONG'; if (!ok) msg = 'It didn’t answer.'; } catch (e) { msg = e.message; }
+    if (c.builtin && !ok) msg = c.msg || (c.state === 'starting' || c.state === 'restarting' ? 'It’s starting (loading the definitions takes a minute or two).' : msg);
+    return { on: true, builtin: !!c.builtin, state: c.builtin ? (ok ? 'ready' : c.state) : undefined, installed: c.builtin ? c.installed : undefined, address: c.builtin ? undefined : c.host + ':' + c.port, onDown: c.onDown, ok, msg, fromEnv: !c.builtin && !getSetting('files_clamav', '') };
   }
   const quarantine = () => q('SELECT id, at, size, finding, space_id FROM file_quarantine ORDER BY at DESC LIMIT 200').all();
   function dropQuarantine(id) { const r = q('SELECT file FROM file_quarantine WHERE id=?').get(+id); if (r) { fs.rmSync(path.join(QUAR_DIR, r.file), { force: true }); q('DELETE FROM file_quarantine WHERE id=?').run(+id); } }

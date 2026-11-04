@@ -415,4 +415,7 @@ ACT.niGo = async (b) => {
     route();
   } catch (e) { b.disabled = false; niCount(); $('#niErr').textContent = e.message; }
 };
+window.CDUNZIP = niUnzip;   // Files' viewer reads .xlsx with it
+// Files' viewer uses the same .docx reader to show Word documents (read-only, pictures included)
+window.CDDOCX = async (buf) => { PICS = []; const r = await niDocx(buf); const pics = PICS.slice(); return niHtmlOf(r.blocks, false).replace(/<img data-ni="(\d+)" alt="">/g, (_, k) => (pics[k] ? '<img src="' + pics[k] + '" alt="">' : '')); };
 })();

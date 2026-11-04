@@ -58,7 +58,7 @@ module.exports = function setupFiles(x) {
   const FILE_DIR = path.join(DATA_DIR, 'files'), TMP_DIR = path.join(DATA_DIR, 'files-tmp');
   fs.mkdirSync(FILE_DIR, { recursive: true }); fs.mkdirSync(TMP_DIR, { recursive: true });
   // where the bytes live (Crewdesk's disk or Nextcloud) and virus scanning: server/filestore.js
-  const FS = require('./filestore.js')({ db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc: (t) => x.enc(t), dec: (t) => x.dec(t) });
+  const FS = require('./filestore.js')({ db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc: (t) => x.enc(t), dec: (t) => x.dec(t), SIDE: x.SIDE });
   // an upload, streamed to a temporary file while counting and hashing
   function receive(req, max) {
     return new Promise((ok, no) => {
@@ -523,12 +523,11 @@ module.exports = function setupFiles(x) {
     await send(req, res, v ? { ...n, sha: v.sha, size: v.size, mime: v.mime } : n, url.searchParams.get('inline') === '1' && !v);
   });
   // a folder as a .zip (stored, not compressed: quick on a small server, and most office files are compressed already)
-  route('GET', '/api/files/node/:id/zip', { raw: true }, async ({ user, params, res }) => {
-    const { n, s } = need(user, params.id, 'see'); if (n.kind !== 'folder') bad('Only folders download as a zip.');
-    const list = [], walk = (node, prefix) => { for (const c of children(s.id, node.id)) { if (!access(user, s, c).see) continue; const p = prefix + c.name; if (c.kind === 'folder') { list.push({ name: p + '/', dir: true }); walk(c, p + '/'); } else list.push({ name: p, sha: c.sha, size: c.size, at: c.updated_at }); } };
-    walk(n, ''); const total = list.reduce((a, f) => a + (f.size || 0), 0);
-    if (total > 4 * GB - 64 * MB || list.length > 60000) bad('That folder is too big for one zip. Download the folders inside it one at a time.');
-    res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(n.name + '.zip'), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  // a .zip of files and folders (stored, not compressed: quick on a small server, and most office files are compressed already)
+  async function sendZip(res, list, zipName, user, s) {
+    const total = list.reduce((a, f) => a + (f.size || 0), 0);
+    if (total > 4 * GB - 64 * MB || list.length > 60000) bad('That’s too much for one zip. Download the folders one at a time.');
+    res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(zipName + '.zip'), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     const w = (b) => (res.write(b) ? Promise.resolve() : new Promise((r) => res.once('drain', r)));
     const dos = (t) => { const d = new Date(t || now()); return { time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() }; };
     let off = 0; const central = [];
@@ -545,6 +544,23 @@ module.exports = function setupFiles(x) {
     const cd = Buffer.concat(central), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(central.length, 8); e.writeUInt16LE(central.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
     await w(cd); res.end(e);
     audit(user.id, 'files.zip_downloaded', { team: audTeam(s), detail: { files: list.filter((f) => !f.dir).length } });
+  }
+  const zipWalk = (user, s, node, prefix, list) => { for (const c of children(s.id, node.id)) { if (!access(user, s, c).see) continue; const p = prefix + c.name; if (c.kind === 'folder') { list.push({ name: p + '/', dir: true }); zipWalk(user, s, c, p + '/', list); } else list.push({ name: p, sha: c.sha, size: c.size, at: c.updated_at }); } };
+  route('GET', '/api/files/node/:id/zip', { raw: true }, async ({ user, params, res }) => {
+    const { n, s } = need(user, params.id, 'see'); if (n.kind !== 'folder') bad('Only folders download as a zip.');
+    const list = []; zipWalk(user, s, n, '', list); await sendZip(res, list, n.name, user, s);
+  });
+  // several things at once (select mode): ?ids=1,2,3, all from one space
+  route('GET', '/api/files/zip', { raw: true }, async ({ user, url, res }) => {
+    const ids = [...new Set(String(url.searchParams.get('ids') || '').split(',').map(Number).filter((v) => v > 0))].slice(0, 2000);
+    if (!ids.length) bad('Choose what to download.');
+    const got = ids.map((id) => need(user, id, 'see')), s = got[0].s; if (got.some((g) => g.s.id !== s.id)) bad('Choose things from one place at a time.');
+    const list = [], used = new Set();
+    for (const { n } of got) {
+      let name = n.name; for (let i = 2; used.has(name.toLowerCase()); i++) name = n.name.replace(/(\.[^.]+)?$/, (e) => ' (' + i + ')' + (e || '')); used.add(name.toLowerCase());
+      if (n.kind === 'folder') { list.push({ name: name + '/', dir: true }); zipWalk(user, s, n, name + '/', list); } else list.push({ name, sha: n.sha, size: n.size, at: n.updated_at });
+    }
+    await sendZip(res, list, label(s).replace(/[^\w .-]+/g, '') + ' files', user, s);
   });
 
   // ---------- admin: settings and sizes only (never names or contents) ----------
@@ -579,10 +595,14 @@ module.exports = function setupFiles(x) {
   // virus scanning (a clamd next to Crewdesk), and what it set aside: dates, sizes and findings only
   route('GET', '/api/admin/files/scan', async ({ user }) => { requireAdmin(user); return { ...(await FS.scanStatus()), quarantine: FS.quarantine().map((r) => ({ id: r.id, at: r.at, size: r.size, finding: r.finding, where: r.space_id && spaceById(r.space_id) ? label(spaceById(r.space_id)) : '' })) }; });
   route('PUT', '/api/admin/files/scan', async ({ user, body }) => {
-    requireAdmin(user); const b = body || {}, addr = String(b.address || '').trim();
-    if (addr && !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(addr)) bad('Enter the scanner’s address like clamav:3310.');
-    setSetting('files_clamav', addr); if (b.onDown) setSetting('files_clamav_down', b.onDown === 'refuse' ? 'refuse' : 'allow');
-    audit(user.id, 'settings.files_scan', { detail: { on: !!addr } }); return FS.scanStatus();
+    requireAdmin(user); const b = body || {};
+    if (b.builtin !== undefined) { setSetting('files_clamav_builtin', b.builtin ? '1' : '0'); x.SIDE.avSync(); }   // the scanner inside Crewdesk
+    if (b.address !== undefined) {   // another clamd, by address (for setups that already run one)
+      const addr = String(b.address || '').trim(); if (addr && !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(addr)) bad('Enter the scanner’s address like clamav:3310.');
+      setSetting('files_clamav', addr);
+    }
+    if (b.onDown) setSetting('files_clamav_down', b.onDown === 'refuse' ? 'refuse' : 'allow');
+    audit(user.id, 'settings.files_scan', { detail: { builtin: b.builtin, address: b.address !== undefined } }); return FS.scanStatus();
   });
   route('DELETE', '/api/admin/files/scan/quarantine/:id', ({ user, params }) => { requireAdmin(user); FS.dropQuarantine(params.id); return { ok: true }; });
   route('PATCH', '/api/admin/files/space/:id', ({ user, params, body }) => {

@@ -59,6 +59,17 @@ test('files extras', async (t) => {
     assert.ok(mine.includes('w9.pdf') && !mine.includes('review.txt'), mine.join(','));
   });
 
+  await t.test('several things download as one zip, with only what someone can see', async () => {
+    const all = (await W.tay.get('/api/files/space/' + S)).json.items.map((x) => x.id);
+    const z = await W.tay.get('/api/files/zip?ids=' + all.join(','));
+    assert.strictEqual(z.headers.get('content-type'), 'application/zip');
+    assert.ok(z.text.includes('Reviews/review.txt') && z.text.includes('Handbook.pdf'));
+    assert.strictEqual((await W.lani.get('/api/files/zip?ids=' + all.join(','))).status, 403, 'not when one of them is hidden from her');
+    const mine = all.filter((id) => id !== hidden);
+    const lz = await W.lani.get('/api/files/zip?ids=' + mine.join(','));
+    assert.strictEqual(lz.status, 200); assert.ok(!lz.text.includes('review.txt'));
+  });
+
   await t.test('storage warnings at 80%, for the people who can free up space', async () => {
     assert.deepStrictEqual((await W.tay.get('/api/files/updates')).json.warnings, []);
     const used = (await W.tay.get('/api/files')).json.teams[0].used;

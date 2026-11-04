@@ -74,8 +74,13 @@ anything structural; this file is the short list of rules.
   check access on every open. Pins, follows and Recently changed only ever list files the viewer can see.
   Bytes go through `server/filestore.js` only (local disk or Nextcloud as plain storage, by SHA-256). Moves both ways are
   verified (size on the way out, SHA-256 on the way back) and never delete the only copy; local copies stay 30 days after
-  a move. Nextcloud addresses pointing at the server itself are refused unless `FILES_ALLOW_LOCAL=true`. With a ClamAV
-  scanner set, uploads wait for it and anything flagged goes to `data/files-quarantine`, never into Files.
+  a move. Nextcloud addresses pointing at the server itself are refused unless `FILES_ALLOW_LOCAL=true`. With virus
+  scanning on, uploads wait for it and anything flagged goes to `data/files-quarantine`, never into Files.
+- **Helpers inside the image** (`server/sidecars.js`): ClamAV (clamd + freshclam, definitions in `data/clamav`) and the
+  website snapshot helper (`helper/snapshot/server.js`, Chromium over the DevTools Protocol, no npm packages) ship in
+  Crewdesk's Docker image and run as their own processes only while an admin has them on. They listen on 127.0.0.1
+  only; the snapshot helper takes a fresh token at each start and opens public addresses only (every request the page
+  makes is checked; `SNAPSHOT_ALLOW_PRIVATE=true` is for tests). `EXTRAS=no` builds the image without them.
 - **Sharing a team** (`/api/teams/:id/shares`): granted by the team's manager or its director, never admins, only to
   managers in the same department (any manager if the team has none). Levels `notes` / `attview` / `full`; never 1x1s
   at any level (`myAgents()` only counts teams someone owns). A share ends on its date, when it's stopped, or when the

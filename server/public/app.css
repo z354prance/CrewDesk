@@ -937,3 +937,45 @@ button.oopick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .tnpinsedit{margin-left:auto;font-size:12px}
 .edattlist{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:10px}
 a.filelink{font-weight:600}
+.snapprev{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px}.snapprev img{display:block;width:100%}
+/* Files: grid view, select mode, the viewer window */
+.flviews{height:40px}.flviews button{min-width:40px;font-size:16px}
+.flgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:14px}
+.fltile{position:relative;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:8px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.fltile:hover{border-color:var(--input)}.fltile.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.fltile .flsel{position:absolute;top:10px;left:10px;z-index:1}
+.flthumb{display:flex;align-items:center;justify-content:center;height:110px;border-radius:8px;background:var(--panel2);overflow:hidden;text-decoration:none}
+.flthumb img{width:100%;height:100%;object-fit:cover}.flbig{font-size:44px;line-height:1}
+.fltname{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fltname a{color:var(--ink);text-decoration:none}.fltname a:hover{color:var(--accent)}
+.fltmeta{font-size:11.5px}
+.fltable tr.on td{background:var(--accent-soft)}.fltable .flsel{margin-right:8px;vertical-align:middle}
+.flselall{padding:10px 16px 0}
+.flbulk{position:sticky;bottom:12px;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--accent);box-shadow:0 8px 30px rgba(15,23,42,.18)}
+.flbulk b{margin-right:6px}.flbulk a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+.flview-ov{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:24px}
+.flview{width:min(1100px,100%);height:min(86vh,900px);display:flex;flex-direction:column;background:var(--panel);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.flview.big{width:100%;height:100%}
+.flvhead{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.flvname{flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flvbtns{display:flex;gap:6px;flex-wrap:wrap}.flvbtns a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+.flvbody{flex:1;min-height:0;overflow:auto;background:var(--panel2);display:flex;flex-direction:column}
+.flvimg{flex:1;display:flex;align-items:center;justify-content:center;padding:12px}.flvimg img{max-width:100%;max-height:100%;object-fit:contain}
+.flvpdf{flex:1;border:0;width:100%;background:#fff}
+.flvmedia{flex:1;width:100%;background:#000}.flvaudio{padding:40px;display:flex;justify-content:center}.flvaudio audio{width:100%;max-width:600px}
+.flvtext{margin:0;padding:16px 18px;font:13px/1.55 Consolas,"Cascadia Mono",Menlo,monospace;white-space:pre-wrap;word-break:break-word;color:var(--ink)}
+.flvedit{flex:1;width:100%;border:0;resize:none;padding:16px 18px;font:13px/1.55 Consolas,"Cascadia Mono",Menlo,monospace;background:var(--panel);color:var(--ink);outline:none}
+.flvsave{display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--line);background:var(--panel)}.flvsave .sub{margin-right:auto;font-size:12px}
+.flvdoc{background:var(--panel);margin:16px auto;padding:32px 40px;max-width:820px;width:calc(100% - 32px);border-radius:8px;box-shadow:0 1px 4px rgba(15,23,42,.1)}.flvdoc img{max-width:100%}
+.flvnote{margin:10px 16px 0;font-size:12px;color:var(--faint)}
+.flvnone{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:40px;text-align:center}.flvnone a.btn{display:inline-flex;text-decoration:none}
+@media (max-width:760px){.flview-ov{padding:0}.flview{width:100%;height:100%;border-radius:0}.flgrid{grid-template-columns:repeat(2,1fr);padding:10px;gap:8px}.flvdoc{padding:18px}}
+.flvsheet{flex:1;overflow:auto;background:var(--panel)}
+.flvgrid{border-collapse:collapse;font-size:13px;min-width:100%}
+.flvgrid th,.flvgrid td{border:1px solid var(--line);padding:4px 8px;white-space:pre;max-width:320px;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.flvgrid thead th,.flvgrid tbody th{position:sticky;background:var(--panel2);color:var(--faint);font-weight:600;font-size:11.5px;text-align:center}
+.flvgrid thead th{top:0;z-index:1}.flvgrid tbody th{left:0;min-width:40px}
+.flvgrid td[contenteditable]{cursor:text;min-width:60px}.flvgrid td[contenteditable]:focus{outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-soft);white-space:pre-wrap;overflow:visible}
+.flvsheetbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+.flvtabs{display:flex;gap:4px;padding:8px 12px 0;flex-wrap:wrap}.flvtabs button{border:1px solid var(--line);background:var(--panel);border-radius:8px 8px 0 0;padding:6px 12px;cursor:pointer;color:var(--muted)}.flvtabs button.on{color:var(--ink);font-weight:600;border-bottom-color:var(--panel)}
+.mdprev{flex:1}
+.flvgrid tr>th:first-child{width:44px}

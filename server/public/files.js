@@ -2,8 +2,8 @@
 // Crewdesk Files (a module): Personal (My files), Team and Department levels under one page, with a switch at the top.
 // The server (server/files.js) decides who can see and change what; this page only shows what it's given.
 (() => {
-const { ACT, CHANGE, FORM, $, modal, closeModal, toast, api, esc, route, shell, ask, S, loadNav, when, helpLink } = window.CD;
-const FL = { lv: null, sp: null, folder: null, d: null, q: '', bin: false, queue: [], busy: false };
+const { ACT, CHANGE, FORM, $, modal, closeModal, toast, api, esc, route, shell, ask, S, loadNav, when, helpLink, md } = window.CD;
+const FL = { lv: null, sp: null, folder: null, d: null, q: '', bin: false, queue: [], busy: false, sel: new Set(), selecting: false, view: (() => { try { return localStorage.getItem('at.flview') || 'list'; } catch { return 'list'; } })() };
 const GB = 1024 ** 3, MB = 1024 ** 2;
 const size = (n) => (n >= GB ? (n / GB).toFixed(n >= 10 * GB ? 0 : 1) + ' GB' : n >= MB ? (n / MB).toFixed(n >= 100 * MB ? 0 : 1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' bytes');
 const ICON = (it) => it.kind === 'folder' ? '📁' : /^image\//.test(it.mime) ? '🖼️' : it.mime === 'application/pdf' ? '📕' : /^video\//.test(it.mime) ? '🎬' : /^audio\//.test(it.mime) ? '🎵' : /\.zip$/i.test(it.name) ? '🗜️' : /\.(xlsx?|csv|ods)$/i.test(it.name) ? '📊' : /\.(docx?|odt|rtf)$/i.test(it.name) ? '📝' : /\.(pptx?|odp|key)$/i.test(it.name) ? '📽️' : '📄';
@@ -25,6 +25,7 @@ async function viewFiles(sp, folder, bin) {
   if (!spaces.some((s) => s.id === +sp) && !folder) { location.replace('#/files'); return; }
   if (FL.sp !== +sp) FL.q = '';
   if (!FL.busy) FL.queue = FL.queue.filter((j) => j.state === 'error' && j.sp === +sp && j.folder === (folder ? +folder : null));   // finished uploads don't follow you around
+  if (FL.sp !== +sp || FL.folder !== (folder ? +folder : null) || FL.bin !== !!bin) { FL.sel = new Set(); FL.selecting = false; }
   Object.assign(FL, { sp: +sp, folder: folder ? +folder : null, bin: !!bin });
   FL.d = bin ? await api('GET', '/api/files/space/' + sp + '/bin') : await api('GET', '/api/files/space/' + sp + (FL.folder ? '?folder=' + FL.folder : '') + (FL.q ? (FL.folder ? '&' : '?') + 'q=' + encodeURIComponent(FL.q) : ''));
   paint();
@@ -63,24 +64,35 @@ function paint() {
   const head = '<header class="between"><div><h1>' + title + helpLink('files') + '</h1><p class="sub">' + who + '</p></div>' + levelSwitch(s) + '</header>' + (s.kind === 'shared' ? '' : meter(FL.bin ? { ...s, used: d.used, bin: d.bin } : s));
   if (FL.bin) return paintBin(head, s);
   const can = d.can, crumbs = !d.crumbs.length ? '' : '<nav class="flcrumbs" aria-label="Folders">' + (s.kind === 'shared' ? '<a href="#/files/shared">Shared with me</a>' : '<a href="' + hashFor(s.id) + '">' + title + '</a>') + d.crumbs.map((c) => ' <span>›</span> <a href="' + hashFor(s.id, c.id) + '">' + esc(c.name) + '</a>').join('') + '</nav>';
-  const row = (it) => '<tr data-id="' + it.id + '"><td class="flname"><span class="flico">' + ICON(it) + '</span>' +
-      (it.kind === 'folder' ? '<a href="' + hashFor(s.id, it.id) + '">' + esc(it.name) + '</a>' : '<a href="/api/files/node/' + it.id + '/download' + (it.inline ? '?inline=1" target="_blank" rel="noopener' : '') + '">' + esc(it.name) + '</a>') +
+  const pick = (it) => (FL.selecting ? '<input type="checkbox" class="flsel" data-change="flSel" data-id="' + it.id + '"' + (FL.sel.has(it.id) ? ' checked' : '') + ' aria-label="Select ' + esc(it.name) + '">' : '');
+  const nameLink = (it) => (it.kind === 'folder' ? '<a href="' + hashFor(s.id, it.id) + '">' + esc(it.name) + '</a>' : '<a href="/api/files/node/' + it.id + '/download' + (it.inline ? '?inline=1' : '') + '" data-act="flView" data-id="' + it.id + '">' + esc(it.name) + '</a>');
+  const row = (it) => '<tr data-id="' + it.id + '"' + (FL.sel.has(it.id) ? ' class="on"' : '') + '><td class="flname">' + pick(it) + '<span class="flico">' + ICON(it) + '</span>' + nameLink(it) +
       (it.pinned ? '<span class="flbadge">📌 Pinned to ' + (s.kind === 'dept' ? 'department notes' : 'team notes') + '</span>' : '') + badge(it, s) + (it.where ? '<span class="sub flwhere">in ' + (esc(it.where) || 'the top folder') + '</span>' : '') + '</td>' +
     '<td class="num sub">' + (it.kind === 'folder' ? it.items + (it.items === 1 ? ' item' : ' items') : size(it.size)) + '</td>' +
     '<td class="sub flwhen">' + when(it.updated_at) + (it.updated_by ? ' · ' + esc(it.updated_by) : '') + (it.versions ? ' · <button class="linkbtn" data-act="flVersions" data-id="' + it.id + '">' + it.versions + (it.versions === 1 ? ' earlier version' : ' earlier versions') + '</button>' : '') + '</td>' +
-    '<td class="flacts">' + (it.kind === 'file' ? '<a class="btn sm" href="/api/files/node/' + it.id + '/download" title="Download">Download</a>' : '<a class="btn sm" href="/api/files/node/' + it.id + '/zip" title="Download as a zip">Zip</a>') +
+    '<td class="flacts">' + (FL.selecting ? '' : rowActs(it)) + '</td></tr>';
+  const rowActs = (it) => (it.kind === 'file' ? '<a class="btn sm" href="/api/files/node/' + it.id + '/download" title="Download">Download</a>' : '<a class="btn sm" href="/api/files/node/' + it.id + '/zip" title="Download as a zip">Zip</a>') +
       (it.kind === 'file' && d.canOpens ? '<button class="btn sm" data-act="flOpens" data-id="' + it.id + '" title="Who opened this">Opened by</button>' : '') +
       (it.kind === 'file' && s.kind !== 'user' && s.kind !== 'shared' && it.can && it.can.manage ? '<button class="btn sm" data-act="flPin" data-id="' + it.id + '" data-on="' + (it.pinned ? '' : 1) + '">' + (it.pinned ? 'Unpin' : 'Pin') + '</button>' : '') +
       (it.can && it.can.manage && (s.kind === 'user' || it.kind === 'folder') ? '<button class="btn sm" data-act="flAccess" data-id="' + it.id + '">' + (s.kind === 'user' ? 'Share' : 'Access') + '</button>' : '') +
-      (it.can && it.can.change ? '<button class="btn sm" data-act="flRename" data-id="' + it.id + '">Rename</button><button class="btn sm" data-act="flMove" data-id="' + it.id + '">Move</button><button class="btn sm danger" data-act="flDelete" data-id="' + it.id + '">Delete</button>' : '') + '</td></tr>';
+      (it.can && it.can.change ? '<button class="btn sm" data-act="flRename" data-id="' + it.id + '">Rename</button><button class="btn sm" data-act="flMove" data-id="' + it.id + '">Move</button><button class="btn sm danger" data-act="flDelete" data-id="' + it.id + '">Delete</button>' : '');
+  // grid: a tile per item, pictures as thumbnails
+  const tile = (it) => '<div class="fltile' + (FL.sel.has(it.id) ? ' on' : '') + '">' + pick(it) +
+      (it.kind === 'folder' ? '<a class="flthumb" href="' + hashFor(s.id, it.id) + '">' : '<a class="flthumb" href="/api/files/node/' + it.id + '/download" data-act="flView" data-id="' + it.id + '">') +
+      (/^image\//.test(it.mime) && it.size < 8 * 1024 * 1024 ? '<img loading="lazy" src="/api/files/node/' + it.id + '/download?inline=1&thumb=1" alt="">' : '<span class="flbig">' + ICON(it) + '</span>') + '</a>' +
+      '<div class="fltname" title="' + esc(it.name) + '">' + nameLink(it) + '</div><div class="sub fltmeta">' + (it.kind === 'folder' ? it.items + (it.items === 1 ? ' item' : ' items') : size(it.size)) + (it.pinned ? ' · 📌' : '') + '</div></div>';
   shell('files', head +
     '<div class="card fltool"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><input id="flq" type="search" placeholder="Search names in ' + (s.kind === 'user' ? 'My files' : 'these files') + '" aria-label="Search files" value="' + esc(FL.q) + '" style="flex:1;min-width:180px">' +
       (can.add ? '<label class="btn primary">Upload files<input type="file" multiple data-change="flPick" hidden></label><label class="btn">Upload a folder<input type="file" webkitdirectory multiple data-change="flPick" hidden></label><button class="btn" data-act="flNewFolder">New folder</button>' : '') +
       (s.kind === 'shared' ? '' : '<button class="btn" data-act="flRecent">Recently changed</button><a class="btn" href="' + hashFor(s.id, null, true) + '">Recycle bin</a>') +
+      (d.items.length ? '<button class="btn' + (FL.selecting ? ' on' : '') + '" data-act="flSelect">' + (FL.selecting ? 'Done selecting' : 'Select') + '</button>' : '') +
+      '<span class="seg flviews" role="group" aria-label="View"><button data-act="flViewAs" data-v="list" class="' + (FL.view === 'list' ? 'on' : '') + '" aria-pressed="' + (FL.view === 'list') + '" title="List">☰</button><button data-act="flViewAs" data-v="grid" class="' + (FL.view === 'grid' ? 'on' : '') + '" aria-pressed="' + (FL.view === 'grid') + '" title="Grid">▦</button></span>' +
       (d.folder ? '<button class="btn" data-act="flFollow" data-id="' + d.folder.id + '" data-on="' + (d.following ? '' : 1) + '" title="Get a note on Home when something new lands here">' + (d.following ? '✓ Following' : 'Follow this folder') + '</button>' : '') + '</div>' + crumbs + '</div>' +
-    '<div class="card fldrop' + (can.add ? ' canadd' : '') + '" id="flDrop">' + (d.items.length ? '<table class="fltable"><thead><tr><th>Name</th><th class="num">Size</th><th>Changed</th><th></th></tr></thead><tbody>' + d.items.map(row).join('') + '</tbody></table>'
+    '<div class="card fldrop' + (can.add ? ' canadd' : '') + '" id="flDrop">' + (FL.selecting && d.items.length ? '<div class="flselall"><label class="nicb"><input type="checkbox" data-change="flSelAll"' + (FL.sel.size === d.items.length ? ' checked' : '') + '> Select everything here</label></div>' : '') +
+      (d.items.length ? (FL.view === 'grid' ? '<div class="flgrid">' + d.items.map(tile).join('') + '</div>' : '<table class="fltable"><thead><tr><th>Name</th><th class="num">Size</th><th>Changed</th><th></th></tr></thead><tbody>' + d.items.map(row).join('') + '</tbody></table>')
       : '<div class="empty" style="padding:40px 20px;text-align:center">' + (d.search ? 'No names match “' + esc(d.search) + '”.' : can.add ? 'Nothing here yet. Drop files or a whole folder here, or use <b>Upload files</b>.' : 'Nothing here yet.') + '</div>') +
-      (can.add ? '<p class="fldroptip sub">Drop files or folders anywhere here to upload them' + (d.folder ? ' into ' + esc(d.folder.name) : '') + '. Up to ' + size(FL.lv.maxFile) + ' each.</p>' : '') + '</div><div id="flQueue"></div>');
+      (can.add ? '<p class="fldroptip sub">Drop files or folders anywhere here to upload them' + (d.folder ? ' into ' + esc(d.folder.name) : '') + '. Up to ' + size(FL.lv.maxFile) + ' each.</p>' : '') + '</div><div id="flQueue"></div>' + (FL.selecting ? '<div class="flbulk" id="flBulk"></div>' : ''));
+  paintBulk();
   let tm; $('#flq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { FL.q = e.target.value.trim(); await viewFiles(FL.sp, FL.folder); const b = $('#flq'); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }, 300); });
   if (can.add) dropZone($('#flDrop'));
   paintQueue();
@@ -95,6 +107,172 @@ function paintBin(head, s) {
       : '<div class="empty" style="padding:40px 20px;text-align:center">The recycle bin is empty.</div>') + '</div>');
 }
 const reload = () => viewFiles(FL.sp, FL.folder, FL.bin);
+// ---------- views and select mode ----------
+ACT.flViewAs = (el) => { FL.view = el.dataset.v; try { localStorage.setItem('at.flview', FL.view); } catch {} paint(); };
+ACT.flSelect = () => { FL.selecting = !FL.selecting; FL.sel = new Set(); paint(); };
+CHANGE.flSel = (el) => { const id = +el.dataset.id; if (el.checked) FL.sel.add(id); else FL.sel.delete(id); const r = el.closest('tr,.fltile'); if (r) r.classList.toggle('on', el.checked); const all = document.querySelector('[data-change=flSelAll]'); if (all) all.checked = FL.sel.size === FL.d.items.length; paintBulk(); };
+CHANGE.flSelAll = (el) => { FL.sel = el.checked ? new Set(FL.d.items.map((x) => x.id)) : new Set(); paint(); };
+function paintBulk() {
+  const box = $('#flBulk'); if (!box) return;
+  const picked = FL.d.items.filter((x) => FL.sel.has(x.id)), changeable = picked.filter((x) => x.can && x.can.change);
+  box.innerHTML = '<b>' + (picked.length ? picked.length + ' selected' : 'Pick files and folders') + '</b>' +
+    (picked.length ? '<a class="btn sm" href="/api/files/zip?ids=' + picked.map((x) => x.id).join(',') + '">Download' + (picked.length > 1 || picked[0].kind === 'folder' ? ' as a zip' : '') + '</a>' +
+      (changeable.length ? '<button class="btn sm" data-act="flBulkMove">Move' + (changeable.length < picked.length ? ' ' + changeable.length : '') + '</button><button class="btn sm danger" data-act="flBulkDelete">Delete' + (changeable.length < picked.length ? ' ' + changeable.length : '') + '</button>' : '') : '') +
+    '<button class="btn sm" data-act="flSelect">Done</button>' + (picked.length && changeable.length < picked.length ? '<span class="sub" style="font-size:12px">You can only move or delete ' + (changeable.length ? 'some of these' : 'your own') + '.</span>' : '');
+}
+ACT.flBulkMove = async () => {
+  const picked = FL.d.items.filter((x) => FL.sel.has(x.id) && x.can && x.can.change), r = await api('GET', '/api/files/space/' + FL.sp + '/folders');
+  const inside = (f) => picked.some((it) => it.kind === 'folder' && (f.id === it.id || f.path.startsWith(pathOf(it) + ' / ')));
+  const opts = r.folders.filter((f) => !inside(f)).map((f) => '<option value="' + f.id + '"' + (f.id === FL.folder ? ' disabled' : '') + '>' + esc(f.path) + '</option>');
+  modal('<h2>Move ' + picked.length + (picked.length === 1 ? ' thing' : ' things') + '</h2><form data-form="flBulkMove"><label class="f">To<select name="to">' + (r.top ? '<option value=""' + (!FL.folder ? ' disabled' : '') + '>The top folder</option>' : '') + opts.join('') + '</select></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Move</button></div></form>');
+};
+FORM.flBulkMove = async (v) => {
+  const picked = FL.d.items.filter((x) => FL.sel.has(x.id) && x.can && x.can.change); let ok = 0; const fails = [];
+  for (const it of picked) { try { await api('PATCH', '/api/files/node/' + it.id, { parent: v.to ? +v.to : null }); ok++; } catch (e) { fails.push(it.name + ': ' + e.message); } }
+  closeModal(); FL.sel = new Set(); toast('Moved ' + ok + '.' + (fails.length ? ' ' + fails.length + ' couldn’t be moved: ' + fails[0] : '')); reload();
+};
+ACT.flBulkDelete = async () => {
+  const picked = FL.d.items.filter((x) => FL.sel.has(x.id) && x.can && x.can.change);
+  if (!(await ask('Move ' + picked.length + (picked.length === 1 ? ' thing' : ' things') + ' to the recycle bin? You can restore them for 30 days.', 'Move to recycle bin', true))) return;
+  let ok = 0; const fails = [];
+  for (const it of picked) { try { await api('DELETE', '/api/files/node/' + it.id); ok++; } catch (e) { fails.push(it.name + ': ' + e.message); } }
+  FL.sel = new Set(); toast(ok + ' moved to the recycle bin.' + (fails.length ? ' ' + fails.length + ' couldn’t be: ' + fails[0] : '')); reload();
+};
+
+// ---------- the viewer: a floating window over the list ----------
+const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|log|json|xml|yml|yaml|ini|conf|cfg|html?|css|sql|php|py|rb|go|java|c|h|cpp|ts|sh|ps1|bat|vbs|env)$/i;
+const kindOf = (it) => (/^image\//.test(it.mime) ? 'image' : it.mime === 'application/pdf' ? 'pdf' : /^video\//.test(it.mime) ? 'video' : /^audio\//.test(it.mime) ? 'audio' : /\.docx$/i.test(it.name) ? 'docx' : /\.xlsx$/i.test(it.name) ? 'xlsx' : /\.(csv|tsv)$/i.test(it.name) ? 'sheet' : /\.(md|markdown)$/i.test(it.name) ? 'md' : it.mime === 'text/plain' || TEXT_EXT.test(it.name) ? 'text' : 'other');
+const V = { id: null, edit: false, dirty: false, big: false };
+ACT.flView = (el, e) => { if (FL.selecting) { const c = document.querySelector('.flsel[data-id="' + el.dataset.id + '"]'); if (c) { c.checked = !c.checked; CHANGE.flSel(c); } } else openViewer(+el.dataset.id); if (e) e.preventDefault(); };
+function viewList() { return FL.d.items.filter((x) => x.kind === 'file'); }
+async function openViewer(id) {
+  if (V.dirty && !(await ask('Leave without saving your changes?', 'Leave', true))) return;
+  const it = FL.d.items.find((x) => x.id === id); if (!it) return;
+  Object.assign(V, { id, edit: false, dirty: false });
+  let box = $('#flViewer'); if (!box) { box = document.createElement('div'); box.id = 'flViewer'; box.className = 'flview-ov'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); document.body.appendChild(box); document.addEventListener('keydown', viewerKeys, true); }
+  const list = viewList(), i = list.findIndex((x) => x.id === id), k = kindOf(it), src = '/api/files/node/' + it.id + '/download?inline=1';
+  const canEdit = ['text', 'md', 'sheet'].includes(k) && it.can && it.can.change && it.size <= 2 * 1024 * 1024;
+  box.innerHTML = '<div class="flview' + (V.big ? ' big' : '') + '"><header class="flvhead"><span class="flico">' + ICON(it) + '</span><b class="flvname" title="' + esc(it.name) + '">' + esc(it.name) + '</b><span class="sub">' + size(it.size) + '</span>' +
+    '<span class="flvbtns">' + (list.length > 1 ? '<button class="btn sm" data-act="flvPrev" title="Previous (←)" aria-label="Previous"' + (i <= 0 ? ' disabled' : '') + '>‹</button><button class="btn sm" data-act="flvNext" title="Next (→)" aria-label="Next"' + (i >= list.length - 1 ? ' disabled' : '') + '>›</button>' : '') +
+      (canEdit ? '<button class="btn sm" data-act="flvEdit" id="flvEditBtn">Edit</button>' : '') + '<a class="btn sm" href="' + src + '" target="_blank" rel="noopener">Open in a new tab</a><a class="btn sm" href="/api/files/node/' + it.id + '/download">Download</a>' +
+      '<button class="btn sm" data-act="flvBig" title="Bigger or smaller" aria-label="Bigger or smaller">' + (V.big ? '🗗' : '⛶') + '</button><button class="btn sm" data-act="flvClose" aria-label="Close">✕</button></span></header><div class="flvbody" id="flvBody"><p class="sub" style="padding:20px">Opening…</p></div></div>';
+  box.onclick = (e) => { if (e.target === box) ACT.flvClose(); };
+  const body = $('#flvBody');
+  if (k === 'image') body.innerHTML = '<div class="flvimg"><img src="' + src + '" alt="' + esc(it.name) + '"></div>';
+  else if (k === 'pdf') body.innerHTML = '<iframe class="flvpdf" src="' + src + '" title="' + esc(it.name) + '"></iframe>';
+  else if (k === 'video') body.innerHTML = '<video class="flvmedia" src="' + src + '" controls autoplay></video>';
+  else if (k === 'audio') body.innerHTML = '<div class="flvaudio"><audio src="' + src + '" controls autoplay></audio></div>';
+  else if (k === 'text' || k === 'md' || k === 'sheet') {
+    if (it.size > 5 * 1024 * 1024) { body.innerHTML = '<p class="sub" style="padding:20px">This file is too big to show here. Download it instead.</p>'; return; }
+    const r = await fetch('/api/files/node/' + it.id + '/download'); const txt = await r.text(); if (V.id !== id) return;
+    V.text = txt; V.kind = k;
+    if (k === 'md') body.innerHTML = '<div class="flvdoc rich mdprev">' + md(txt) + '</div>';
+    else if (k === 'sheet') { V.delim = /\.tsv$/i.test(it.name) || (!txt.includes(',') && txt.includes('\t')) ? '\t' : ','; body.innerHTML = sheetHtml(parseCsv(txt, V.delim), false); }
+    else body.innerHTML = '<pre class="flvtext">' + esc(txt) + '</pre>';
+  } else if (k === 'xlsx') {
+    try { const buf = await (await fetch('/api/files/node/' + it.id + '/download')).arrayBuffer(); if (V.id !== id) return; V.book = await readXlsx(buf); V.sheet = 0; paintBook(); }
+    catch (e) { body.innerHTML = '<p class="sub" style="padding:20px">This spreadsheet couldn’t be shown (' + esc(e.message) + '). Download it to open it in Excel.</p>'; }
+  } else if (k === 'docx') {
+    try { const buf = await (await fetch('/api/files/node/' + it.id + '/download')).arrayBuffer(); if (V.id !== id) return; const html = window.CDDOCX ? await window.CDDOCX(buf) : ''; body.innerHTML = '<p class="flvnote">A preview of the document. To change it, download it and open it in Word.</p><div class="flvdoc rich">' + (html || '<p class="sub">This document is empty.</p>') + '</div>'; }
+    catch { body.innerHTML = '<p class="sub" style="padding:20px">This document couldn’t be shown. Download it to open it in Word.</p>'; }
+  } else body.innerHTML = '<div class="flvnone"><span class="flbig">' + ICON(it) + '</span><p>There’s no preview for this kind of file.</p><a class="btn primary" href="/api/files/node/' + it.id + '/download">Download it</a></div>';
+}
+function viewerKeys(e) {
+  if (!$('#flViewer')) return;
+  if (e.key === 'Escape') { e.stopPropagation(); ACT.flvClose(); }
+  else if (!V.edit && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
+}
+const step = (n) => { const list = viewList(), i = list.findIndex((x) => x.id === V.id), nx = list[i + n]; if (nx) openViewer(nx.id); };
+ACT.flvPrev = () => step(-1); ACT.flvNext = () => step(1);
+ACT.flvBig = () => { V.big = !V.big; const w = document.querySelector('.flview'); if (w) w.classList.toggle('big', V.big); };
+ACT.flvClose = async () => {
+  if (V.dirty && !(await ask('Close without saving your changes?', 'Close', true))) return;
+  const box = $('#flViewer'); if (box) box.remove(); document.removeEventListener('keydown', viewerKeys, true); Object.assign(V, { id: null, edit: false, dirty: false });
+};
+// the text editor: saving uploads it again under the same name, so the old one is kept as an earlier version
+ACT.flvEdit = async () => {
+  const it = FL.d.items.find((x) => x.id === V.id); if (!it) return;
+  if (V.edit) return saveText(it);
+  V.edit = true; const body = $('#flvBody'), bar = '<div class="flvsave"><span class="sub" id="flvState">Saving keeps the current one as an earlier version.</span><button class="btn" data-act="flvCancel">Cancel</button><button class="btn primary" data-act="flvEdit">Save</button></div>';
+  $('#flvEditBtn').textContent = 'Save';
+  if (V.kind === 'sheet') {   // a grid you type into; Tab and Enter move between cells
+    body.innerHTML = '<div class="flvsheetbar"><button class="btn sm" data-act="shAddRow">+ Row</button><button class="btn sm" data-act="shAddCol">+ Column</button><span class="sub" style="font-size:12px">Click a cell to change it.</span></div>' + sheetHtml(parseCsv(V.text || '', V.delim), true) + bar;
+    body.addEventListener('input', () => { V.dirty = true; }); const c = body.querySelector('td[contenteditable]'); if (c) c.focus(); return;
+  }
+  body.innerHTML = (V.kind === 'md' ? '<div class="flvsheetbar"><button class="btn sm" data-act="mdPreview" id="mdPrevBtn">Preview</button><span class="sub" style="font-size:12px"># heading, **bold**, *italic*, - list, - [ ] checkbox, [link](https://…)</span></div><div class="flvdoc rich mdprev" id="mdPrev" hidden></div>' : '') +
+    '<textarea class="flvedit" id="flvEdit" spellcheck="' + (V.kind === 'md') + '" aria-label="Edit ' + esc(it.name) + '">' + esc(V.text || '') + '</textarea>' + bar;
+  const ta = $('#flvEdit'); ta.focus(); ta.addEventListener('input', () => { V.dirty = true; });
+};
+ACT.flvCancel = async () => { if (V.dirty && !(await ask('Throw away your changes?', 'Throw away', true))) return; V.dirty = false; openViewer(V.id); };
+// ---------- spreadsheets: CSV and TSV (view and edit), .xlsx (view) ----------
+function parseCsv(text, d) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; continue; }
+    if (c === '"' && f === '') q = true; else if (c === d) { row.push(f); f = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; } else f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return rows.slice(0, 5000);
+}
+const toCsv = (rows, d) => rows.map((r) => r.map((v) => (/["\n\r]/.test(v) || v.includes(d) ? '"' + v.replace(/"/g, '""') + '"' : v)).join(d)).join('\n') + '\n';
+const colName = (i) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+function sheetHtml(rows, edit) {
+  const w = Math.max(1, ...rows.map((r) => r.length)), shown = rows.slice(0, 2000);
+  if (!rows.length && !edit) return '<p class="sub" style="padding:20px">This spreadsheet is empty.</p>';
+  if (!rows.length) rows = [['']];
+  return '<div class="flvsheet"><table class="flvgrid"><thead><tr><th></th>' + Array.from({ length: w }, (_, i) => '<th>' + colName(i) + '</th>').join('') + '</tr></thead><tbody>' +
+    (rows.length ? rows : [['']]).slice(0, 2000).map((r, ri) => '<tr><th>' + (ri + 1) + '</th>' + Array.from({ length: w }, (_, ci) => '<td' + (edit ? ' contenteditable="plaintext-only" spellcheck="false"' : '') + '>' + esc(r[ci] == null ? '' : String(r[ci])) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' +
+    (rows.length > shown.length ? '<p class="sub" style="padding:8px">Showing the first 2,000 rows of ' + rows.length.toLocaleString() + '.</p>' : '') + '</div>';
+}
+const readGrid = () => { const rows = [...document.querySelectorAll('.flvgrid tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent)); while (rows.length && rows[rows.length - 1].every((v) => !v)) rows.pop(); const w = Math.max(0, ...rows.map((r) => { let n = r.length; while (n && !r[n - 1]) n--; return n; })); return rows.map((r) => r.slice(0, w)); };
+ACT.shAddRow = () => { const tb = document.querySelector('.flvgrid tbody'), w = document.querySelectorAll('.flvgrid thead th').length - 1, n = tb.rows.length + 1; tb.insertAdjacentHTML('beforeend', '<tr><th>' + n + '</th>' + '<td contenteditable="plaintext-only" spellcheck="false"></td>'.repeat(w) + '</tr>'); V.dirty = true; tb.rows[n - 1].cells[1].focus(); };
+ACT.shAddCol = () => { const head = document.querySelector('.flvgrid thead tr'), w = head.cells.length - 1; head.insertAdjacentHTML('beforeend', '<th>' + colName(w) + '</th>'); document.querySelectorAll('.flvgrid tbody tr').forEach((tr) => tr.insertAdjacentHTML('beforeend', '<td contenteditable="plaintext-only" spellcheck="false"></td>')); V.dirty = true; };
+document.addEventListener('keydown', (e) => {   // Enter goes down a cell, like a spreadsheet
+  const td = e.target.closest && e.target.closest('.flvgrid td[contenteditable]'); if (!td || e.key !== 'Enter' || e.shiftKey) return;
+  e.preventDefault(); const tr = td.parentElement.nextElementSibling; if (tr) tr.cells[td.cellIndex].focus(); else { ACT.shAddRow(); document.querySelector('.flvgrid tbody').lastElementChild.cells[td.cellIndex].focus(); }
+});
+ACT.mdPreview = () => { const p = $('#mdPrev'), ta = $('#flvEdit'), on = p.hidden; p.hidden = !on; ta.hidden = on; if (on) p.innerHTML = md(ta.value); $('#mdPrevBtn').textContent = on ? 'Back to editing' : 'Preview'; };
+// .xlsx: every sheet's values (what Excel last calculated), read in the browser; changes are made in Excel
+async function readXlsx(buf) {
+  const z = await window.CDUNZIP(buf), dom = (t) => new DOMParser().parseFromString(t || '', 'application/xml'), all = (d, tag) => [...d.getElementsByTagNameNS('*', tag)];
+  const shared = all(dom(await z.read('xl/sharedStrings.xml', true)), 'si').map((si) => all(si, 't').map((t) => t.textContent).join(''));
+  const rels = {}; all(dom(await z.read('xl/_rels/workbook.xml.rels', true)), 'Relationship').forEach((r) => { rels[r.getAttribute('Id')] = r.getAttribute('Target'); });
+  const sheets = all(dom(await z.read('xl/workbook.xml', true)), 'sheet').slice(0, 30);
+  if (!sheets.length) throw new Error('no sheets found');
+  const out = [];
+  for (const sh of sheets) {
+    const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'), t = (rels[rid] || '').replace(/^\/?(xl\/)?/, 'xl/');
+    const doc = dom(await z.read(t, true)), rows = [];
+    for (const row of all(doc, 'row').slice(0, 2000)) {
+      const ri = (+row.getAttribute('r') || rows.length + 1) - 1, r = rows[ri] = rows[ri] || [];
+      for (const c of all(row, 'c')) {
+        const ref = c.getAttribute('r') || '', letters = ref.replace(/\d+/g, ''); let ci = 0; for (const ch of letters) ci = ci * 26 + ch.charCodeAt(0) - 64; ci = ci ? ci - 1 : r.length;
+        const type = c.getAttribute('t'), v = (all(c, 'v')[0] || {}).textContent;
+        r[ci] = type === 's' ? shared[+v] || '' : type === 'inlineStr' ? all(c, 't').map((x) => x.textContent).join('') : type === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : v == null ? '' : v;
+        if (ci > 200) break;
+      }
+    }
+    for (let i = 0; i < rows.length; i++) rows[i] = rows[i] || [];
+    out.push({ name: sh.getAttribute('name') || 'Sheet', rows });
+  }
+  return out;
+}
+function paintBook() {
+  const B = V.book, body = $('#flvBody'); if (!body) return;
+  body.innerHTML = '<p class="flvnote">Values as Excel last saved them; dates may show as numbers. To change it, download it and open it in Excel.</p>' +
+    (B.length > 1 ? '<div class="flvtabs">' + B.map((s, i) => '<button class="' + (i === V.sheet ? 'on' : '') + '" data-act="xlSheet" data-i="' + i + '">' + esc(s.name) + '</button>').join('') + '</div>' : '') + sheetHtml(B[V.sheet].rows, false);
+}
+ACT.xlSheet = (el) => { V.sheet = +el.dataset.i; paintBook(); };
+async function saveText(it) {
+  const txt = V.kind === 'sheet' ? toCsv(readGrid(), V.delim) : $('#flvEdit').value, st = $('#flvState'); st.textContent = 'Saving…';
+  const qs = new URLSearchParams({ name: it.name }); if (it.parent) qs.set('parent', it.parent);
+  const r = await fetch('/api/files/space/' + FL.sp + '/upload?' + qs, { method: 'POST', headers: { 'X-Requested-With': 'AbsenceTracker', 'Content-Type': 'application/octet-stream' }, body: new Blob([txt]) });
+  let j = {}; try { j = await r.json(); } catch {}
+  if (!r.ok) { st.textContent = j.error || 'That didn’t save. Try again.'; return; }
+  V.dirty = false; V.text = txt; toast(j.same ? 'Nothing had changed.' : 'Saved. The earlier version is kept.');
+  await viewFiles(FL.sp, FL.folder); openViewer(j.item ? j.item.id : it.id);
+}
 ACT.flPin = async (el) => { await api('POST', '/api/files/node/' + el.dataset.id + '/pin', { on: !!el.dataset.on }); toast(el.dataset.on ? 'Pinned to the top of the ' + (FL.d.space.kind === 'dept' ? 'department notes.' : 'team notes.') : 'Unpinned.'); reload(); };
 ACT.flFollow = async (el) => { await api('POST', '/api/files/node/' + el.dataset.id + '/follow', { on: !!el.dataset.on }); toast(el.dataset.on ? 'Following. Home lets you know when something new lands here.' : 'Not following any more.'); reload(); };
 ACT.flOpens = async (el) => {

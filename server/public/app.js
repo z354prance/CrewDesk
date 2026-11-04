@@ -1345,8 +1345,8 @@ async function viewStorage() {
         '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
         '<table class="stbl"><tbody>' + bk.slice(0, 20).map((b) => '<tr><td>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</td><td class="num">' + bytesTxt(b.extra) + '</td></tr>').join('') + '</tbody></table>' +
         (bk.some((b) => b.old) ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Older-format backups hold a full copy of everything, pictures included. They age out on the new schedule.</p>' : '') + '</section>' +
-    '</div><section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section>');
-  filesAdminPaint(); filesStorePaint(); filesScanPaint();
+    '</div><section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section><section class="card pad" id="snapAdmin"></section>');
+  filesAdminPaint(); filesStorePaint(); filesScanPaint(); snapPaint();
 }
 // Files: limits, blocked file types and how much each space uses (sizes only, never names or contents)
 async function filesAdminPaint() {
@@ -1387,12 +1387,31 @@ ACT.fsRetry = async () => { await api('POST', '/api/admin/files/storage/retry');
 // virus scanning (optional): a ClamAV scanner next to Crewdesk
 async function filesScanPaint() {
   const box = $('#filesScan'); if (!box) return; const r = await api('GET', '/api/admin/files/scan');
-  box.innerHTML = '<h2>Virus scanning</h2><p class="sub" style="font-size:13px">' + (r.on ? (r.ok ? '✓ The scanner at <b>' + esc(r.address) + '</b> is answering. Every upload waits for it; anything it flags is set aside and never saved.' : '⚠️ The scanner at <b>' + esc(r.address) + '</b> isn’t answering: ' + esc(r.msg)) : 'Off. Turn it on with a ClamAV scanner running next to Crewdesk (see DEPLOY.md). It needs about 1 to 1.5 GB of memory, so it suits the mini PC, not the Pi.') + '</p>' +
-    '<form data-form="fsScan" class="flagrid"><label class="f">Scanner address<input name="address" placeholder="clamav:3310" value="' + esc(r.on && !r.fromEnv ? r.address : '') + '"></label><label class="f">If it can’t be reached<select name="onDown"><option value="allow">Let uploads through</option><option value="refuse"' + (r.onDown === 'refuse' ? ' selected' : '') + '>Pause uploads</option></select></label>' +
-    '<div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1"><button class="btn primary">Save</button></div></form>' +
+  const st = !r.on ? 'Off.' : r.ok ? '✓ On. Every upload waits for the scan; anything flagged is set aside and never saved.' : r.state === 'missing' ? '⚠️ ' + esc(r.msg) : '⏳ ' + esc(r.msg || 'Starting…');
+  box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Virus scanning</h2><p class="sub" style="font-size:13px">ClamAV comes with Crewdesk and runs next to it while this is on. The first time, it downloads its virus definitions (about 300 MB) and keeps them up to date. It uses about 1 to 1.5 GB of memory, so turn it on on the mini PC, not the Pi.</p><p style="font-size:13px;margin:6px 0 0">' + st + '</p></div>' +
+    '<label class="lookcb"><input type="checkbox" data-change="fsScanOn"' + (r.on && r.builtin ? ' checked' : '') + ' aria-label="Virus scanning"></label></div>' +
+    (r.on ? '<label class="f" style="max-width:320px;margin-top:12px">If the scanner isn’t ready<select data-change="fsScanDown"><option value="allow">Let uploads through</option><option value="refuse"' + (r.onDown === 'refuse' ? ' selected' : '') + '>Pause uploads</option></select></label>' : '') +
     (r.quarantine.length ? '<h3 class="lookh">Set aside (' + r.quarantine.length + ')</h3><table class="stbl"><tbody>' + r.quarantine.map((x) => '<tr><td>' + when(x.at) + '</td><td>' + esc(x.finding) + '</td><td class="muted">' + esc(x.where) + '</td><td class="num">' + fileSize(x.size) + '</td><td><button class="btn sm danger" data-act="fsQDrop" data-id="' + x.id + '">Delete</button></td></tr>').join('') + '</tbody></table>' : '');
+  clearTimeout(S.scanT); if (r.on && !r.ok && r.state !== 'missing') S.scanT = setTimeout(() => { if ($('#filesScan')) filesScanPaint(); }, 4000);
 }
-FORM.fsScan = async (v) => { await api('PUT', '/api/admin/files/scan', v); toast(v.address ? 'Saved.' : 'Virus scanning is off.'); filesScanPaint(); };
+// Website snapshots: the helper that takes a full-page picture of a finished website (for Website builds)
+async function snapPaint() {
+  const box = $('#snapAdmin'); if (!box) return; const r = await api('GET', '/api/admin/snapshot');
+  const st = !r.on ? 'Off.' : r.ok ? '✓ On and ready.' : r.state === 'missing' ? '⚠️ ' + esc(r.msg) : '⏳ ' + esc(r.msg || 'Starting…');
+  box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Website snapshots</h2><p class="sub" style="font-size:13px">Website builds uses this to take a picture of each finished website. It comes with Crewdesk and runs next to it while this is on. It only opens public websites, and its browser only runs while it’s taking a picture (about 300 to 500 MB of memory each).</p><p style="font-size:13px;margin:6px 0 0">' + st + '</p></div>' +
+    '<label class="lookcb"><input type="checkbox" data-change="snapOn"' + (r.on ? ' checked' : '') + ' aria-label="Website snapshots"></label></div>' +
+    (r.on && r.ok ? '<form data-form="snapTest" class="row" style="margin-top:14px;gap:8px;flex-wrap:wrap"><input name="url" placeholder="https://example.com" style="flex:1;min-width:220px" required><button class="btn">Take a test picture</button></form><div id="snapOut"></div>' : '');
+  clearTimeout(S.snapT); if (r.on && !r.ok && r.state !== 'missing') S.snapT = setTimeout(() => { if ($('#snapAdmin')) snapPaint(); }, 2000);
+}
+CHANGE.snapOn = async (el) => { await api('PUT', '/api/admin/snapshot', { on: el.checked }); toast(el.checked ? 'Website snapshots are on.' : 'Website snapshots are off.'); snapPaint(); };
+FORM.snapTest = async (v, f) => {
+  const out = $('#snapOut'), btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Taking the picture…'; out.innerHTML = '';
+  try { const r = await api('POST', '/api/admin/snapshot/test', { url: v.url }); out.innerHTML = '<p class="sub" style="font-size:13px;margin:10px 0 6px"><b>' + esc(r.title || r.finalUrl) + '</b> · ' + fileSize(r.bytes) + ' · ' + (r.ms ? (r.ms / 1000).toFixed(1) + ' seconds' : '') + (r.fullHeight > r.height ? ' · cut off at ' + r.height + ' px of ' + r.fullHeight : '') + '</p><div class="snapprev"><img src="' + r.image + '" alt="Test picture of the website"></div>'; }
+  catch (e) { out.innerHTML = '<p class="err" style="margin-top:8px">' + esc(e.message) + '</p>'; }
+  btn.disabled = false; btn.textContent = 'Take a test picture';
+};
+CHANGE.fsScanOn = async (el) => { await api('PUT', '/api/admin/files/scan', { builtin: el.checked }); toast(el.checked ? 'Starting the virus scanner.' : 'Virus scanning is off.'); filesScanPaint(); };
+CHANGE.fsScanDown = async (el) => { await api('PUT', '/api/admin/files/scan', { onDown: el.value }); toast('Saved.'); };
 ACT.fsQDrop = async (el) => { if (!(await ask('Delete this flagged file for good?', 'Delete', true))) return; await api('DELETE', '/api/admin/files/scan/quarantine/' + el.dataset.id); filesScanPaint(); };
 FORM.filesAdmin = async (v) => { const G = 1024 ** 3; await api('PATCH', '/api/admin/files', { maxFile: Math.round(+v.maxFile * 1024 ** 2), userQuota: Math.round(+v.userQuota * G), teamQuota: Math.round(+v.teamQuota * G), deptQuota: Math.round(+v.deptQuota * G), blocked: v.blocked }); toast('Files settings saved.'); filesAdminPaint(); };
 ACT.filesBlockedReset = () => { const t = document.querySelector('#filesAdmin textarea[name=blocked]'); if (t && S.filesStd) t.value = S.filesStd.join(', '); };
@@ -3270,6 +3289,6 @@ async function boot() {
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use
-window.CD = Object.freeze({ smallestPicture, ACT, CHANGE, FORM, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays, shell, ask, S, loadNav, when, helpLink });
+window.CD = Object.freeze({ smallestPicture, ACT, CHANGE, FORM, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays, shell, ask, S, loadNav, when, helpLink, md });
 boot();
 })();

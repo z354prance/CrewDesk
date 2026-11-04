@@ -20,12 +20,6 @@ services:
       # PUBLIC_URL: "https://absence.junq.cc"   # only if single sign-on shows the wrong return address
       # A connected calendar or Keycloak with an internal certificate: uncomment, and the volume line below
       # NODE_EXTRA_CA_CERTS: "/certs/company-ca.pem"
-
-  # Optional: virus scanning for Files (needs about 1 to 1.5 GB of memory, so the mini PC, not the Pi 3B+).
-  # Uncomment, then in Crewdesk: Storage & backups > Virus scanning > Scanner address: clamav:3310
-  # clamav:
-  #   image: clamav/clamav:stable
-  #   container_name: crewdesk-clamav
-  #   restart: unless-stopped
-  #   volumes:
-  #     - ./clamav:/var/lib/clamav   # its virus definitions, kept between restarts
+      # Virus scanning (Files) and Website snapshots come with Crewdesk: turn them on under Storage & backups.
+      # They need memory (scanning ~1-1.5 GB, a snapshot ~300-500 MB), so on the Pi 3B+ leave them off, or build a
+      # smaller image without them: sudo docker compose build --build-arg EXTRAS=no
