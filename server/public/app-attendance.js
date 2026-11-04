@@ -245,7 +245,7 @@ async function viewPerson(id) {
   shell(person.own ? 'me' : 'attendance',
     (person.team && isMgr() && !person.own ? '<a href="#/team/' + person.team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(person.team.name) + '</a>' : '') +
     '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + helpLink(own ? 'my-attendance' : 'adding-time') + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away, and your manager can see them.' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you.') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b>' : 'No sign-in yet') + (person.team ? '' : ' · Not on a team')) + '</p><p class="sub dwin">Counting ' + MON[c.start.getMonth()] + ' ' + c.start.getDate() + (c.start.getFullYear() !== c.end.getFullYear() ? ', ' + c.start.getFullYear() : '') + ' – ' + MON[c.end.getMonth()] + ' ' + c.end.getDate() + ', ' + c.end.getFullYear() + ' (the last ' + c.s.months + ' months)</p></div>' +
-    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button><button class="btn" data-act="importMine">Import CSV</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + (person.canResetPassword ? '<button class="btn" data-act="tmpPw" data-id="' + person.userId + '" data-name="' + esc(person.name) + '">Temporary password</button>' : '') + '</div></header>' +
+    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button><button class="btn" data-act="importMine">Import CSV</button>' : '') + (person.canManage && !person.own ? '<button class="btn" data-act="coImport">Import company data</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + (person.canResetPassword ? '<button class="btn" data-act="tmpPw" data-id="' + person.userId + '" data-name="' + esc(person.name) + '">Temporary password</button>' : '') + '</div></header>' +
     '<section class="stats" style="--n:5">' + stat('Hours scheduled', hrs(c.scheduled), '(' + c.s.weeks + '×' + c.s.days + '×' + c.s.hours + ') − ' + hrs(c.holHrs) + ' holiday') +
       stat('Holidays in window', hrs(c.holHrs) + ' hrs', c.hol.length ? c.hol.map((h) => esc(h.name)).join(', ') : 'None') +
       stat('Hours missed', '<span style="color:var(--red)">' + hrs(c.missed) + '</span>', 'Absent time in window') + stat('Pre-planned', '<span style="color:var(--green)">' + hrs(c.pto) + '</span>', 'PTO and planned') +
@@ -429,6 +429,54 @@ ACT.paycomAdd = async () => {
   if (!add.length) return; const pid = S.person.person.id;
   for (let i = 0; i < add.length; i += 60) await api('POST', '/api/people/' + pid + '/entries/bulk', { entries: add.slice(i, i + 60) });
   closeModal(); toast('Added ' + add.length + ' ' + (add.length === 1 ? 'entry' : 'entries') + ' from Paycom.'); route();
+};
+
+// ---------- company data import (managers): the company's weekly Time Off Requests CSV, for one agent ----------
+// The file can hold the whole team; only the rows for the agent being looked at are used. Read here, sent as entries.
+const CO = { file: null, name: '', rows: [] };
+ACT.coImport = () => {
+  modal('<h2>Import company data</h2><p class="sub" style="font-size:13px">Choose the <b>Time Off Requests</b> CSV from the company’s system. It can have your whole team in it: only the rows for <b>' + esc(S.person.person.name) + '</b> are used. Absent rows come in as Absent, Scheduled rows as Pre-planned. You see everything before it’s added, and rows already here are left out.</p>' +
+    '<label class="f" style="margin-top:12px">File<input type="file" accept=".csv,text/csv" data-change="coFile" style="height:auto;padding:8px"></label><div class="err"></div><div id="coBox"></div>');
+};
+CHANGE.coFile = async (el) => {
+  const f = el.files[0], err = $('#modalBody .err'); if (!f) return; err.textContent = '';
+  try { CO.file = window.CompanyCsv.read(await f.text()); } catch (e) { err.textContent = e.message; return; }
+  const me = window.CompanyCsv.normName(S.person.person.name), hit = CO.file.names.find((n) => window.CompanyCsv.normName(n) === me);
+  if (hit) return coReview(hit);
+  // no exact match: pick who in the file this is (names can be spelled differently in the company's system)
+  $('#coBox').innerHTML = '<div class="banner warn" style="margin:12px 0">' + esc(S.person.person.name) + ' isn’t in this file by that name. Choose who they are in the company’s data, or choose another file.</div>' +
+    '<label class="f">In the file as<select id="coWho"><option value="">Choose…</option>' + CO.file.names.map((n) => '<option>' + esc(n) + '</option>').join('') + '</select></label><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="coWho">Next</button></div>';
+};
+ACT.coWho = () => { const v = $('#coWho').value; if (!v) { toast('Choose a name from the list.'); return; } coReview(v); };
+function coReview(name) {
+  const { entries } = S.person, key = window.CompanyCsv.normName(name);
+  const rows = CO.file.list.filter((r) => r.key === key).map((r) => ({ ...r, ...window.CompanyCsv.entryFor(r) })).sort((a, b) => (a.date < b.date ? -1 : 1));
+  rows.forEach((r) => { r.dupe = entries.some((e) => e.date === r.date && e.cat === r.cat && Math.abs(e.hours - r.hours) < 0.01); r.overlap = !r.dupe && entries.some((e) => e.date === r.date && e.cat === r.cat); r.on = r.cat !== 'skip' && !r.dupe && !r.overlap; });
+  CO.rows = rows; CO.name = name;
+  const notice = (r) => r.notice == null ? '' : r.notice > 0 ? ' · asked ' + r.notice + ' day' + (r.notice === 1 ? '' : 's') + ' ahead' : r.notice === 0 ? ' · asked the same day' : ' · asked ' + -r.notice + ' day' + (r.notice === -1 ? '' : 's') + ' after';
+  const days = rows.map((r) => r.date);
+  modal('<h2>Review company data</h2><p class="sub" style="font-size:13px"><b>' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + '</b> for ' + esc(name) + (days.length ? ', ' + fmt(days[0]) + ' – ' + fmt(days[days.length - 1]) : '') + (CO.file.names.length > 1 ? ' (the other ' + (CO.file.names.length - 1) + ' ' + (CO.file.names.length === 2 ? 'person' : 'people') + ' in the file are left out)' : '') + '. Uncheck anything you don’t want. Rows you already have are unchecked.' + (CO.file.bad ? ' ' + CO.file.bad + ' row' + (CO.file.bad === 1 ? '' : 's') + ' in the file couldn’t be read.' : '') + '</p>' +
+    '<div class="scroll" style="max-height:50vh;overflow:auto;margin:10px -24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><table><thead><tr><th class="chk"><span class="sr">Include</span></th><th>Date</th><th>From the company data</th><th class="num">Hours</th><th>Add as</th></tr></thead><tbody>' +
+    rows.map((r, i) => '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="coOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + fmt(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + (r.kind === 'absent' ? 'Absent' : 'Scheduled') + ' · ' + esc(r.earning || 'time off') + '<span class="muted">' + notice(r) + '</span>' +
+      (r.dupe ? '<span class="tag new">already entered</span>' : r.overlap ? '<span class="tag warn">other ' + (r.cat === 'absent' ? 'absent' : 'pre-planned') + ' time this day</span>' : '') + '</td><td class="num">' + hrs(r.hours) + '</td>' +
+      '<td><label class="sr" for="coc' + i + '">Add as</label><select id="coc' + i + '" data-change="coCat" data-i="' + i + '" style="height:32px"><option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent · ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned · ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip"' + (r.cat === 'skip' ? ' selected' : '') + '>Don’t track</option></select></td></tr>').join('') +
+    '</tbody></table></div><div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="coAdd" id="coAdd"></button></div>', true);
+  coCount();
+}
+function coCount() { const n = CO.rows.filter((r) => r.on && r.cat !== 'skip'), b = $('#coAdd'); if (b) { b.textContent = n.length ? 'Add ' + n.length + ' ' + (n.length === 1 ? 'entry' : 'entries') + ' (' + hrs(n.reduce((a, r) => a + r.hours, 0)) + ' hrs)' : 'Nothing to add'; b.disabled = !n.length; } }
+CHANGE.coOn = (el) => { const r = CO.rows[+el.dataset.i]; if (el.checked && r.cat === 'skip') { el.checked = false; toast('Choose Absent or Pre-planned for that row first.'); return; } r.on = el.checked; el.closest('tr').style.color = el.checked ? '' : 'var(--faint)'; coCount(); };
+CHANGE.coCat = (el) => {
+  const r = CO.rows[+el.dataset.i], v = el.value;
+  if (v !== 'skip' && v !== r.cat) r.type = v === 'absent' ? 'UPTO' : 'PTO';
+  r.cat = v; r.on = v === 'skip' ? false : r.on || (!r.dupe && !r.overlap);
+  const tr = el.closest('tr'); tr.querySelector('input').checked = r.on; tr.style.color = r.on ? '' : 'var(--faint)'; coCount();
+};
+ACT.coAdd = async (b) => {
+  const add = CO.rows.filter((r) => r.on && r.cat !== 'skip').map((r) => ({ date: r.date, hours: r.hours, cat: r.cat, type: r.type, note: 'From company data' + (r.earning ? ': ' + r.earning : '') }));
+  if (!add.length) return; b.disabled = true; const pid = S.person.person.id;
+  try { for (let i = 0; i < add.length; i += 60) await api('POST', '/api/people/' + pid + '/entries/bulk', { entries: add.slice(i, i + 60) }); }
+  catch (e) { b.disabled = false; $('#modalBody .err').textContent = e.message; return; }
+  closeModal(); toast('Added ' + add.length + ' ' + (add.length === 1 ? 'entry' : 'entries') + ' from company data.'); route();
 };
 
 // history wording

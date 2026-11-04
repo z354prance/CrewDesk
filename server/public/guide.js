@@ -41,7 +41,11 @@ window.CREWDESK_GUIDE = {
     { id: 'adding-time', area: 'Attendance', title: 'Logging time off', roles: ['agent', 'manager', 'director'],
       intro: 'Each entry is a date, a number of hours, and whether it was an absence or pre-planned.',
       steps: ['On a record, choose **Absent** or **Pre-planned**, then the date, hours and type.', 'Add a note if it helps, then click **Add entry**.', 'From Home, **Log time off** does the same in one step.'],
-      tips: ['Before you save, Crewdesk shows what the entry does to the totals.', '**Import CSV** and **Import from Paycom** bring in many entries at once; **Export CSV** and **Print** take them out.'] },
+      tips: ['Before you save, Crewdesk shows what the entry does to the totals.', '**Import CSV**, **Import from Paycom** and (for managers) **Import company data** bring in many entries at once; **Export CSV** and **Print** take them out.'] },
+    { id: 'company-import', area: 'Attendance', title: 'Importing company data', roles: ['manager', 'director'],
+      intro: 'Bring an agent’s time off in from the company’s Time Off Requests export (a CSV) instead of typing it.',
+      steps: ['Open the agent’s record from your team (click their name), then click **Import company data**.', 'Choose the CSV. It can have your whole team in it: only that agent’s rows are used. If their name is spelled differently in the company’s data, choose who they are from the list.', 'Check the rows. **Absent** rows come in as Absent (UPTO), **Scheduled** rows as Pre-planned (PTO). Change **Add as** on any row, or uncheck it.', 'Click **Add**. Each entry’s note says it came from company data.'],
+      tips: ['Rows you already have (same day, category and hours) start unchecked, so importing the same file twice is safe.', 'Each row shows how far ahead the time was asked for, from the company’s data.', 'Dates are the day it was here: the company’s times are in UTC.', 'Holidays in the file aren’t tracked.'] },
     { id: 'team-attendance', area: 'Attendance', title: 'Team attendance', roles: ['manager'],
       intro: 'Team attendance shows everyone on your team, their totals and who needs a look.',
       steps: ['Open **Team attendance**. If you run more than one team, switch with the tabs.', 'Click a person to open their record and add or change entries.', '**Add person** adds someone without a sign-in; **Import** brings in a team’s entries from a file.'],
@@ -224,6 +228,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-04', roles: ['manager', 'director'], text: '**Import company data** on an agent’s record brings in their time off from the company’s Time Off Requests CSV. [How](#/guide/company-import)' },
     { date: '2026-11-04', roles: ['admin'], text: '**Recovery codes**: make printed one-time codes under Account, so you can set a new password from the sign-in page if you’re ever locked out. [How](#/guide/admin-recovery)' },
     { date: '2026-11-04', roles: ['manager', 'director'], text: '**Temporary password**: give one of your people a new temporary password when they forget theirs, from their page. [How](#/guide/temp-password)' },
     { date: '2026-11-04', roles: ['agent', 'manager', 'director'], needs: ['module:builds'], text: '**Website builds**: start a build when you begin a site, pause and resume, hand it off, and find every finished one in **Completed builds**.' },
