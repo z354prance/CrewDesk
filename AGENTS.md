@@ -92,6 +92,14 @@ anything structural; this file is the short list of rules.
   newest backup and never touches live data. Off-site copies are plain (the owner's own Nextcloud; the point is that
   admins can't see team data inside Crewdesk, not secrecy of the backup); the Nextcloud password never comes back
   from the API.
+- **Website builds** (`server/builds.js`, front end `public/builds.js`; team module `builds`): only an admin (`/api/admin/teams/:id/modules`)
+  or the team's director turns it on; the team's manager sees it locked and runs it once it's on. Agents are the team's agents
+  (Teams & access), nothing separate. An agent sees only their own builds in progress; completed builds are for everyone on the
+  team (agents, manager, director), never other teams, managers it's shared with, or admins. Only the manager reassigns and
+  changes timeline times (each change marked and undoable); the working agent hands off; directors read only. Zips go into the
+  team's Files under "Website builds / <site>" (that folder starts as managers only) and are downloaded through the build, which
+  checks access. Snapshots are kept by SHA-256 through `FILES.saveBytes` and listed in `FILES.KEEP` so the nightly sweep keeps
+  them. `builds.*` audit entries hold no sites and are hidden from the admin's log.
 - **Search** (`/api/search` in `server.js`, with `searchIn` in `teamnotes.js`, `searchShared` in `modules.js`, `searchNames` in
   `files.js`): each kind of result comes only from what the page itself would show that person (the same team, department,
   1x1 and Files rules); planner results are the person's own. Admins get no team data. Add new content types here too.
@@ -99,6 +107,11 @@ anything structural; this file is the short list of rules.
   managers in the same department (any manager if the team has none). Levels `notes` / `attview` / `full`; never 1x1s
   at any level (`myAgents()` only counts teams someone owns). A share ends on its date, when it's stopped, or when the
   person stops being a manager; what they wrote stays.
+- **Temporary passwords** (`/api/users/:id/temp-password`, `canResetPassword` in `server.js`): a manager for the agents on teams
+  they own; a director for the agents and managers of their department's teams; never your own, never through a share. Directors
+  are reset by admins (`/api/admin/users/:id/reset-password`). Admins keep printed one-time recovery codes (`recovery_codes`, stored
+  as SHA-256; `/api/me/recovery`, `/api/recover` on the sign-in page, admin accounts only, rate limited per network and per account,
+  logged). Last resort on the machine itself: `server/recover-admin.js`.
 - **Deleting an account** (`POST /api/admin/users/:id/delete`): admins only, never their own or the last admin, and
   only with the username typed to confirm. Their planner, 1x1s and sign-in go; teams and departments they ran stay
   without a manager or director; their attendance record stays on the team unless the admin asks to erase it.

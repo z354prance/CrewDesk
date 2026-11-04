@@ -13,6 +13,7 @@ server/sso.js          single sign-on with Keycloak / any OpenID Connect provide
 server/teamdata.js     team and department backup & restore: JSON files with rosters, attendance, team notes, shared notes, 1x1s and pictures
 server/modules.js      team modules a manager turns on per team (admin switch for everyone), and the Shared notes module
 server/files.js        Files (a module): team, department and personal spaces, uploads, versions, recycle bin; bytes in data/files/<sha256>
+server/builds.js       Website builds (a team module an admin or the director turns on): builds, timeline, working hours, library, dashboard; zips via files.js
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags
   app.js               front end, part 1: helpers, the attendance math, layout, search, sign-in (loaded first)

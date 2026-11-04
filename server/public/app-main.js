@@ -23,7 +23,7 @@ ACT.teamModules = async (el) => {
   return m;
 };
 // one module's switch for one team; Department files is the director's, so its manager sees it locked
-const modRow = (x, tid, tname) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + (x.locked ? ' Your director turns this on or off.' : '') + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamModule" data-team="' + tid + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + (x.locked ? ' disabled' : '') + ' aria-label="' + esc(x.name) + (tname ? ' for ' + esc(tname) : '') + '"></label></div>';
+const modRow = (x, tid, tname) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + (x.locked ? (x.gate ? ' Your director or an admin turns this on for the teams that need it.' : ' Your director turns this on or off.') : '') + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamModule" data-team="' + tid + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + (x.locked ? ' disabled' : '') + ' aria-label="' + esc(x.name) + (tname ? ' for ' + esc(tname) : '') + '"></label></div>';
 CHANGE.teamModule = async (el) => {
   try { await api('PUT', '/api/teams/' + el.dataset.team + '/modules', { [el.dataset.mod]: el.checked }); await loadNav(); route(); toast(el.checked ? 'Turned on for the team.' : 'Turned off. Everything in it is kept.'); }
   catch (e) { el.checked = !el.checked; toast(e.message); }
@@ -182,7 +182,7 @@ const GUIDE = () => window.CREWDESK_GUIDE || { areas: [], topics: [], news: [] }
 const helpLink = (id) => '<a class="helpq noprint" href="#/guide/' + id + '" title="Help with this page" aria-label="Help with this page">?</a>';
 const gMd = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((#\/guide\/[a-z0-9-]+)\)/g, '<a href="$2">$1</a>');
 function guideFits(x, role) {
-  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length) };
+  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length), 'module:builds': !!(S.nav.builds && S.nav.builds.length) };
   return x.roles.includes(role) && (x.needs || []).every((n) => have[n]);
 }
 const guideRole = () => (S.guideAs && isMgr() ? 'agent' : S.me.role);
@@ -239,6 +239,7 @@ async function route() {
     else if (h === '#/notes') await viewNotes();
     else if (isMgr() && h === '#/modules') await viewModules();
     else if ((r = m(/^#\/files(?:\/(\d+|shared)(?:\/f\/(\d+)|\/(bin))?)?$/))) await window.CDFILES.viewFiles(r[1], r[2], r[3]);
+    else if ((r = m(/^#\/builds(?:\/(\d+))?(?:\/(active|done|dash|settings))?(?:\/b\/(\d+))?$/))) await window.CDBUILDS.viewBuilds(r[1], r[2], r[3]);
     else if ((r = m(/^#\/shared-notes(?:\/(\d+))?(?:\/n\/(\d+))?$/))) await viewSharedNotes(r[1], r[2]);
     else if (isAdmin() && h === '#/admin/users') await viewUsers();
     else if (isAdmin() && (r = m(/^#\/admin\/teams(?:\/(\d+))?/))) await viewTeams(r[1]);

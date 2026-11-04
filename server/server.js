@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS users(
   backup_codes TEXT NOT NULL DEFAULT '[]', disabled INTEGER NOT NULL DEFAULT 0, must_change INTEGER NOT NULL DEFAULT 0,
   person_id INTEGER, failed INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, last_login INTEGER);
+CREATE TABLE IF NOT EXISTS recovery_codes(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER, PRIMARY KEY(user_id, code_hash));
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   stage TEXT NOT NULL, remember INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, last_seen INTEGER NOT NULL, expires INTEGER NOT NULL);
@@ -259,7 +260,7 @@ function getSession(req, res) {
 const PALETTES = ['crewdesk', 'ocean', 'lagoon', 'grove', 'ember', 'iris', 'orchid', 'slate'], TEXT_SIZES = [90, 100, 110, 125];
 const companyPalette = () => 'crewdesk';   // everyone starts on Crewdesk Light; people pick their own under Account
 function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
-const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null, ...(u.role === 'admin' && HEALTH ? { admin: HEALTH.adminBits() } : {}) });   // version and warnings: admins only
+const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -286,7 +287,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let TNX = null, MODS = null, FILES = null, SNAP = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
+let TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -455,6 +456,42 @@ route('POST', '/api/logout', { auth: 'any' }, async ({ sess, req, res }) => {
   return { ok: true, redirect };
 });
 
+// --- admin recovery codes: nobody inside Crewdesk can reset the last admin, so each admin keeps printed one-time codes.
+// A code (with the admin's username) sets a new password from the sign-in page, and can turn off two-step sign-in too.
+// Admins only; everyone else gets a temporary password from their manager, director or an admin.
+const recoveryLeft = (uid) => q('SELECT COUNT(*) c FROM recovery_codes WHERE user_id=? AND used_at IS NULL').get(uid).c;
+const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+route('GET', '/api/me/recovery', ({ user }) => {
+  if (user.role !== 'admin') deny();
+  const r = q('SELECT MAX(created_at) at, COUNT(*) n FROM recovery_codes WHERE user_id=?').get(user.id);
+  return { left: recoveryLeft(user.id), made: r.n ? r.at : null };
+});
+route('POST', '/api/me/recovery', ({ user, body }) => {   // new codes replace the old ones; asks for the password first
+  if (user.role !== 'admin') deny();
+  if (!checkPassword((body && body.password) || '', user.pass_hash)) bad('Your password is incorrect.');
+  const codes = Array.from({ length: 10 }, () => b32encode(crypto.randomBytes(8)).slice(0, 12).replace(/(.{4})(.{4})(.{4})/, '$1-$2-$3'));
+  tx(() => { q('DELETE FROM recovery_codes WHERE user_id=?').run(user.id); for (const c of codes) q('INSERT INTO recovery_codes(user_id,code_hash,created_at) VALUES(?,?,?)').run(user.id, sha256(normCode(c)), now()); });
+  audit(user.id, 'account.recovery_codes_made');
+  return { codes };
+});
+route('POST', '/api/recover', { auth: false }, ({ body, req }) => {
+  const ipKey = 'recoverfail:' + clientIp(req), b = body || {};
+  if (rateFull(ipKey, 10, 15 * 60e3)) throw new HttpError(429, 'Too many tries from this network. Wait 15 minutes and try again.');
+  const u = q("SELECT * FROM users WHERE username=? AND role='admin'").get(String(b.username || '').trim()), code = normCode(b.code);
+  const row = u && code.length === 12 ? q('SELECT code_hash FROM recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL').get(u.id, sha256(code)) : null;
+  if (u && rateFull('recoverfail:u' + u.id, 5, 15 * 60e3)) throw new HttpError(429, 'Too many tries for this account. Wait 15 minutes and try again.');
+  if (!row) { rateHit(ipKey); if (u) { rateHit('recoverfail:u' + u.id); audit(u.id, 'login.recovery_failed'); } throw new HttpError(401, 'That username and recovery code don’t match. Recovery codes only work for admin accounts.'); }
+  const pp = pwProblem(b.password); if (pp) bad(pp);
+  tx(() => {
+    q('UPDATE recovery_codes SET used_at=? WHERE user_id=? AND code_hash=?').run(now(), u.id, row.code_hash);
+    q('UPDATE users SET pass_hash=?, must_change=0, failed=0, locked_until=0, disabled=0 WHERE id=?').run(hashPassword(b.password), u.id);
+    if (b.twoStep) q("UPDATE users SET totp_enabled=0, totp_secret=NULL, backup_codes='[]' WHERE id=?").run(u.id);
+    q('DELETE FROM sessions WHERE user_id=?').run(u.id);
+  });
+  audit(u.id, 'account.recovered', { detail: { twoStepOff: !!b.twoStep, left: recoveryLeft(u.id) } });
+  return { ok: true, left: recoveryLeft(u.id), twoStepOff: !!b.twoStep };
+});
+
 // --- my account ---
 route('GET', '/api/me', ({ user }) => ({ user: publicUser(user) }));
 route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
@@ -517,7 +554,7 @@ route('GET', '/api/teams/:id', ({ user, params }) => {
   const t = q('SELECT * FROM teams WHERE id=?').get(+params.id);
   const people = q(`SELECT p.id, p.name, p.settings, u.username, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name`).all(t.id);   // managers' own records aren't tracked
   const ents = entriesFor(people.map((p) => p.id), sinceDate(38));
-  return { team: { id: t.id, name: t.name, level: lvl, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: ents.filter((e) => e.person_id === p.id) })) };
+  return { team: { id: t.id, name: t.name, level: lvl, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null, ownerId: t.owner_id || null, canResetOwner: !!t.owner_id && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(t.owner_id)) }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: ents.filter((e) => e.person_id === p.id) })) };
 });
 route('POST', '/api/teams/:id/people', ({ user, params, body }) => {
   const lvl = teamLevel(user, +params.id); if (!canManageTeam(lvl)) deny();
@@ -530,7 +567,7 @@ route('GET', '/api/people/:id', ({ user, params }) => {
   const a = personAccess(user, +params.id); if (!a.view) deny();
   const team = a.p.team_id ? q('SELECT id, name FROM teams WHERE id=?').get(a.p.team_id) : null;
   const linked = q('SELECT id, username FROM users WHERE person_id=?').get(a.p.id);
-  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own },
+  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own, canResetPassword: !!linked && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(linked.id)) },
     entries: entriesFor([a.p.id], sinceDate(38)) };
 });
 route('PATCH', '/api/people/:id', ({ user, params, body }) => {
@@ -771,6 +808,26 @@ route('POST', '/api/admin/users/:id/reset-password', ({ user, params }) => {
   audit(user.id, 'user.password_reset', { detail: { user: u.username } });
   return { tempPassword: temp };
 });
+// managers and directors give their own people a temporary password: a manager the agents on the teams they run; a director
+// the agents and managers of their department's teams. Directors are reset by admins; admins by another admin, or on the
+// server itself (server/recover-admin.js). Never your own, never through a share.
+function canResetPassword(user, u) {
+  if (!u || u.id === user.id || !['manager', 'director'].includes(user.role)) return false;
+  if (u.role === 'agent' && u.person_id) {
+    const t = q('SELECT t.owner_id, t.director_id FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0').get(u.person_id);
+    return !!t && (t.owner_id === user.id || (user.role === 'director' && t.director_id === user.id));
+  }
+  return u.role === 'manager' && user.role === 'director' && !!q('SELECT 1 FROM teams WHERE owner_id=? AND director_id=?').get(u.id, user.id);
+}
+route('POST', '/api/users/:id/temp-password', ({ user, params }) => {
+  const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!canResetPassword(user, u)) deny();
+  rateLimit('tmppw:' + user.id, 30, 15 * 60e3);
+  const temp = tempPassword();
+  q('UPDATE users SET pass_hash=?, must_change=1, failed=0, locked_until=0 WHERE id=?').run(hashPassword(temp), u.id);
+  q('DELETE FROM sessions WHERE user_id=?').run(u.id);
+  audit(user.id, 'user.password_reset', { detail: { user: u.username, by: user.role } });
+  return { tempPassword: temp, name: u.name, username: u.username, twoStep: !!u.totp_enabled };
+});
 route('POST', '/api/admin/users/:id/reset-totp', ({ user, params }) => {
   requireAdmin(user);
   const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) deny();
@@ -983,7 +1040,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1418,7 +1475,7 @@ TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, v
 MODS = require('./modules.js')({ db, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });   // helpers that run inside Crewdesk's Docker image (snapshots, virus scanning)
 FILES = require('./files.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
-require('./teamdata.js')({ MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
+require('./teamdata.js')({ BUILDS: () => BUILDS, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 // ---------- search across everything: each kind of thing only where this person can already read it ----------
@@ -1438,12 +1495,14 @@ route('GET', '/api/search', ({ user, url }) => {
   add('notes', 'Personal notes', q("SELECT id, title, body, updated_at FROM notes WHERE user_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT ?").all(user.id, like, like, TAKE + 1).map((n) => ({ id: n.id, title: n.title, snippet: snip(n.title.toLowerCase().includes(low) ? n.body || n.title : n.body) })));
   add('events', 'Calendar', q("SELECT id, title, date FROM cal_events WHERE user_id=? AND title LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(user.id, like, TAKE + 1).map((e) => ({ id: e.id, title: e.title, date: e.date })));
   add('files', 'Files', FILES.searchNames(user, like, TAKE + 1).map((f) => ({ id: f.id, kind: f.kind, name: f.name, space: f.space, folder: f.folder, where: f.where })));
+  add('builds', 'Website builds', BUILDS.searchBuilds(user, like, TAKE).map((x) => ({ team: x.team, id: x.id, name: x.name, type: x.type, status: x.status, where: x.where, snippet: x.note && x.note.toLowerCase().includes(low) ? snip(x.note) : '' })));
   return { q: term, groups };
 });
 const HX = { FILES, SIDE, STARTED: Date.now() };   // the Health page (admins): disk, backups and their restore check, helpers, version
 HEALTH = require('./health.js')(Object.assign(HX, { db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
 OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE });   // the website snapshot helper (Website builds)
+BUILDS = require('./builds.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit });   // Website builds (a team module)
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies });
 

@@ -374,10 +374,16 @@ module.exports = function setupFiles(x) {
   });
   // upload: the body is the file itself; ?parent=&name=&path=sub/folder (a folder dropped in keeps its shape)
   route('POST', '/api/files/space/:id/upload', { stream: true }, async ({ user, params, url, req }) => {
-    const s = spaceOpen(params.id), c = cfg();
-    let parent = folderFor(user, s, +url.searchParams.get('parent') || null);
-    const name = cleanName(url.searchParams.get('name')); checkType(name);
+    const s = spaceOpen(params.id), parent = folderFor(user, s, +url.searchParams.get('parent') || null);
+    const name = cleanName(url.searchParams.get('name'));
     const sub = String(url.searchParams.get('path') || '').split('/').map((p) => p.trim()).filter(Boolean).slice(0, 20);
+    const res = await saveUpload(user, s, parent, sub, name, req, false);
+    return { item: out(res.node, access(user, s, res.node)), replaced: !!res.replaced, same: !!res.same };
+  });
+  // the upload itself: size and room checked, scanned, then saved (the same name again keeps the old one as a version).
+  // force: Website builds saving into its own folder (it has checked who may), so whoever uploaded the last copy doesn't matter
+  async function saveUpload(user, s, parent, sub, name, req, force) {
+    const c = cfg(); checkType(name);
     const len = +req.headers['content-length'];
     if (len > c.maxFile) throw new HttpError(413, name + ' is larger than ' + fmtBytes(c.maxFile) + ', the most one file can be.');
     if (len && usageOf(s.id) + len > quotaOf(s)) throw new HttpError(413, 'There isn’t room for ' + name + '. ' + label(s) + ' is using ' + fmtBytes(usageOf(s.id)) + ' of ' + fmtBytes(quotaOf(s)) + '. Empty the recycle bin or delete old versions to make space.');
@@ -392,7 +398,7 @@ module.exports = function setupFiles(x) {
         const ex = sibling(s.id, parent && parent.id, name);
         if (ex && ex.kind === 'folder') bad('There’s already a folder called ' + name + ' here.');
         if (ex) {   // same name: the old file becomes a version
-          if (!access(user, s, ex).change) bad('There’s already a file called ' + name + ' here, and you can’t replace it. Rename yours and try again.');
+          if (!force && !access(user, s, ex).change) bad('There’s already a file called ' + name + ' here, and you can’t replace it. Rename yours and try again.');
           if (ex.sha === got.sha) return { node: ex, same: true };
           q('INSERT INTO file_versions(node_id,sha,size,mime,created_by,created_at) VALUES(?,?,?,?,?,?)').run(ex.id, ex.sha, ex.size, ex.mime, ex.updated_by, ex.updated_at);
           q('UPDATE file_nodes SET sha=?, size=?, mime=?, updated_by=?, updated_at=? WHERE id=?').run(got.sha, got.size, mime, user.id, now(), ex.id);
@@ -403,9 +409,9 @@ module.exports = function setupFiles(x) {
       });
       FS.put(got.tmp, got.sha, got.size, got.crc);
       audit(user.id, res.replaced ? 'files.new_version' : 'files.uploaded', { team: audTeam(s), detail: { bytes: got.size } });   // sizes only: no names
-      return { item: out(res.node, access(user, s, res.node)), replaced: !!res.replaced, same: !!res.same };
+      return res;
     } catch (e) { fs.rmSync(got.tmp, { force: true }); throw e; }
-  });
+  }
   route('PATCH', '/api/files/node/:id', ({ user, params, body }) => {
     const { n, s } = need(user, params.id, 'change');
     let parentId = n.parent_id, name = n.name;
@@ -618,7 +624,7 @@ module.exports = function setupFiles(x) {
 
   // ---------- housekeeping (nightly) ----------
   function sweepBlobs() {   // bytes nothing points to any more (an hour's grace covers uploads still being saved)
-    const live = new Set(q('SELECT sha FROM file_nodes WHERE sha IS NOT NULL').all().map((r) => r.sha).concat(q('SELECT sha FROM file_versions').all().map((r) => r.sha)));
+    const live = new Set(q('SELECT sha FROM file_nodes WHERE sha IS NOT NULL').all().map((r) => r.sha).concat(q('SELECT sha FROM file_versions').all().map((r) => r.sha), ...KEEP.map((f) => f())));
     let removed = 0;
     for (const sha of FS.allShas()) { if (live.has(sha)) continue; const b = q('SELECT at FROM file_blobs WHERE sha=?').get(sha); if (b && now() - b.at > 3600e3) { FS.forget(sha); removed++; } }
     for (const f of fs.readdirSync(FILE_DIR)) { if (live.has(f) || FS.allShas().includes(f)) continue; try { if (now() - fs.statSync(path.join(FILE_DIR, f)).mtimeMs > 3600e3) { fs.rmSync(path.join(FILE_DIR, f), { force: true }); removed++; } } catch {} }   // strays
@@ -679,5 +685,37 @@ module.exports = function setupFiles(x) {
     return res.sort((a, b) => b.at - a.at).slice(0, take);
   }
   const likeMatch = (name, like) => name.toLowerCase().includes(like.slice(1, -1).replace(/\\(.)/g, '$1').toLowerCase());
-  return { searchNames, FILE_DIR, FS, nightly, sweepBlobs, teamDeleted, deptDeleted, backupInto, hasMyFiles, _test: { sniff, access, extOf } };
+  // ---------- for Website builds (server/builds.js): it checks who may, these do the storing ----------
+  const KEEP = [];   // other modules' lists of bytes they still use (website snapshots), so the nightly sweep keeps them
+  const teamOn = (teamId) => isEnabled(spaceFor('team', teamId));
+  // a build's zip, saved in the team's files under Website builds / <site>; that top folder starts as "managers only"
+  async function saveForBuild(user, teamId, folders, name, req) {
+    const s = spaceFor('team', teamId, true); if (!isEnabled(s)) throw new HttpError(400, 'Turn on Files for this team first (Modules › Choose modules).');
+    const top = tx(() => { const ex = sibling(s.id, null, folders[0]); if (ex && ex.kind === 'folder') return ex; const n = mkFolder(user, s, null, cleanName(folders[0])); q("UPDATE file_nodes SET view='managers' WHERE id=?").run(n.id); return nodeById(n.id); });
+    const res = await saveUpload(user, s, top, folders.slice(1), cleanName(name), req, true);
+    return { id: res.node.id, name: res.node.name, size: res.node.size, replaced: !!res.replaced, same: !!res.same };
+  }
+  // a picture (a website snapshot, or a screenshot someone uploads): kept by its SHA-256 like any file, outside the folders
+  function saveBytes(buf) {
+    const sha = crypto.createHash('sha256').update(buf).digest('hex'), tmp = path.join(TMP_DIR, crypto.randomBytes(12).toString('hex'));
+    fs.writeFileSync(tmp, buf); FS.put(tmp, sha, buf.length, zlib.crc32(buf) >>> 0); return { sha, size: buf.length };
+  }
+  async function receivePicture(req, user, max) {
+    const got = await receive(req, max);
+    try {
+      const mime = sniff(got.head, 'x.jpg'); if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) bad('Choose a picture: a .jpg, .png or .webp file.');
+      if (await FS.scan(got.tmp, { user: user.id, space: null, size: got.size })) bad('That picture looks harmful, so it wasn’t saved.');
+      FS.put(got.tmp, got.sha, got.size, got.crc); return { sha: got.sha, size: got.size, mime };
+    } catch (e) { fs.rmSync(got.tmp, { force: true }); throw e; }
+  }
+  const readBytes = (sha) => { const p = path.join(FILE_DIR, sha); if (fs.existsSync(p)) return fs.readFileSync(p); throw new Error('not here'); };   // small pictures, for team backups
+  const nodeInfo = (id) => { const n = nodeById(id); return n ? { id: n.id, name: n.name, size: n.size, deleted: !!n.deleted_at, updated_at: n.updated_at } : null; };
+  async function sendNode(req, res, id) { const n = nodeById(id); if (!n || n.kind !== 'file' || n.deleted_at) throw new HttpError(404, 'That file was deleted from Files.'); await send(req, res, n, false); }
+  async function sendBlob(res, sha, mime) {
+    if (!sha || !FS.has(sha)) throw new HttpError(404, 'That picture is missing.');
+    const src = await FS.open(sha);
+    res.writeHead(200, { 'Content-Type': mime || 'image/jpeg', 'Content-Length': FS.sizeOf(sha), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=86400', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+    src.on('error', () => res.destroy()); src.pipe(res);
+  }
+  return { searchNames, FILE_DIR, FS, nightly, sweepBlobs, teamDeleted, deptDeleted, backupInto, hasMyFiles, KEEP, teamOn, saveForBuild, saveBytes, readBytes, receivePicture, nodeInfo, sendNode, sendBlob, _test: { sniff, access, extOf } };
 };

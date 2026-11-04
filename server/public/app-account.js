@@ -12,12 +12,13 @@ async function viewAccount() {
       '<label class="f">Confirm new password<input name="password2" type="password" required autocomplete="new-password"></label><div class="err"></div><button class="btn primary" type="submit" style="align-self:flex-start">' + (pw ? 'Change password' : 'Set password') + '</button></form>' +
       (pw ? '<p class="sub" style="font-size:13px;margin-top:12px">Changing your password signs you out on your other devices.</p>' : '') + '</section>' +
     '<section class="card pad aside" id="tfaBox">' + tfaBox() + '</section></div>' +
+    (isAdmin() ? '<section class="card pad" id="recBox"></section>' : '') +
     '<section class="card pad" id="lookBox"></section>' +
     (S.nav.filesOn && !isAdmin() ? '<section class="card pad" id="myModBox"></section>' : '') +
     '<section class="card pad" id="ssoBox" hidden></section>' +
     '<section class="card pad" id="extBox" hidden></section>' +
     '<section class="card pad" id="dataBox"></section>');
-  lookPaint(); ssoPaint(); extPaint(); dataPaint(); myModPaint();
+  lookPaint(); ssoPaint(); extPaint(); dataPaint(); myModPaint(); recPaint();
 }
 // Account › Modules: the personal ones (My files)
 async function myModPaint() {
@@ -85,10 +86,11 @@ ACT.deptExport = () => {
     '<label><input type="checkbox" name="attendance" checked><span><b>Rosters and attendance</b><br><span class="muted">Everyone on each team and all their entries.</span></span></label>' +
     '<label><input type="checkbox" name="notes" checked><span><b>Team notes</b><br><span class="muted">Every day’s notes, with pictures.</span></span></label>' +
     '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s with your managers</b><br><span class="muted">With pictures. Agents’ 1x1s belong to their managers and aren’t included. Keep this file somewhere private.</span></span></label>' +
+    ((S.nav.builds || []).length ? '<label><input type="checkbox" name="builds" checked><span><b>Website builds</b><br><span class="muted">Every build with its timeline, type and note, the build types, working hours and the pictures of finished sites. Zips stay in Files.</span></span></label>' : '') +
     '</fieldset><div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div></form>');
 };
 FORM.deptExport = (d) => {
-  const parts = ['attendance', 'notes', 'oneones'].filter((k) => d[k]); if (!parts.length) throw new Error('Choose at least one thing to include.');
+  const parts = ['attendance', 'notes', 'oneones', 'builds'].filter((k) => d[k]); if (!parts.length) throw new Error('Choose at least one thing to include.');
   location.href = '/api/departments/' + dataDept().id + '/backup?parts=' + parts.join(','); closeModal();
 };
 ACT.deptImport = () => impModal('dept');
@@ -111,10 +113,11 @@ ACT.teamExport = () => {
     '<label><input type="checkbox" name="notes" checked><span><b>Team notes</b><br><span class="muted">Every day’s notes, with pictures.</span></span></label>' +
     (S.me.role === 'manager' ? '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s</b><br><span class="muted">Your 1x1s with the agents on this team, with pictures. Keep this file somewhere private.</span></span></label>' : '') +
     (isDir() ? '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s with ' + esc(t.owner || 'the manager') + '</b><br><span class="muted">With pictures. Agents’ 1x1s belong to their manager and aren’t included. Keep this file somewhere private.</span></span></label>' : '') +
+    ((S.nav.builds || []).some((b) => b.id === t.id && b.role !== 'agent') ? '<label><input type="checkbox" name="builds" checked><span><b>Website builds</b><br><span class="muted">Every build with its timeline, type and note, the build types, working hours and the pictures of finished sites. Zips stay in Files.</span></span></label>' : '') +
     '</fieldset><div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div></form>');
 };
 FORM.teamExport = (d) => {
-  const parts = ['attendance', 'notes', 'oneones'].filter((k) => d[k]); if (!parts.length) throw new Error('Choose at least one thing to include.');
+  const parts = ['attendance', 'notes', 'oneones', 'builds'].filter((k) => d[k]); if (!parts.length) throw new Error('Choose at least one thing to include.');
   location.href = '/api/teams/' + dataTeam().id + '/backup?parts=' + parts.join(','); closeModal();
 };
 // importing: choose a file, see what would be added, then add it
@@ -145,18 +148,19 @@ CHANGE.impFile = async (el) => {
   let h;
   if (S.imp.kind === 'dept') {
     const sum = (k) => P.teams.reduce((a, t) => { const r = t.result && t.result[k]; return r ? { add: a.add + r.add, skip: a.skip + r.skip, bad: a.bad + r.bad } : a; }, { add: 0, skip: 0, bad: 0 });
-    const tot = { attendance: sum('attendance'), notes: sum('notes'), oneones: sum('oneones') };
+    const tot = { attendance: sum('attendance'), notes: sum('notes'), oneones: sum('oneones'), builds: sum('builds') };
     const line = (t) => { const r = t.result;
       if (t.conflict) return '<span class="muted">Can’t be created: a team called ' + esc(t.from) + ' already exists outside your department.</span>';
       const pl = (n, one, many) => (n ? n + ' ' + (n === 1 ? one : many) : '');
-      const bits = [pl(r.attendance.add, 'attendance entry', 'attendance entries'), pl(r.notes.add, 'day of notes', 'days of notes'), pl(r.oneones.add, 'day of 1x1 notes', 'days of 1x1 notes')].filter(Boolean).join(', ');
+      const bits = [pl(r.attendance.add, 'attendance entry', 'attendance entries'), pl(r.notes.add, 'day of notes', 'days of notes'), pl(r.oneones.add, 'day of 1x1 notes', 'days of 1x1 notes'), pl(r.builds ? r.builds.add : 0, 'website build', 'website builds')].filter(Boolean).join(', ');
       return '<span class="muted">' + (t.create ? 'New team' + (t.manager ? ', managed by ' + esc(t.manager) : ', no manager yet') + '. ' : '') + (bits ? 'Adds ' + bits + '.' : 'Nothing new.') +
         (r.oneones.manager && !r.oneones.manager.matched && r.has.oneones ? ' Your 1x1s with ' + esc(r.oneones.manager.from) + ' are left out: they don’t manage this team here.' : '') + (r.elsewhere.length ? ' Left out (on another team): ' + r.elsewhere.map(esc).join(', ') + '.' : '') + '</span>'; };
     h = '<p style="margin:12px 0 6px"><b>From “' + esc(P.department.from) + '”</b>' + (P.exported ? ', downloaded ' + esc(nice(parse(P.exported.slice(0, 10)))) : '') + (P.by ? ' by ' + esc(P.by) : '') + '.</p>' +
       '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px;margin-top:6px"><fieldset class="expfmt imteams"><legend>Teams</legend>' +
       P.teams.map((t, i) => '<label><input type="checkbox" name="team' + i + '" data-team="' + esc(t.from) + '"' + (t.conflict ? ' disabled' : ' checked') + '><span><b>' + esc(t.from) + '</b><br>' + line(t) + '</span></label>').join('') + '</fieldset>' +
       '<fieldset class="expfmt"><legend>Add</legend>' + box('attendance', impNum(tot.attendance, 'attendance entry', 'attendance entries'), tot.attendance.add > 0) + box('notes', impNum(tot.notes, 'day of team notes', 'days of team notes'), tot.notes.add > 0, 'Days that already have notes here are left as they are.') +
-      box('oneones', impNum(tot.oneones, 'day of 1x1 notes', 'days of 1x1 notes'), tot.oneones.add > 0, 'Added as your 1x1s with each team’s manager.') + '</fieldset>';
+      box('oneones', impNum(tot.oneones, 'day of 1x1 notes', 'days of 1x1 notes'), tot.oneones.add > 0, 'Added as your 1x1s with each team’s manager.') +
+      (tot.builds.add || tot.builds.skip ? box('builds', impNum(tot.builds, 'website build', 'website builds'), tot.builds.add > 0, 'People are matched by username. Teams that used Website builds get it turned on.') : '') + '</fieldset>';
   } else if (S.imp.kind === 'team') {
     const pp = P.people, who = [pp.matched ? pp.matched + ' matched to people on the team' : '', pp.unassigned ? pp.unassigned + ' unassigned ' + (pp.unassigned === 1 ? 'person' : 'people') + ' added to the team' : '', pp.created ? pp.created + ' new ' + (pp.created === 1 ? 'record' : 'records') + ' without a sign-in (an admin can link them to accounts later)' : ''].filter(Boolean).join(', ');
     h = '<p style="margin:12px 0 6px"><b>From “' + esc(P.team.from) + '”</b>' + (P.exported ? ', downloaded ' + esc(nice(parse(P.exported.slice(0, 10)))) : '') + (P.by ? ' by ' + esc(P.by) : '') + '.</p>' +
@@ -167,7 +171,8 @@ CHANGE.impFile = async (el) => {
       (P.has.notes ? box('notes', impNum(P.notes, 'day of team notes', 'days of team notes'), P.notes.add > 0, 'Days that already have notes here are left as they are.') : '') +
       (P.has.oneones ? box('oneones', impNum(P.oneones, 'day of 1x1 notes', 'days of 1x1 notes'), ['manager', 'director'].includes(S.me.role) && P.oneones.add > 0,
         isDir() ? (P.oneones.manager ? (P.oneones.manager.matched ? 'Added as your 1x1s with ' + esc(P.oneones.manager.here) + '.' : 'These are 1x1s with ' + esc(P.oneones.manager.from) + ', who doesn’t manage this team here' + (P.oneones.manager.here ? ' (' + esc(P.oneones.manager.here) + ' does)' : '') + '.') : 'These are a manager’s 1x1s with agents. Only that team’s manager can restore them.')
-          : S.me.role === 'manager' ? (P.oneones.manager ? 'Added as your 1x1s. 1x1s a director held with the manager are left for the director to restore.' : 'Added as your 1x1s. Agents need a sign-in on this team.') : 'Only managers and directors can import 1x1s.') : '') + '</fieldset>';
+          : S.me.role === 'manager' ? (P.oneones.manager ? 'Added as your 1x1s. 1x1s a director held with the manager are left for the director to restore.' : 'Added as your 1x1s. Agents need a sign-in on this team.') : 'Only managers and directors can import 1x1s.') : '') +
+      (P.has.builds ? box('builds', impNum(P.builds, 'website build', 'website builds'), P.builds.allowed && P.builds.add > 0, P.builds.allowed ? 'People are matched by username; anyone who isn’t here shows as a former member.' : 'Only the team’s manager or its director can restore website builds.') : '') + '</fieldset>';
   } else {
     h = '<p style="margin:12px 0 6px"><b>' + (P.kind === 'ics' ? 'Calendar file' + (P.calName ? ' “' + esc(P.calName) + '”' : '') : 'Crewdesk export' + (P.from && P.from.name ? ' from ' + esc(P.from.name) : '')) + '</b></p>' +
       '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px"><fieldset class="expfmt"><legend>Add</legend>' + box('events', impNum(P.events, 'event', 'events'), P.events.add > 0, P.newCategories.length ? 'New calendar categories: ' + P.newCategories.map(esc).join(', ') + '.' : '') +
@@ -185,8 +190,8 @@ FORM.impGo = async (d, f) => {
   if (!parts.length) throw new Error('Choose at least one thing to add.');
   f.querySelector('[type=submit]').disabled = true; f.querySelector('[type=submit]').textContent = 'Importing…';
   let r; try { r = await impSend(false, '&parts=' + parts.join(',') + (d.cat ? '&cat=' + encodeURIComponent(d.cat) : '') + (S.imp.kind === 'dept' ? '&teams=' + teams.map((n) => encodeURIComponent(encodeURIComponent(n))).join(',') : '')); } catch (e) { f.querySelector('[type=submit]').disabled = false; f.querySelector('[type=submit]').textContent = 'Import'; throw e; }
-  if (S.imp.kind === 'dept') { const sum = (k) => r.teams.reduce((a, t) => a + (t.result && !t.skipped && parts.includes(k) ? t.result[k].add : 0), 0); r = { attendance: { add: sum('attendance') }, notes: { add: sum('notes') }, oneones: { add: sum('oneones') } }; }
-  const got = S.imp.kind !== 'me' ? [['attendance', 'attendance entry', 'attendance entries'], ['notes', 'day of notes', 'days of notes'], ['oneones', 'day of 1x1 notes', 'days of 1x1 notes']] : [['events', 'event', 'events'], ['notes', 'note', 'notes'], ['absences', 'absence entry', 'absence entries']];
+  if (S.imp.kind === 'dept') { const sum = (k) => r.teams.reduce((a, t) => a + (t.result && !t.skipped && parts.includes(k) ? t.result[k].add : 0), 0); r = { attendance: { add: sum('attendance') }, notes: { add: sum('notes') }, oneones: { add: sum('oneones') }, builds: { add: sum('builds') } }; }
+  const got = S.imp.kind !== 'me' ? [['attendance', 'attendance entry', 'attendance entries'], ['notes', 'day of notes', 'days of notes'], ['oneones', 'day of 1x1 notes', 'days of 1x1 notes'], ['builds', 'website build', 'website builds']] : [['events', 'event', 'events'], ['notes', 'note', 'notes'], ['absences', 'absence entry', 'absence entries']];
   const msg = got.filter(([k]) => parts.includes(k) && r[k] && r[k].add).map(([k, one, many]) => r[k].add + ' ' + (r[k].add === 1 ? one : many)).join(', ');
   closeModal(); toast(msg ? 'Added ' + msg + '.' : 'Nothing new to add. Everything in the file is already here.');
   S.imp = null;
@@ -259,6 +264,21 @@ FORM.tfaConfirm = async (d) => {
   modal('<h2>Save your backup codes</h2><p>Each code works once if you can’t use your phone. Keep them somewhere safe, like a password manager.</p><div class="codes mono">' + r.backupCodes.map((c) => '<span>' + c + '</span>').join('') + '</div><div class="acts"><button class="btn" data-act="copyCodes">Copy</button><button class="btn primary" data-act="closeModal">I’ve saved them</button></div>');
   S.codes = r.backupCodes.join('\n');
 };
+// admins: printed one-time recovery codes, for when they can't sign in (nobody else can reset the last admin)
+async function recPaint() {
+  const box = $('#recBox'); if (!box) return; const r = await api('GET', '/api/me/recovery').catch(() => null); if (!r || !$('#recBox')) return;
+  box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Recovery codes <span class="pill ' + (r.left > 2 ? 'ok' : r.left ? 'warn' : 'bad') + '">' + (r.left ? r.left + ' left' : 'None') + '</span></h2>' +
+    '<p class="sub" style="font-size:13px;margin-top:4px">If you forget your password (or lose your two-step phone too), one of these codes lets you set a new password from the sign-in page. Nobody else can reset the last admin, so print them or keep them in a password manager, away from this computer.' + (r.made ? ' Made ' + nice(new Date(r.made)) + '.' : '') + '</p></div>' +
+    '<button class="btn ' + (r.left ? '' : 'primary') + '" data-act="recMake" style="flex:none">' + (r.made ? 'Make new codes' : 'Make recovery codes') + '</button></div>';
+}
+ACT.recMake = () => modal('<h2>Make recovery codes</h2><p class="sub">You get 10 new codes. Any codes you made before stop working.</p><form data-form="recMake"><label class="f">Your password<input name="password" type="password" required autocomplete="current-password"></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Make codes</button></div></form>');
+FORM.recMake = async (d) => {
+  const r = await api('POST', '/api/me/recovery', d); S.codes = 'Crewdesk recovery codes for ' + S.me.username + ' (' + location.host + ')\nEach works once, on the sign-in page under “use a recovery code”.\n\n' + r.codes.join('\n') + '\n';
+  modal('<h2>Save your recovery codes</h2><p>Each code works once. Keep them somewhere safe and away from this computer: printed, or in a password manager. You won’t see them again.</p><div class="codes mono">' + r.codes.map((c) => '<span>' + c + '</span>').join('') + '</div>' +
+    '<div class="acts"><button class="btn" data-act="copyCodes">Copy</button><button class="btn" data-act="recDownload">Download</button><button class="btn primary" data-act="recDone">I’ve saved them</button></div>');
+};
+ACT.recDownload = () => download('crewdesk-recovery-codes-' + S.me.username + '.txt', S.codes, 'text/plain');
+ACT.recDone = async () => { closeModal(); S.codes = ''; await loadMe(); recPaint(); };
 ACT.copyCodes = () => { navigator.clipboard.writeText(S.codes || '').then(() => toast('Copied.')); };
 ACT.tfaOff = () => modal('<h2>Turn off two-step sign-in?</h2><form data-form="tfaOff"><label class="f">Your password<input name="password" type="password" required autocomplete="current-password"></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn danger" type="submit">Turn off</button></div></form>');
 FORM.tfaOff = async (d) => { await api('POST', '/api/me/totp/disable', d); S.me.totp = false; closeModal(); $('#tfaBox').innerHTML = tfaBox(); toast('Two-step sign-in is off.'); };

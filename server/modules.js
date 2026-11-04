@@ -24,7 +24,9 @@ module.exports = function setupModules(x) {
   const MODULES = [{ id: 'sharednotes', name: 'Shared notes', about: 'Saved notes you keep for your team, in folders and by month. Separate from the daily team notes.' },
     { id: 'files', name: 'Files', about: 'Folders and files for your team: documents, spreadsheets, pictures, recordings and zips. 10 GB per team to start.' },
     // a department's files, shown to the teams its director picks (only on teams that have a department; only the director switches it)
-    { id: 'deptfiles', name: 'Department files', about: 'Lets this team read the files its director keeps for the department.', dept: true }];
+    { id: 'deptfiles', name: 'Department files', about: 'Lets this team read the files its director keeps for the department.', dept: true },
+    // only for the teams that need it: an admin or the team's director turns it on; the manager runs it once it's on
+    { id: 'builds', name: 'Website builds', about: 'Track the websites the team builds: timed builds, a library of finished ones, and a dashboard.', gate: true }];
   const KNOWN = new Set(MODULES.map((m) => m.id));
   const allowed = (id) => getSetting('module.' + id, '1') === '1';   // the admin's switch for everyone
   const isOn = (teamId, id) => allowed(id) && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, id);
@@ -39,7 +41,7 @@ module.exports = function setupModules(x) {
   const inDeptTeam = (teamId) => !!(q('SELECT department_id d FROM teams WHERE id=?').get(teamId) || {}).d;
   // the switches a team has; a director-only one is shown to its manager locked
   const listFor = (teamId, user) => { const dir = user && teamLevel(user, teamId) === 'director';
-    return MODULES.filter((m) => allowed(m.id) && (!m.dept || inDeptTeam(teamId))).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id), ...(m.dept ? { director: true, locked: !dir } : {}) })); };
+    return MODULES.filter((m) => allowed(m.id) && (!m.dept || inDeptTeam(teamId))).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id), ...(m.dept ? { director: true, locked: !dir } : m.gate ? { gate: true, locked: !dir } : {}) })); };
   // every team this person runs (manager) or oversees (director), with its modules: the sidebar's Modules page
   route('GET', '/api/modules/teams', ({ user }) => {
     if (!['manager', 'director'].includes(user.role)) return { teams: [] };
@@ -56,6 +58,7 @@ module.exports = function setupModules(x) {
         if (!inDeptTeam(t.id)) bad('This team isn’t in a department.');
         if (teamLevel(user, t.id) !== 'director') throw new HttpError(403, 'Only the department’s director turns department files on or off for a team.');
       }
+      if (MODULES.find((m) => m.id === id).gate && teamLevel(user, t.id) !== 'director') throw new HttpError(403, 'Your director or an admin turns ' + MODULES.find((m) => m.id === id).name + ' on or off for a team.');
       if (on) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(t.id, id, user.id, now());
       else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, id);
       audit(user.id, on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: id } });
@@ -68,6 +71,21 @@ module.exports = function setupModules(x) {
     requireAdmin(user); const id = body && body.module; if (!KNOWN.has(id)) bad('That module doesn’t exist.');
     setSetting('module.' + id, body.allowed ? '1' : '0');
     audit(user.id, 'settings.module', { detail: { module: id, allowed: !!body.allowed } });
+    return { ok: true };
+  });
+
+  // admins: the modules only they or a director turn on (Website builds), one team at a time. Never what's in them.
+  const GATED = MODULES.filter((m) => m.gate);
+  route('GET', '/api/admin/teams/:id/modules', ({ user, params }) => {
+    requireAdmin(user); const t = q('SELECT id FROM teams WHERE id=?').get(+params.id); if (!t) deny();
+    return { modules: GATED.map((m) => ({ id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), on: !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(t.id, m.id) })) };
+  });
+  route('PUT', '/api/admin/teams/:id/modules', ({ user, params, body }) => {   // { module, on }
+    requireAdmin(user); const t = q('SELECT id FROM teams WHERE id=?').get(+params.id); if (!t) deny();
+    const m = GATED.find((g) => g.id === (body && body.module)); if (!m) bad('That module isn’t turned on by admins.');
+    if (body.on) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(t.id, m.id, user.id, now());
+    else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, m.id);
+    audit(user.id, body.on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: m.id } });
     return { ok: true };
   });
 

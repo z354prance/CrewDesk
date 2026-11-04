@@ -11,7 +11,8 @@ module.exports = function setupTeamData(x) {
   const fs = require('node:fs'), path = require('node:path');
   const fileDate = () => new Date().toLocaleDateString('en-CA');
   const manageable = (user, teamId) => { const t = q('SELECT * FROM teams WHERE id=?').get(+teamId); if (!t || !canManageTeam(teamLevel(user, t.id))) deny(); return t; };
-  const PARTS = ['attendance', 'notes', 'oneones'];
+  const PARTS = ['attendance', 'notes', 'oneones', 'builds'];
+  const BUILDS = () => x.BUILDS();   // Website builds (server/builds.js), set up after this file
 
   // pictures: copies go inside the file, and links to them become "crewdesk-picture:<key>"
   const IMG_RE = /\/api\/(teams|oneones|departments)\/(\d+)\/images\/(\d+)/g;
@@ -55,6 +56,7 @@ module.exports = function setupTeamData(x) {
         entries: want.has('attendance') ? q('SELECT date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 ORDER BY date, id').all(p.id) : [] })) };
     if (want.has('notes')) out.notes = q('SELECT date, html, created_at, updated_at FROM team_notes WHERE team_id=? ORDER BY date').all(t.id).map((n) => ({ ...n, html: pack(n.html, pics) }));
     if (want.has('notes')) out.sharedNotes = MODS.exportShared(t.id);
+    if (want.has('builds')) { const b = BUILDS().exportBuilds(user, t); if (b) out.builds = b; }   // the team's own manager and its director only
     const oneEntries = (thId) => q('SELECT date, html, created_at, updated_at FROM oneone_entries WHERE thread_id=? ORDER BY date').all(thId).map((e) => ({ ...e, html: pack(e.html, pics) }));
     if (want.has('oneones') && user.role === 'director' && t.director_id === user.id) {   // a director's own 1x1s with this team's manager
       const th = lead && q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, lead.id);
@@ -65,7 +67,7 @@ module.exports = function setupTeamData(x) {
       out.oneones = q('SELECT * FROM oneone_threads WHERE manager_id=? ORDER BY id').all(user.id).filter((th) => byUid.has(th.agent_id))
         .map((th) => ({ person: byUid.get(th.agent_id), entries: oneEntries(th.id) }));
     }
-    audit(user.id, 'team.data_exported', { team: t.id, detail: { parts: [...want], people: out.people.length, notes: (out.notes || []).length, oneones: (out.oneones || []).length } });   // counts only
+    audit(user.id, 'team.data_exported', { team: t.id, detail: { parts: [...want], people: out.people.length, notes: (out.notes || []).length, oneones: (out.oneones || []).length, builds: out.builds ? out.builds.builds.length : 0 } });   // counts only
     return out;
   }
   route('GET', '/api/teams/:id/backup', { raw: true }, ({ user, params, url, res }) => {
@@ -105,7 +107,7 @@ module.exports = function setupTeamData(x) {
     const { plan, sum } = matchPeople(t, people, want.has('attendance'));
     const res = { team: { from: String((data.team || {}).name || ''), into: t.name }, exported: String(data.exported || ''), by: String((data.by || {}).name || ''), people: sum,
       elsewhere: [...plan.values()].filter((p) => p.how === 'elsewhere').map((p) => p.name).slice(0, 20),
-      attendance: { add: 0, skip: 0, bad: 0 }, notes: { add: 0, skip: 0, bad: 0 }, oneones: { add: 0, skip: 0, bad: 0, people: 0 }, has: { attendance: people.some((p) => Array.isArray(p.entries) && p.entries.length), notes: Array.isArray(data.notes) && data.notes.length > 0, oneones: Array.isArray(data.oneones) && data.oneones.length > 0 } };
+      attendance: { add: 0, skip: 0, bad: 0 }, notes: { add: 0, skip: 0, bad: 0 }, oneones: { add: 0, skip: 0, bad: 0, people: 0 }, has: { attendance: people.some((p) => Array.isArray(p.entries) && p.entries.length), notes: Array.isArray(data.notes) && data.notes.length > 0, oneones: Array.isArray(data.oneones) && data.oneones.length > 0, builds: !!(data.builds && Array.isArray(data.builds.builds) && data.builds.builds.length) } };
 
     // attendance entries
     const entPlan = [];
@@ -151,6 +153,7 @@ module.exports = function setupTeamData(x) {
       if (any) res.oneones.people++;
     }
     res.sharedNotes = want.has('notes') ? MODS.importShared(t.id, data.sharedNotes, user.id, false) : { add: 0, skip: 0, bad: 0 };
+    res.builds = want.has('builds') ? BUILDS().importBuilds(user, t, data.builds, false) : { add: 0, skip: 0, bad: 0, allowed: false };
     if (dry) return res;
 
     const saved = new Map();
@@ -181,6 +184,7 @@ module.exports = function setupTeamData(x) {
         for (const uid of [...ids, user.id]) q('INSERT INTO team_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, uid, v, now());
       }
       if (want.has('notes') && data.sharedNotes) MODS.importShared(t.id, data.sharedNotes, user.id, true);
+      if (want.has('builds') && data.builds) BUILDS().importBuilds(user, t, data.builds, true);
       for (const { uid, e } of ooPlan) {
         let th = q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, uid);
         if (!th) th = { id: q('INSERT INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(user.id, uid, now()).lastInsertRowid };
@@ -193,7 +197,7 @@ module.exports = function setupTeamData(x) {
         for (const u of [user.id, uid]) q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, u, v, now());
       }
     });
-    audit(user.id, 'team.data_imported', { team: t.id, detail: { people: sum, attendance: res.attendance.add, notes: res.notes.add, sharedNotes: res.sharedNotes.add, oneones: res.oneones.add } });   // counts only
+    audit(user.id, 'team.data_imported', { team: t.id, detail: { people: sum, attendance: res.attendance.add, notes: res.notes.add, sharedNotes: res.sharedNotes.add, oneones: res.oneones.add, builds: res.builds.add } });   // counts only
     return res;
   }
   const kindError = (data, want) => {

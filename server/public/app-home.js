@@ -163,6 +163,7 @@ async function viewDashboard() {
     nav: api('GET', '/api/team-notes').catch(() => null),
     extra: api('GET', '/api/home-extra').catch(() => null),
     files: S.nav.files ? api('GET', '/api/files/updates').catch(() => null) : null,
+    builds: window.CDBUILDS ? window.CDBUILDS.homeRows().catch(() => []) : null,
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
     admin: isAdmin() ? api('GET', '/api/admin/overview').catch(() => null) : null,
@@ -209,6 +210,7 @@ async function viewDashboard() {
     R.oo.canStart.filter((a) => !started.has(a.id)).forEach((a) => arow(av(a.name, 'sm'), '<b>' + esc(a.name) + '</b> doesn’t have a 1x1 yet', '<button class="btn sm" data-act="ooStartQ" data-agent="' + a.id + '">Start one</button>'));
     if (mine.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
   }
+  if (isAdmin() && S.me.admin && S.me.admin.recoveryLeft <= 2) arow(aic('🔑'), S.me.admin.recoveryLeft ? 'Only <b>' + S.me.admin.recoveryLeft + ' recovery code' + (S.me.admin.recoveryLeft === 1 ? '' : 's') + '</b> left for your admin account' : '<b>Make recovery codes</b> for your admin account, so you can get back in if you forget your password', '<a class="btn sm" href="#/account">Account</a>');
   if (R.admin) {
     const A = R.admin;
     if (A.locked.length) arow(aic('🔒'), '<b>' + A.locked.map((u) => esc(u.name)).join(', ') + '</b> ' + (A.locked.length === 1 ? 'is' : 'are') + ' locked out after too many wrong passwords (it clears in 15 minutes)', '<a class="btn sm" href="#/admin/users">Users</a>');
@@ -222,6 +224,7 @@ async function viewDashboard() {
     R.files.warnings.forEach((w) => arow(aic(w.pct >= 95 ? '🛑' : '📦'), '<b>' + esc(w.name) + '</b> ' + (w.pct >= 95 ? 'is almost full' : 'is getting full') + ': ' + w.pct + '% used', '<a class="btn sm" href="#/files/' + w.space + '">Free up space</a>'));
     R.files.followed.forEach((f) => arow(aic('📁'), '<b>' + f.count + ' new or changed file' + (f.count === 1 ? '' : 's') + '</b> in ' + esc(f.name), '<a class="btn sm" href="#/files/' + f.space + '/f/' + f.folder + '">Open</a>'));
   }
+  (R.builds || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
   const waiting = R.un && R.un.people ? R.un.people.length : 0;
   if (waiting) arow(aic('🙋'), '<b>' + waiting + ' ' + (waiting === 1 ? 'person signed up and is' : 'people signed up and are') + ' waiting for a team</b>', '<a class="btn sm" href="#/attendance">Add to a team</a>');
   const attention = '<section class="card pad dash dattn"><div class="between"><h2>Needs your attention</h2>' + (att.length ? '<span class="acount">' + att.length + '</span>' : '') + '</div>' +

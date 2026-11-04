@@ -76,6 +76,20 @@ Open the site right away: **the first visitor creates the admin account**. Then:
 2. *Home* → **Import** to bring in a CSV export or a backup from the older single-file tracker.
 3. *Users & roles* → create accounts, or leave **Self sign-up** (under *Sign-in options*) on so agents can create their own. Click a person there to reset their password, disable their account or delete it.
 
+### Locked out of every admin account
+
+Managers give their agents temporary passwords, directors their department's agents and managers, and admins everyone, including other admins. Each admin also keeps printed **recovery codes** (Account › Recovery codes): on the sign-in page, **use a recovery code** sets a new password, and can turn off two-step sign-in. Make them right after setup; Home reminds you when two or fewer are left.
+
+As a last resort, with no codes left, recover an admin on the machine Crewdesk runs on:
+
+```sh
+sudo docker exec absence-tracker node server/recover-admin.js                     # lists the admin accounts
+sudo docker exec absence-tracker node server/recover-admin.js <username>          # prints a temporary password
+sudo docker exec absence-tracker node server/recover-admin.js <username> --two-step   # also turns off two-step sign-in
+```
+
+From Windows, `tools\30-reset-admin.bat` does the same over SSH. It only works for admin accounts, signs that admin out everywhere, turns the account back on if it was turned off, and is recorded in the activity log.
+
 ## Updating
 
 ```sh
@@ -230,7 +244,7 @@ sudo docker compose up -d            # start again
 | Signing in does nothing / you're sent back to the sign-in page | You're on plain `http://` with `COOKIE_SECURE=true`. Use HTTPS, or set it to `"false"` for testing. |
 | Saving shows "Bad request origin" | The proxy changes the `Host` header. Pass it through (`proxy_set_header Host $host;`) or send `X-Forwarded-Host`. |
 | 502 from the proxy | The app isn't running or the proxy points at the wrong host/port. `curl http://127.0.0.1:8087/healthz` on the server should print `ok`. |
-| Locked out of the only admin account | Restore a backup, or ask another admin to reset your password. Accounts unlock on their own 15 minutes after 5 wrong passwords. |
+| Locked out of the only admin account | Use one of your recovery codes on the sign-in page (**use a recovery code**). No codes? Run `tools\30-reset-admin.bat` (or `node server/recover-admin.js <username>` in the container) for a temporary password; see *Locked out of every admin account*. Accounts unlock on their own 15 minutes after 5 wrong passwords. |
 
 ## Running without Docker
 

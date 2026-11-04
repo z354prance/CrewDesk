@@ -10,7 +10,8 @@ async function viewHome(teamId) {
   if (!teams.length) return shell('attendance', '<h1>Welcome, ' + esc(S.me.name.split(' ')[0]) + '</h1><div class="card pad"><p class="sub">You don’t have any teams yet. ' + (isDir() ? 'Create one under <a href="#/director">Managers &amp; teams</a>.' : isAdmin() ? 'Create one under <a href="#/admin/teams">Teams &amp; access</a>. Teams that have a director are overseen by that director, and their managers run them as usual.' : 'An admin can assign you a team, or another manager can share theirs with you.') + '</p></div>' +
     (S.unassigned.length ? '<div class="card pad"><p class="sub">' + S.unassigned.length + ' ' + (S.unassigned.length === 1 ? 'person is' : 'people are') + ' tracking without a team. Once you have a team you can add them from here.</p></div>' : ''));
   const team = teams.find((t) => t.id === +teamId) || teams.find((t) => t.level === 'owner') || teams[0];
-  const [{ people }, { changes }] = await Promise.all([api('GET', '/api/teams/' + team.id), api('GET', '/api/changes')]);
+  const [{ people, team: tInfo }, { changes }] = await Promise.all([api('GET', '/api/teams/' + team.id), api('GET', '/api/changes')]);
+  Object.assign(team, { ownerId: tInfo.ownerId, canResetOwner: tInfo.canResetOwner });   // a director can give the team's manager a temporary password
   const key = S.showTrue ? 'tv' : 'rv';
   const rows = attRows(people);
   S.homePeople = people;
@@ -18,7 +19,7 @@ async function viewHome(teamId) {
   const upcoming = holidaysBetween(todayD(), addDays(todayD(), 120)).slice(0, 4);
   shell('attendance',
     (isDir() ? '<a href="#/attendance" style="font-size:13px;text-decoration:none" class="noprint">← All teams</a>' : '') +
-    '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team attendance') + helpLink(isDir() ? 'teams-overview' : 'team-attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
+    '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team attendance') + helpLink(isDir() ? 'teams-overview' : 'team-attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + (team.canResetOwner ? ' <button class="linkbtn noprint" style="font-size:13px" data-act="tmpPw" data-id="' + team.ownerId + '" data-name="' + esc(team.owner) + '">Temporary password</button>' : '') + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
     '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/report/' + team.id + '">Monthly report</a>' + (['owner', 'director'].includes(team.level) ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Share</button><button class="btn" data-act="teamModules" data-team="' + team.id + '">Modules</button>' : '') + (canManage ? '<button class="btn" data-act="importTeam" data-id="' + team.id + '">Import</button><button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
     '<div class="teamtabs" role="tablist" aria-label="Teams">' + teams.map((t) => '<button role="tab" aria-selected="' + (t.id === team.id) + '" class="' + (t.id === team.id ? 'on' : '') + '" data-act="pickTeam" data-id="' + t.id + '">' + esc(t.name) + '<small>' + ({ owner: 'Yours', director: 'Your department', admin: 'Admin', edit: 'Shared · edit', view: 'Shared · view' }[t.level]) + '</small></button>').join('') + '</div>' +
     (team.grant ? '<p class="banner info" style="margin:0">Shared with you' + (team.grant.by ? ' by <b>' + esc(team.grant.by) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[team.grant.level] || 'shared') + (team.grant.until ? ' until ' + nice(parse(team.grant.until)) : ', ongoing') + '. 1x1s aren’t shared.</p>' : '') +
@@ -194,8 +195,13 @@ FORM.addPerson = async (d) => {
   else { await api('POST', '/api/teams/' + d.team + '/people', { name: d.name }); closeModal(); toast(d.name + ' added.'); }
   route();
 };
-function showTemp(name, username, temp) {
-  modal('<h2>Account ready</h2><p>Give <b>' + esc(name) + '</b> these details privately. The temporary password works once; they choose their own at first sign-in.</p>' +
+// a manager (for their agents) or a director (for their department's agents and managers) when someone forgot their sign-in
+ACT.tmpPw = async (b) => {
+  if (!(await ask('Give ' + b.dataset.name + ' a temporary password? They’re signed out everywhere and choose a new password when they sign in.', 'Give a temporary password', false))) return;
+  try { const r = await api('POST', '/api/users/' + b.dataset.id + '/temp-password'); showTemp(r.name, r.username, r.tempPassword, true, r.twoStep ? 'They also use two-step sign-in. If they lost their phone, they can use one of their backup codes, or an admin can turn two-step off.' : ''); } catch (e) { toast(e.message); }
+};
+function showTemp(name, username, temp, reset, note) {
+  modal('<h2>' + (reset ? 'Temporary password' : 'Account ready') + '</h2><p>Give <b>' + esc(name) + '</b> these details privately. The temporary password works once; they choose their own ' + (reset ? 'when they sign in' : 'at first sign-in') + '.</p>' + (note ? '<p class="sub" style="font-size:13px">' + note + '</p>' : '') +
     '<div class="codes" style="grid-template-columns:auto 1fr"><span class="muted">Username</span><b class="mono">' + esc(username) + '</b><span class="muted">Temporary password</span><b class="mono">' + esc(temp) + '</b></div><div class="acts"><button class="btn primary" data-act="closeModal">Done</button></div>');
 }
 
@@ -239,7 +245,7 @@ async function viewPerson(id) {
   shell(person.own ? 'me' : 'attendance',
     (person.team && isMgr() && !person.own ? '<a href="#/team/' + person.team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(person.team.name) + '</a>' : '') +
     '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + helpLink(own ? 'my-attendance' : 'adding-time') + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away, and your manager can see them.' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you.') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b>' : 'No sign-in yet') + (person.team ? '' : ' · Not on a team')) + '</p><p class="sub dwin">Counting ' + MON[c.start.getMonth()] + ' ' + c.start.getDate() + (c.start.getFullYear() !== c.end.getFullYear() ? ', ' + c.start.getFullYear() : '') + ' – ' + MON[c.end.getMonth()] + ' ' + c.end.getDate() + ', ' + c.end.getFullYear() + ' (the last ' + c.s.months + ' months)</p></div>' +
-    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button><button class="btn" data-act="importMine">Import CSV</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + '</div></header>' +
+    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button><button class="btn" data-act="importMine">Import CSV</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + (person.canResetPassword ? '<button class="btn" data-act="tmpPw" data-id="' + person.userId + '" data-name="' + esc(person.name) + '">Temporary password</button>' : '') + '</div></header>' +
     '<section class="stats" style="--n:5">' + stat('Hours scheduled', hrs(c.scheduled), '(' + c.s.weeks + '×' + c.s.days + '×' + c.s.hours + ') − ' + hrs(c.holHrs) + ' holiday') +
       stat('Holidays in window', hrs(c.holHrs) + ' hrs', c.hol.length ? c.hol.map((h) => esc(h.name)).join(', ') : 'None') +
       stat('Hours missed', '<span style="color:var(--red)">' + hrs(c.missed) + '</span>', 'Absent time in window') + stat('Pre-planned', '<span style="color:var(--green)">' + hrs(c.pto) + '</span>', 'PTO and planned') +

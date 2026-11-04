@@ -162,6 +162,7 @@ const ICONS = {
   files: 'M7 3.5h7l4.5 4.5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1zM13.5 3.5V8.5H18.5M9 13h6M9 16.5h4',
   modules: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
   snotes: 'M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5zM8 12.5h8M8 15.5h5',
+  builds: 'M3.5 5.5h17a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM2.5 9h19M5.5 7.25h.01M8 7.25h.01M9 13.5l-2 1.5 2 1.5M15 13.5l2 1.5-2 1.5M13 12.5l-2 5',
   close: 'M6 6l12 12M18 6 6 18',
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20',
   health: 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20zM8 12.5h2l1.2-2.2 1.6 4 1.2-1.8H16',
@@ -184,7 +185,7 @@ document.addEventListener('keydown', (e) => {   // "/" jumps to the search box
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || $('.overlay:not([hidden])') || $('#flViewer')) return;
   const i = document.querySelector('.sidesearch input'); if (i && i.offsetParent) { e.preventDefault(); i.focus(); i.select(); } else if (S.me) { e.preventDefault(); location.hash = '#/search'; }
 });
-const SR_ICON = { teamNotes: '📋', deptNotes: '🏢', oneones: '🤝', shared: '🗂️', notes: '📝', events: '📅', files: '📁' };
+const SR_ICON = { teamNotes: '📋', deptNotes: '🏢', oneones: '🤝', shared: '🗂️', notes: '📝', events: '📅', files: '📁', builds: '🛠️' };
 const mark = (text, term) => { const t = esc(text || ''), q = esc(term); if (!q) return t; const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + q.length) + '</mark>' + t.slice(i + q.length); };
 async function viewSearch(term) {
   S.searchQ = term;
@@ -192,12 +193,13 @@ async function viewSearch(term) {
   const go = (g, x, i) => '<button class="srow" data-act="srGo" data-g="' + g.kind + '" data-i="' + i + '">';
   const body = (g, x) => {
     if (g.kind === 'files') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + (x.kind === 'folder' ? 'Folder in ' : 'In ') + esc(x.where.replace(/ \/ [^/]*$/, '') || x.where) + '</span>';
+    if (g.kind === 'builds') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + esc(x.type) + ' · ' + (x.status === 'done' ? 'Completed' : 'In progress') + ' · ' + esc(x.where) + '</span>' + (x.snippet ? '<span class="srsnip">' + mark(x.snippet, term) + '</span>' : '');
     if (g.kind === 'events') return '<b>' + mark(x.title, term) + '</b><span class="sub">' + nice(parse(x.date)) + '</span>';
     const title = g.kind === 'shared' || g.kind === 'notes' ? '<b>' + mark(x.title || 'Untitled', term) + '</b>' : '<b>' + esc(x.where) + ' · ' + nice(parse(x.date)) + '</b>';
     return title + '<span class="srsnip">' + mark(x.snippet, term) + '</span>' + (g.kind === 'shared' ? '<span class="sub">' + esc(x.where) + '</span>' : '');
   };
   S.searchR = r;
-  shell('search', '<header><h1>Search' + helpLink('search') + '</h1><p class="sub">Notes, 1x1s, shared notes, your planner and file names. You only see what you can already open.</p></header>' +
+  shell('search', '<header><h1>Search' + helpLink('search') + '</h1><p class="sub">Notes, 1x1s, shared notes, website builds, your planner and file names. You only see what you can already open.</p></header>' +
     '<form data-form="goSearch" class="row srbar" role="search"><input name="q" type="search" value="' + esc(term) + '" placeholder="Search for a word or name" aria-label="Search everything" autofocus><button class="btn primary">Search</button></form>' +
     (!term ? '' : term.length < 2 ? '<p class="sub">Type at least two letters.</p>' : !r.groups.length ? '<div class="card pad"><p class="sub">Nothing matches “' + esc(term) + '”.</p></div>' :
       r.groups.map((g) => '<section class="card pad srgroup"><h2>' + SR_ICON[g.kind] + ' ' + esc(g.label) + '</h2>' + g.items.map((x, i) => go(g, x, i) + body(g, x) + '</button>').join('') +
@@ -211,6 +213,7 @@ ACT.srGo = (b) => {
   else if (g.kind === 'oneones') { OO.q = term; location.hash = '#/oneones/' + x.thread; }
   else if (g.kind === 'shared') location.hash = '#/shared-notes/' + x.team + '/n/' + x.id;
   else if (g.kind === 'notes') { PL.cur = { id: x.id }; PL.nq = ''; location.hash = '#/notes'; }
+  else if (g.kind === 'builds') location.hash = '#/builds/' + x.team + '/' + (x.status === 'done' ? 'done' : 'active') + '/b/' + x.id;
   else if (g.kind === 'events') { const d = parse(x.date); PL.month = new Date(d.getFullYear(), d.getMonth(), 1); PL.sel = x.date; location.hash = '#/calendar'; }
   else if (g.kind === 'files') { if (x.space === 'shared') { location.hash = '#/files/shared'; return; } if (x.kind === 'file') window.CDFILES.openAfter = x.id; location.hash = '#/files/' + x.space + (x.kind === 'folder' ? '/f/' + x.id : x.folder ? '/f/' + x.folder : ''); }
 };
@@ -301,10 +304,21 @@ function viewLogin() {
     '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="remember">Keep me signed in on this computer</label>' +
     '<div class="err"></div><button class="btn primary" type="submit">Sign in</button>' +
     (S.sso ? '<div class="ssoor"><span>or</span></div><button type="button" class="btn" data-act="ssoGo">' + esc(S.sso) + '</button>' : '') +
-    '<p class="sub" style="font-size:13px">Forgot your password? Your admin can give you a temporary one.</p>' +
+    '<p class="sub" style="font-size:13px">Forgot your password? Your manager, director or an admin can give you a temporary one. Admins: <button type="button" class="linkbtn" data-act="toRecover">use a recovery code</button>.</p>' +
     (S.signup ? '<p class="sub" style="font-size:14px;border-top:1px solid var(--line);padding-top:16px">New here? <button type="button" class="linkbtn" data-act="toSignup">Create an account</button></p>' : '') + '</form>');
 }
 ACT.toSignup = () => viewSignup();
+// admins who can't sign in: one of their printed recovery codes sets a new password
+ACT.toRecover = () => authPage('<form data-form="recover"><div><h2 style="font-size:24px">Use a recovery code</h2><p class="sub">For admin accounts. Each code from your printed list works once. Everyone else: ask your manager, director or an admin for a temporary password.</p></div>' +
+  '<label class="f">Admin username<input name="username" required autocomplete="username"></label><label class="f">Recovery code<input name="code" required autocomplete="off" placeholder="ABCD-EFGH-JKLM" spellcheck="false"></label>' +
+  '<label class="f">New password (10+ characters)<input name="password" type="password" required autocomplete="new-password"></label><label class="f">Confirm new password<input name="password2" type="password" required autocomplete="new-password"></label>' +
+  '<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" name="twoStep" style="margin-top:3px"><span>I can’t use my two-step phone either<br><span class="sub" style="font-size:12.5px">Turns off two-step sign-in. Set it up again under Account.</span></span></label>' +
+  '<div class="err"></div><button class="btn primary" type="submit">Set new password</button><button class="linkbtn" type="button" data-act="toLogin" style="align-self:flex-start">← Back to sign in</button></form>');
+FORM.recover = async (d) => {
+  if (d.password !== d.password2) throw new Error('The passwords don’t match.');
+  const r = await api('POST', '/api/recover', { username: d.username, code: d.code, password: d.password, twoStep: d.twoStep });
+  viewLogin(); toast('Password set. Sign in with it now. ' + (r.left ? r.left + ' recovery code' + (r.left === 1 ? '' : 's') + ' left.' : 'That was your last recovery code: make new ones under Account.'));
+};
 ACT.ssoGo = (b) => { const r = b.closest('form').querySelector('[name=remember]'); location.href = '/api/sso/start' + (r && r.checked ? '?remember=1' : ''); };
 // what came back from a single sign-on round trip (?sso=… on the address, read once at start-up)
 const SSO_MSG = { denied: 'Single sign-on was canceled.', expired: 'That sign-in took too long or was started in another tab. Try again.',
