@@ -285,7 +285,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let TNX = null;   // team notes module: picture storage and cleanup
+let TNX = null, MODS = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -970,7 +970,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1378,7 +1378,8 @@ route('DELETE', '/api/me/dav', ({ user }) => {
   return { ok: true };
 });
 TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
-require('./teamdata.js')({ q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
+MODS = require('./modules.js')({ db, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin });
+require('./teamdata.js')({ MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });

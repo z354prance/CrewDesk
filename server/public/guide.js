@@ -5,7 +5,7 @@
 // Formatting inside strings: **bold**, and [words](#/guide/topic-id) for a link to another topic.
 'use strict';
 window.CREWDESK_GUIDE = {
-  areas: ['Getting started', 'Attendance', 'Team notes', 'Department notes', '1x1s', 'Planner', 'Account', 'Running Crewdesk', 'What’s new'],
+  areas: ['Getting started', 'Attendance', 'Team notes', 'Department notes', '1x1s', 'Shared notes', 'Planner', 'Account', 'Running Crewdesk', 'What’s new'],
   topics: [
     // ---------- getting started ----------
     { id: 'signing-in', area: 'Getting started', title: 'Signing in', roles: ['agent', 'manager', 'director', 'admin'],
@@ -96,14 +96,31 @@ window.CREWDESK_GUIDE = {
       steps: ['Click a manager’s card to hold or read your 1x1 with them.', 'To read an agent’s 1x1s with their manager, open the agent’s record from their team.'],
       tips: ['Agents’ 1x1s are read-only for you.'] },
 
+    // ---------- team modules and shared notes ----------
+    { id: 'team-modules', area: 'Shared notes', title: 'Turning on modules for your team', roles: ['manager', 'director'],
+      intro: 'Modules are extra features a team can use if it needs them, such as Shared notes.',
+      steps: ['Open **Team attendance** (directors: open the team from **Teams overview**).', 'Click **Modules**.', 'Turn on the modules your team uses.'],
+      tips: ['A module only shows up for people on teams that have it on.', 'Turning a module off hides it and keeps everything in it, ready for when you turn it back on.'] },
+    { id: 'shared-notes-read', area: 'Shared notes', title: 'Reading shared notes', roles: ['agent', 'director'], needs: ['module:sharednotes'],
+      intro: 'Shared notes are saved notes your manager keeps for the team, separate from the daily team notes.',
+      steps: ['Open **Shared notes** in the sidebar.', 'Pinned notes come first, then the rest month by month. Use the menu above the list to show one folder or one month.', 'Search finds words in titles and text.'] },
+    { id: 'shared-notes-write', area: 'Shared notes', title: 'Writing shared notes', roles: ['manager', 'agent'], needs: ['module:sharednotes'],
+      intro: 'The team’s manager writes shared notes, along with any agents the manager chooses.',
+      steps: ['Open **Shared notes** and click **+ New note**. Give it a title and write; it saves as you type.', 'Choose a **Folder** for the note, or leave it in **No folder**. Every note is also listed under the month it was started.', 'Click **📌 Pin** to keep a note at the top, and **Done** to see it the way your team does.'],
+      tips: ['**Folders** makes, renames and deletes folders. Deleting a folder keeps its notes.', 'Managers: **Who can write** chooses agents who can add and change notes.', 'Markdown works: # heading, **bold**, - list, - [ ] checkbox.', 'Shared notes are part of your team’s backup under Account › Backup & restore.'] },
+    { id: 'admin-modules', area: 'Running Crewdesk', title: 'Team modules', roles: ['admin'],
+      intro: 'Modules are extra features each team’s manager can turn on. You decide which ones are offered at all.',
+      steps: ['Open **Users & roles**, then **Sign-in options**.', 'Under **Team modules**, untick a module to turn it off for every team.'],
+      tips: ['You see how many teams use a module, never what’s in it.', 'Turning a module off keeps everything in it.'] },
+
     // ---------- planner ----------
     { id: 'calendar', area: 'Planner', title: 'Your calendar', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Your calendar is private to you. Your absences and company holidays show on it for reference.',
       steps: ['Click **+ Event**, or click a day. Add a title, times and how it repeats.', 'Events that end after midnight, like a night shift, are fine.', '**Categories…** groups events by color; each category is its own calendar in calendar apps.'],
       tips: ['Add alerts to an event and turn on pop-up notifications to get a reminder.'] },
-    { id: 'notes', area: 'Planner', title: 'Your notes', roles: ['agent', 'manager', 'director', 'admin'],
+    { id: 'notes', area: 'Planner', title: 'Your personal notes', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Notes are private to you: a notebook, plus a note for any day on your calendar.',
-      steps: ['Open **Notes** and click **+ New**.', 'Pin a note to keep it at the top and on Home.'],
+      steps: ['Open **Personal notes** and click **+ New**.', 'Pin a note to keep it at the top and on Home.'],
       tips: ['Notes support simple formatting, like # for a heading.'] },
     { id: 'calendar-apps', area: 'Planner', title: 'Your calendar in other apps', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Show your Crewdesk calendar in a calendar app on your computer or phone, both ways.',
@@ -175,6 +192,9 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-03', roles: ['manager', 'director'], text: '**Modules** on your team’s page: extra features your team can turn on, starting with Shared notes.' },
+    { date: '2026-11-03', roles: ['agent', 'manager', 'director'], needs: ['module:sharednotes'], text: '**Shared notes**: saved notes for your team, in folders and by month.' },
+    { date: '2026-11-03', roles: ['agent', 'manager', 'director', 'admin'], text: '**Notes** in the Planner is now called **Personal notes**. Nothing else changed.' },
     { date: '2026-11-03', roles: ['agent', 'manager', 'director', 'admin'], text: '**Personalization** under Account: color themes, light, dark or System, text size and colorblind-friendly status colors.' },
     { date: '2026-11-03', roles: ['admin'], text: 'Set the **Company theme** everyone starts with, under Users & roles › Sign-in options.' },
     { date: '2026-11-03', roles: ['agent', 'manager', 'director'], needs: ['dept'], text: '**Department notes**: the notes from your department’s meeting, under a Team | Department switch in Team notes.' },

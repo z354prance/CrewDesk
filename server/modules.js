@@ -1,0 +1,180 @@
+'use strict';
+// Team modules: optional features a team's manager (or its director) turns on for that team. Admins can turn a
+// module off for everyone, but never see what's in one. Turning a module off hides it and keeps its contents.
+//
+// Shared notes (module "sharednotes"): saved notes a manager keeps for the team, separate from the daily Team
+// notes. Grouped by month automatically, and optionally into folders the writers name. Markdown, like Personal
+// notes (no pictures). Readers: the team's agents, its manager, its director (read-only) and managers it's shared
+// with ("notes and attendance" reads, "full cover" writes). Writers: the manager plus agents they choose.
+module.exports = function setupModules(x) {
+  const { db, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin } = x;
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS team_modules(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, module TEXT NOT NULL,
+    on_by INTEGER, on_at INTEGER NOT NULL, PRIMARY KEY(team_id, module));
+  CREATE TABLE IF NOT EXISTS snote_folders(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, name TEXT NOT NULL,
+    created_by INTEGER, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS snotes(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    folder_id INTEGER REFERENCES snote_folders(id) ON DELETE SET NULL, title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '',
+    pinned INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_at INTEGER NOT NULL, updated_by INTEGER, updated_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS snotes_team ON snotes(team_id, created_at);
+  CREATE TABLE IF NOT EXISTS snote_writers(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    granted_by INTEGER, granted_at INTEGER NOT NULL, PRIMARY KEY(team_id, user_id));
+  `);
+  // the list of modules; Website builds and Files will join it
+  const MODULES = [{ id: 'sharednotes', name: 'Shared notes', about: 'Saved notes you keep for your team, in folders and by month. Separate from the daily team notes.' }];
+  const KNOWN = new Set(MODULES.map((m) => m.id));
+  const allowed = (id) => getSetting('module.' + id, '1') === '1';   // the admin's switch for everyone
+  const isOn = (teamId, id) => allowed(id) && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, id);
+
+  // ---------- switches ----------
+  // a team's manager or its director turns modules on; never admins, never managers it's shared with
+  function teamFor(user, id) {
+    const t = q('SELECT id, name, owner_id FROM teams WHERE id=?').get(+id); if (!t) deny();
+    const lvl = teamLevel(user, t.id); if (lvl !== 'owner' && lvl !== 'director') deny();
+    return t;
+  }
+  const listFor = (teamId) => MODULES.filter((m) => allowed(m.id)).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id) }));
+  route('GET', '/api/teams/:id/modules', ({ user, params }) => ({ modules: listFor(teamFor(user, params.id).id) }));
+  route('PUT', '/api/teams/:id/modules', ({ user, params, body }) => {
+    const t = teamFor(user, params.id);
+    for (const [id, on] of Object.entries(body || {})) {
+      if (!KNOWN.has(id)) bad('That module doesn’t exist.');
+      if (!allowed(id)) bad('An admin has turned that module off for everyone.');
+      if (on) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(t.id, id, user.id, now());
+      else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, id);
+      audit(user.id, on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: id } });
+    }
+    return { modules: listFor(t.id) };
+  });
+  // admins: which modules exist and whether teams may use them (how many teams use each, nothing more)
+  route('GET', '/api/admin/modules', ({ user }) => { requireAdmin(user); return { modules: MODULES.map((m) => ({ id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), teams: q('SELECT COUNT(*) c FROM team_modules WHERE module=?').get(m.id).c })) }; });
+  route('PUT', '/api/admin/modules', ({ user, body }) => {   // { module, allowed } (route parameters are numbers only)
+    requireAdmin(user); const id = body && body.module; if (!KNOWN.has(id)) bad('That module doesn’t exist.');
+    setSetting('module.' + id, body.allowed ? '1' : '0');
+    audit(user.id, 'settings.module', { detail: { module: id, allowed: !!body.allowed } });
+    return { ok: true };
+  });
+
+  // ---------- shared notes: who can do what ----------
+  function snAccess(user, teamId) {
+    const team = q('SELECT id, name, owner_id FROM teams WHERE id=?').get(+teamId); if (!team) return { read: false };
+    if (!isOn(team.id, 'sharednotes')) return { team, read: false, off: true };
+    const lvl = teamLevel(user, team.id);   // null for admins
+    const member = user.role === 'agent' && !!user.person_id && !!q('SELECT 1 FROM people WHERE id=? AND team_id=? AND deleted=0').get(user.person_id, team.id);
+    const writer = member && !!q('SELECT 1 FROM snote_writers WHERE team_id=? AND user_id=?').get(team.id, user.id);
+    const owner = lvl === 'owner';
+    return { team, read: !!lvl || member, write: owner || lvl === 'edit' || writer, manage: owner, writer, director: lvl === 'director' };
+  }
+  function need(user, teamId, what) {
+    const a = snAccess(user, teamId);
+    if (a.off) throw new HttpError(403, 'Shared notes are turned off for this team.');
+    if (!a[what]) deny(); return a;
+  }
+  // the teams whose shared notes this person can open (for the sidebar)
+  function snTeams(user) {
+    if (user.role === 'admin' || !allowed('sharednotes')) return [];
+    const ids = q("SELECT team_id FROM team_modules WHERE module='sharednotes'").all().map((r) => r.team_id);
+    return ids.map((id) => { const a = snAccess(user, id); return a.read ? { id, name: a.team.name, canWrite: a.write } : null; }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  route('GET', '/api/shared-notes', ({ user }) => ({ teams: snTeams(user) }));
+
+  const clean = (b, cur) => {
+    const title = b.title !== undefined ? String(b.title || '').trim().slice(0, 200) : cur.title;
+    const body = b.body !== undefined ? String(b.body || '').slice(0, 100000) : cur.body;
+    return { title, body };
+  };
+  const noteOut = (n, names) => ({ id: n.id, title: n.title, body: n.body, folderId: n.folder_id, pinned: !!n.pinned, createdAt: n.created_at, updatedAt: n.updated_at, by: names.get(n.created_by) || null, editedBy: names.get(n.updated_by) || null });
+  const folderOf = (teamId, fid) => { if (fid == null || fid === '') return null; const f = q('SELECT id FROM snote_folders WHERE id=? AND team_id=?').get(+fid, teamId); if (!f) bad('That folder doesn’t exist any more. Choose another.'); return f.id; };
+
+  route('GET', '/api/teams/:id/shared-notes', ({ user, params }) => {
+    const a = need(user, params.id, 'read'), t = a.team;
+    const notes = q('SELECT * FROM snotes WHERE team_id=? ORDER BY pinned DESC, created_at DESC').all(t.id);
+    const uids = [...new Set(notes.flatMap((n) => [n.created_by, n.updated_by]).filter(Boolean))];
+    const names = new Map(uids.length ? q(`SELECT id, name FROM users WHERE id IN (${uids.map(() => '?').join(',')})`).all(...uids).map((u) => [u.id, u.name]) : []);
+    const out = { team: { id: t.id, name: t.name }, canWrite: a.write, canManage: a.manage,
+      folders: q('SELECT id, name FROM snote_folders WHERE team_id=? ORDER BY name COLLATE NOCASE').all(t.id),
+      notes: notes.map((n) => noteOut(n, names)) };
+    if (a.manage) {
+      out.agents = q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name").all(t.id);
+      out.writers = q('SELECT user_id FROM snote_writers WHERE team_id=?').all(t.id).map((r) => r.user_id);
+    }
+    return out;
+  });
+  route('POST', '/api/teams/:id/shared-notes', ({ user, params, body }) => {
+    const a = need(user, params.id, 'write'), t = a.team, c = clean(body || {}, { title: '', body: '' }), fid = folderOf(t.id, body && body.folderId);
+    const id = q('INSERT INTO snotes(team_id,folder_id,title,body,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(t.id, fid, c.title, c.body, user.id, now(), user.id, now()).lastInsertRowid;
+    audit(user.id, 'snotes.added', { team: t.id });   // never the title or text
+    return { id };
+  });
+  route('PATCH', '/api/teams/:id/shared-notes/:nid', ({ user, params, body }) => {
+    const a = need(user, params.id, 'write'), t = a.team, b = body || {};
+    const n = q('SELECT * FROM snotes WHERE id=? AND team_id=?').get(+params.nid, t.id); if (!n) deny();
+    const c = clean(b, n), fid = b.folderId !== undefined ? folderOf(t.id, b.folderId) : n.folder_id, pinned = b.pinned !== undefined ? (b.pinned ? 1 : 0) : n.pinned;
+    q('UPDATE snotes SET title=?, body=?, folder_id=?, pinned=?, updated_by=?, updated_at=? WHERE id=?').run(c.title, c.body, fid, pinned, user.id, now(), n.id);
+    return { ok: true };
+  });
+  route('DELETE', '/api/teams/:id/shared-notes/:nid', ({ user, params }) => {
+    const a = need(user, params.id, 'write'), t = a.team;
+    if (!q('DELETE FROM snotes WHERE id=? AND team_id=?').run(+params.nid, t.id).changes) deny();
+    audit(user.id, 'snotes.deleted', { team: t.id });
+    return { ok: true };
+  });
+  // folders: writers make and rename them; deleting one keeps its notes (they go back to "No folder")
+  const folderName = (s) => { const n = String(s || '').trim().slice(0, 60); if (!n) bad('Give the folder a name.'); return n; };
+  route('POST', '/api/teams/:id/shared-notes/folders', ({ user, params, body }) => {
+    const t = need(user, params.id, 'write').team, name = folderName(body && body.name);
+    if (q('SELECT 1 FROM snote_folders WHERE team_id=? AND name=? COLLATE NOCASE').get(t.id, name)) bad('There’s already a folder called “' + name + '”.');
+    return { id: q('INSERT INTO snote_folders(team_id,name,created_by,created_at) VALUES(?,?,?,?)').run(t.id, name, user.id, now()).lastInsertRowid };
+  });
+  route('PATCH', '/api/teams/:id/shared-notes/folders/:fid', ({ user, params, body }) => {
+    const t = need(user, params.id, 'write').team, name = folderName(body && body.name);
+    if (q('SELECT 1 FROM snote_folders WHERE team_id=? AND name=? COLLATE NOCASE AND id<>?').get(t.id, name, +params.fid)) bad('There’s already a folder called “' + name + '”.');
+    if (!q('UPDATE snote_folders SET name=? WHERE id=? AND team_id=?').run(name, +params.fid, t.id).changes) deny();
+    return { ok: true };
+  });
+  route('DELETE', '/api/teams/:id/shared-notes/folders/:fid', ({ user, params }) => {
+    const t = need(user, params.id, 'write').team;
+    tx(() => { q('UPDATE snotes SET folder_id=NULL WHERE folder_id=? AND team_id=?').run(+params.fid, t.id); if (!q('DELETE FROM snote_folders WHERE id=? AND team_id=?').run(+params.fid, t.id).changes) deny(); });
+    return { ok: true };
+  });
+  // the manager picks which agents can write too
+  route('PUT', '/api/teams/:id/shared-notes/writers', ({ user, params, body }) => {
+    const t = need(user, params.id, 'manage').team;
+    const ok = new Set(q("SELECT u.id FROM people p JOIN users u ON u.person_id=p.id AND u.role='agent' WHERE p.team_id=? AND p.deleted=0").all(t.id).map((r) => r.id));
+    const ids = [...new Set((Array.isArray(body && body.userIds) ? body.userIds : []).map(Number))];
+    if (ids.some((id) => !ok.has(id))) bad('Choose agents on this team.');
+    tx(() => { q('DELETE FROM snote_writers WHERE team_id=?').run(t.id); for (const id of ids) q('INSERT INTO snote_writers(team_id,user_id,granted_by,granted_at) VALUES(?,?,?,?)').run(t.id, id, user.id, now()); });
+    audit(user.id, 'snotes.writers_changed', { team: t.id, detail: { count: ids.length } });
+    return { writers: ids };
+  });
+
+  // ---------- team backups (server/teamdata.js) ----------
+  function exportShared(teamId) {
+    const folders = q('SELECT id, name FROM snote_folders WHERE team_id=? ORDER BY name').all(teamId), fname = new Map(folders.map((f) => [f.id, f.name]));
+    const notes = q('SELECT * FROM snotes WHERE team_id=? ORDER BY created_at').all(teamId);
+    return { on: !!q("SELECT 1 FROM team_modules WHERE team_id=? AND module='sharednotes'").get(teamId), folders: folders.map((f) => f.name),
+      notes: notes.map((n) => ({ title: n.title, body: n.body, folder: fname.get(n.folder_id) || null, pinned: !!n.pinned, created_at: n.created_at, updated_at: n.updated_at })) };
+  }
+  // adds what's missing (a note with the same title and creation time is already here); apply=false only counts
+  function importShared(teamId, data, userId, apply) {
+    const res = { add: 0, skip: 0, bad: 0 };
+    if (!data || typeof data !== 'object') return res;
+    const have = new Set(teamId > 0 ? q('SELECT title, created_at FROM snotes WHERE team_id=?').all(teamId).map((n) => n.title + '\u0000' + n.created_at) : []);
+    const list = Array.isArray(data.notes) ? data.notes : [], plan = [];
+    for (const n of list) {
+      if (!n || typeof n.body !== 'string' || typeof (n.title || '') !== 'string') { res.bad++; continue; }
+      const created = Number.isFinite(+n.created_at) && +n.created_at > 0 ? +n.created_at : now(), key = String(n.title || '').slice(0, 200) + '\u0000' + created;
+      if (have.has(key)) { res.skip++; continue; }
+      have.add(key); plan.push({ ...n, created }); res.add++;
+    }
+    if (!apply) return res;
+    const fid = new Map(q('SELECT id, name FROM snote_folders WHERE team_id=?').all(teamId).map((f) => [f.name.toLowerCase(), f.id]));
+    const folder = (name) => { if (!name || typeof name !== 'string') return null; const k = name.trim().slice(0, 60); if (!k) return null; if (!fid.has(k.toLowerCase())) fid.set(k.toLowerCase(), q('INSERT INTO snote_folders(team_id,name,created_by,created_at) VALUES(?,?,?,?)').run(teamId, k, userId, now()).lastInsertRowid); return fid.get(k.toLowerCase()); };
+    for (const f of Array.isArray(data.folders) ? data.folders : []) folder(f);
+    for (const n of plan) q('INSERT INTO snotes(team_id,folder_id,title,body,pinned,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run(teamId, folder(n.folder), String(n.title || '').slice(0, 200), n.body.slice(0, 100000), n.pinned ? 1 : 0, userId, n.created, userId, +n.updated_at > 0 ? +n.updated_at : n.created);
+    if (data.on && allowed('sharednotes')) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, 'sharednotes', userId, now());
+    return res;
+  }
+  return { MODULES, isOn, snTeams, exportShared, importShared };
+};
