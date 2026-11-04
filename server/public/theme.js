@@ -1,6 +1,6 @@
 // Applies the saved look before the page draws (no flash): color scheme (System/Light/Dark), color theme, text size
 // and colorblind-friendly status colors. The account keeps the real choice (Account › Personalization); this copy in
-// the browser only makes the first paint right. Falls back to the device's light/dark setting.
+// the browser only makes the first paint right. Unless someone picks Dark or System, Crewdesk is light.
 (function () {
   var root = document.documentElement, mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   function read() {
@@ -10,7 +10,7 @@
     l.companyPalette = d || 'crewdesk'; return l;
   }
   function apply() {
-    var l = read(), scheme = l.scheme === 'light' || l.scheme === 'dark' ? l.scheme : (mq && mq.matches ? 'dark' : 'light');
+    var l = read(), scheme = l.scheme === 'dark' ? 'dark' : l.scheme === 'system' && mq && mq.matches ? 'dark' : 'light';   // the default is light
     root.setAttribute('data-theme', scheme);
     root.setAttribute('data-palette', l.palette || l.companyPalette);
     if (l.cb) root.setAttribute('data-cb', ''); else root.removeAttribute('data-cb');
@@ -23,9 +23,9 @@
     look: function () { var l = read(); delete l.companyPalette; return l; },
     // the light/dark button in the sidebar: an explicit choice that overrides System
     set: function (t) { var l = read(); delete l.companyPalette; l.scheme = t; save(l); },
-    use: function (l) { save({ scheme: l.scheme || 'system', palette: l.palette || null, size: l.size || 100, cb: !!l.cb }); },
+    use: function (l) { save({ scheme: l.scheme || 'light', palette: l.palette || null, size: l.size || 100, cb: !!l.cb }); },
     companyDefault: function (p) { try { localStorage.setItem('at-palette-default', p || 'crewdesk'); } catch (e) {} apply(); },
-    // on sign-out: back to the device setting and the company theme, so the next person doesn't inherit it
+    // on sign-out: back to light and the company theme, so the next person doesn't inherit it
     reset: function () { try { localStorage.removeItem('at-look'); localStorage.removeItem('at-theme'); } catch (e) {} apply(); },
   };
 })();

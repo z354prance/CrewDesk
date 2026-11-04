@@ -34,6 +34,12 @@ module.exports = function setupModules(x) {
     return t;
   }
   const listFor = (teamId) => MODULES.filter((m) => allowed(m.id)).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id) }));
+  // every team this person runs (manager) or oversees (director), with its modules: the sidebar's Modules page
+  route('GET', '/api/modules/teams', ({ user }) => {
+    if (!['manager', 'director'].includes(user.role)) return { teams: [] };
+    const ts = q('SELECT id, name, owner_id FROM teams ORDER BY name COLLATE NOCASE').all().filter((t) => ['owner', 'director'].includes(teamLevel(user, t.id)));
+    return { teams: ts.map((t) => ({ id: t.id, name: t.name, modules: listFor(t.id) })) };
+  });
   route('GET', '/api/teams/:id/modules', ({ user, params }) => ({ modules: listFor(teamFor(user, params.id).id) }));
   route('PUT', '/api/teams/:id/modules', ({ user, params, body }) => {
     const t = teamFor(user, params.id);

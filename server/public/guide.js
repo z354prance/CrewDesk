@@ -99,11 +99,11 @@ window.CREWDESK_GUIDE = {
     // ---------- team modules and shared notes ----------
     { id: 'team-modules', area: 'Shared notes', title: 'Turning on modules for your team', roles: ['manager', 'director'],
       intro: 'Modules are extra features a team can use if it needs them, such as Shared notes.',
-      steps: ['Open **Team attendance** (directors: open the team from **Teams overview**).', 'Click **Modules**.', 'Turn on the modules your team uses.'],
-      tips: ['A module only shows up for people on teams that have it on.', 'Turning a module off hides it and keeps everything in it, ready for when you turn it back on.'] },
+      steps: ['In the sidebar, under **Modules**, click **Choose modules**.', 'Each team you run or oversee has its own list. Turn on the modules that team uses.', 'The modules that are on show up in the sidebar under **Modules** for everyone on that team.'],
+      tips: ['The **Modules** button on Team attendance opens the same switches for that team.', 'A module only shows up for people on teams that have it on.', 'Turning a module off hides it and keeps everything in it, ready for when you turn it back on.'] },
     { id: 'shared-notes-read', area: 'Shared notes', title: 'Reading shared notes', roles: ['agent', 'director'], needs: ['module:sharednotes'],
       intro: 'Shared notes are saved notes your manager keeps for the team, separate from the daily team notes.',
-      steps: ['Open **Shared notes** in the sidebar.', 'Pinned notes come first, then the rest month by month. Use the menu above the list to show one folder or one month.', 'Search finds words in titles and text.'] },
+      steps: ['Open **Shared notes** in the sidebar, under **Modules**.', 'Pinned notes come first, then the rest month by month. Use the menu above the list to show one folder or one month.', 'Search finds words in titles and text.'] },
     { id: 'shared-notes-write', area: 'Shared notes', title: 'Writing shared notes', roles: ['manager', 'agent'], needs: ['module:sharednotes'],
       intro: 'The team’s manager writes shared notes, along with any agents the manager chooses.',
       steps: ['Open **Shared notes** and click **+ New note**. Give it a title and write; it saves as you type.', 'Choose a **Folder** for the note, or leave it in **No folder**. Every note is also listed under the month it was started.', 'Click **📌 Pin** to keep a note at the top, and **Done** to see it the way your team does.'],
@@ -139,7 +139,7 @@ window.CREWDESK_GUIDE = {
     { id: 'personalization', area: 'Account', title: 'Changing how Crewdesk looks', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Pick light or dark, a color theme and a text size. Your choice follows you to every device you sign in on.',
       steps: ['Open **Account** and go to **Personalization**.', 'Under **Color scheme**, choose **System** (follows your device), **Light** or **Dark**.', 'Under **Theme**, pick one of the color themes. Each has a light and a dark version.', 'Under **Readability**, change the **Text size**, or turn on **Colorblind-friendly status colors** to show on-track and over-the-line in blue and orange instead of green and red.'],
-      tips: ['The **Dark mode** button at the bottom of the sidebar switches between light and dark too.', '**Restore defaults** goes back to System, the company theme and standard text.'] },
+      tips: ['The **Dark mode** button at the bottom of the sidebar switches between light and dark too.', '**Restore defaults** goes back to Light, the company theme and standard text.'] },
     { id: 'two-step', area: 'Account', title: 'Two-step sign-in', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Two-step sign-in adds a 6-digit code from an app on your phone each time you sign in with your password.',
       steps: ['Open **Account** and click **Set up** under Two-step sign-in.', 'Scan the code with an authenticator app, then enter the code it shows.', 'Save the backup codes somewhere safe.'],
@@ -192,7 +192,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
-    { date: '2026-11-03', roles: ['manager', 'director'], text: '**Modules** on your team’s page: extra features your team can turn on, starting with Shared notes.' },
+    { date: '2026-11-03', roles: ['manager', 'director'], text: '**Modules** in the sidebar: extra features your team can turn on under Choose modules, starting with Shared notes.' },
     { date: '2026-11-03', roles: ['agent', 'manager', 'director'], needs: ['module:sharednotes'], text: '**Shared notes**: saved notes for your team, in folders and by month.' },
     { date: '2026-11-03', roles: ['agent', 'manager', 'director', 'admin'], text: '**Notes** in the Planner is now called **Personal notes**. Nothing else changed.' },
     { date: '2026-11-03', roles: ['agent', 'manager', 'director', 'admin'], text: '**Personalization** under Account: color themes, light, dark or System, text size and colorblind-friendly status colors.' },

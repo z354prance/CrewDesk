@@ -14,6 +14,9 @@ test('team modules and shared notes', async (t) => {
     assert.deepStrictEqual((await W.lani.get('/api/shared-notes')).json.teams, []);
     for (const [who, c] of [['lani', W.lani], ['max', W.max], ['admin', W.admin]]) assert.strictEqual((await c.put('/api/teams/' + A + '/modules', { sharednotes: true })).status, 403, who);
     assert.strictEqual((await W.dina.get('/api/teams/' + A + '/modules')).status, 200, 'the director can');
+    assert.deepStrictEqual((await W.tay.get('/api/modules/teams')).json.teams.map((x) => x.name), ['Team A'], 'Choose modules lists the teams she runs');
+    assert.ok((await W.dina.get('/api/modules/teams')).json.teams.some((x) => x.name === 'Team A'), 'and the ones a director oversees');
+    for (const c of [W.lani, W.admin]) assert.deepStrictEqual((await c.get('/api/modules/teams')).json.teams, []);
     const r = await W.tay.put('/api/teams/' + A + '/modules', { sharednotes: true });
     assert.strictEqual(r.json.modules.find((m) => m.id === 'sharednotes').on, true);
     assert.strictEqual((await W.tay.put('/api/teams/' + A + '/modules', { bogus: true })).status, 400);

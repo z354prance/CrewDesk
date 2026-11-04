@@ -158,6 +158,7 @@ const ICONS = {
   storage: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   activity: 'M3 12h4l3-7 4 14 3-7h4',
   menu: 'M4 6.5h16M4 12h16M4 17.5h16',
+  modules: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
   snotes: 'M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5zM8 12.5h8M8 15.5h5',
   close: 'M6 6l12 12M18 6 6 18',
 };
@@ -849,8 +850,8 @@ const PALETTES = [['crewdesk', 'Crewdesk', '#2F5BEA', '#7B96FF', '#0F172A'], ['o
   ['grove', 'Grove', '#15803D', '#4ADE80', '#0D1F14'], ['ember', 'Ember', '#C2410C', '#FB923C', '#1F130D'], ['iris', 'Iris', '#6D28D9', '#A78BFA', '#1A1230'],
   ['orchid', 'Orchid', '#BE185D', '#F472B6', '#22101A'], ['slate', 'Slate', '#334155', '#CBD5E1', '#18181B']];
 const TEXT_SIZES = [[90, 'Smaller'], [100, 'Standard'], [110, 'Larger'], [125, 'Largest']];
-// what the account says, with anything unset falling back to System and the company theme
-const myLook = () => { const p = (S.me && S.me.prefs) || {}; return { scheme: p.scheme || 'system', palette: p.palette || null, size: p.size || 100, cb: !!p.cb }; };
+// what the account says, with anything unset falling back to Light and the company theme
+const myLook = () => { const p = (S.me && S.me.prefs) || {}; return { scheme: p.scheme || 'light', palette: p.palette || null, size: p.size || 100, cb: !!p.cb }; };
 const applyLook = () => { if (window.AT_THEME) AT_THEME.use(myLook()); };
 async function saveLook(change) {
   const before = S.me.prefs; S.me.prefs = Object.assign({}, myLook(), change); applyLook(); lookPaint(); refreshThemeBtns();
@@ -873,7 +874,7 @@ ACT.lookScheme = (el) => saveLook({ scheme: el.dataset.v });
 ACT.lookPalette = (el) => saveLook({ palette: el.dataset.v === (S.companyPalette || 'crewdesk') ? null : el.dataset.v });
 CHANGE.lookSize = (el) => saveLook({ size: +el.value });
 CHANGE.lookCb = (el) => saveLook({ cb: el.checked });
-ACT.lookReset = () => saveLook({ scheme: 'system', palette: null, size: 100, cb: false });
+ACT.lookReset = () => saveLook({ scheme: 'light', palette: null, size: 100, cb: false });
 // ---------- backup & restore: my own things, and (for managers) a whole team ----------
 const fileSlug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 async function dataPaint() {
@@ -2222,9 +2223,10 @@ setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
 const navNotesLinks = (a) => { const inner =
   (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
   (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
-  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '') +
-  (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '');
-  return inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : ''; };
+  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '');
+  const mods = (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +
+    (isMgr() ? a('#/modules', 'Choose modules', 'modules', 'modules') : '');   // managers and directors turn modules on for their teams
+  return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Modules</p>' + mods + '</div>' : ''); };
 
 // ---------- team notes page ----------
 const TN = { team: null, data: null, q: '', around: null };
@@ -2928,6 +2930,13 @@ CHANGE.teamModule = async (el) => {
   catch (e) { el.checked = !el.checked; toast(e.message); }
 };
 
+// the sidebar's Modules › Choose modules page: every team this person runs or oversees, with its switches
+async function viewModules() {
+  const r = await api('GET', '/api/modules/teams');
+  shell('modules', '<header><h1>Choose modules' + helpLink('team-modules') + '</h1><p class="sub">Extra features your team' + (r.teams.length > 1 ? 's' : '') + ' can use. Turn on only what a team needs; people on that team see it in the sidebar under Modules. Turning one off hides it and keeps everything in it.</p></header>' +
+    (!r.teams.length ? '<div class="card pad"><p class="sub">You don’t run a team yet, so there’s nothing to turn on.</p></div>'
+      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:10px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamModule" data-team="' + t.id + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + ' aria-label="' + esc(x.name) + ' for ' + esc(t.name) + '"></label></div>').join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('')));
+}
 // ---------- shared notes (team module): saved notes for the team, by month and in folders ----------
 const SN = { team: null, d: null, cur: null, view: 'all', q: '', preview: true, timer: null };
 const snMonth = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
@@ -2935,7 +2944,7 @@ const snMonthName = (k) => MONTHS[+k.slice(5) - 1] + ' ' + k.slice(0, 4);
 async function viewSharedNotes(tid, nid) {
   flushShared();
   const ts = S.nav.snotes || [];
-  if (!ts.length) return shell('snotes', '<h1>Shared notes</h1><div class="card pad"><p class="sub">None of your teams use Shared notes. A team’s manager can turn them on from the team’s page, under <b>Modules</b>.</p></div>');
+  if (!ts.length) return shell('snotes', '<h1>Shared notes</h1><div class="card pad"><p class="sub">None of your teams use Shared notes. A team’s manager can turn them on under <b>Modules › Choose modules</b> in the sidebar.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === SN.team) || ts[0];
   if (SN.team !== team.id) Object.assign(SN, { team: team.id, cur: null, view: 'all', q: '' });
   SN.d = await api('GET', '/api/teams/' + team.id + '/shared-notes');
@@ -3103,6 +3112,7 @@ async function route() {
     else if ((r = m(/^#\/oneones(?:\/(\d+))?$/))) await viewOneOnes(r[1]);
     else if (h === '#/calendar') await viewCalendar();
     else if (h === '#/notes') await viewNotes();
+    else if (isMgr() && h === '#/modules') await viewModules();
     else if ((r = m(/^#\/shared-notes(?:\/(\d+))?(?:\/n\/(\d+))?$/))) await viewSharedNotes(r[1], r[2]);
     else if (isAdmin() && h === '#/admin/users') await viewUsers();
     else if (isAdmin() && (r = m(/^#\/admin\/teams(?:\/(\d+))?/))) await viewTeams(r[1]);
