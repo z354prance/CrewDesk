@@ -81,6 +81,17 @@ test('team modules and shared notes', async (t) => {
     assert.strictEqual((await post(0)).json.sharedNotes.add, 0, 'nothing twice');
   });
 
+  await t.test('importing from a document makes one note per date, titled and filed by that date', async () => {
+    const r = await W.tay.post(base + '/import', { entries: [{ date: '2026-09-14', body: '## Kickoff\n- goals' }, { date: '2026-10-29', body: 'Refunds' }] });
+    assert.deepStrictEqual([r.json.added, r.json.skipped], [2, 0]);
+    const n = (await W.lani.get(base)).json.notes.find((x) => x.title === 'Mon, Sep 14, 2026');
+    assert.ok(n && /Kickoff/.test(n.body), 'titled with its date');
+    const d = new Date(n.createdAt); assert.deepStrictEqual([d.getFullYear(), d.getMonth(), d.getDate()], [2026, 8, 14], 'filed under its month');
+    assert.strictEqual((await W.tay.post(base + '/import', { entries: [{ date: '2026-09-14', body: 'again' }] })).json.skipped, 1, 'safe to run twice');
+    assert.strictEqual((await W.jake.post(base + '/import', { entries: [{ date: '2026-09-15', body: 'x' }] })).status, 403, 'writers only');
+    assert.strictEqual((await W.tay.post(base + '/import', { entries: [{ date: 'soon', body: 'x' }] })).status, 400);
+  });
+
   await t.test('another team’s notes stay separate', async () => {
     await W.max.put('/api/teams/' + B + '/modules', { sharednotes: true });
     assert.deepStrictEqual((await W.max.get('/api/teams/' + B + '/shared-notes')).json.notes, []);

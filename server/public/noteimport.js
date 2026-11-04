@@ -254,13 +254,14 @@ function niHtmlOf(blocks, pills) {
 }
 
 // ---------- the import window ----------
-const niTitle = () => (NI.target.kind === 'oneone' ? 'Import past 1x1 notes with ' + esc(NI.target.name) : NI.target.dept ? 'Import past meeting notes' : 'Import past team notes');
+const niTitle = () => (NI.target.kind === 'snotes' ? 'Import shared notes' : NI.target.kind === 'oneone' ? 'Import past 1x1 notes with ' + esc(NI.target.name) : NI.target.dept ? 'Import past meeting notes' : 'Import past team notes');
 ACT.tnImport = () => niOpen({ kind: 'team', id: TN.kind === 'dept' ? TN.dept : TN.team, base: TN.base, dept: TN.kind === 'dept' });   // department notes import the same way
+ACT.snImport = (b) => niOpen({ kind: 'snotes', id: +b.dataset.team, folders: JSON.parse(b.dataset.folders || '[]') });   // shared notes (team module): one note per day
 ACT.ooImport = (b) => niOpen({ kind: 'oneone', id: OO.cur, name: b.dataset.name || 'this agent' });
 ACT.niReopen = () => niOpen(NI.target);
 function niOpen(target) {
   Object.assign(NI, { blocks: null, preface: null, logo: null, days: [], source: '', kind: '', target });
-  modal('<h2>' + niTitle() + '</h2><p class="sub" style="margin-bottom:12px">Pick the document ' + (target.kind === 'oneone' ? 'your 1x1 notes with ' + esc(target.name) + ' are in. Only the two of you will see what you import.' : 'your team’s notes are in.') + ' Crewdesk splits it into days wherever a line is just a date, like <b>October 29th, 2026</b> or <b>10/29/2026</b>, and shows you every day before anything is saved.</p>' +
+  modal('<h2>' + niTitle() + '</h2><p class="sub" style="margin-bottom:12px">Pick the document ' + (target.kind === 'oneone' ? 'your 1x1 notes with ' + esc(target.name) + ' are in. Only the two of you will see what you import.' : target.kind === 'snotes' ? 'your notes are in. Each date becomes its own shared note, titled with the date and filed under its month.' : 'your team’s notes are in.') + ' Crewdesk splits it into days wherever a line is just a date, like <b>October 29th, 2026</b> or <b>10/29/2026</b>, and shows you every day before anything is saved.</p>' +
     '<label class="nidrop" id="niDrop"><input type="file" accept=".docx,.doc,.htm,.html,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/html,text/plain" data-change="niFile" hidden>' +
     '<b>Choose a file</b><span>Word (.docx or .doc), web page (.htm), or text (.txt). You can also drop it here.</span></label>' +
     '<details class="nipaste"><summary>Or paste the notes instead</summary><div class="nipbox" id="niPaste" contenteditable="true" aria-label="Paste your notes here"></div><button class="btn sm" data-act="niPasted">Read pasted notes</button></details>' +
@@ -312,11 +313,13 @@ function niPaint() {
     (pre || NI.logo ? '<div class="nihead"><b>Before the first date</b>' +
       (pre ? '<label class="nicb"><input type="checkbox" id="niUseBlurb"' + (b.blurb ? '' : ' checked') + '> Use this as the team header blurb' + (b.blurb ? ' (replaces the current one)' : '') + '</label><div class="nipeek rich niprev">' + pre + '</div>' : '') +
       (NI.logo ? '<label class="nicb"><input type="checkbox" id="niUseLogo"' + (b.logo ? '' : ' checked') + '> Use the first picture as the team logo' + (b.logo ? ' (replaces the current one)' : '') + '</label><img class="nilogo" src="' + esc(NI.logo) + '" alt="First picture in the document">' : '') + '</div>' : '') +
+    (NI.target.kind === 'snotes' ? '<div class="niopts"><div><b>Each day becomes a shared note</b><span class="sub" style="font-size:13px;display:block">Titled with its date, like “Thu, Oct 29, 2026”, and listed under that month. A day you’ve already imported is skipped. Pictures aren’t brought in; shared notes are text only.</span></div>' +
+      (NI.target.folders.length ? '<label class="nicb">Put them in <select id="niFolder" style="height:32px"><option value="">No folder</option>' + NI.target.folders.map((f) => '<option value="' + f.id + '">' + esc(f.name) + '</option>').join('') + '</select></label>' : '') + '</div>' :
     '<div class="niopts"><div><b>Days that already have notes</b>' +
       '<label class="nicb"><input type="radio" name="niMode" value="skip" checked> Keep what’s there and skip the imported day</label>' +
       '<label class="nicb"><input type="radio" name="niMode" value="append"> Add the imported notes below what’s there</label>' +
       '<label class="nicb"><input type="radio" name="niMode" value="replace"> Replace what’s there</label></div>' +
-      '<label class="nicb"><input type="checkbox" id="niPills"> Turn lines like “Answer Rate: 96%” into stat pills</label></div>' +
+      '<label class="nicb"><input type="checkbox" id="niPills"> Turn lines like “Answer Rate: 96%” into stat pills</label></div>') +
     '<div class="nilist">' + NI.days.map(row).join('') + '</div>' +
     '<p class="err" id="niErr"></p><div class="acts nistick"><button class="btn" data-act="niReopen">Choose a different file</button><button class="btn primary" data-act="niGo" id="niGo">Import</button></div>';
   niCount();
@@ -354,7 +357,34 @@ async function niShrink(dataUrl) {
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL(/^data:image\/(png|gif)/.test(dataUrl) ? 'image/png' : 'image/jpeg', 0.88);
 }
+// shared notes are Markdown: headings, lists, bold and italics come through; pictures don't
+function niMd(blocks) {
+  const inline = (h) => h.replace(/<img[^>]*>/g, '').replace(/<br\s*\/?>/g, ' ').replace(/<(b|strong)>([\s\S]*?)<\/\1>/g, '**$2**').replace(/<(i|em)>([\s\S]*?)<\/\1>/g, '_$2_')
+    .replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\*\*\s*\*\*/g, '').trim();
+  const out = []; let n = 0, last = null;
+  for (const b of blocks) {
+    const t = b.kind === 'table' ? b.text : inline(b.html || '');
+    if (b.kind !== 'ol') n = 0;
+    if (!t) { if (last !== '') out.push(''); last = ''; continue; }
+    const line = b.kind === 'h' ? '## ' + t : b.kind === 'ul' ? '- ' + t : b.kind === 'ol' ? (++n) + '. ' + t : t;
+    const isList = (x) => /^(- |\d+\. )/.test(x);
+    if (last && !(isList(line) && isList(last))) out.push('');   // blank lines between paragraphs; list items stay together
+    out.push(line); last = line;
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 ACT.niGo = async (b) => {
+  if (NI.target.kind === 'snotes') {
+    const entries = NI.days.filter((d) => d.on && d.date).map((d) => ({ date: d.date, body: niMd(d.blocks) })).filter((e) => e.body);
+    if (!entries.length) return;
+    b.disabled = true; b.textContent = 'Importing…';
+    try {
+      const fid = $('#niFolder') && $('#niFolder').value ? +$('#niFolder').value : null, tot = { added: 0, skipped: 0 };
+      for (let i = 0; i < entries.length; i += 200) { const r = await api('POST', '/api/teams/' + NI.target.id + '/shared-notes/import', { entries: entries.slice(i, i + 200), folderId: fid }); tot.added += r.added; tot.skipped += r.skipped; }
+      closeModal(); toast('Imported ' + tot.added + (tot.added === 1 ? ' note' : ' notes') + (tot.skipped ? ', ' + tot.skipped + ' already here' : '') + '.'); route();
+    } catch (e) { b.disabled = false; niCount(); $('#niErr').textContent = e.message; }
+    return;
+  }
   const pills = $('#niPills').checked, mode = (document.querySelector('input[name=niMode]:checked') || {}).value || 'skip';
   const entries = NI.days.filter((d) => d.on && d.date).map((d) => ({ date: d.date, html: niHtmlOf(d.blocks, pills) }));
   if (!entries.length) return;

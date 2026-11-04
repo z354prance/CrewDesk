@@ -143,6 +143,26 @@ module.exports = function setupModules(x) {
     tx(() => { q('UPDATE snotes SET folder_id=NULL WHERE folder_id=? AND team_id=?').run(+params.fid, t.id); if (!q('DELETE FROM snote_folders WHERE id=? AND team_id=?').run(+params.fid, t.id).changes) deny(); });
     return { ok: true };
   });
+  // import from a document (public/noteimport.js splits it by date): each day becomes its own note, titled with its date
+  // and filed under that date's month. A day that already has a note with that title is skipped, so importing twice is safe.
+  route('POST', '/api/teams/:id/shared-notes/import', ({ user, params, body }) => {
+    const t = need(user, params.id, 'write').team, list = Array.isArray(body && body.entries) ? body.entries : [];
+    if (!list.length || list.length > 500) bad('Import between 1 and 500 days at a time.');
+    const fid = folderOf(t.id, body.folderId), res = { added: 0, skipped: 0 };
+    tx(() => {
+      for (const e of list) {
+        if (!e || !/^\d{4}-\d{2}-\d{2}$/.test(e.date) || typeof e.body !== 'string') bad('Every day needs a date and some text.');
+        const [y, m, d] = e.date.split('-').map(Number), at = new Date(y, m - 1, d, 12).getTime();   // noon that day, local time
+        if (!Number.isFinite(at)) bad('One of the dates isn’t a real date.');
+        const title = new Date(at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+        if (q('SELECT 1 FROM snotes WHERE team_id=? AND title=? AND created_at BETWEEN ? AND ?').get(t.id, title, at - 12 * 3600e3, at + 12 * 3600e3)) { res.skipped++; continue; }
+        q('INSERT INTO snotes(team_id,folder_id,title,body,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(t.id, fid, title, e.body.slice(0, 100000), user.id, at, user.id, now());
+        res.added++;
+      }
+    });
+    audit(user.id, 'snotes.imported', { team: t.id, detail: { added: res.added } });   // counts only
+    return res;
+  });
   // the manager picks which agents can write too
   route('PUT', '/api/teams/:id/shared-notes/writers', ({ user, params, body }) => {
     const t = need(user, params.id, 'manage').team;

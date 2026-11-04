@@ -2953,7 +2953,7 @@ async function viewSharedNotes(tid, nid) {
   const W = SN.d.canWrite;
   shell('snotes', '<header class="between"><div><h1>Shared notes' + helpLink(W ? 'shared-notes-write' : 'shared-notes-read') + '</h1><p class="sub">Saved notes for <b>' + esc(team.name) + '</b>, kept by month and in folders. ' + (W ? 'Everyone on the team can read them.' : 'Your manager keeps them for the team.') + '</p></div>' +
     '<div class="row">' + (ts.length > 1 ? '<select data-change="snTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
-      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snFolders">Folders</button><button class="btn primary" data-act="snNew">+ New note</button>' : '') + '</div></header>' +
+      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button><button class="btn" data-act="snFolders">Folders</button><button class="btn primary" data-act="snNew">+ New note</button>' : '') + '</div></header>' +
     '<div class="notesgrid' + (SN.cur ? ' editing' : '') + '" id="snGrid"><section class="card nlist"><div class="nsearch"><input id="snq" type="search" placeholder="Search shared notes" aria-label="Search shared notes" value="' + esc(SN.q) + '"></div>' +
       '<div style="padding:0 12px 10px"><select id="snView" data-change="snView" aria-label="Show" style="width:100%;height:36px"></select></div><div id="snItems"></div></section>' +
     '<section class="card neditor" id="snEditor"></section></div>');
@@ -2989,7 +2989,7 @@ function snEditor() {
   if (!n) { box.innerHTML = '<div class="empty" style="padding:48px 20px;text-align:center">' + (SN.d.notes.length ? 'Pick a note to read it.' : W ? 'Start the first note with <b>+ New note</b>.' : 'Nothing here yet.') + '</div>'; return; }
   const meta = '<p class="muted snmeta">' + (n.by ? 'By ' + esc(n.by) + ' · ' : '') + 'started ' + MON[new Date(n.createdAt).getMonth()] + ' ' + new Date(n.createdAt).getDate() + ', ' + new Date(n.createdAt).getFullYear() + (n.editedBy && n.updatedAt > n.createdAt + 60e3 ? ' · last edited by ' + esc(n.editedBy) + ' ' + when(n.updatedAt) : '') + '</p>';
   if (!W) { box.innerHTML = '<div class="nbar snro"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button></div><h2 class="snread">' + esc(noteTitle(n)) + '</h2>' + meta + '<div class="nprev">' + md(n.body) + '</div>'; return; }
-  const edit = !SN.preview || !n.body;
+  const edit = !SN.preview;
   box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button><button class="btn sm" data-act="snPin">' + (n.pinned ? 'Unpin' : '📌 Pin') + '</button>' +
     '<button class="btn sm" data-act="snPreview">' + (edit ? 'Done' : 'Edit') + '</button><span class="muted" id="snState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="snDelete">Delete</button></div>' +
     (edit ? '<input id="snTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '">' : '<h2 class="snread">' + esc(noteTitle(n)) + '</h2>') +
@@ -3010,7 +3010,7 @@ async function saveShared(extra) {
 }
 ACT.snOpen = (el) => { flushShared(); SN.cur = +el.dataset.id; SN.preview = true; $('#snGrid').classList.add('editing'); snList(); snEditor(); };
 ACT.snBack = () => { flushShared(); SN.cur = null; $('#snGrid').classList.remove('editing'); snList(); snEditor(); };
-ACT.snPreview = async () => { flushShared(); SN.preview = !(!SN.preview || !(SN.d.notes.find((x) => x.id === SN.cur) || {}).body); snEditor(); };
+ACT.snPreview = () => { flushShared(); SN.preview = !SN.preview; snEditor(); };
 ACT.snPin = async () => { flushShared(); const n = SN.d.notes.find((x) => x.id === SN.cur); await saveShared({ pinned: !n.pinned }); snEditor(); };
 CHANGE.snFolder = async (el) => { flushShared(); await saveShared({ folderId: el.value ? +el.value : null }); };
 CHANGE.snView = (el) => { SN.view = el.value; snList(); };
