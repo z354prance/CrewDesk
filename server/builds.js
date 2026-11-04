@@ -241,7 +241,7 @@ module.exports = function setupBuilds(x) {
       can: {
         work: t.mine, edit: t.mine || (M && b.status === 'active') || (M && b.status === 'done'), handoff: t.mine, reassign: M && b.status === 'active', timeline: M,
         attach: (t.mine || M) && FILES.teamOn(t.team.id), complete: t.mine, reopen: b.status === 'done' && (t.role === 'agent' || M), del: M || t.mine,
-        snapshot: b.status === 'done' && (M || b.completed_by === user.id),
+        snapshot: b.status === 'done' && !b.snap_sha && b.snap_state !== 'taking' && (M || b.completed_by === user.id),   // a finished build's picture never changes; only a missing one can be added
       },
       agents: t.mine || M ? agentsOf(t.team.id).filter((a) => a.id !== b.agent_id) : [],
       snapshotsOn: !!(SNAP && SNAP.configured()), requireZip: needsZip(t.team.id), hasZip: hasZip(b.id),
@@ -287,12 +287,14 @@ module.exports = function setupBuilds(x) {
     const b = q('SELECT * FROM wb_builds WHERE id=?').get(bid); if (!b) return;
     try {
       const r = await SNAP.take(b.site), saved = await FILES.saveBytes(r.image);
-      q("UPDATE wb_builds SET snap_sha=?, snap_size=?, snap_mime='image/jpeg', snap_state='ok', snap_msg=NULL, snap_kind='snapshot', updated_at=? WHERE id=?").run(saved.sha, saved.size, now(), bid);
+      q("UPDATE wb_builds SET snap_sha=?, snap_size=?, snap_mime=?, snap_state='ok', snap_msg=NULL, snap_kind='snapshot', updated_at=? WHERE id=?").run(saved.sha, saved.size, r.mime, now(), bid);
     } catch (e) { q("UPDATE wb_builds SET snap_state='failed', snap_msg=?, updated_at=? WHERE id=?").run(String(e.message || e).slice(0, 300), now(), bid); }
   }
   route('POST', '/api/teams/:id/builds/:bid/snapshot', ({ user, params }) => {
     const t = buildNeed(user, params.id, params.bid);
     if (!(t.b.status === 'done' && (t.role === 'manager' || t.b.completed_by === user.id))) deny();
+    if (t.b.snap_sha) bad('This build already has its picture. A completed build’s picture can’t be changed.');
+    if (t.b.snap_state === 'taking') bad('The picture is being taken. Give it a minute.');
     if (!(SNAP && SNAP.configured())) bad('Website snapshots are off. Upload a screenshot instead, or ask an admin to turn snapshots on.');
     rateLimit('wbsnap:' + user.id, 20, 15 * 60e3);
     q("UPDATE wb_builds SET snap_state='taking', snap_msg=NULL WHERE id=?").run(t.b.id); snapshot(t.b.id);
@@ -300,7 +302,8 @@ module.exports = function setupBuilds(x) {
   });
   route('POST', '/api/teams/:id/builds/:bid/screenshot', { stream: true }, async ({ user, params, req }) => {
     const t = buildNeed(user, params.id, params.bid);
-    if (!(t.mine || t.role === 'manager' || (t.b.status === 'done' && t.b.completed_by === user.id))) deny();
+    if (!(t.b.status === 'done' && (t.role === 'manager' || t.b.completed_by === user.id))) deny();
+    if (t.b.snap_sha) bad('This build already has its picture. A completed build’s picture can’t be changed.');
     const p = await FILES.receivePicture(req, user, 15 * 1024 * 1024);
     q("UPDATE wb_builds SET snap_sha=?, snap_size=?, snap_mime=?, snap_state='ok', snap_msg=NULL, snap_kind='screenshot', updated_at=? WHERE id=?").run(p.sha, p.size, p.mime, now(), t.b.id);
     return { ok: true };
@@ -570,7 +573,7 @@ module.exports = function setupBuilds(x) {
     }
     if (data.requireZip && !q('SELECT 1 FROM wb_settings WHERE team_id=?').get(t.id)) q('INSERT INTO wb_settings(team_id,require_zip,set_by,set_at) VALUES(?,1,?,?)').run(t.id, user.id, now());
     for (const [id, k] of links) if (ids.has(k)) q('UPDATE wb_builds SET link_id=? WHERE id=?').run(ids.get(k), id);
-    if (data.on && MODS.allowed('builds') && user.role === 'director' && t.director_id === user.id) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(t.id, 'builds', user.id, now());   // only a director may turn it on
+    if (data.on && MODS.allowed('builds') && user.role === 'director' && t.director_id === user.id) MODS.turnOn(t.id, 'builds', user.id);   // only a director may turn it on (Files comes with it)
     return res;
   }
   return { myTeams, searchBuilds, exportBuilds, importBuilds, _test: { walk, workMs, siteOf } };

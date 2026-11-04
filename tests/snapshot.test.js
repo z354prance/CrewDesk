@@ -36,10 +36,10 @@ test('website snapshots, run by Crewdesk', { skip: !haveChrome && 'Chromium isnâ
     assert.strictEqual((await W.tay.post('/api/admin/snapshot/test', { url: page })).status, 403);
   });
 
-  await t.test('a test picture is a full-page JPEG', async () => {
+  await t.test('a test picture is a full-page WebP, like Crewdeskâ€™s other pictures', async () => {
     const r = await W.admin.post('/api/admin/snapshot/test', { url: page });
     assert.strictEqual(r.status, 200, r.text);
-    assert.match(r.json.image, /^data:image\/jpeg;base64,\/9j\//);
+    assert.match(r.json.image, /^data:image\/webp;base64,UklGR/);
     assert.strictEqual(r.json.title, 'Finished site'); assert.strictEqual(r.json.height, 2400);
   });
 

@@ -20,7 +20,7 @@ function toast(msg, action) {
   ACT.toastAction = () => { t.hidden = true; action && action.fn(); };
   t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 7000 : 4000);
 }
-function modal(html, wide) { $('#modal .modal').style.maxWidth = wide ? '820px' : ''; $('#modalBody').innerHTML = html; $('#modal').hidden = false; const f = $('#modalBody').querySelector('input,select,button'); if (f) f.focus(); }
+function modal(html, wide) { $('#modal').className = 'overlay'; $('#modal .modal').style.maxWidth = wide ? '820px' : ''; $('#modalBody').innerHTML = html; $('#modal').hidden = false; const f = $('#modalBody').querySelector('input,select,button'); if (f) f.focus(); }
 // a Crewdesk-styled "are you sure?" that sits on top of any open window; resolves true or false
 function ask(msg, okLabel, danger) {
   return new Promise((done) => {
@@ -36,9 +36,18 @@ function ask(msg, okLabel, danger) {
     document.body.appendChild(el); el.querySelector('[data-k=' + (danger ? 'no' : 'yes') + ']').focus();
   });
 }
-function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; }
+function closeModal() { const was = !$('#modal').hidden; $('#modal').hidden = true; $('#modalBody').innerHTML = ''; if (was) document.dispatchEvent(new Event('modalclosed')); }
 ACT.closeModal = closeModal;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
+// clicking outside the window closes it too, unless something was typed or changed in it (a stray click shouldn't lose that)
+let modalDown = null;
+document.addEventListener('mousedown', (e) => { modalDown = e.target; });
+document.addEventListener('click', (e) => {
+  const m = $('#modal'); if (m.hidden || e.target !== m || modalDown !== m) return;
+  const changed = [...$('#modalBody').querySelectorAll('input,textarea,select')].some((el) => el.type === 'checkbox' || el.type === 'radio' ? el.checked !== el.defaultChecked : el.tagName === 'SELECT' ? [...el.options].some((o) => o.selected !== o.defaultSelected) : el.type !== 'file' && el.type !== 'hidden' && el.value !== el.defaultValue);
+  if (changed) { const f = $('#modalBody').querySelector('.acts .btn, [data-act=closeModal]'); if (f) f.focus(); return; }
+  closeModal();
+});
 function formData(form) { const o = {}; new FormData(form).forEach((v, k) => { o[k] = v; }); form.querySelectorAll('input[type=checkbox]').forEach((c) => { o[c.name] = c.checked; }); return o; }
 function showErr(form, msg) { const e = form.querySelector('.err'); if (e) e.textContent = msg; else toast(msg); }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && ACT[b.dataset.act]) { e.preventDefault(); ACT[b.dataset.act](b, e); } });

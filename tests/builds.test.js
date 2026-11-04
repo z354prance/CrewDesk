@@ -118,8 +118,9 @@ test('website builds', async (t) => {
   });
 
   await t.test('zips go into Team files, managers only; the build’s agent downloads them', async () => {
-    assert.strictEqual((await W.lani.get(base + '/' + b1)).json.can.attach, false, 'needs Files');
-    await W.tay.put('/api/teams/' + A + '/modules', { files: true });
+    assert.strictEqual((await W.lani.get(base + '/' + b1)).json.can.attach, true, 'Files came on with Website builds');
+    const files = (await W.tay.get('/api/teams/' + A + '/modules')).json.modules.find((m) => m.id === 'files'); assert.ok(files.on && files.locked);
+    assert.match((await W.tay.put('/api/teams/' + A + '/modules', { files: false })).json.error, /stays on/);
     const up = await W.lani.req('POST', base + '/' + b1 + '/files?name=acme-site.zip', Buffer.from('PK zip bytes'), { 'Content-Type': 'application/octet-stream' });
     assert.strictEqual(up.status, 200, up.text);
     const fid = up.json.file.id;
@@ -138,6 +139,10 @@ test('website builds', async (t) => {
     assert.strictEqual((await W.lani.post(base + '/' + b1 + '/complete')).status, 200);
     await until(async () => (await W.lani.get(base + '/' + b1)).json.snapshot.state === 'ok');
     const img = await W.jake.req('GET', base + '/' + b1 + '/snapshot'); assert.strictEqual(img.headers.get('content-type'), 'image/jpeg');
+    // the picture of a finished build doesn't change
+    assert.strictEqual((await W.lani.get(base + '/' + b1)).json.can.snapshot, false);
+    assert.match((await W.tay.post(base + '/' + b1 + '/snapshot')).json.error, /can’t be changed/);
+    assert.match((await W.lani.req('POST', base + '/' + b1 + '/screenshot', JPEG, { 'Content-Type': 'application/octet-stream' })).json.error, /can’t be changed/);
     const lib = (await W.jake.get(base + '?view=done')).json; assert.strictEqual(lib.builds.length, 1); assert.strictEqual(lib.builds[0].name, 'acme-plumbing.com');
     assert.strictEqual((await W.jake.get(base + '?view=done&q=homepage')).json.builds.length, 1, 'by note');
     assert.strictEqual((await W.jake.get(base + '?view=done&q=Lani')).json.builds.length, 1, 'by agent');

@@ -28,6 +28,11 @@ module.exports = function setupModules(x) {
     // only for the teams that need it: an admin or the team's director turns it on; the manager runs it once it's on
     { id: 'builds', name: 'Website builds', about: 'Track the websites the team builds: timed builds, a library of finished ones, and a dashboard.', gate: true }];
   const KNOWN = new Set(MODULES.map((m) => m.id));
+  // Website builds keeps its zips in the team's Files, so a team with builds on has Files on too, and Files stays on while builds is
+  const NEEDS = { builds: 'files' };
+  const turnOn = (teamId, id, userId) => { q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, id, userId, now()); if (NEEDS[id]) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, NEEDS[id], userId, now()); };
+  const neededBy = (teamId, id) => Object.keys(NEEDS).find((k) => NEEDS[k] === id && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, k));
+  q("INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) SELECT team_id,'files',on_by,on_at FROM team_modules WHERE module='builds'").run();   // teams that turned builds on before this rule
   const allowed = (id) => getSetting('module.' + id, '1') === '1';   // the admin's switch for everyone
   const isOn = (teamId, id) => allowed(id) && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, id);
 
@@ -41,7 +46,7 @@ module.exports = function setupModules(x) {
   const inDeptTeam = (teamId) => !!(q('SELECT department_id d FROM teams WHERE id=?').get(teamId) || {}).d;
   // the switches a team has; a director-only one is shown to its manager locked
   const listFor = (teamId, user) => { const dir = user && teamLevel(user, teamId) === 'director';
-    return MODULES.filter((m) => allowed(m.id) && (!m.dept || inDeptTeam(teamId))).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id), ...(m.dept ? { director: true, locked: !dir } : m.gate ? { gate: true, locked: !dir } : {}) })); };
+    return MODULES.filter((m) => allowed(m.id) && (!m.dept || inDeptTeam(teamId))).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id), ...(m.dept ? { director: true, locked: !dir } : m.gate ? { gate: true, locked: !dir } : neededBy(teamId, m.id) ? { needed: MODULES.find((x) => x.id === neededBy(teamId, m.id)).name, locked: true } : {}) })); };
   // every team this person runs (manager) or oversees (director), with its modules: the sidebar's Modules page
   route('GET', '/api/modules/teams', ({ user }) => {
     if (!['manager', 'director'].includes(user.role)) return { teams: [] };
@@ -59,7 +64,8 @@ module.exports = function setupModules(x) {
         if (teamLevel(user, t.id) !== 'director') throw new HttpError(403, 'Only the department’s director turns department files on or off for a team.');
       }
       if (MODULES.find((m) => m.id === id).gate && teamLevel(user, t.id) !== 'director') throw new HttpError(403, 'Your director or an admin turns ' + MODULES.find((m) => m.id === id).name + ' on or off for a team.');
-      if (on) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(t.id, id, user.id, now());
+      if (!on && neededBy(t.id, id)) bad(MODULES.find((m) => m.id === id).name + ' stays on while ' + MODULES.find((m) => m.id === neededBy(t.id, id)).name + ' is on: it keeps the builds’ zips.');
+      if (on) turnOn(t.id, id, user.id);
       else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, id);
       audit(user.id, on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: id } });
     }
@@ -83,7 +89,7 @@ module.exports = function setupModules(x) {
   route('PUT', '/api/admin/teams/:id/modules', ({ user, params, body }) => {   // { module, on }
     requireAdmin(user); const t = q('SELECT id FROM teams WHERE id=?').get(+params.id); if (!t) deny();
     const m = GATED.find((g) => g.id === (body && body.module)); if (!m) bad('That module isn’t turned on by admins.');
-    if (body.on) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(t.id, m.id, user.id, now());
+    if (body.on) turnOn(t.id, m.id, user.id);   // Website builds brings Files with it
     else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, m.id);
     audit(user.id, body.on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: m.id } });
     return { ok: true };
@@ -231,5 +237,5 @@ module.exports = function setupModules(x) {
     return res;
   }
   const searchShared = (user, like, take) => snTeams(user).flatMap((t) => q("SELECT id, title, body, created_at FROM snotes WHERE team_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY created_at DESC LIMIT ?").all(t.id, like, like, take).map((n) => ({ team: t.id, id: n.id, where: t.name, title: n.title, text: n.body, at: n.created_at })));
-  return { MODULES, isOn, allowed, snTeams, exportShared, importShared, searchShared };
+  return { MODULES, isOn, allowed, turnOn, snTeams, exportShared, importShared, searchShared };
 };

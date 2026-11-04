@@ -75,12 +75,12 @@ async function openBuild(id) {
       (e.kind === 'start' && e.by ? ' by ' + esc(e.by) : '') + (e.kind === 'reassign' ? ' from ' + esc(e.from || 'someone') + ' to ' + esc(e.to) + (e.by ? ' by ' + esc(e.by) : '') : '') +
       (e.kind === 'handoff' ? ' from ' + esc(e.from) + ' to ' + esc(e.to) + (e.reason ? ': “' + esc(e.reason) + '”' : '') : '') + (e.reason === 'left' ? ' (they left the team)' : '') +
       (e.added ? ' <span class="tag warn">Added by ' + esc(e.by || 'the manager') + '</span>' : '') + (e.edited ? ' <span class="tag warn">Moved from ' + tm(e.edited.from) + ' by ' + esc(e.edited.by) + '</span>' : '') + (e.removed ? ' <span class="tag">Undone</span>' : '') + '</span>' +
-      (C.timeline ? '<span class="wbevacts">' + (!e.removed ? '<button class="linkbtn" data-act="wbMove" data-ev="' + e.id + '" data-at="' + e.at + '">Change time</button>' : '') + (e.added || e.edited ? ' <button class="linkbtn" data-act="wbUndo" data-ev="' + e.id + '">' + (e.removed ? 'Put back' : 'Undo') + '</button>' : '') + '</span>' : '') + '</li>';
+      (C.timeline ? '<span class="wbevacts">' + (!e.removed ? '<button class="linkbtn" data-act="wbMove" data-ev="' + e.id + '" data-at="' + e.at + '" title="Change this time">Edit</button>' : '') + (e.added || e.edited ? ' <button class="linkbtn" data-act="wbUndo" data-ev="' + e.id + '">' + (e.removed ? 'Put back' : 'Undo') + '</button>' : '') + '</span>' : '') + '</li>';
   const snap = b.status !== 'done' ? '' : '<section class="wbsec"><h3>Picture of the finished site</h3>' +
     (b.snapshot.has ? '<a href="' + base() + '/' + b.id + '/snapshot" target="_blank" rel="noopener"><img class="wbsnap" src="' + base() + '/' + b.id + '/snapshot?v=' + Date.now() + '" alt="The finished site"></a>' + (b.snapshot.kind === 'screenshot' ? '<p class="sub">A screenshot someone uploaded.</p>' : '')
       : b.snapshot.state === 'taking' ? '<p class="sub">Taking the picture… it can take up to a minute. <button class="linkbtn" data-act="wbOpen" data-id="' + b.id + '">Check again</button></p>'
-      : b.snapshot.state === 'failed' ? '<p class="sub">The picture didn’t work: ' + esc(b.snapshot.msg) + '</p>' : '<p class="sub">No picture yet.</p>') +
-    (C.snapshot ? '<div class="row">' + (b.snapshotsOn ? '<button class="btn sm" data-act="wbSnap">' + (b.snapshot.has ? 'Take a new picture' : 'Take the picture') + '</button>' : '') + '<label class="btn sm">Upload a screenshot<input type="file" accept="image/png,image/jpeg,image/webp" data-change="wbShot" hidden></label></div>' : '') + '</section>';
+      : b.snapshot.state === 'failed' ? '<p class="sub">The picture didn’t work: ' + esc(b.snapshot.msg) + '</p>' : (C.snapshot ? '<p class="sub">No picture yet.</p>' : '<p class="sub">No picture was taken.</p>')) +
+    (C.snapshot ? '<div class="row">' + (b.snapshotsOn ? '<button class="btn sm" data-act="wbSnap">' + (b.snapshot.state === 'failed' ? 'Try again' : 'Take the picture') + '</button>' : '') + '<label class="btn sm">Upload a screenshot<input type="file" accept="image/png,image/jpeg,image/webp" data-change="wbShot" hidden></label></div>' : '') + '</section>';
   const files = '<section class="wbsec"><h3>Files</h3>' + (b.files.length ? '<ul class="wbfiles">' + b.files.map((f) => '<li>' + (f.deleted ? '🗜️ ' + esc(f.name) + ' <span class="muted">(deleted from Files)</span>' : '<a href="' + base() + '/' + b.id + '/files/' + f.id + '">🗜️ ' + esc(f.name) + '</a> <span class="muted">' + Math.max(1, Math.round(f.size / 1024 / 1024)) + ' MB · ' + day(f.at) + (f.by ? ' · ' + esc(f.by) : '') + '</span>') + '</li>').join('') + '</ul>' : '<p class="sub">' + (b.status === 'done' ? 'No files were attached.' : 'Attach the build’s zip (a WordPress export, say). It’s saved in the team’s Files.') + '</p>') +
     (C.attach ? '<label class="btn sm">Attach a file<input type="file" data-change="wbAttach" hidden></label><span class="sub" id="wbUp" style="margin-left:8px"></span>' : (C.work || M) && b.status === 'active' ? '<p class="sub">Attaching needs the team’s Files. ' + (M ? 'Turn it on under Modules › Choose modules.' : 'Ask your manager to turn it on.') + '</p>' : '') + '</section>';
   const hist = b.history.length ? '<section class="wbsec"><h3>This site’s history</h3><ul class="wbhist">' + b.history.map((h) => '<li><button class="linkbtn" data-act="wbOpen" data-id="' + h.id + '">' + esc(h.type) + '</button> · ' + (h.status === 'done' ? 'completed ' + day(h.completedAt) : 'started ' + day(h.createdAt)) + ' · ' + esc(h.agent || '') + (h.reopened ? ' · reopened' : '') + (h.linked ? ' · <b>linked</b>' : '') + '</li>').join('') + '</ul></section>' : '';
@@ -92,23 +92,31 @@ async function openBuild(id) {
   if (C.edit) acts.push('<button class="btn" data-act="wbEdit">Edit</button>');
   if (C.reopen) acts.push('<button class="btn" data-act="wbReopen">Reopen</button>');
   if (C.del) acts.push('<button class="btn danger" data-act="wbDelete">Delete</button>');
-  modal('<div class="between" style="align-items:flex-start"><div><h2 style="font-size:20px">' + esc(b.name) + '</h2><p class="sub">' + siteLink(b) + ' · ' + esc(b.type.name) + (b.reopened ? ' · <span class="tag warn">Reopened</span>' : '') + '</p></div>' + clockPill(b) + '</div>' +
-    '<div class="wbkpis wbstats"><div class="stat"><span class="l">' + (b.status === 'done' ? 'Completed by' : 'Agent') + '</span><span class="v wbv">' + esc(b.status === 'done' ? b.completedBy || b.agent.name : b.agent.name || '') + '</span></div>' +
-      '<div class="stat"><span class="l">Working time</span><span class="v wbv">' + dur(b.workMs) + '</span>' + (b.perAgent.length > 1 ? '<span class="s">' + b.perAgent.map((p) => esc(p.name.split(' ')[0]) + ' ' + dur(p.ms)).join(' · ') + '</span>' : '') + '</div>' +
-      '<div class="stat"><span class="l">' + (b.status === 'done' ? 'Finished' : 'Started') + '</span><span class="v wbv">' + day(b.status === 'done' ? b.completedAt : b.createdAt) + '</span></div></div>' +
-    (b.needsAgent ? '<div class="banner warn" style="margin-top:12px">' + esc(b.agent.name || 'The agent') + ' isn’t on the team any more, so the clock stopped. ' + (C.reassign ? 'Reassign it to keep it going.' : '') + '</div>' : '') +
-    (b.note ? '<p class="wbnotefull">' + esc(b.note) + '</p>' : '') +
-    (b.link ? '<p class="sub">Linked to the earlier <button class="linkbtn" data-act="wbOpen" data-id="' + b.link.id + '">' + esc(b.link.type) + '</button>' + (b.link.completedAt ? ' completed ' + day(b.link.completedAt) : '') + '.</p>' : '') +
-    (acts.length ? '<div class="row wbacts">' + acts.join('') + '</div>' : '') + (C.complete && b.requireZip && !b.hasZip ? '<p class="sub" style="font-size:13px;margin-top:6px">Attach the build’s zip below before you complete it. Your manager asks for one on every build.</p>' : '') +
-    snap + files + hist +
-    '<section class="wbsec"><div class="between"><h3>Timeline</h3>' + (C.timeline ? '<button class="linkbtn" data-act="wbAddPause">+ Add a pause</button>' : '') + '</div><ul class="wbtl">' + b.timeline.map(ev).join('') + '</ul>' +
-      '<p class="sub" style="font-size:12.5px">Working time leaves out time outside working hours' + (b.role === 'agent' ? '' : ' (set under Settings)') + '. A reassign or hand-off pauses the clock until the new agent resumes it.' + (C.timeline ? ' Your changes are marked and the agent can see them.' : '') + '</p></section>' +
-    '<div class="acts"><button class="btn" data-act="wbClose">Close</button></div>', true);
+  const fact = (l, v, sub) => '<div class="wbfact"><span class="l">' + l + '</span><b>' + v + '</b>' + (sub ? '<span class="sub">' + sub + '</span>' : '') + '</div>';
+  // a panel down the right side: the header and the buttons stay put, the rest scrolls
+  modal('<div class="wbdhead"><div class="wbdtitle"><h2>' + esc(b.name) + '</h2>' + clockPill(b) + '<button class="wbdx" data-act="wbClose" aria-label="Close">×</button></div>' +
+      '<p class="sub">' + siteLink(b) + ' · ' + esc(b.type.name) + (b.reopened ? ' · <span class="tag warn">Reopened</span>' : '') + '</p></div>' +
+    '<div class="wbdbody">' +
+      '<div class="wbfacts">' + fact(b.status === 'done' ? 'Completed by' : 'Agent', esc(b.status === 'done' ? b.completedBy || b.agent.name : b.agent.name || '')) +
+        fact('Working time', dur(b.workMs), b.perAgent.length > 1 ? b.perAgent.map((p) => esc(p.name.split(' ')[0]) + ' ' + dur(p.ms)).join(' · ') : '') +
+        fact(b.status === 'done' ? 'Finished' : 'Started', day(b.status === 'done' ? b.completedAt : b.createdAt)) + '</div>' +
+      (b.needsAgent ? '<div class="banner warn">' + esc(b.agent.name || 'The agent') + ' isn’t on the team any more, so the clock stopped. ' + (C.reassign ? 'Reassign it to keep it going.' : '') + '</div>' : '') +
+      (b.note ? '<p class="wbnotefull">' + esc(b.note) + '</p>' : '') +
+      (b.link ? '<p class="sub" style="font-size:13px">Linked to the earlier <button class="linkbtn" data-act="wbOpen" data-id="' + b.link.id + '">' + esc(b.link.type) + '</button>' + (b.link.completedAt ? ' completed ' + day(b.link.completedAt) : '') + '.</p>' : '') +
+      (C.complete && b.requireZip && !b.hasZip ? '<div class="banner info">Attach the build’s zip under Files before you complete it. Your manager asks for one on every build.</div>' : '') +
+      snap + files +
+      '<section class="wbsec"><div class="wbsechead"><h3>Timeline</h3>' + (C.timeline ? '<button class="linkbtn" data-act="wbAddPause">+ Add a pause</button>' : '') + '</div><ul class="wbtl">' + b.timeline.map(ev).join('') + '</ul>' +
+        '<p class="sub wbfine">Working time leaves out time outside working hours' + (b.role === 'agent' ? '' : ' (set under Settings)') + '. A reassign or hand-off pauses the clock until the new agent resumes it.' + (C.timeline ? ' Your changes are marked and the agent can see them.' : '') + '</p></section>' +
+      hist + '</div>' +
+    '<div class="wbdfoot">' + acts.join('') + '<button class="btn wbdclose" data-act="wbClose">Close</button></div>');
+  $('#modal').classList.add('wbdrawer'); if (document.activeElement && document.activeElement.classList.contains('wbdx')) document.activeElement.blur();   // no focus ring on × when it opens
   const h = '#/builds/' + WB.team + '/' + WB.tab + '/b/' + b.id; if (location.hash !== h) history.replaceState(null, '', h);
 }
 const reload = async (keepOpen) => { const id = WB.open && WB.open.id; await viewBuilds(WB.team, WB.tab); if (keepOpen && id) await openBuild(id); };
 ACT.wbOpen = (el) => openBuild(+el.dataset.id);
-ACT.wbClose = () => { closeModal(); WB.open = null; history.replaceState(null, '', '#/builds/' + WB.team + '/' + WB.tab); };
+ACT.wbClose = () => closeModal();
+// however the window closes (Close, Escape or a click outside it), the address goes back to the list
+document.addEventListener('modalclosed', () => { if (/^#\/builds\/\d+\/\w+\/b\/\d+$/.test(location.hash)) history.replaceState(null, '', '#/builds/' + WB.team + '/' + WB.tab); WB.open = null; });
 document.addEventListener('keydown', (e) => { const r = e.target.closest && e.target.closest('.wbrow[data-act]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openBuild(+r.dataset.id); } });
 ACT.wbClock = async (el) => { try { await api('POST', base() + '/' + el.dataset.id + '/' + el.dataset.k); toast(el.dataset.k === 'pause' ? 'Paused. Resume when you’re back on it.' : 'Running again.'); await reload(!!WB.open && !$('#modal').hidden); } catch (e) { toast(e.message); } };
 ACT.wbComplete = async (el) => {
@@ -122,7 +130,16 @@ const upload = (path, file, onp) => new Promise((ok, no) => {
   x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 200) ok(j); else no(new Error(j.error || 'The upload didn’t work.')); };
   x.onerror = () => no(new Error('The upload didn’t finish. Check your connection and try again.')); x.send(file);
 });
-CHANGE.wbShot = async (el) => { const f = el.files[0]; if (!f) return; try { await upload(base() + '/' + WB.open.id + '/screenshot', f); toast('Screenshot saved.'); await openBuild(WB.open.id); } catch (e) { toast(e.message); } };
+// a screenshot is saved small, like the rest of Crewdesk's pictures: WebP, at most 1,600 pixels wide (kept as it is if that isn't smaller)
+const smallShot = (file) => new Promise((ok) => {
+  const fr = new FileReader(); fr.onerror = () => ok(file);
+  fr.onload = () => { const img = new Image(); img.onerror = () => ok(file); img.onload = () => {
+    const k = Math.min(1, 1600 / img.width), w = Math.round(img.width * k), h = Math.round(img.height * k), c = document.createElement('canvas'); c.width = w; c.height = Math.min(16000, h);
+    c.getContext('2d').drawImage(img, 0, 0, w, h); c.toBlob((b) => ok(b && b.type === 'image/webp' && b.size < file.size ? b : file), 'image/webp', 0.82);
+  }; img.src = fr.result; };
+  fr.readAsDataURL(file);
+});
+CHANGE.wbShot = async (el) => { const f = el.files[0]; if (!f) return; try { await upload(base() + '/' + WB.open.id + '/screenshot', await smallShot(f)); toast('Screenshot saved.'); await openBuild(WB.open.id); } catch (e) { toast(e.message); } };
 CHANGE.wbAttach = async (el) => {
   const f = el.files[0]; if (!f) return; const st = $('#wbUp');
   try { const r = await upload(base() + '/' + WB.open.id + '/files?name=' + encodeURIComponent(f.name), f, (p) => { if (st) st.textContent = 'Uploading… ' + p + '%'; }); toast(r.file.replaced ? 'Saved. The earlier copy is kept as a version in Files.' : r.file.same ? 'That file is already here.' : 'Attached, and saved in the team’s Files.'); await openBuild(WB.open.id); }

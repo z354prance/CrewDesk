@@ -5,8 +5,8 @@
 // taking pictures (about 300 to 500 MB of memory each) and closes after a few idle minutes.
 // Plain Node.js, no npm packages: it drives Chromium over the DevTools Protocol.
 //
-//   POST /snapshot   {"url":"https://example.com","width":1366,"maxHeight":12000,"quality":80}
-//                    Authorization: Bearer <SNAPSHOT_TOKEN>   -> image/jpeg (X-Page-Height, X-Final-Url, X-Title)
+//   POST /snapshot   {"url":"https://example.com","width":1366,"maxHeight":12000,"quality":80,"format":"webp"}
+//                    Authorization: Bearer <SNAPSHOT_TOKEN>   -> image/webp (or image/jpeg with "format":"jpeg"; X-Page-Height, X-Final-Url, X-Title)
 //   GET  /health     -> {"ok":true}
 //
 // Only public web addresses are opened: every request the page makes (redirects, images, scripts) is checked, and
@@ -76,12 +76,13 @@ function startChrome() {
 }
 const browser = async () => chrome || startChrome();
 
-async function snapshot({ url, width = 1366, maxHeight = 12000, quality = 80 }) {
+async function snapshot({ url, width = 1366, maxHeight = 12000, quality = 80, format = 'webp' }) {
+  format = format === 'jpeg' ? 'jpeg' : 'webp';   // WebP, like the rest of Crewdesk's pictures: about a third smaller than JPEG
   let u; try { u = new URL(String(url)); } catch { throw Object.assign(new Error('That isn’t a web address.'), { status: 400 }); }
   if (!/^https?:$/.test(u.protocol)) throw Object.assign(new Error('Only http:// and https:// addresses can be pictured.'), { status: 400 });
   if (u.username || u.password) throw Object.assign(new Error('Addresses with a username or password in them aren’t allowed.'), { status: 400 });
   if (!(await publicHost(u.hostname))) throw Object.assign(new Error('That address isn’t a public website, so it can’t be pictured.'), { status: 400 });
-  width = Math.max(320, Math.min(2560, Math.round(+width) || 1366)); maxHeight = Math.max(600, Math.min(30000, Math.round(+maxHeight) || 12000)); quality = Math.max(30, Math.min(95, Math.round(+quality) || 80));
+  width = Math.max(320, Math.min(2560, Math.round(+width) || 1366)); maxHeight = Math.max(600, Math.min(16000, Math.round(+maxHeight) || 12000));   // WebP stops at 16,383 pixels quality = Math.max(30, Math.min(95, Math.round(+quality) || 80));
   const c = await browser();
   const { browserContextId } = await c.send('Target.createBrowserContext', { disposeOnDetach: true });
   let sid = null, off = null, timer = null;
@@ -108,9 +109,9 @@ async function snapshot({ url, width = 1366, maxHeight = 12000, quality = 80 }) 
     // scroll down once so pictures that load as you scroll show up, then back to the top
     await s('Runtime.evaluate', { awaitPromise: true, expression: `(async () => { const h = Math.min(document.documentElement.scrollHeight, ${maxHeight}); for (let y = 0; y < h; y += 800) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); } window.scrollTo(0, 0); await new Promise((r) => setTimeout(r, 900)); })()` }).catch(() => {});
     const m = await s('Page.getLayoutMetrics'), size = m.cssContentSize || m.contentSize, height = Math.max(1, Math.min(Math.ceil(size.height), maxHeight));
-    const shot = await s('Page.captureScreenshot', { format: 'jpeg', quality, captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } });
+    const shot = await s('Page.captureScreenshot', { format, quality, captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } });
     const info = await s('Runtime.evaluate', { expression: 'JSON.stringify({ t: document.title, u: location.href })', returnByValue: true }).then((r) => JSON.parse(r.result.value)).catch(() => ({}));
-    return { image: Buffer.from(shot.data, 'base64'), height, fullHeight: Math.ceil(size.height), title: info.t || '', finalUrl: info.u || u.href, blocked };
+    return { image: Buffer.from(shot.data, 'base64'), mime: 'image/' + format, height, fullHeight: Math.ceil(size.height), title: info.t || '', finalUrl: info.u || u.href, blocked };
   } finally {
     if (off) off();
     c.send('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
@@ -133,7 +134,7 @@ const server = http.createServer(async (req, res) => {
     await slot();
     try {
       const t = Date.now(), r = await snapshot(b);
-      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': r.image.length, 'X-Page-Height': String(r.height), 'X-Full-Height': String(r.fullHeight), 'X-Final-Url': encodeURI(r.finalUrl), 'X-Title': encodeURIComponent(r.title.slice(0, 300)), 'X-Blocked': String(r.blocked), 'X-Took-Ms': String(Date.now() - t) });
+      res.writeHead(200, { 'Content-Type': r.mime, 'Content-Length': r.image.length, 'X-Page-Height': String(r.height), 'X-Full-Height': String(r.fullHeight), 'X-Final-Url': encodeURI(r.finalUrl), 'X-Title': encodeURIComponent(r.title.slice(0, 300)), 'X-Blocked': String(r.blocked), 'X-Took-Ms': String(Date.now() - t) });
       res.end(r.image);
     } finally { free(); }
   } catch (e) { if (!res.headersSent) json(res, e.status || 500, { error: e.message || 'The picture couldn’t be taken.' }); }

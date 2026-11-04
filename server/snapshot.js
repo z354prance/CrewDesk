@@ -1,6 +1,6 @@
 'use strict';
 // Talking to the website snapshot helper (helper/snapshot, its own process inside Crewdesk's Docker image). Crewdesk asks it for a
-// full-page picture of a public website and gets a JPEG back. Website builds uses this when a build is completed.
+// full-page picture of a public website and gets a WebP back (a JPEG from an older helper). Website builds uses this when a build is completed.
 // It ships inside Crewdesk's Docker image; an admin turns it on under Storage & backups › Website snapshots.
 module.exports = function setupSnapshot(x) {
   const { route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE } = x;
@@ -10,20 +10,21 @@ module.exports = function setupSnapshot(x) {
     if (getSetting('snapshot_on', '0') !== '1') return null;
     const i = SIDE.snapshotInfo(); return { url: i.url, token: i.token, state: i.state, msg: i.msg };
   };
-  // a full-page picture of a public website: { image (Buffer, JPEG), height, title, finalUrl, ms }
+  // a full-page picture of a public website: { image (Buffer), mime (image/webp, or image/jpeg), height, title, finalUrl, ms }
   async function take(pageUrl, opts = {}) {
     const c = cfg(); if (!c) throw new HttpError(400, 'Website snapshots are off. An admin turns them on under Storage & backups.');
     let u; try { u = new URL(String(pageUrl).trim()); } catch { bad('That isn’t a web address. It should start with https://'); }
     if (!/^https?:$/.test(u.protocol)) bad('The website address should start with https:// (or http://).');
     let r;
-    try { r = await fetch(c.url + '/snapshot', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c.token ? { Authorization: 'Bearer ' + c.token } : {}) }, body: JSON.stringify({ url: u.href, width: opts.width || 1366, maxHeight: opts.maxHeight || 12000, quality: opts.quality || 80 }), signal: AbortSignal.timeout(90e3) }); }
+    try { r = await fetch(c.url + '/snapshot', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c.token ? { Authorization: 'Bearer ' + c.token } : {}) }, body: JSON.stringify({ url: u.href, width: opts.width || 1366, maxHeight: opts.maxHeight || 12000, quality: opts.quality || 80, format: 'webp' }), signal: AbortSignal.timeout(90e3) }); }
     catch (e) { throw new HttpError(502, 'The snapshot helper isn’t answering yet (' + (e.cause && e.cause.code || e.name) + '). Try again in a moment.'); }
     if (r.status === 401) throw new HttpError(502, 'The snapshot helper didn’t accept Crewdesk’s token. Turn Website snapshots off and on again.');
     if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch {} throw new HttpError(r.status === 400 ? 400 : 502, m || 'The snapshot helper couldn’t take the picture.'); }
     const image = Buffer.from(await r.arrayBuffer());
-    if (image.length > 25 * 1024 * 1024 || image[0] !== 0xff || image[1] !== 0xd8) throw new HttpError(502, 'The snapshot helper sent back something that isn’t a picture.');
+    const mime = image[0] === 0xff && image[1] === 0xd8 ? 'image/jpeg' : image.subarray(0, 4).toString('latin1') === 'RIFF' && image.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : null;   // what the bytes are
+    if (image.length > 25 * 1024 * 1024 || !mime) throw new HttpError(502, 'The snapshot helper sent back something that isn’t a picture.');
     const h = (k) => r.headers.get(k) || '';
-    return { image, height: +h('x-page-height') || null, fullHeight: +h('x-full-height') || null, title: decodeURIComponent(h('x-title')), finalUrl: decodeURI(h('x-final-url')) || u.href, ms: +h('x-took-ms') || null };
+    return { image, mime, height: +h('x-page-height') || null, fullHeight: +h('x-full-height') || null, title: decodeURIComponent(h('x-title')), finalUrl: decodeURI(h('x-final-url')) || u.href, ms: +h('x-took-ms') || null };
   }
   async function health() {
     const on = getSetting('snapshot_on', '0') === '1', i = SIDE.snapshotInfo();
@@ -44,7 +45,7 @@ module.exports = function setupSnapshot(x) {
   route('POST', '/api/admin/snapshot/test', async ({ user, body }) => {
     requireAdmin(user); rateLimit('snaptest:' + user.id, 20, 15 * 60e3);
     const r = await take((body || {}).url);
-    return { image: 'data:image/jpeg;base64,' + r.image.toString('base64'), height: r.height, fullHeight: r.fullHeight, title: r.title, finalUrl: r.finalUrl, ms: r.ms, bytes: r.image.length };
+    return { image: 'data:' + r.mime + ';base64,' + r.image.toString('base64'), height: r.height, fullHeight: r.fullHeight, title: r.title, finalUrl: r.finalUrl, ms: r.ms, bytes: r.image.length };
   });
   return { take, health, configured: () => !!cfg() };
 };
