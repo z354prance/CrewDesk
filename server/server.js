@@ -1033,6 +1033,7 @@ CREATE TABLE IF NOT EXISTS notes(
   title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', date TEXT, pinned INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, updated_at);
+CREATE TABLE IF NOT EXISTS note_folders(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, created_at INTEGER NOT NULL);
 `);
 // columns added later (CalDAV sync, multi-day events, calendar app passwords)
 // indexes for lookups that get slow with thousands of people (cheap to add, built once on startup)
@@ -1048,6 +1049,7 @@ addCol('cal_events', 'uid', 'TEXT');
 addCol('cal_events', 'href', 'TEXT');
 addCol('users', 'dav_hash', 'TEXT');
 addCol('users', 'prefs', 'TEXT');
+addCol('notes', 'folder_id', 'INTEGER REFERENCES note_folders(id) ON DELETE SET NULL');   // Personal notes folders
 addCol('users', 'dav_created', 'INTEGER');
 for (const r of q('SELECT id FROM cal_events WHERE uid IS NULL OR href IS NULL').all()) {
   const uid = crypto.randomUUID(); q('UPDATE cal_events SET uid=?, href=? WHERE id=?').run(uid, uid + '.ics', r.id);
@@ -1199,7 +1201,7 @@ route('GET', '/api/me/export', { raw: true }, ({ user, res }) => {
     crewdesk: 'personal-export', version: 1, exported: new Date().toISOString(), from: { username: user.username, name: user.name },
     categories: cats.map((c) => ({ name: c.name, color: c.color })),
     events: q('SELECT * FROM cal_events WHERE user_id=? ORDER BY date, id').all(user.id).map((r) => { const e = eventOut(r); return { uid: e.uid, category: name.get(e.category_id) || cats[0].name, ...Object.fromEntries(EV_COLS.filter((k) => k !== 'category_id').map((k) => [k, e[k]])), created_at: e.created_at, updated_at: e.updated_at }; }),
-    notes: q('SELECT title, body, date, pinned, created_at, updated_at FROM notes WHERE user_id=? ORDER BY id').all(user.id).map((n) => ({ ...n, pinned: !!n.pinned })),
+    notes: q('SELECT n.title, n.body, n.date, n.pinned, n.created_at, n.updated_at, f.name AS folder FROM notes n LEFT JOIN note_folders f ON f.id=n.folder_id WHERE n.user_id=? ORDER BY n.id').all(user.id).map((n) => ({ ...n, pinned: !!n.pinned, folder: n.folder || undefined })),
     absences: user.person_id ? q('SELECT date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 ORDER BY date, id').all(user.person_id) : [],
   };
   const body = JSON.stringify(out, null, 1);
@@ -1255,7 +1257,7 @@ route('POST', '/api/me/import', { stream: true }, async ({ user, req, url }) => 
       let c; try { c = cleanNote(n || {}); } catch { res.notes.bad++; continue; }
       const k = c.title + '\u0000' + c.body + '\u0000' + (c.date || '');
       if (have.has(k)) { res.notes.skip++; continue; }
-      have.add(k); notePlan.push({ ...c, created_at: +n.created_at > 0 ? +n.created_at : now(), updated_at: +n.updated_at > 0 ? +n.updated_at : now() }); res.notes.add++;
+      have.add(k); notePlan.push({ ...c, folder: typeof n.folder === 'string' ? n.folder.trim().slice(0, 60) : '', created_at: +n.created_at > 0 ? +n.created_at : now(), updated_at: +n.updated_at > 0 ? +n.updated_at : now() }); res.notes.add++;
     }
     if (q('SELECT COUNT(*) c FROM notes WHERE user_id=?').get(user.id).c + notePlan.length > 5000) bad('That would go over the limit of 5,000 notes.');
   }
@@ -1281,7 +1283,9 @@ route('POST', '/api/me/import', { stream: true }, async ({ user, req, url }) => 
     for (const p of evPlan) { const c = byName.get(p.cn.toLowerCase()) || cats[0]; const uid = p.uid || crypto.randomUUID(); let href = uid.replace(/[^A-Za-z0-9._@-]/g, '_').slice(0, 200) + '.ics';
       if (q('SELECT 1 FROM cal_events WHERE user_id=? AND href=?').get(user.id, href)) href = crypto.randomUUID() + '.ics';
       insertEvent(user.id, { ...p.e, category_id: c.id }, uid, href); }
-    for (const n of notePlan) q('INSERT INTO notes(user_id,title,body,date,pinned,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(user.id, n.title, n.body, n.date, n.pinned, n.created_at, n.updated_at);
+    const fids = new Map(q('SELECT id, name FROM note_folders WHERE user_id=?').all(user.id).map((f) => [f.name.toLowerCase(), f.id]));
+    const fidOf = (name) => { if (!name) return null; const k = name.toLowerCase(); if (!fids.has(k)) fids.set(k, q('INSERT INTO note_folders(user_id,name,created_at) VALUES(?,?,?)').run(user.id, name, now()).lastInsertRowid); return fids.get(k); };
+    for (const n of notePlan) q('INSERT INTO notes(user_id,title,body,date,pinned,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(user.id, n.title, n.body, n.date, n.pinned, fidOf(n.folder), n.created_at, n.updated_at);
     if (absPlan.length) {
       const p = q('SELECT * FROM people WHERE id=?').get(user.person_id);
       for (const e of absPlan) {
@@ -1343,6 +1347,26 @@ function cleanNote(b) {
   return { title: String(b.title ?? '').trim().slice(0, 200), body: String(b.body ?? '').slice(0, 200000), date: b.date || null, pinned: b.pinned ? 1 : 0 };
 }
 const ownNote = (user, id) => q('SELECT * FROM notes WHERE id=? AND user_id=?').get(+id, user.id) || deny();
+// folders for personal notes: only their owner sees them; deleting one keeps its notes (they go back to "No folder")
+const myFolder = (user, fid) => { if (fid == null || fid === '') return null; const f = q('SELECT id FROM note_folders WHERE id=? AND user_id=?').get(+fid, user.id); if (!f) bad('That folder doesn’t exist any more. Choose another.'); return f.id; };
+const folderName = (s) => { const n = String(s || '').trim().slice(0, 60); if (!n) bad('Give the folder a name.'); return n; };
+route('GET', '/api/notes/folders', ({ user }) => ({ folders: q('SELECT id, name FROM note_folders WHERE user_id=? ORDER BY name COLLATE NOCASE').all(user.id) }));
+route('POST', '/api/notes/folders', ({ user, body }) => {
+  const name = folderName(body && body.name);
+  if (q('SELECT 1 FROM note_folders WHERE user_id=? AND name=? COLLATE NOCASE').get(user.id, name)) bad('You already have a folder called “' + name + '”.');
+  if (q('SELECT COUNT(*) c FROM note_folders WHERE user_id=?').get(user.id).c >= 200) bad('You have reached the limit of 200 folders.');
+  return { id: q('INSERT INTO note_folders(user_id,name,created_at) VALUES(?,?,?)').run(user.id, name, now()).lastInsertRowid };
+});
+route('PATCH', '/api/notes/folders/:id', ({ user, params, body }) => {
+  const name = folderName(body && body.name);
+  if (q('SELECT 1 FROM note_folders WHERE user_id=? AND name=? COLLATE NOCASE AND id<>?').get(user.id, name, +params.id)) bad('You already have a folder called “' + name + '”.');
+  if (!q('UPDATE note_folders SET name=? WHERE id=? AND user_id=?').run(name, +params.id, user.id).changes) deny();
+  return { ok: true };
+});
+route('DELETE', '/api/notes/folders/:id', ({ user, params }) => {
+  tx(() => { q('UPDATE notes SET folder_id=NULL WHERE folder_id=? AND user_id=?').run(+params.id, user.id); if (!q('DELETE FROM note_folders WHERE id=? AND user_id=?').run(+params.id, user.id).changes) deny(); });
+  return { ok: true };
+});
 route('GET', '/api/notes', ({ user, url }) => {
   const s = (url.searchParams.get('q') || '').trim().slice(0, 100);
   const like = '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
@@ -1351,13 +1375,13 @@ route('GET', '/api/notes', ({ user, url }) => {
 });
 route('POST', '/api/notes', ({ user, body }) => {
   if (q('SELECT COUNT(*) c FROM notes WHERE user_id=?').get(user.id).c >= 5000) bad('You have reached the limit of 5,000 notes.');
-  const n = cleanNote(body);
-  const r = q('INSERT INTO notes(user_id,title,body,date,pinned,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(user.id, n.title, n.body, n.date, n.pinned, now(), now());
+  const n = cleanNote(body), fid = myFolder(user, body && body.folderId);
+  const r = q('INSERT INTO notes(user_id,title,body,date,pinned,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(user.id, n.title, n.body, n.date, n.pinned, fid, now(), now());
   return { note: q('SELECT * FROM notes WHERE id=?').get(r.lastInsertRowid) };
 });
 route('PATCH', '/api/notes/:id', ({ user, params, body }) => {
-  const old = ownNote(user, params.id), n = cleanNote({ ...old, ...body });
-  q('UPDATE notes SET title=?, body=?, date=?, pinned=?, updated_at=? WHERE id=? AND user_id=?').run(n.title, n.body, n.date, n.pinned, now(), old.id, user.id);
+  const old = ownNote(user, params.id), n = cleanNote({ ...old, ...body }), fid = body && body.folderId !== undefined ? myFolder(user, body.folderId) : old.folder_id;
+  q('UPDATE notes SET title=?, body=?, date=?, pinned=?, folder_id=?, updated_at=? WHERE id=? AND user_id=?').run(n.title, n.body, n.date, n.pinned, fid, now(), old.id, user.id);
   return { note: q('SELECT * FROM notes WHERE id=?').get(old.id) };
 });
 route('DELETE', '/api/notes/:id', ({ user, params }) => {

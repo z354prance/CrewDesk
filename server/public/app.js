@@ -1373,7 +1373,7 @@ const UNIT = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
 const tfmt = (t) => { if (!t) return ''; let [h, m] = t.split(':').map(Number); const ap = h < 12 ? 'am' : 'pm'; h = h % 12 || 12; return m ? h + ':' + pad(m) + ap : h + ap; };
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-const PL = { month: null, sel: null, data: null, ev: null, nq: '', notes: [], cur: null, preview: false, saveTimer: null, dayTimer: null, sound: lsGet('at.sound', 'chime') };
+const PL = { month: null, sel: null, data: null, ev: null, nq: '', notes: [], folders: [], fview: 'all', cur: null, preview: false, saveTimer: null, dayTimer: null, sound: lsGet('at.sound', 'chime') };
 
 // --- sounds (made in the browser, no audio files) ---
 let actx = null;
@@ -1737,26 +1737,40 @@ ACT.evDelete = async () => {
 // --- notes ---
 async function viewNotes() {
   flushDayNote();
-  PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes;
+  [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => r.notes), api('GET', '/api/notes/folders').then((r) => r.folders)]);
   if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null;
-  shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you. Markdown works: # heading, **bold**, - list, - [ ] checkbox.</p></div></header>' +
-    '<div class="notesgrid' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">+ New</button></div><div id="nitems"></div></section>' +
+  shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you. Markdown works: # heading, **bold**, - list, - [ ] checkbox.</p></div><button class="btn" data-act="noteFolders">Folders</button></header>' +
+    '<div class="notesgrid' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">+ New</button></div><div style="padding:0 12px 10px" id="nviewBox"></div><div id="nitems"></div></section>' +
     '<section class="card neditor" id="neditor"></section></div>');
   let tm; $('#nq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { PL.nq = e.target.value.trim(); PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; renderNoteList(); }, 250); });
   renderNoteList(); renderEditor();
 }
 const noteTitle = (n) => n.title || (n.body.split('\n').find((l) => l.trim()) || '').replace(/^#+\s*/, '').slice(0, 80) || 'Untitled';
+// folders: a menu above the list shows one folder (or the notes in none)
+function noteViewMenu() {
+  const box = $('#nviewBox'); if (!box) return;
+  if (PL.fview[0] === 'f' && !PL.folders.some((f) => 'f' + f.id === PL.fview)) PL.fview = 'all';
+  if (!PL.folders.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
+  const count = (f) => PL.notes.filter(f).length; box.style.display = '';
+  box.innerHTML = '<select data-change="noteView" aria-label="Show" style="width:100%;height:36px"><option value="all">All notes (' + PL.notes.length + ')</option><optgroup label="Folders">' +
+    PL.folders.map((f) => '<option value="f' + f.id + '"' + (PL.fview === 'f' + f.id ? ' selected' : '') + '>' + esc(f.name) + ' (' + count((n) => n.folder_id === f.id) + ')</option>').join('') +
+    '<option value="none"' + (PL.fview === 'none' ? ' selected' : '') + '>No folder (' + count((n) => !n.folder_id) + ')</option></optgroup></select>';
+}
+CHANGE.noteView = (el) => { PL.fview = el.value; if (PL.cur && !noteShown().includes(PL.cur)) { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderEditor(); } renderNoteList(); };
+const noteShown = () => PL.notes.filter((n) => PL.fview === 'all' || (PL.fview === 'none' ? !n.folder_id : n.folder_id === +PL.fview.slice(1)));
 function renderNoteList() {
-  $('#nitems').innerHTML = PL.notes.length ? PL.notes.map((n) => '<button class="nitem' + (PL.cur && PL.cur.id === n.id ? ' on' : '') + '" data-act="noteOpen" data-id="' + n.id + '"><b>' + (n.pinned ? '📌 ' : '') + esc(noteTitle(n)) + '</b>' +
-    '<span class="muted">' + esc(n.body.replace(/\s+/g, ' ').slice(0, 110)) + '</span><span class="muted" style="font-size:11px">' + (n.date ? '📅 ' + fmt(n.date) + ' · ' : '') + 'edited ' + when(n.updated_at) + '</span></button>').join('')
-    : '<div class="empty">' + (PL.nq ? 'No notes match.' : 'No notes yet.') + '</div>';
+  noteViewMenu(); const fname = new Map(PL.folders.map((f) => [f.id, f.name])), shown = noteShown();
+  $('#nitems').innerHTML = shown.length ? shown.map((n) => '<button class="nitem' + (PL.cur && PL.cur.id === n.id ? ' on' : '') + '" data-act="noteOpen" data-id="' + n.id + '"><b>' + (n.pinned ? '📌 ' : '') + esc(noteTitle(n)) + '</b>' +
+    '<span class="muted">' + esc(n.body.replace(/\s+/g, ' ').slice(0, 110)) + '</span><span class="muted" style="font-size:11px">' + (n.folder_id && PL.fview === 'all' ? '📁 ' + esc(fname.get(n.folder_id) || '') + ' · ' : '') + (n.date ? '📅 ' + fmt(n.date) + ' · ' : '') + 'edited ' + when(n.updated_at) + '</span></button>').join('')
+    : '<div class="empty">' + (PL.nq ? 'No notes match.' : PL.notes.length ? 'No notes in this folder.' : 'No notes yet.') + '</div>';
 }
 function renderEditor() {
   const n = PL.cur, box = $('#neditor');
   if (!n) { box.innerHTML = '<div class="empty" style="padding:48px 20px;text-align:center">Pick a note, or make a new one.</div>'; return; }
   box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="noteBack">‹ Notes</button><button class="btn sm" data-act="notePin">' + (n.pinned ? 'Unpin' : '📌 Pin') + '</button>' +
     '<button class="btn sm" data-act="notePreview">' + (PL.preview ? 'Edit' : 'Preview') + '</button><span class="muted" id="nState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="noteDelete">Delete</button></div>' +
-    '<input id="nTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '"><div class="row" style="padding:0 20px;align-items:center;font-size:13px" ><span class="muted">Linked day</span><input type="date" id="nDate" value="' + (n.date || '') + '" style="height:32px"></div>' +
+    '<input id="nTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '"><div class="row" style="padding:0 20px;align-items:center;font-size:13px;flex-wrap:wrap" ><span class="muted">Linked day</span><input type="date" id="nDate" value="' + (n.date || '') + '" style="height:32px">' +
+      '<span class="muted" style="margin-left:8px">Folder</span><select data-change="noteFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + PL.folders.map((f) => '<option value="' + f.id + '"' + (f.id === n.folder_id ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></div>' +
     (PL.preview ? '<div class="nprev" id="nPrev">' + md(n.body) + '</div>' : '<textarea id="nBody" class="nbody" aria-label="Note" placeholder="Write here…">' + esc(n.body) + '</textarea>');
   const sched = () => { $('#nState').textContent = 'Saving…'; clearTimeout(PL.saveTimer); PL.saveTimer = setTimeout(saveNote, 700); };
   $('#nTitle').addEventListener('input', sched); $('#nDate').addEventListener('change', sched); if ($('#nBody')) $('#nBody').addEventListener('input', sched);
@@ -1771,9 +1785,25 @@ async function saveNote(extra) {
     if ($('#nState')) $('#nState').textContent = 'Saved'; if ($('#nitems')) renderNoteList();
   } catch (e) { if ($('#nState')) $('#nState').textContent = 'Not saved: ' + e.message; }
 }
-ACT.noteNew = async () => { flushNote(); const r = await api('POST', '/api/notes', { title: '', body: '' }); PL.notes.unshift(r.note); PL.cur = r.note; PL.preview = false; $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); $('#nTitle').focus(); };
+CHANGE.noteFolder = async (el) => { flushNote(); await saveNote({ folderId: el.value ? +el.value : null }); };
+ACT.noteNew = async () => { flushNote(); const r = await api('POST', '/api/notes', { title: '', body: '', folderId: PL.fview[0] === 'f' ? +PL.fview.slice(1) : null }); PL.notes.unshift(r.note); PL.cur = r.note; PL.preview = false; $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); $('#nTitle').focus(); };
 ACT.noteOpen = (b) => { flushNote(); PL.cur = PL.notes.find((n) => n.id === +b.dataset.id); PL.preview = false; $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); };
 ACT.noteBack = () => { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderNoteList(); renderEditor(); };
+// the Folders window: make, rename and delete (a deleted folder's notes stay, with no folder)
+function noteFoldersPaint() {
+  const box = $('#nFolderList'); if (!box) return;
+  box.innerHTML = PL.folders.length ? PL.folders.map((f) => '<div class="snfolder"><input value="' + esc(f.name) + '" data-fid="' + f.id + '" aria-label="Folder name" maxlength="60"><button class="btn sm" data-act="noteFolderRename" data-fid="' + f.id + '">Rename</button><button class="btn sm danger" data-act="noteFolderDelete" data-fid="' + f.id + '">Delete</button></div>').join('') : '<p class="sub">No folders yet.</p>';
+}
+ACT.noteFolders = () => {
+  modal('<h2>Folders</h2><p class="sub" style="font-size:13px;margin-top:-4px">Group your personal notes in folders. Only you see them. Deleting a folder keeps its notes.</p>' +
+    '<form data-form="noteFolderAdd" class="row" style="margin:12px 0"><input name="name" placeholder="New folder name" maxlength="60" required style="flex:1"><button class="btn primary" type="submit">Add folder</button></form><div id="nFolderList"></div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Done</button></div>');
+  noteFoldersPaint();
+};
+const noteFoldersReload = async () => { flushNote(); PL.folders = (await api('GET', '/api/notes/folders')).folders; PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null; noteFoldersPaint(); if ($('#nitems')) { renderNoteList(); renderEditor(); } };
+FORM.noteFolderAdd = async (d, f) => { await api('POST', '/api/notes/folders', { name: f.elements.name.value }); f.reset(); await noteFoldersReload(); };
+ACT.noteFolderRename = async (el) => { const v = document.querySelector('#nFolderList input[data-fid="' + el.dataset.fid + '"]').value; try { await api('PATCH', '/api/notes/folders/' + el.dataset.fid, { name: v }); await noteFoldersReload(); toast('Folder renamed.'); } catch (e) { toast(e.message); } };
+ACT.noteFolderDelete = async (el) => { await api('DELETE', '/api/notes/folders/' + el.dataset.fid); await noteFoldersReload(); toast('Folder deleted. Its notes are kept.'); };
 ACT.notePin = async () => { flushNote(); await saveNote({ pinned: !PL.cur.pinned }); PL.notes.sort((a, b) => b.pinned - a.pinned || b.updated_at - a.updated_at); renderNoteList(); renderEditor(); };
 ACT.notePreview = () => { if ($('#nBody')) PL.cur.body = $('#nBody').value; flushNote(); PL.preview = !PL.preview; renderEditor(); };
 ACT.noteDelete = async () => {

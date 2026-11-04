@@ -120,7 +120,7 @@ window.CREWDESK_GUIDE = {
       tips: ['Add alerts to an event and turn on pop-up notifications to get a reminder.'] },
     { id: 'notes', area: 'Planner', title: 'Your personal notes', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Notes are private to you: a notebook, plus a note for any day on your calendar.',
-      steps: ['Open **Personal notes** and click **+ New**.', 'Pin a note to keep it at the top and on Home.'],
+      steps: ['Open **Personal notes** and click **+ New**.', 'Pin a note to keep it at the top and on Home.', 'Click **Folders** to make folders, then pick a note’s **Folder** beside its linked day. The menu above the list shows one folder at a time.'],
       tips: ['Notes support simple formatting, like # for a heading.'] },
     { id: 'calendar-apps', area: 'Planner', title: 'Your calendar in other apps', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Show your Crewdesk calendar in a calendar app on your computer or phone, both ways.',
@@ -192,6 +192,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-03', roles: ['agent', 'manager', 'director', 'admin'], text: '**Folders** in Personal notes: group your notes, then show one folder at a time.' },
     { date: '2026-11-03', roles: ['manager', 'director'], text: '**Modules** in the sidebar: extra features your team can turn on under Choose modules, starting with Shared notes.' },
     { date: '2026-11-03', roles: ['agent', 'manager', 'director'], needs: ['module:sharednotes'], text: '**Shared notes**: saved notes for your team, in folders and by month.' },
     { date: '2026-11-03', roles: ['agent', 'manager', 'director', 'admin'], text: '**Notes** in the Planner is now called **Personal notes**. Nothing else changed.' },
