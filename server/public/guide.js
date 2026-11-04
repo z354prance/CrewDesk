@@ -10,7 +10,7 @@ window.CREWDESK_GUIDE = {
     // ---------- getting started ----------
     { id: 'signing-in', area: 'Getting started', title: 'Signing in', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Sign in with the username and password your admin gave you, or with your company sign-in if it’s set up.',
-      steps: ['Enter your username and password, then click **Sign in**.', 'Tick **Keep me signed in on this computer** to stay signed in for 30 days instead of 8 hours.', 'The first time you sign in with a temporary password, Crewdesk asks you to choose your own.'],
+      steps: ['Enter your username and password, then click **Sign in**.', 'You stay signed in as long as Crewdesk is open, even in a tab you aren’t looking at. After 8 hours without it open, you sign in again; tick **Keep me signed in on this computer** to make that 30 days.', 'The first time you sign in with a temporary password, Crewdesk asks you to choose your own.'],
       tips: ['Forgot your password? Ask an admin for a temporary one.', 'If you turned on two-step sign-in, Crewdesk asks for a code from your phone next. See [Two-step sign-in](#/guide/two-step).'] },
     { id: 'signing-in-sso', area: 'Getting started', title: 'Signing in with your company account', roles: ['agent', 'manager', 'director', 'admin'], needs: ['sso'],
       intro: 'Your Crewdesk can also use your company sign-in, so you don’t need a separate password.',
@@ -208,6 +208,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-04', roles: ['agent', 'manager', 'director', 'admin'], text: 'Crewdesk no longer signs you out while it’s open. Leaving it open in a tab keeps you signed in.' },
     { date: '2026-11-04', roles: ['agent', 'manager', 'director', 'admin'], text: '**Search everything**: one box at the top of the sidebar for notes, 1x1s, your planner and file names. Press / to jump to it.' },
     { date: '2026-11-04', roles: ['agent', 'manager', 'director'], text: '**Files**: drag files onto a folder to move them, and **Compare** an earlier version with the current one.' },
     { date: '2026-11-04', roles: ['manager', 'director'], text: '**Last week** on Home: time off, lines crossed, team notes, new files and 1x1s from the week before, for each of your teams.' },

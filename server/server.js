@@ -11,7 +11,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';   // behind Pangolin = https
 const TRUST_PROXY = process.env.TRUST_PROXY !== 'false';
-const SESSION_IDLE_MS = 8 * 3600e3;          // signed out after 8 h without activity
+const SESSION_IDLE_MS = 8 * 3600e3;          // signed out after 8 h without activity (a tab left open counts as activity)
 const SESSION_REMEMBER_MS = 30 * 86400e3;    // "keep me signed in"
 
 fs.mkdirSync(path.join(DATA_DIR, 'backups'), { recursive: true });
@@ -242,7 +242,7 @@ function newSession(res, userId, stage, remember) {
   setCookie(res, token, life);
   return sha256(token);
 }
-function getSession(req) {
+function getSession(req, res) {
   const tok = parseCookies(req.headers.cookie).at_session; if (!tok) return null;
   const s = q('SELECT * FROM sessions WHERE token_hash=?').get(sha256(tok));
   if (!s || s.expires < now()) { if (s) q('DELETE FROM sessions WHERE token_hash=?').run(s.token_hash); return null; }
@@ -250,7 +250,8 @@ function getSession(req) {
   if (!u || u.disabled) return null;
   if (s.stage === 'full') {   // sliding expiry
     const life = s.remember ? SESSION_REMEMBER_MS : SESSION_IDLE_MS;
-    if (now() - s.last_seen > 5 * 60e3) q('UPDATE sessions SET last_seen=?, expires=? WHERE token_hash=?').run(now(), now() + life, s.token_hash);
+    // the browser's cookie is renewed too, so an open tab (it checks in every few minutes) never signs anyone out
+    if (now() - s.last_seen > 5 * 60e3) { q('UPDATE sessions SET last_seen=?, expires=? WHERE token_hash=?').run(now(), now() + life, s.token_hash); if (res && !res.headersSent) setCookie(res, tok, life); }
   }
   return { s, u };
 }
@@ -1480,7 +1481,7 @@ const server = http.createServer(async (req, res) => {
       if (req.headers['x-requested-with'] !== 'AbsenceTracker') throw new HttpError(403, 'Bad request origin.');
       const origin = req.headers.origin, hosts = [req.headers.host].concat(TRUST_PROXY ? String(req.headers['x-forwarded-host'] || '').split(',').map((h) => h.trim()) : []); if (origin && !hosts.includes(new URL(origin).host)) throw new HttpError(403, 'Bad request origin.');
     }
-    const sess = getSession(req), auth = r.opts.auth === undefined ? true : r.opts.auth;
+    const sess = getSession(req, res), auth = r.opts.auth === undefined ? true : r.opts.auth;
     if (auth === true) {
       if (!sess || sess.s.stage !== 'full') throw new HttpError(401, 'Please sign in.');
       if (sess.u.must_change && !r.opts.allowMustChange && !(req.method === 'GET' && url.pathname === '/api/me')) throw new HttpError(403, 'Choose a new password first.');
