@@ -170,7 +170,7 @@ function audit(userId, action, o = {}) {
 }
 
 // ---------- permissions ----------
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date().toLocaleDateString('en-CA');   // the server's local date (TZ), not UTC: "until today" lasts until local midnight
 // Who sees a team's data: its director (optional), its manager (owner), and managers it's shared with. Admins run the
 // back end only (users, teams and who's on them, holidays, storage, backups, activity) and never see team data.
 const LEADERS = ['manager', 'director'];
@@ -254,7 +254,11 @@ function getSession(req) {
   }
   return { s, u };
 }
-const publicUser = (u) => ({ id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null });
+// look and feel, chosen under Account › Personalization (stored per account, so it follows people between devices)
+const PALETTES = ['crewdesk', 'ocean', 'lagoon', 'grove', 'ember', 'iris', 'orchid', 'slate'], TEXT_SIZES = [90, 100, 110, 125];
+const companyPalette = () => { const p = getSetting('palette', 'crewdesk'); return PALETTES.includes(p) ? p : 'crewdesk'; };
+function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
+const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null });
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -343,7 +347,7 @@ const route = (method, pattern, opts, fn) => { if (typeof opts === 'function') {
 const getSetting = (k, d) => { const r = db.prepare('SELECT value FROM app_settings WHERE key=?').get(k); return r ? r.value : d; };
 const setSetting = (k, v) => db.prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
 const signupOpen = () => getSetting('signup', '1') === '1';
-route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) c FROM users').get().c === 0, signup: signupOpen(), sso: SSO && SSO.ready() ? SSO.label() : null }));
+route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) c FROM users').get().c === 0, signup: signupOpen(), palette: companyPalette(), sso: SSO && SSO.ready() ? SSO.label() : null }));
 route('POST', '/api/signup', { auth: false }, ({ body, req, res }) => {
   if (!q('SELECT COUNT(*) c FROM users').get().c) bad('Set up the admin account first.');
   if (!signupOpen()) throw new HttpError(403, 'New accounts are turned off. Ask your manager or admin for one.');
@@ -361,11 +365,15 @@ route('POST', '/api/signup', { auth: false }, ({ body, req, res }) => {
   newSession(res, id, 'full', false);
   return { ok: true };
 });
-route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen() }; });
+route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), palette: companyPalette() }; });
 route('PATCH', '/api/admin/settings', ({ user, body }) => {
   requireAdmin(user);
   if (body.signup != null) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
-  return { signup: signupOpen() };
+  if (body.palette != null) {
+    if (!PALETTES.includes(body.palette)) throw new HttpError(400, 'Choose one of the themes in the list.');
+    setSetting('palette', body.palette); audit(user.id, 'settings.palette', { detail: { palette: body.palette } });
+  }
+  return { signup: signupOpen(), palette: companyPalette() };
 });
 route('GET', '/api/unassigned', ({ user }) => {
   if (user.role === 'agent') deny();
@@ -439,6 +447,15 @@ route('POST', '/api/logout', { auth: 'any' }, async ({ sess, req, res }) => {
 
 // --- my account ---
 route('GET', '/api/me', ({ user }) => ({ user: publicUser(user) }));
+route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
+  const cur = readPrefs(user), b = body || {}, next = { ...cur };
+  if (b.scheme !== undefined) { if (!['light', 'dark', 'system'].includes(b.scheme)) throw new HttpError(400, 'Choose System, Light or Dark.'); next.scheme = b.scheme; }
+  if (b.palette !== undefined) { if (b.palette !== null && !PALETTES.includes(b.palette)) throw new HttpError(400, 'Choose one of the themes in the list.'); next.palette = b.palette; }
+  if (b.size !== undefined) { if (!TEXT_SIZES.includes(b.size)) throw new HttpError(400, 'Choose a text size from the list.'); next.size = b.size; }
+  if (b.cb !== undefined) next.cb = !!b.cb;
+  q('UPDATE users SET prefs=? WHERE id=?').run(JSON.stringify(next), user.id);
+  return { prefs: next };
+});
 route('POST', '/api/me/password', { allowMustChange: true }, ({ user, body, sess, res }) => {
   const hasPw = String(user.pass_hash).startsWith('scrypt$');   // accounts made by single sign-on start without one
   if (hasPw && !checkPassword(body.current || '', user.pass_hash)) bad('Your current password is incorrect.');
@@ -1030,6 +1047,7 @@ addCol('cal_events', 'end_date', 'TEXT');
 addCol('cal_events', 'uid', 'TEXT');
 addCol('cal_events', 'href', 'TEXT');
 addCol('users', 'dav_hash', 'TEXT');
+addCol('users', 'prefs', 'TEXT');
 addCol('users', 'dav_created', 'INTEGER');
 for (const r of q('SELECT id FROM cal_events WHERE uid IS NULL OR href IS NULL').all()) {
   const uid = crypto.randomUUID(); q('UPDATE cal_events SET uid=?, href=? WHERE id=?').run(uid, uid + '.ics', r.id);

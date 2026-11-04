@@ -191,7 +191,8 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.b
 ACT.logout = async () => { const r = await api('POST', '/api/logout').catch(() => ({})); S.me = null; if (r.redirect) { location.href = r.redirect; return; } location.hash = '#/login'; };
 const themeNow = () => (window.AT_THEME ? AT_THEME.get() : 'light');
 const themeLabel = () => (themeNow() === 'dark' ? '\u2600\ufe0e Light mode' : '\u263e Dark mode');
-ACT.theme = () => { AT_THEME.set(themeNow() === 'dark' ? 'light' : 'dark'); document.querySelectorAll('[data-act=theme]').forEach((x) => { x.textContent = themeLabel(); x.setAttribute('aria-pressed', themeNow() === 'dark'); }); };
+const refreshThemeBtns = () => document.querySelectorAll('[data-act=theme]').forEach((x) => { x.textContent = themeLabel(); x.setAttribute('aria-pressed', themeNow() === 'dark'); });
+ACT.theme = () => { const t = themeNow() === 'dark' ? 'light' : 'dark'; if (S.me) return saveLook({ scheme: t }); AT_THEME.set(t); refreshThemeBtns(); };
 function authPage(inner) {
   $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth"><main class="formside"><header class="brand"><img class="lg-light" src="/logo.svg" alt="Crewdesk"><img class="lg-dark" src="/logo-dark.svg" alt="Crewdesk"></header><div class="box">' + inner + '</div></main></div>';
   const f = $('#app input'); if (f) f.focus();
@@ -834,11 +835,44 @@ async function viewAccount() {
       '<label class="f">Confirm new password<input name="password2" type="password" required autocomplete="new-password"></label><div class="err"></div><button class="btn primary" type="submit" style="align-self:flex-start">' + (pw ? 'Change password' : 'Set password') + '</button></form>' +
       (pw ? '<p class="sub" style="font-size:13px;margin-top:12px">Changing your password signs you out on your other devices.</p>' : '') + '</section>' +
     '<section class="card pad aside" id="tfaBox">' + tfaBox() + '</section></div>' +
+    '<section class="card pad" id="lookBox"></section>' +
     '<section class="card pad" id="ssoBox" hidden></section>' +
     '<section class="card pad" id="extBox" hidden></section>' +
     '<section class="card pad" id="dataBox"></section>');
-  ssoPaint(); extPaint(); dataPaint();
+  lookPaint(); ssoPaint(); extPaint(); dataPaint();
 }
+// ---------- personalization: color scheme, color theme, text size, colorblind-friendly status colors ----------
+// The account keeps the choice; theme.js keeps a copy in the browser so the first paint is right.
+// Theme ids match PALETTES in server.js and the color themes in app.css. sw = [light accent, dark accent, sidebar].
+const PALETTES = [['crewdesk', 'Crewdesk', '#2F5BEA', '#7B96FF', '#0F172A'], ['ocean', 'Ocean', '#0369A1', '#38BDF8', '#0B1E2D'], ['lagoon', 'Lagoon', '#0F766E', '#2DD4BF', '#0A1F1E'],
+  ['grove', 'Grove', '#15803D', '#4ADE80', '#0D1F14'], ['ember', 'Ember', '#C2410C', '#FB923C', '#1F130D'], ['iris', 'Iris', '#6D28D9', '#A78BFA', '#1A1230'],
+  ['orchid', 'Orchid', '#BE185D', '#F472B6', '#22101A'], ['slate', 'Slate', '#334155', '#CBD5E1', '#18181B']];
+const TEXT_SIZES = [[90, 'Smaller'], [100, 'Standard'], [110, 'Larger'], [125, 'Largest']];
+// what the account says, with anything unset falling back to System and the company theme
+const myLook = () => { const p = (S.me && S.me.prefs) || {}; return { scheme: p.scheme || 'system', palette: p.palette || null, size: p.size || 100, cb: !!p.cb }; };
+const applyLook = () => { if (window.AT_THEME) AT_THEME.use(myLook()); };
+async function saveLook(change) {
+  const before = S.me.prefs; S.me.prefs = Object.assign({}, myLook(), change); applyLook(); lookPaint(); refreshThemeBtns();
+  try { S.me.prefs = (await api('PUT', '/api/me/prefs', change)).prefs; } catch (e) { S.me.prefs = before; applyLook(); lookPaint(); refreshThemeBtns(); toast(e.message); }
+}
+const swatch = (p) => '<span class="pswatch"><i style="background:' + p[2] + '"></i><i style="background:' + p[3] + ';box-shadow:inset 0 0 0 3px ' + p[4] + '"></i></span>';
+function lookPaint() {
+  const box = $('#lookBox'); if (!box) return;
+  const L = myLook(), cur = L.palette || S.companyPalette || 'crewdesk';
+  const sch = (k, label, pic) => '<button class="schpick' + (L.scheme === k ? ' on' : '') + '" data-act="lookScheme" data-v="' + k + '" aria-pressed="' + (L.scheme === k) + '"><span class="schpic ' + pic + '"><i></i><b></b></span><span>' + label + '</span></button>';
+  box.innerHTML = '<h2>Personalization</h2><p class="sub" style="font-size:13px;margin:2px 0 14px">Choose how Crewdesk looks for you, on every device you sign in on.</p>' +
+    '<h3 class="lookh">Color scheme</h3><div class="schrow">' + sch('system', 'System', 'sys') + sch('light', 'Light', 'lt') + sch('dark', 'Dark', 'dk') + '</div>' +
+    '<h3 class="lookh">Theme</h3><div class="palgrid">' + PALETTES.map((p) => '<button class="palpick' + (p[0] === cur ? ' on' : '') + '" data-act="lookPalette" data-v="' + p[0] + '" aria-pressed="' + (p[0] === cur) + '">' + swatch(p) + '<span>' + p[1] + (p[0] === (S.companyPalette || 'crewdesk') ? '<em>Company default</em>' : '') + '</span></button>').join('') + '</div>' +
+    '<h3 class="lookh">Readability</h3><div class="lookrows">' +
+      '<div class="lookrow"><div><b>Text size</b><p class="sub">Makes text and spacing larger or smaller everywhere.</p></div><select data-change="lookSize" aria-label="Text size">' + TEXT_SIZES.map((t) => '<option value="' + t[0] + '"' + (t[0] === L.size ? ' selected' : '') + '>' + t[1] + ' (' + t[0] + '%)</option>').join('') + '</select></div>' +
+      '<div class="lookrow"><div><b>Colorblind-friendly status colors</b><p class="sub">Shows on-track and over-the-line in blue and orange instead of green and red.</p></div><label class="lookcb"><span class="cbdots"><i style="background:#0072B2"></i><i style="background:#E69F00"></i></span><input type="checkbox" data-change="lookCb"' + (L.cb ? ' checked' : '') + ' aria-label="Colorblind-friendly status colors"></label></div>' +
+    '</div><div style="margin-top:14px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
+}
+ACT.lookScheme = (el) => saveLook({ scheme: el.dataset.v });
+ACT.lookPalette = (el) => saveLook({ palette: el.dataset.v === (S.companyPalette || 'crewdesk') ? null : el.dataset.v });
+CHANGE.lookSize = (el) => saveLook({ size: +el.value });
+CHANGE.lookCb = (el) => saveLook({ cb: el.checked });
+ACT.lookReset = () => saveLook({ scheme: 'system', palette: null, size: 100, cb: false });
 // ---------- backup & restore: my own things, and (for managers) a whole team ----------
 const fileSlug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 async function dataPaint() {
@@ -1087,7 +1121,9 @@ function paintUserRows() {
 function usersSignin() {
   $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
-    '<section class="card pad" id="ssoAdmin"></section>';
+    '<section class="card pad" id="ssoAdmin"></section>' +
+    '<section class="card pad between" style="align-items:center"><div><h2>Company theme</h2><p class="sub" style="font-size:13px">The color theme everyone starts with, including on the sign-in page. People can pick their own under Account.</p></div>' +
+    '<select data-change="companyPalette" aria-label="Company theme">' + PALETTES.map((p) => '<option value="' + p[0] + '"' + (p[0] === (S.companyPalette || 'crewdesk') ? ' selected' : '') + '>' + p[1] + '</option>').join('') + '</select></section>';
   ssoAdminPaint();
 }
 ACT.uTab = (b) => { S.utab = b.dataset.v; route(); };
@@ -1157,6 +1193,7 @@ FORM.ssoSave = async (d) => {
 };
 ACT.ssoOff = async () => { if (!(await ask('Turn off single sign-on? People sign in with their passwords. Accounts created by single sign-on have no password until an admin resets it.', 'Turn off', true))) return; await api('PATCH', '/api/admin/sso', { on: false }); toast('Single sign-on is off.'); ssoAdminPaint(); };
 ACT.filter = (b) => { S.filter = b.dataset.v; usersPeople(); };
+CHANGE.companyPalette = async (el) => { const r = await api('PATCH', '/api/admin/settings', { palette: el.value }); S.companyPalette = r.palette; if (window.AT_THEME) AT_THEME.companyDefault(r.palette); applyLook(); toast('Everyone who hasn’t picked their own theme now sees ' + PALETTES.find((p) => p[0] === r.palette)[1] + '.'); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
 CHANGE.role = async (el) => { try { await api('PATCH', '/api/admin/users/' + el.dataset.id, { role: el.value }); toast(uname(el.dataset.id) + ' is now ' + (el.value === 'admin' ? 'an admin' : 'a ' + el.value) + '.'); } catch (e) { toast(e.message); } route(); };
@@ -1763,7 +1800,7 @@ function md(src) {
   return out || '<p class="muted">Nothing to preview.</p>';
 }
 window.addEventListener('hashchange', () => { flushNote(); flushDayNote(); });
-{ const signOut = ACT.logout; ACT.logout = async () => { flushNote(); flushDayNote(); alertEvents = []; Object.assign(PL, { month: null, sel: null, data: null, notes: [], cur: null, nq: '' }); S.nav = { teams: [], oneones: false, unread: { team: { count: 0, mention: false }, oneone: 0 } }; dropComposer(); TN.team = null; OO.cur = null; const r = $('#ring'); if (r) r.innerHTML = ''; document.title = 'Crewdesk'; await signOut(); }; }
+{ const signOut = ACT.logout; ACT.logout = async () => { flushNote(); flushDayNote(); alertEvents = []; Object.assign(PL, { month: null, sel: null, data: null, notes: [], cur: null, nq: '' }); S.nav = { teams: [], oneones: false, unread: { team: { count: 0, mention: false }, oneone: 0 } }; dropComposer(); TN.team = null; OO.cur = null; const r = $('#ring'); if (r) r.innerHTML = ''; document.title = 'Crewdesk'; await signOut(); if (window.AT_THEME) AT_THEME.reset(); }; }
 window.addEventListener('beforeunload', () => { flushNote(); flushDayNote(); });
 
 // ---------- shared rich-text editor (team notes, team header, reminders, 1x1s) ----------
@@ -2148,7 +2185,8 @@ ACT.cpForce = () => ACT.cpSave(true);
 document.addEventListener('pointerdown', (e) => {
   const h = e.target.closest('#composer [data-drag]'); if (!h || e.target.closest('button,input') || window.innerWidth <= 760) return;
   const el = $('#composer'), r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-  const move = (ev) => { el.style.left = Math.max(0, Math.min(window.innerWidth - 120, ev.clientX - dx)) + 'px'; el.style.top = Math.max(0, Math.min(window.innerHeight - 60, ev.clientY - dy)) + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; };
+  const z = parseFloat(document.documentElement.style.zoom) || 1;   // Account › Text size zooms the page; positions are set in unzoomed pixels
+  const move = (ev) => { el.style.left = Math.max(0, Math.min(window.innerWidth / z - 120, (ev.clientX - dx) / z)) + 'px'; el.style.top = Math.max(0, Math.min(window.innerHeight / z - 60, (ev.clientY - dy) / z)) + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; };
   const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); lsSet('at.cpPos', JSON.stringify({ x: parseInt(el.style.left, 10), y: parseInt(el.style.top, 10) })); };
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
 });
@@ -2855,7 +2893,7 @@ ACT.dfWrite = async (b) => {
 ACT.dOpenNote = (b) => { PL.cur = { id: +b.dataset.id }; location.hash = '#/notes'; };
 
 // ---------- routing ----------
-async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
+async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; applyLook(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
 let routing = 0;
 // soft gray placeholders shown while a page's information loads
 function skeleton(h) {
@@ -2944,7 +2982,7 @@ async function route() {
 window.addEventListener('hashchange', () => { if (location.hash !== '#/login') { S.tab = S.tab || 'entries'; route(); } });
 async function boot() {
   try {
-    const s = await api('GET', '/api/setup'); S.signup = s.signup; S.sso = s.sso; if (s.needed) return viewSetup();
+    const s = await api('GET', '/api/setup'); S.signup = s.signup; S.sso = s.sso; S.companyPalette = s.palette; if (window.AT_THEME) AT_THEME.companyDefault(s.palette); if (s.needed) return viewSetup();
     await loadMe();
     if (location.hash === '#/login' || !location.hash) location.hash = homeHash();
     route();

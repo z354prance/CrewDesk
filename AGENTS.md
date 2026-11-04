@@ -22,6 +22,10 @@ anything structural; this file is the short list of rules.
   duplicate names.
 - **Escape everything** that goes into HTML with `esc()`. Rich text from users goes through the server-side
   sanitizer in `server/teamnotes.js` (`sanitize`), never straight to the page.
+- **Colors come from the theme variables** (`--accent`, `--accent-h`, `--accent-soft`, `--accent-deep`, `--primary`,
+  `--nav`, `--navlink`, `--brand1/2`, status `--c0`…`--c3`), never a fixed blue, so the color themes and the
+  colorblind setting reach new screens. The themes are in `app.css`; their ids must match `PALETTES` in `server.js`
+  and `app.js` (`tests/personalize.test.js` checks).
 - **Keep the User guide current.** Its text is `server/public/guide.js` (topics tagged by role and by feature in use;
   `?` links on page titles come from `helpLink(id)` in `app.js`). When you add or change a feature, update its topic,
   using the button and page names exactly as the app shows them, and add a line to `news`. `tests/guide.test.js` checks it.

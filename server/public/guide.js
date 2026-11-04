@@ -119,6 +119,10 @@ window.CREWDESK_GUIDE = {
       intro: 'Change your password any time under Account.',
       steps: ['Open **Account**.', 'Enter your current password and a new one of at least 10 characters, then save.'],
       tips: ['Changing your password signs you out on your other devices.'] },
+    { id: 'personalization', area: 'Account', title: 'Changing how Crewdesk looks', roles: ['agent', 'manager', 'director', 'admin'],
+      intro: 'Pick light or dark, a color theme and a text size. Your choice follows you to every device you sign in on.',
+      steps: ['Open **Account** and go to **Personalization**.', 'Under **Color scheme**, choose **System** (follows your device), **Light** or **Dark**.', 'Under **Theme**, pick one of the color themes. Each has a light and a dark version.', 'Under **Readability**, change the **Text size**, or turn on **Colorblind-friendly status colors** to show on-track and over-the-line in blue and orange instead of green and red.'],
+      tips: ['The **Dark mode** button at the bottom of the sidebar switches between light and dark too.', '**Restore defaults** goes back to System, the company theme and standard text.'] },
     { id: 'two-step', area: 'Account', title: 'Two-step sign-in', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Two-step sign-in adds a 6-digit code from an app on your phone each time you sign in with your password.',
       steps: ['Open **Account** and click **Set up** under Two-step sign-in.', 'Scan the code with an authenticator app, then enter the code it shows.', 'Save the backup codes somewhere safe.'],
@@ -156,7 +160,7 @@ window.CREWDESK_GUIDE = {
     { id: 'admin-signin', area: 'Running Crewdesk', title: 'Sign-in options', roles: ['admin'],
       intro: 'Choose whether people can create their own accounts, and set up company single sign-on.',
       steps: ['Open **Users & roles**, then **Sign-in options**.', '**Self sign-up** lets anyone who can reach the site create an agent account.', 'Under **Single sign-on (Keycloak)**, enter the issuer address, client ID and secret, then click **Turn on single sign-on**.'],
-      tips: ['The card shows the exact addresses to paste into Keycloak.', 'Password sign-in keeps working for everyone.'] },
+      tips: ['The card shows the exact addresses to paste into Keycloak.', 'Password sign-in keeps working for everyone.', '**Company theme** on the same page sets the colors everyone starts with, including the sign-in page.'] },
     { id: 'admin-holidays', area: 'Running Crewdesk', title: 'Company holidays', roles: ['admin'],
       intro: 'Company holidays count toward everyone’s attendance and show on everyone’s calendar.',
       steps: ['Open **Holidays** and click **Add holiday**.', 'Choose the date, or a rule such as the fourth Thursday of November, and the hours.'] },
@@ -171,6 +175,8 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-03', roles: ['agent', 'manager', 'director', 'admin'], text: '**Personalization** under Account: color themes, light, dark or System, text size and colorblind-friendly status colors.' },
+    { date: '2026-11-03', roles: ['admin'], text: 'Set the **Company theme** everyone starts with, under Users & roles › Sign-in options.' },
     { date: '2026-11-03', roles: ['agent', 'manager', 'director'], needs: ['dept'], text: '**Department notes**: the notes from your department’s meeting, under a Team | Department switch in Team notes.' },
     { date: '2026-11-03', roles: ['manager', 'director'], text: '**Team sharing**: share your team with another manager in your department while you’re out, or for good.' },
     { date: '2026-11-03', roles: ['manager', 'director'], text: '**1x1s** opens on a card for each person you hold 1x1s with, showing what’s done, skipped or due this week.' },
