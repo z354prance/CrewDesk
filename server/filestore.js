@@ -208,5 +208,5 @@ module.exports = function setupFileStore(x) {
   const quarantine = () => q('SELECT id, at, size, finding, space_id FROM file_quarantine ORDER BY at DESC LIMIT 200').all();
   function dropQuarantine(id) { const r = q('SELECT file FROM file_quarantine WHERE id=?').get(+id); if (r) { fs.rmSync(path.join(QUAR_DIR, r.file), { force: true }); q('DELETE FROM file_quarantine WHERE id=?').run(+id); } }
 
-  return { FILE_DIR, put, has, sizeOf, open, crcOf, forget, allShas, hasLocal, lp, backend, status, connect, disconnect, forgetNextcloud, retry, step, scan, scanStatus, quarantine, dropQuarantine, scanCfg };
+  return { checkAddress, ncCfg, FILE_DIR, put, has, sizeOf, open, crcOf, forget, allShas, hasLocal, lp, backend, status, connect, disconnect, forgetNextcloud, retry, step, scan, scanStatus, quarantine, dropQuarantine, scanCfg };
 };

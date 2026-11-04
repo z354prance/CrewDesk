@@ -1,0 +1,546 @@
+'use strict';
+// Attendance screens: a team’s dashboard, the director’s views, the monthly report, a person’s record, imports.
+// Part of the front end; shares names with the other app*.js files (see app.js).
+// ---------- home (managers) ----------
+const homeHash = () => '#/home';
+// one row per agent: their numbers now, two weeks ago, the 6-month trend; highest first
+function attRows(people) { const key = S.showTrue ? 'tv' : 'rv'; return people.map((p) => { const c = calc(p.settings, p.entries); return { p, c, v: c[key], was: calc(p.settings, p.entries, addDays(todayD(), -14))[key], edited: p.entries.some((e) => e.agent_touched), tr: trend(p.settings, p.entries), proj: projection(p.settings, p.entries, 30) }; }).sort((a, b) => b.v - a.v); }
+async function viewHome(teamId) {
+  const [{ teams }, un] = await Promise.all([api('GET', '/api/teams'), api('GET', '/api/unassigned')]); S.teams = teams; S.unassigned = un.people;
+  if (!teams.length) return shell('attendance', '<h1>Welcome, ' + esc(S.me.name.split(' ')[0]) + '</h1><div class="card pad"><p class="sub">You don’t have any teams yet. ' + (isDir() ? 'Create one under <a href="#/director">Managers &amp; teams</a>.' : isAdmin() ? 'Create one under <a href="#/admin/teams">Teams &amp; access</a>. Teams that have a director are overseen by that director, and their managers run them as usual.' : 'An admin can assign you a team, or another manager can share theirs with you.') + '</p></div>' +
+    (S.unassigned.length ? '<div class="card pad"><p class="sub">' + S.unassigned.length + ' ' + (S.unassigned.length === 1 ? 'person is' : 'people are') + ' tracking without a team. Once you have a team you can add them from here.</p></div>' : ''));
+  const team = teams.find((t) => t.id === +teamId) || teams.find((t) => t.level === 'owner') || teams[0];
+  const [{ people }, { changes }] = await Promise.all([api('GET', '/api/teams/' + team.id), api('GET', '/api/changes')]);
+  const key = S.showTrue ? 'tv' : 'rv';
+  const rows = attRows(people);
+  S.homePeople = people;
+  const any = calc({}, []), avg = rows.length ? rows.reduce((a, r) => a + r.v, 0) / rows.length : 0, canManage = ['admin', 'director', 'owner', 'edit'].includes(team.level);
+  const upcoming = holidaysBetween(todayD(), addDays(todayD(), 120)).slice(0, 4);
+  shell('attendance',
+    (isDir() ? '<a href="#/attendance" style="font-size:13px;text-decoration:none" class="noprint">← All teams</a>' : '') +
+    '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team attendance') + helpLink(isDir() ? 'teams-overview' : 'team-attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
+    '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/report/' + team.id + '">Monthly report</a>' + (['owner', 'director'].includes(team.level) ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Share</button><button class="btn" data-act="teamModules" data-team="' + team.id + '">Modules</button>' : '') + (canManage ? '<button class="btn" data-act="importTeam" data-id="' + team.id + '">Import</button><button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
+    '<div class="teamtabs" role="tablist" aria-label="Teams">' + teams.map((t) => '<button role="tab" aria-selected="' + (t.id === team.id) + '" class="' + (t.id === team.id ? 'on' : '') + '" data-act="pickTeam" data-id="' + t.id + '">' + esc(t.name) + '<small>' + ({ owner: 'Yours', director: 'Your department', admin: 'Admin', edit: 'Shared · edit', view: 'Shared · view' }[t.level]) + '</small></button>').join('') + '</div>' +
+    (team.grant ? '<p class="banner info" style="margin:0">Shared with you' + (team.grant.by ? ' by <b>' + esc(team.grant.by) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[team.grant.level] || 'shared') + (team.grant.until ? ' until ' + nice(parse(team.grant.until)) : ', ongoing') + '. 1x1s aren’t shared.</p>' : '') +
+    '<section class="stats" style="--n:5">' +
+      stat('Agents', rows.length, esc(team.name)) +
+      stat('At risk', '<span style="color:' + (rows.some((r) => r.v >= 0.04 && r.v < 0.06) ? 'var(--c2)' : 'inherit') + '">' + rows.filter((r) => r.v >= 0.04 && r.v < 0.06).length + '</span>', '4% up to 6%') +
+      stat('Critical', '<span style="color:' + (rows.some((r) => r.v >= 0.06) ? 'var(--red)' : 'inherit') + '">' + rows.filter((r) => r.v >= 0.06).length + '</span>', '6% or higher') +
+      stat('Team average absent', pct(avg), S.showTrue ? 'true (missed ÷ scheduled)' : 'as reported') + stat('Hours scheduled', any ? hrs(any.scheduled) : '—', any ? '(' + any.s.weeks + '×' + any.s.days + '×' + any.s.hours + ') − ' + hrs(any.holHrs) + ' holiday' : '') +
+    '</section>' + teamOverview(rows, people) + (isDir() ? '<section class="card pad" id="dirOo" hidden></section>' : '') +
+    '<div class="cols"><section class="card main"><div class="cardhead"><h2>' + esc(team.name) + ' · ' + rows.length + (rows.length === 1 ? ' agent' : ' agents') + '</h2><span class="muted" style="font-size:12px">Highest first</span></div>' +
+      (rows.length ? (canManage ? '<div class="bulkbar" id="bulkbar" hidden></div>' : '') + '<div class="scroll"><table><thead><tr>' + (canManage ? '<th class="chk"><input type="checkbox" data-change="selAll" aria-label="Select all"></th>' : '') + '<th>Agent</th><th><button class="linkbtn" style="color:inherit;cursor:default;font-weight:600" data-act="flipMetric">' + (S.showTrue ? 'Absent (true)' : 'Absent') + '</button></th><th class="num">Missed hrs</th><th class="num">Pre-planned hrs</th><th>6-month trend</th><th>Next fall-off</th></tr></thead><tbody>' +
+        rows.map((r) => '<tr>' + (canManage ? '<td class="chk"><input type="checkbox" data-change="sel" value="' + r.p.id + '" aria-label="Select ' + esc(r.p.name) + '"' + (S.sel.has(r.p.id) ? ' checked' : '') + '></td>' : '') + '<td><a href="#/person/' + r.p.id + '" style="color:inherit;font-weight:600;text-decoration:none">' + esc(r.p.name) + '</a>' + (r.edited ? '<span class="tag agent" title="Changed by the agent">agent edit</span>' : '') + '</td>' +
+          '<td><span class="badge lv' + lv(r.v) + '">' + pct(r.v) + '</span></td><td class="num">' + hrs(r.c.missed) + '</td><td class="num">' + hrs(r.c.pto) + '</td><td>' + spark(r.tr) + '</td><td class="muted">' + (r.c.next ? MON[r.c.next.getMonth()] + ' ' + r.c.next.getDate() : '—') + '</td></tr>').join('') +
+        '</tbody></table></div>' : '<p class="empty">No one on this team yet.' + (canManage ? ' Use <b>Add person</b> or <b>Import</b>.' : '') + '</p>') + '</section>' +
+      '<aside class="aside">' + attentionCard(rows) + unassignedCard(teams) + '<section class="card pad"><h2 style="margin-bottom:8px">Recent agent changes</h2><div class="list">' + (changes.length ? changes.slice(0, 6).map((c) => '<div><b>' + esc(c.who) + '</b> ' + describe(c) + '<div class="muted" style="font-size:12px">' + when(c.at) + '</div></div>').join('') : '<div class="muted">No changes by agents yet.</div>') + '</div></section>' +
+      '<section class="card pad"><h2 style="margin-bottom:8px">Upcoming holidays</h2><div class="list">' + (upcoming.length ? upcoming.map((h) => '<div class="between" style="align-items:center"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span></div>').join('') : '<div class="muted">None in the next 4 months.</div>') + '</div></section></aside></div>');
+  if (S.homeTeam !== team.id) S.sel.clear();
+  S.homeTeam = team.id; bulkBar();
+  if (isDir()) api('GET', '/api/director/status').then((ST) => {   // the expanded view: every agent's 1x1 this week, to read
+    const st = ST.teams.find((x) => x.id === team.id), box = $('#dirOo'); if (!st || !box) return;
+    box.hidden = false;
+    box.innerHTML = '<div class="between" style="align-items:baseline"><h2>1x1s and team notes this week</h2><span class="muted" style="font-size:12px">Read-only for you</span></div><p class="dirsum"><span>' + ooLine(st) + '</span><span>' + notesLine(st) + ' <a class="dashlink" href="#/team-notes/' + team.id + '">Read notes</a></span></p>' +
+      (st.oo.agents.length ? '<div class="dooag">' + st.oo.agents.map((a) => '<div class="dooa"><a class="whoav" href="#/person/' + a.personId + '">' + av(a.name, 'sm') + esc(a.name) + '</a><span class="pill ' + OO_STATUS[a.status][0] + '">' + OO_STATUS[a.status][1] + '</span><span class="muted" style="font-size:12px">' + (a.last ? 'Last ' + nice(parse(a.last)) : '') + '</span>' +
+        (a.threadId ? '<a class="btn sm" href="#/oneones/' + a.threadId + '">Read</a>' : '<span></span>') + '</div>').join('') + '</div>' : '');
+  }).catch(() => {});
+}
+// the whole team at a glance: the team average by month, where people sit on the scale, and what's coming up
+function teamOverview(rows, people, title) {
+  if (!rows.length) return '';
+  const avg = (xs) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : 0), key = S.showTrue ? 'tv' : 'rv';
+  const pts = trendPoints({}, []).map((p, i) => ({ d: p.d, v: avg(rows.map((r) => r.tr[i])) }));
+  const now = avg(rows.map((r) => r.v)), was = avg(rows.map((r) => r.was)), diff = (now - was) * 100;
+  const lvls = [0, 1, 2, 3].map((k) => rows.filter((r) => lv(r.v) === k).length), names = ['Under 4%', '4% to 5%', '5% to 6%', '6% or more'];
+  const t = iso(todayD()), t30 = iso(addDays(todayD(), 30)), all = people.flatMap((p) => p.entries.map((e) => ({ ...e, who: p.name })));
+  const ahead = all.filter((e) => e.cat === 'planned' && e.date > t && e.date <= t30), outToday = [...new Set(all.filter((e) => e.date === t).map((e) => e.who))];
+  const best = rows.filter((r) => r.v - r.was <= -0.002).length, worse = rows.filter((r) => r.v - r.was >= 0.002).length;
+  const missed = rows.reduce((a, r) => a + r.c.missed, 0), plannedHrs = rows.reduce((a, r) => a + r.c.pto, 0);
+  return '<section class="card pad tov"><div class="cardhead" style="padding:0 0 6px;border:0"><h2>' + (title || 'How the team is doing') + '</h2><span class="muted" style="font-size:12px">' + (title ? 'Average of everyone on your teams' : 'Team average') + ' ' + (S.showTrue ? 'absent (true)' : 'absent') + ', month by month</span></div>' +
+    trendChart(pts) +
+    '<div class="tovgrid">' +
+      '<div class="tovbox"><span class="tl">' + (title ? 'Average now' : 'Team average now') + '</span><b class="tv lvt' + lv(now) + '">' + pct(now) + '</b><span class="ts">' + (Math.abs(diff) < 0.01 ? 'About the same as 2 weeks ago' : (diff < 0 ? '▼ ' : '▲ ') + Math.abs(diff).toFixed(2) + ' pts since 2 weeks ago') + '</span>' +
+        '<span class="ts">' + (best ? best + ' improving' : '') + (best && worse ? ' · ' : '') + (worse ? worse + ' slipping' : '') + (!best && !worse ? 'No one has moved much' : '') + '</span></div>' +
+      '<div class="tovbox"><span class="tl">Where everyone is</span><div class="tovbar">' + lvls.map((n, k) => (n ? '<i class="lvb' + k + '" style="flex:' + n + '" title="' + names[k] + ': ' + n + '"></i>' : '')).join('') + '</div>' +
+        '<div class="tovleg">' + lvls.map((n, k) => '<span><i class="lvb' + k + '"></i>' + names[k] + ' <b>' + n + '</b></span>').join('') + '</div></div>' +
+      '<div class="tovbox"><span class="tl">Last 6 months</span><b class="tv">' + hrs(missed) + ' hrs</b><span class="ts">missed across the team</span><span class="ts">' + hrs(plannedHrs) + ' hrs pre-planned</span></div>' +
+      '<div class="tovbox"><span class="tl">Coming up</span><b class="tv">' + outToday.length + ' out today</b><span class="ts">' + (outToday.length ? esc(outToday.slice(0, 3).join(', ')) + (outToday.length > 3 ? ' +' + (outToday.length - 3) : '') : 'Everyone’s in') + '</span><span class="ts">' + hrs(ahead.reduce((a, e) => a + e.hours, 0)) + ' hrs pre-planned in the next 30 days</span></div>' +
+    '</div></section>';
+}
+// ---------- director: every team at a glance, then drill into one ----------
+// this week's 1x1s and team notes for one team, from /api/director/status
+const ooLine = (st) => { const o = st.oo, all = o.done + o.skipped + o.due + o.none; if (!all) return '<span class="muted">No agents with a sign-in</span>';
+  return '<span class="' + (o.due + o.none ? '' : 'dok') + '">' + (o.due + o.none ? '' : '✓ ') + o.done + ' of ' + (all - o.skipped) + ' 1x1s done this week</span>' + (o.skipped ? '<span class="muted"> · ' + o.skipped + ' skipped</span>' : '') + (o.none ? '<span class="muted"> · ' + o.none + ' not started</span>' : ''); };
+const notesLine = (st) => '<span class="' + (st.notes.today ? 'dok' : 'muted') + '">' + (st.notes.today ? '✓ Today’s notes written' : 'Today’s notes not written yet') + '</span><span class="muted"> · ' + st.notes.days + ' of ' + st.notes.of + ' days this week</span>';
+const OO_STATUS = { done: ['ok', 'Done this week'], skipped: ['', 'Skipped this week'], due: ['warn', 'Due this week'], none: ['', 'No 1x1 yet'] };
+async function viewDirector() {
+  const [{ teams }, un] = await Promise.all([api('GET', '/api/teams'), api('GET', '/api/unassigned')]); S.teams = teams; S.unassigned = un.people;
+  const mine = teams.filter((t) => t.level === 'director');
+  if (!mine.length) return shell('attendance', '<header><h1>Teams overview</h1></header><div class="card pad"><p class="sub">Your department doesn’t have any teams yet. Create one and choose its manager under <a href="#/director">Managers &amp; teams</a>, or ask an admin to put teams in your department.</p></div>');
+  const depNames = [...new Set(mine.map((t) => t.department).filter(Boolean))], manyDeps = depNames.length > 1;
+  const det = await Promise.all(mine.map((t) => api('GET', '/api/teams/' + t.id).catch(() => ({ people: [] }))));
+  const avg = (xs) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : 0), today = iso(todayD());
+  const per = mine.map((t, i) => { const people = det[i].people || [], rows = attRows(people);
+    return { t, people, rows, avg: avg(rows.map((r) => r.v)), was: avg(rows.map((r) => r.was)), risk: rows.filter((r) => r.v >= 0.04 && r.v < 0.06).length, crit: rows.filter((r) => r.v >= 0.06).length,
+      tr: [0, 1, 2, 3, 4, 5].map((k) => avg(rows.map((r) => r.tr[k]))), out: people.filter((p) => p.entries.some((e) => e.date === today)).length }; });
+  const all = per.flatMap((x) => x.rows), allPeople = per.flatMap((x) => x.people), A = avg(all.map((r) => r.v));
+  per.sort((a, b) => b.avg - a.avg);
+  shell('attendance', '<header class="between"><div><h1>' + (depNames.length === 1 ? esc(depNames[0]) : 'Teams overview') + helpLink('teams-overview') + '</h1><p class="sub">' + (manyDeps ? depNames.map(esc).join(', ') + ' · ' : '') + mine.length + (mine.length === 1 ? ' team' : ' teams') + ', ' + all.length + (all.length === 1 ? ' agent' : ' agents') + '. Click a team to see it the way its manager does.</p></div>' +
+      '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/director">Managers &amp; teams</a></div></header>' +
+    '<section class="stats" style="--n:5">' + stat('Teams', mine.length, mine.filter((t) => !t.owner).length ? mine.filter((t) => !t.owner).length + ' without a manager' : 'All have a manager') +
+      stat('Agents', all.length, 'across your teams') +
+      stat('At risk', '<span style="color:' + (per.some((x) => x.risk) ? 'var(--c2)' : 'inherit') + '">' + per.reduce((n, x) => n + x.risk, 0) + '</span>', '4% up to 6%') +
+      stat('Critical', '<span style="color:' + (per.some((x) => x.crit) ? 'var(--red)' : 'inherit') + '">' + per.reduce((n, x) => n + x.crit, 0) + '</span>', '6% or higher') +
+      stat('Average absent', pct(A), 'everyone on your teams') + '</section>' +
+    teamOverview(all, allPeople, 'How your teams are doing') +
+    '<section class="card"><div class="cardhead"><h2>Your teams</h2><span class="muted" style="font-size:12px">Highest average first</span></div><div class="scroll"><table class="dirtbl"><thead><tr><th>Team</th>' + (manyDeps ? '<th>Department</th>' : '') + '<th>Manager</th><th class="num">Agents</th><th>Average</th><th>Last 2 weeks</th><th class="num">At risk</th><th class="num">Critical</th><th>6-month trend</th><th class="num">Out today</th></tr></thead><tbody>' +
+      per.map((x) => { const d = (x.avg - x.was) * 100; return '<tr class="dirrow" data-act="dirOpen" data-id="' + x.t.id + '" tabindex="0"><td><a href="#/team/' + x.t.id + '" style="color:inherit;font-weight:650;text-decoration:none">' + esc(x.t.name) + '</a></td>' + (manyDeps ? '<td class="muted">' + esc(x.t.department || '') + '</td>' : '') + '<td>' + (x.t.owner ? esc(x.t.owner) : '<span style="color:var(--c2)">No manager</span>') + '</td><td class="num">' + x.rows.length + '</td>' +
+        '<td>' + (x.rows.length ? '<span class="badge lv' + lv(x.avg) + '">' + pct(x.avg) + '</span>' : '<span class="muted">—</span>') + '</td><td class="muted">' + (!x.rows.length ? '' : Math.abs(d) < 0.01 ? 'About the same' : (d < 0 ? '▼ ' : '▲ ') + Math.abs(d).toFixed(2) + ' pts') + '</td>' +
+        '<td class="num">' + (x.risk ? '<b style="color:var(--c2)">' + x.risk + '</b>' : 0) + '</td><td class="num">' + (x.crit ? '<b style="color:var(--red)">' + x.crit + '</b>' : 0) + '</td><td>' + (x.rows.length ? spark(x.tr) : '') + '</td><td class="num">' + x.out + '</td></tr>'; }).join('') +
+    '</tbody></table></div></section>' + unassignedCard(teams));
+}
+ACT.dirOpen = (b) => { location.hash = '#/team/' + b.dataset.id; };
+
+// ---------- director: managers and teams ----------
+async function viewDirectorAdmin() {
+  const D = await api('GET', '/api/director'); S.dir = D;
+  const mgrs = D.accounts.filter((a) => a.role === 'manager'), agents = D.accounts.filter((a) => a.role === 'agent');
+  const mgrOpts = (cur) => '<option value="">No manager</option><option value="' + S.me.id + '"' + (cur === S.me.id ? ' selected' : '') + '>' + esc(S.me.name) + ' (you, until you choose a manager)</option>' + mgrs.map((m) => '<option value="' + m.id + '"' + (cur === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
+  const deps = D.departments || [];
+  shell('director', '<header class="between"><div><h1>Managers &amp; teams' + helpLink('teams-overview') + '</h1>' + (deps.length ? '<p class="deptline">' + (deps.length === 1 ? 'Department: ' : 'Departments: ') + '<b>' + deps.map((d) => esc(d.name)).join('</b>, <b>') + '</b></p>' : '<p class="banner warn" style="margin:6px 0">You don’t have a department yet, so you have no teams. An admin can create one for you under Teams &amp; access.</p>') + '<p class="sub">Each team keeps its own manager, who runs it day to day; you oversee all of them. Create teams, choose who manages each one, and make people managers. Agents are moved from a team’s page (select them, then <b>Move to team</b>).</p></div>' + (deps.length ? '<button class="btn primary" data-act="dirNewTeam">New team</button>' : '') + '</header>' +
+    '<section class="card"><div class="cardhead"><h2>Your teams</h2><span class="muted" style="font-size:12px">' + D.teams.length + '</span></div>' +
+      (D.teams.length ? D.teams.map((t) => '<div class="dirline"><span><a href="#/team/' + t.id + '" style="font-weight:650;color:inherit;text-decoration:none">' + esc(t.name) + '</a> <span class="muted" style="font-size:12px">' + t.count + (t.count === 1 ? ' agent' : ' agents') + '</span></span>' +
+        '<label class="row" style="gap:8px;align-items:center;font-size:13px">Manager<select data-change="dirOwner" data-id="' + t.id + '" style="height:34px;min-width:190px">' + mgrOpts(t.owner_id) + '</select></label></div>').join('') : '<p class="empty">No teams yet. Use <b>New team</b>.</p>') + '</section>' +
+    '<div class="grid2">' +
+      '<section class="card"><div class="cardhead"><h2>Managers</h2><span class="muted" style="font-size:12px">' + mgrs.length + '</span></div>' +
+        (mgrs.length ? mgrs.map((m) => '<div class="dirline"><span class="whoav">' + av(m.name, 'sm') + '<span><b>' + esc(m.name) + '</b> <span class="muted" style="font-size:12px">' + esc(m.username) + '</span><div class="muted" style="font-size:12px">' + (m.manages.length ? 'Manages ' + m.manages.map((t) => esc(t.name) + (t.mine ? '' : ' (not one of your teams)')).join(', ') : 'Not managing a team yet') + '</div></span></span>' +
+          '<button class="btn sm" data-act="dirRole" data-id="' + m.id + '" data-v="agent" data-name="' + esc(m.name) + '">Make an agent</button></div>').join('') : '<p class="empty">No managers yet.</p>') + '</section>' +
+      '<section class="card pad"><h2>Make someone a manager</h2><p class="sub" style="font-size:13px;margin:4px 0 10px">Pick any account people created for themselves (or an admin made). Their own attendance stops being tracked once they’re a manager.</p>' +
+        (agents.length ? '<form data-form="dirPromote" class="dirform"><label class="f">Account<select name="uid" required><option value="">Choose someone…</option>' + agents.map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.username) + (a.team ? ', ' + esc(a.team) : ', no team') + ')</option>').join('') + '</select></label>' +
+          '<label class="f">Give them a team (optional)<select name="teamId"><option value="">Not yet</option>' + D.teams.map((t) => '<option value="' + t.id + '">' + esc(t.name) + (t.owner ? ' (now ' + esc(t.owner) + ')' : '') + '</option>').join('') + '</select></label>' +
+          '<div class="err"></div><button class="btn primary" type="submit">Make manager</button></form>' : '<p class="muted">There are no agent accounts to choose from.</p>') + '</section></div>');
+}
+CHANGE.dirOwner = async (el) => { try { await api('PATCH', '/api/teams/' + el.dataset.id, { ownerId: el.value ? +el.value : null }); toast('Manager updated.'); } catch (e) { toast(e.message); } route(); };
+ACT.dirRole = async (b) => {
+  if (!(await ask('Make ' + b.dataset.name + ' an agent? They stop managing any of your teams, and their teams will need a new manager.', 'Make an agent', true))) return;
+  try { await api('POST', '/api/director/users/' + b.dataset.id + '/role', { role: 'agent' }); toast(b.dataset.name + ' is an agent now.'); } catch (e) { toast(e.message); } route();
+};
+FORM.dirPromote = async (d) => {
+  if (!d.uid) throw new Error('Choose someone.');
+  await api('POST', '/api/director/users/' + d.uid + '/role', { role: 'manager' });
+  if (d.teamId) await api('PATCH', '/api/teams/' + d.teamId, { ownerId: +d.uid });
+  const a = S.dir.accounts.find((x) => x.id === +d.uid); toast((a ? a.name : 'They') + ' is a manager now' + (d.teamId ? ' and runs ' + S.dir.teams.find((t) => t.id === +d.teamId).name : '') + '.'); route();
+};
+ACT.dirNewTeam = () => {
+  const mgrs = S.dir.accounts.filter((a) => a.role === 'manager');
+  const deps = S.dir.departments || [];
+  modal('<h2>New team</h2><form data-form="dirNewTeam"><label class="f">Team name<input name="name" required maxlength="80"></label>' + (deps.length > 1 ? '<label class="f">Department<select name="departmentId">' + deps.map((d) => '<option value="' + d.id + '">' + esc(d.name) + '</option>').join('') + '</select></label>' : '') + '<label class="f">Manager<select name="ownerId"><option value="">Choose later</option><option value="' + S.me.id + '">' + esc(S.me.name) + ' (you, until you choose a manager)</option>' + mgrs.map((m) => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('') + '</select></label>' +
+    '<p class="sub" style="font-size:13px">To make someone new a manager first, use <b>Make someone a manager</b> on this page.</p><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Create team</button></div></form>');
+};
+FORM.dirNewTeam = async (d) => { const r = await api('POST', '/api/director/teams', { name: d.name, ownerId: d.ownerId ? +d.ownerId : null, departmentId: d.departmentId ? +d.departmentId : null }); closeModal(); toast(d.name + ' created.'); location.hash = '#/team/' + r.id; };
+function bulkBar() {
+  const b = $('#bulkbar'); if (!b) return; const n = S.sel.size; b.hidden = !n;
+  b.innerHTML = '<b>' + n + ' selected</b><button class="btn sm" data-act="bulkSettings">Edit settings</button>' + (isDir() || isAdmin() ? '<label class="sr" for="bulkMove">Move selected to</label><select id="bulkMove" data-change="bulkMove" style="height:32px"><option value="">Move to team…</option>' + S.teams.filter((t) => t.id !== S.homeTeam && (t.level === 'director' || t.level === 'admin')).map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '<option value="none">No team</option></select>' : '') + '<button class="linkbtn" data-act="selClear">Clear</button>';
+  const all = document.querySelector('[data-change=selAll]'), boxes = document.querySelectorAll('[data-change=sel]'); if (all) all.checked = boxes.length > 0 && n === boxes.length;
+}
+S.sel = new Set();
+CHANGE.sel = (el) => { el.checked ? S.sel.add(+el.value) : S.sel.delete(+el.value); bulkBar(); };
+CHANGE.selAll = (el) => { document.querySelectorAll('[data-change=sel]').forEach((c) => { c.checked = el.checked; el.checked ? S.sel.add(+c.value) : S.sel.delete(+c.value); }); bulkBar(); };
+ACT.selClear = () => { S.sel.clear(); document.querySelectorAll('[data-change=sel]').forEach((c) => { c.checked = false; }); bulkBar(); };
+ACT.bulkSettings = () => {
+  const n = (k, l, st) => '<label class="f">' + l + '<input name="' + k + '" type="number" step="' + st + '" placeholder="unchanged"></label>';
+  modal('<h2>Edit settings for ' + S.sel.size + ' ' + (S.sel.size === 1 ? 'person' : 'people') + '</h2><p class="sub" style="font-size:13px">Only the fields you fill in are changed. Everything else stays as each person has it.</p><form data-form="bulkSettings"><div class="row">' + n('weeks', 'Weeks in report', 1) + n('days', 'Days in week', 1) + n('hours', 'Hours in day', 0.25) + n('months', 'Window (months)', 1) + '</div>' +
+    '<label class="f">Count future-dated entries<select name="includeFuture"><option value="">unchanged</option><option value="1">Yes</option><option value="0">No</option></select></label><div class="err"></div>' +
+    '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Apply to ' + S.sel.size + '</button></div></form>');
+};
+FORM.bulkSettings = async (d) => {
+  const ch = {}; ['weeks', 'days', 'hours', 'months'].forEach((k) => { if (d[k] !== '') ch[k] = +d[k]; }); if (d.includeFuture !== '') ch.includeFuture = d.includeFuture === '1';
+  if (!Object.keys(ch).length) throw new Error('Fill in at least one setting to change.');
+  for (const id of S.sel) { const p = S.homePeople.find((x) => x.id === id); if (p) await api('PATCH', '/api/people/' + id, { settings: Object.assign({}, DEFAULTS, p.settings, ch) }); }
+  closeModal(); toast('Updated ' + S.sel.size + ' ' + (S.sel.size === 1 ? 'person' : 'people') + '.'); S.sel.clear(); route();
+};
+CHANGE.bulkMove = async (el) => {
+  if (!el.value) return; const to = el.value === 'none' ? null : +el.value, n = S.sel.size;
+  for (const id of S.sel) await api('POST', '/api/people/' + id + '/move', { teamId: to });
+  toast('Moved ' + n + ' ' + (n === 1 ? 'person' : 'people') + (to ? '' : ' off the team') + '. Their history went with them.'); S.sel.clear(); route();
+};
+function attentionCard(rows) {
+  const up = rows.filter((r) => band(r.v) > band(r.was)), down = rows.map((r) => ({ r, o: r.proj.out.find((o) => o.th !== 0.05) })).filter((x) => x.o);
+  if (!up.length && !down.length) return '';
+  const link = (r) => '<a class="whoav" href="#/person/' + r.p.id + '" style="color:inherit;font-weight:600;text-decoration:none">' + av(r.p.name, 'sm') + esc(r.p.name) + '</a>';
+  return '<section class="card pad"><h2 style="margin-bottom:8px">Needs attention</h2><div class="list">' +
+    up.map((r) => '<div>' + link(r) + ' moved into <b style="color:' + (band(r.v) === 2 ? 'var(--red)' : 'var(--c2)') + '">' + BAND[band(r.v)] + '</b><div class="muted" style="font-size:12px">' + pct(r.was) + ' two weeks ago → ' + pct(r.v) + ' now</div></div>').join('') +
+    down.map(({ r, o }) => '<div>' + link(r) + ' drops under ' + Math.round(o.th * 100) + '% on ' + nice(o.date) + '<div class="muted" style="font-size:12px">' + (o.th === 0.06 ? 'Leaves Critical' : 'Leaves At risk') + ' if no more time is missed</div></div>').join('') +
+    '</div></section>';
+}
+function unassignedCard(teams) {
+  const mine = teams.filter((t) => ['admin', 'owner', 'director', 'edit'].includes(t.level));
+  if (!S.unassigned.length || !mine.length) return '';
+  return '<section class="card pad"><h2>Not on a team <span class="pill warn">' + S.unassigned.length + '</span></h2><p class="sub" style="font-size:13px;margin:4px 0 8px">These people track their own attendance. Add them to a team to see their numbers here.</p><div class="list">' +
+    S.unassigned.slice(0, 8).map((p) => '<form class="between" style="align-items:center;gap:8px" data-form="claim"><input type="hidden" name="id" value="' + p.id + '"><span style="min-width:0"><b>' + esc(p.name) + '</b><div class="muted" style="font-size:12px">' + (p.username ? esc(p.username) + ' · ' : '') + 'joined ' + when(p.created_at) + '</div></span>' +
+      '<span class="nowrap" style="display:flex;gap:6px"><label class="sr" for="cl' + p.id + '">Team for ' + esc(p.name) + '</label>' + (mine.length > 1 ? '<select id="cl' + p.id + '" name="teamId" style="height:32px;max-width:130px">' + mine.map((t) => '<option value="' + t.id + '"' + (t.id === S.homeTeam ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '<input type="hidden" name="teamId" value="' + mine[0].id + '">') +
+      '<button class="btn sm" type="submit">Add' + (mine.length > 1 ? '' : ' to ' + esc(mine[0].name)) + '</button></span></form>').join('') +
+    (S.unassigned.length > 8 ? '<div class="muted" style="font-size:12px">and ' + (S.unassigned.length - 8) + ' more</div>' : '') + '</div></section>';
+}
+FORM.claim = async (d) => { const p = S.unassigned.find((x) => x.id === +d.id); await api('POST', '/api/people/' + d.id + '/claim', { teamId: +d.teamId }); toast((p ? p.name : 'They') + ' added to the team.'); location.hash = '#/team/' + d.teamId; route(); };
+const stat = (l, v, s) => '<div class="stat"><span class="l">' + l + '</span><span class="v">' + v + '</span><span class="s">' + s + '</span></div>';
+ACT.pickTeam = (b) => { location.hash = '#/team/' + b.dataset.id; };
+ACT.flipMetric = () => { S.showTrue = !S.showTrue; route(); };
+ACT.addPerson = (b) => modal('<h2>Add a person</h2><form data-form="addPerson"><input type="hidden" name="team" value="' + b.dataset.id + '"><label class="f">Name<input name="name" required></label>' +
+  '<label class="f">Username for their own sign-in (optional)<input name="username" placeholder="e.g. jsmith" autocomplete="off"></label><p class="sub" style="font-size:13px">With a username, they get a login and a temporary password to see and edit their own record.</p>' +
+  '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Add</button></div></form>');
+FORM.addPerson = async (d) => {
+  if (d.username) { const r = await api('POST', '/api/admin/users', { name: d.name, username: d.username, role: 'agent', teamId: +d.team }); showTemp(d.name, d.username, r.tempPassword); }
+  else { await api('POST', '/api/teams/' + d.team + '/people', { name: d.name }); closeModal(); toast(d.name + ' added.'); }
+  route();
+};
+function showTemp(name, username, temp) {
+  modal('<h2>Account ready</h2><p>Give <b>' + esc(name) + '</b> these details privately. The temporary password works once; they choose their own at first sign-in.</p>' +
+    '<div class="codes" style="grid-template-columns:auto 1fr"><span class="muted">Username</span><b class="mono">' + esc(username) + '</b><span class="muted">Temporary password</span><b class="mono">' + esc(temp) + '</b></div><div class="acts"><button class="btn primary" data-act="closeModal">Done</button></div>');
+}
+
+// ---------- monthly report ----------
+async function viewReport(teamId, ym) {
+  const t = todayD(), months = []; for (let k = 0; k < 12; k++) { const d = new Date(t.getFullYear(), t.getMonth() - k, 1); months.push(d.getFullYear() + '-' + pad(d.getMonth() + 1)); }
+  ym = months.includes(ym) ? ym : months[t.getDate() < 8 ? 1 : 0];
+  const [y, m] = ym.split('-').map(Number), first = new Date(y, m - 1, 1), last = new Date(y, m, 0), end = last > t ? t : last, prevEnd = new Date(y, m - 1, 0);
+  const { team, people } = await api('GET', '/api/teams/' + teamId);
+  const key = S.showTrue ? 'tv' : 'rv', fs = iso(first), es = iso(end);
+  const rows = people.map((p) => { const c = calc(p.settings, p.entries, end), pc = calc(p.settings, p.entries, prevEnd), inM = (cat) => p.entries.filter((e) => e.cat === cat && e.date >= fs && e.date <= es).reduce((a, e) => a + e.hours, 0);
+    return { p, v: c[key], pv: pc[key], missed: inM('absent'), planned: inM('planned'), win: c.missed }; }).sort((a, b) => b.v - a.v);
+  const avg = (f) => rows.length ? rows.reduce((a, r) => a + f(r), 0) / rows.length : 0, title = esc(team.name) + ' · ' + MONTHS[m - 1] + ' ' + y;
+  const delta = (r) => { const d = (r.v - r.pv) * 100; return Math.abs(d) < 0.005 ? '<span class="muted">—</span>' : '<span style="color:' + (d > 0 ? 'var(--red)' : 'var(--green)') + ';font-weight:600">' + (d > 0 ? '▲ +' : '▼ ') + d.toFixed(2) + '</span>'; };
+  S.report = { title: team.name + ' ' + MONTHS[m - 1] + ' ' + y, rows, end };
+  shell('attendance', '<a href="#/team/' + team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(team.name) + '</a>' +
+    '<header class="between"><div><h1>Monthly report</h1><p class="sub">' + title + ' · as of ' + fmt(end) + (end < last ? ' (month in progress)' : '') + '</p></div><div class="row noprint">' +
+    '<label class="sr" for="repMonth">Month</label><select id="repMonth" data-change="repMonth" data-team="' + team.id + '" style="height:40px">' + months.map((x) => { const [yy, mm] = x.split('-'); return '<option value="' + x + '"' + (x === ym ? ' selected' : '') + '>' + MONTHS[mm - 1] + ' ' + yy + '</option>'; }).join('') + '</select>' +
+    '<button class="btn" data-act="reportCsv">Export CSV</button><button class="btn primary" data-act="print">Print</button></div></header>' +
+    '<section class="stats" style="--n:5">' + stat('Agents', rows.length, esc(team.name)) + stat('At risk', rows.filter((r) => band(r.v) === 1).length, '4% up to 6%') + stat('Critical', rows.filter((r) => band(r.v) === 2).length, '6% or higher') +
+      stat('Team average absent', pct(avg((r) => r.v)), 'Last month ' + pct(avg((r) => r.pv))) + stat('Hours missed this month', hrs(rows.reduce((a, r) => a + r.missed, 0)), hrs(rows.reduce((a, r) => a + r.planned, 0)) + ' hrs pre-planned') + '</section>' +
+    '<section class="card"><div class="scroll"><table><thead><tr><th>Agent</th><th>' + (S.showTrue ? 'Absent (true)' : 'Absent') + ' at month end</th><th class="num">Change from last month</th><th class="num">Missed this month</th><th class="num">Pre-planned this month</th><th class="num">Missed in 6-month window</th></tr></thead><tbody>' +
+    (rows.length ? rows.map((r) => '<tr><td><b>' + esc(r.p.name) + '</b></td><td><span class="badge lv' + lv(r.v) + '">' + pct(r.v) + '</span></td><td class="num">' + delta(r) + '</td><td class="num">' + hrs(r.missed) + '</td><td class="num">' + hrs(r.planned) + '</td><td class="num">' + hrs(r.win) + '</td></tr>').join('') : '<tr><td colspan="6" class="muted">No one on this team.</td></tr>') +
+    '</tbody></table></div></section><p class="sub" style="font-size:12px">Change is in percentage points, compared with ' + fmt(prevEnd) + '. Generated ' + fmt(t) + ' by ' + esc(S.me.name) + '.</p>');
+}
+CHANGE.repMonth = (el) => { location.hash = '#/report/' + el.dataset.team + '/' + el.value; };
+ACT.reportCsv = () => {
+  const R = S.report, lines = [['Report', R.title], ['As of', fmt(R.end)], [], ['Agent', 'Absent at month end', 'Last month', 'Change (pts)', 'Missed this month', 'Pre-planned this month', 'Missed in window']];
+  R.rows.forEach((r) => lines.push([r.p.name, pct(r.v), pct(r.pv), ((r.v - r.pv) * 100).toFixed(2), r.missed, r.planned, r.win]));
+  download(R.title.replace(/[^\w\- ]/g, '') + '.csv', lines.map((r) => r.map((v) => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n'), 'text/csv');
+};
+
+// ---------- person ----------
+async function viewPerson(id) {
+  const [{ person, entries }, hist] = await Promise.all([api('GET', '/api/people/' + id), api('GET', '/api/people/' + id + '/history')]);
+  const c = calc(person.settings, entries), v = S.showTrue ? c.tv : c.rv, own = person.own && !isMgr();
+  const ss = iso(c.start), inWin = entries.filter((e) => e.date >= ss), old = entries.filter((e) => e.date < ss);
+  const col = (cat, title) => { const list = inWin.filter((e) => e.cat === cat); return '<section class="card"><div class="cardhead"><h2>' + title + '</h2><span class="muted">' + hrs(list.reduce((a, e) => a + e.hours, 0)) + ' hrs</span></div>' +
+    (list.length ? '<div class="scroll"><table><thead><tr><th>Date</th><th class="num">Hours</th><th>Type</th><th>Falls off</th>' + (person.canEdit ? '<th><span class="sr">Actions</span></th>' : '') + '</tr></thead><tbody>' + list.map((e) => entryRow(e, person, c)).join('') + '</tbody></table></div>' : '<p class="empty">No entries in the current window.</p>') + '</section>'; };
+  const typeOpts = TYPES[S.cat].map((t) => '<option>' + esc(t) + '</option>').join('');
+  shell(person.own ? 'me' : 'attendance',
+    (person.team && isMgr() && !person.own ? '<a href="#/team/' + person.team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(person.team.name) + '</a>' : '') +
+    '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + helpLink(own ? 'my-attendance' : 'adding-time') + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away, and your manager can see them.' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you.') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b>' : 'No sign-in yet') + (person.team ? '' : ' · Not on a team')) + '</p><p class="sub dwin">Counting ' + MON[c.start.getMonth()] + ' ' + c.start.getDate() + (c.start.getFullYear() !== c.end.getFullYear() ? ', ' + c.start.getFullYear() : '') + ' – ' + MON[c.end.getMonth()] + ' ' + c.end.getDate() + ', ' + c.end.getFullYear() + ' (the last ' + c.s.months + ' months)</p></div>' +
+    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button><button class="btn" data-act="importMine">Import CSV</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + '</div></header>' +
+    '<section class="stats" style="--n:5">' + stat('Hours scheduled', hrs(c.scheduled), '(' + c.s.weeks + '×' + c.s.days + '×' + c.s.hours + ') − ' + hrs(c.holHrs) + ' holiday') +
+      stat('Holidays in window', hrs(c.holHrs) + ' hrs', c.hol.length ? c.hol.map((h) => esc(h.name)).join(', ') : 'None') +
+      stat('Hours missed', '<span style="color:var(--red)">' + hrs(c.missed) + '</span>', 'Absent time in window') + stat('Pre-planned', '<span style="color:var(--green)">' + hrs(c.pto) + '</span>', 'PTO and planned') +
+      '<button type="button" class="stat lv' + lv(v) + '" data-act="flipMetric" aria-label="' + (S.showTrue ? 'Absent, true: ' : 'Absent: ') + pct(v) + '"><span class="l">' + (S.showTrue ? 'Absent (true)' : 'Absent') + '</span><span class="v">' + pct(v) + '</span><span class="s">' + (S.showTrue ? 'missed ÷ scheduled' : 'missed ÷ (scheduled − PTO)') + '</span></button></section>' +
+    (person.canEdit ? '<form class="card pad quick noprint" data-form="addEntry"><input type="hidden" name="pid" value="' + person.id + '"><div class="seg" role="group" aria-label="Category"><button type="button" class="' + (S.cat === 'absent' ? 'on absent' : '') + '" data-act="cat" data-v="absent">Absent</button><button type="button" class="' + (S.cat === 'planned' ? 'on planned' : '') + '" data-act="cat" data-v="planned">Pre-planned</button></div>' +
+      '<label class="f">Hours<input name="hours" type="number" step="0.01" min="0.01" max="24" value="8" required></label><label class="f">Date<input name="date" type="date" value="' + iso(todayD()) + '" required></label>' +
+      '<label class="f">Through (optional)<input name="through" type="date"></label>' +
+      '<label class="f">Type<select name="type">' + typeOpts + '</select></label><label class="f note">Note (optional)<input name="note" maxlength="200"></label><button class="btn primary" type="submit">Add entry</button><div class="err" style="grid-column:1/-1"></div><div class="whatif" id="whatif" aria-live="polite"></div></form>' : '') +
+    '<section class="card pad"><div class="between" style="align-items:baseline;margin-bottom:6px"><h2>6-month trend</h2><span class="muted" style="font-size:12px">Absent at the end of each month</span></div>' + trendChart(trendPoints(person.settings, entries)) + outlook(person.settings, entries, own) + '</section>' +
+    (isMgr() && !person.own && person.userId ? '<section class="card pad noprint" id="p1x1" hidden></section>' : '') +
+    '<div class="tabs noprint" role="tablist"><button role="tab" class="' + (S.tab === 'entries' ? 'on' : '') + '" data-act="tab" data-v="entries">Entries</button><button role="tab" class="' + (S.tab === 'history' ? 'on' : '') + '" data-act="tab" data-v="history">History</button></div>' +
+    (S.tab === 'entries' ? '<div class="grid2">' + col('absent', 'Hours missed') + col('planned', 'Pre-planned hours') + '</div>' +
+      (old.length ? '<details class="card pad"><summary style="cursor:pointer;font-weight:600">Fallen off (' + old.length + ' older entries)</summary><div class="scroll" style="margin-top:8px"><table><tbody>' + old.map((e) => '<tr><td>' + fmt(e.date) + '</td><td>' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</td><td>' + esc(e.type) + '</td><td class="num">' + hrs(e.hours) + '</td></tr>').join('') + '</tbody></table></div></details>' : '')
+      : '<section class="card pad"><div class="list">' + (hist.history.length ? hist.history.map((h) => '<div class="between" style="align-items:center"><div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<div class="muted" style="font-size:12px">' + when(h.at) + '</div></div>' +
+        (h.action === 'entry.removed' && h.entry_deleted && person.canEdit ? '<button class="btn sm" data-act="restore" data-id="' + h.entry_id + '">Restore</button>' : '') + '</div>').join('') : '<div class="muted">No history yet.</div>') + '</div></section>'));
+  S.person = { person, entries, c };
+  if (person.canEdit) whatIf();
+  if ($('#p1x1')) personOneOnes(person);
+}
+// a manager's or director's view of an agent: their 1x1s, right on the agent's page
+async function personOneOnes(person) {
+  const box = $('#p1x1'), [W, L] = await Promise.all([api('GET', '/api/oneones/with/' + person.userId).catch(() => null), api('GET', '/api/oneones').catch(() => null)]); if (!box || !W || !L) return;
+  const ts = W.threads, mineOpen = ts.some((x) => x.role === 'manager'), canStart = !mineOpen && L.canStart.some((a) => a.id === person.userId);
+  if (!ts.length && !canStart) return;
+  box.hidden = false;
+  box.innerHTML = '<div class="between" style="align-items:baseline"><h2>1x1s</h2><span class="muted" style="font-size:12px">' + (isDir() ? 'You can read these' : 'Private to you and ' + esc(person.name.split(' ')[0])) + '</span></div><div class="pooh">' +
+    ts.map((x) => '<div class="poorow"><span><b>' + (x.role === 'director' ? 'With ' + esc(x.manager ? x.manager.name : 'their manager') : 'With you') + '</b><div class="muted" style="font-size:12px">' + (x.last ? 'Last notes ' + nice(parse(x.last)) : 'No notes yet') + '</div></span><a class="btn sm" href="#/oneones/' + x.id + '">Open</a></div>').join('') +
+    (canStart ? '<div class="poorow"><span class="muted">' + (ts.length ? 'Start your own 1x1 with ' : 'No 1x1s yet with ') + esc(person.name.split(' ')[0]) + '.</span><button class="btn sm" data-act="ooStartQ" data-agent="' + person.userId + '">Start a 1x1</button></div>' : '') + '</div>';
+}
+function outlook(settings, entries, own) {
+  const p = projection(settings, entries), you = own ? 'you\u2019ll be' : 'they\u2019ll be', chip = (th, d) => '<span class="otl lv' + lv(th - 0.0001) + '">under ' + Math.round(th * 100) + '% on ' + nice(d) + (d.getFullYear() !== todayD().getFullYear() ? ', ' + d.getFullYear() : '') + '</span>';
+  let body;
+  if (p.v < 0.04) body = 'Under 4% now.' + (p.next ? ' Next time to fall off: ' + nice(p.next) + '.' : '');
+  else if (!p.out.length) body = 'Stays at or above ' + (p.v >= 0.06 ? '6%' : '4%') + ' for at least the next two years, even with no more missed time.';
+  else body = 'If no more time is missed, ' + you + ' ' + p.out.filter((o) => o.th !== 0.05).map((o) => chip(o.th, o.date)).join(' then ') + '.';
+  return '<p class="outlook">' + body + '</p>';
+}
+function whatIf() {
+  const f = document.querySelector('form[data-form=addEntry], form[data-form=qeAdd]'), box = $('#whatif'); if (!f || !box || !S.person) return;
+  const d = formData(f), h = +d.hours, key = S.showTrue ? 'tv' : 'rv';
+  if (!d.date || !(h > 0)) { box.innerHTML = ''; return; }
+  const days = d.through && d.through > d.date ? workdays(d.date, d.through, S.person.person.settings) : [d.date];
+  const extra = days.map((x) => ({ date: x, hours: h, cat: S.cat, type: d.type }));
+  const before = S.person.c[key], after = calc(S.person.person.settings, S.person.entries.concat(extra))[key];
+  const counted = days.filter((x) => x >= iso(S.person.c.start) && (x <= iso(todayD()) || S.person.c.s.includeFuture)).length;
+  box.innerHTML = (days.length > 1 ? '<b>' + days.length + ' workdays</b> (' + hrs(days.length * h) + ' hrs, weekends and holidays skipped) · ' : days.length === 0 ? '<b>No workdays in that range.</b> · ' : '') +
+    (counted ? 'Absent would go from <span class="badge lv' + lv(before) + '">' + pct(before) + '</span> to <span class="badge lv' + lv(after) + '">' + pct(after) + '</span>' + (band(after) > band(before) ? ' <b style="color:var(--red)">· moves into ' + BAND[band(after)] + '</b>' : '') : 'This date is outside the current window, so it won\u2019t change the %.');
+}
+document.addEventListener('input', (e) => { if (e.target.closest('form[data-form=addEntry], form[data-form=qeAdd]')) whatIf(); });
+const ICON = {
+  edit: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  del: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>'
+};
+function entryRow(e, person, c) {
+  const f = fallOff(e.date, c.s.months), d = Math.round((f - todayD()) / 864e5), future = e.date > iso(todayD());
+  return '<tr' + (future ? ' style="color:var(--faint)"' : '') + '><td>' + fmt(e.date) + '</td><td class="num">' + hrs(e.hours) + '</td><td><span class="typ">' + esc(e.type) + '</span>' + (e.agent_touched && isMgr() && !person.own ? '<span class="tag agent" title="Added or changed by the agent">agent</span>' : '') +
+    (future ? '<span class="tag new">upcoming</span>' : d <= 14 ? '<span class="tag warn">drops in ' + d + (d === 1 ? ' day' : ' days') + '</span>' : '') + (e.note ? '<div class="muted" style="font-size:12px">' + esc(e.note) + '</div>' : '') + '</td><td class="muted">' + fmt(f) + '</td>' +
+    (person.canEdit ? '<td class="acts-cell noprint"><button class="ibtn" data-act="editEntry" data-id="' + e.id + '" title="Edit" aria-label="Edit ' + fmt(e.date) + '">' + ICON.edit + '</button><button class="ibtn del" data-act="removeEntry" data-id="' + e.id + '" title="Remove" aria-label="Remove ' + fmt(e.date) + '">' + ICON.del + '</button></td>' : '') + '</tr>';
+}
+ACT.cat = (b) => { S.cat = b.dataset.v; route(); };
+ACT.tab = (b) => { S.tab = b.dataset.v; route(); };
+ACT.print = () => window.print();
+FORM.addEntry = async (d) => {
+  if (d.through && d.through < d.date) throw new Error('The \u201cThrough\u201d date is before the start date.');
+  if (d.through && d.through > d.date) {
+    const days = workdays(d.date, d.through, S.person.person.settings); if (!days.length) throw new Error('There are no workdays in that range.');
+    await api('POST', '/api/people/' + d.pid + '/entries/bulk', { entries: days.map((x) => ({ date: x, hours: +d.hours, cat: S.cat, type: d.type, note: d.note })) });
+    toast('Added ' + days.length + ' days (' + hrs(days.length * +d.hours) + ' hrs), ' + fmt(days[0]) + ' – ' + fmt(days[days.length - 1]) + '.');
+  } else { await api('POST', '/api/people/' + d.pid + '/entries', { date: d.date, hours: +d.hours, cat: S.cat, type: d.type, note: d.note }); toast('Added ' + hrs(+d.hours) + ' hrs on ' + fmt(d.date) + '.'); }
+  route();
+};
+ACT.removeEntry = async (b) => { const id = b.dataset.id; await api('DELETE', '/api/entries/' + id); toast('Entry removed.', { label: 'Undo', fn: async () => { await api('POST', '/api/entries/' + id + '/restore'); route(); } }); route(); };
+ACT.restore = async (b) => { await api('POST', '/api/entries/' + b.dataset.id + '/restore'); toast('Entry restored.'); route(); };
+ACT.editEntry = (b) => {
+  const e = S.person.entries.find((x) => x.id === +b.dataset.id); if (!e) return;
+  const opts = (cat) => TYPES[cat].concat(TYPES[cat].includes(e.type) ? [] : [e.type]).map((t) => '<option' + (t === e.type ? ' selected' : '') + '>' + esc(t) + '</option>').join('');
+  modal('<h2>Edit entry</h2><form data-form="editEntry"><input type="hidden" name="id" value="' + e.id + '"><label class="f">Category<select name="cat" data-change="editCat"><option value="absent"' + (e.cat === 'absent' ? ' selected' : '') + '>Absent</option><option value="planned"' + (e.cat === 'planned' ? ' selected' : '') + '>Pre-planned</option></select></label>' +
+    '<label class="f">Type<select name="type" id="editType">' + opts(e.cat) + '</select></label><div class="row"><label class="f">Date<input name="date" type="date" value="' + e.date + '" required></label><label class="f">Hours<input name="hours" type="number" step="0.01" min="0.01" max="24" value="' + e.hours + '" required style="width:100px"></label></div>' +
+    '<label class="f">Note<input name="note" maxlength="200" value="' + esc(e.note) + '"></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
+};
+CHANGE.editCat = (el) => { $('#editType').innerHTML = TYPES[el.value].map((t) => '<option>' + esc(t) + '</option>').join(''); };
+FORM.editEntry = async (d) => { await api('PATCH', '/api/entries/' + d.id, { date: d.date, hours: +d.hours, cat: d.cat, type: d.type, note: d.note }); closeModal(); toast('Saved.'); route(); };
+ACT.mergeInto = async () => {
+  const p = S.person.person, at = await api('GET', '/api/admin/teams');
+  const opt = (x) => x.id === p.id ? '' : '<option value="' + x.id + '">' + esc(x.name) + (x.username ? ' (' + esc(x.username) + ')' : '') + '</option>';
+  modal('<h2>Merge a duplicate into ' + esc(p.name) + '</h2><p class="sub" style="font-size:13px">Use this when the same person ended up with two records, for example after signing up themselves. The duplicate\u2019s entries move here (exact repeats are skipped), its sign-in is linked to this record, and the duplicate is removed.</p>' +
+    '<form data-form="merge"><label class="f">Duplicate record<select name="fromId" required><option value="">Choose…</option>' + at.teams.map((t) => '<optgroup label="' + esc(t.name) + '">' + t.people.map(opt).join('') + '</optgroup>').join('') + (at.unassigned.length ? '<optgroup label="Not on a team">' + at.unassigned.map(opt).join('') + '</optgroup>' : '') + '</select></label>' +
+    '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Merge</button></div></form>');
+};
+FORM.merge = async (d) => { if (!d.fromId) throw new Error('Choose the duplicate record.'); const r = await api('POST', '/api/people/' + S.person.person.id + '/merge', { fromId: +d.fromId }); closeModal(); toast('Merged: ' + r.moved + ' entries moved' + (r.dup ? ', ' + r.dup + ' repeats skipped' : '') + '.'); route(); };
+ACT.personSettings = () => {
+  const p = S.person.person, s = Object.assign({}, DEFAULTS, p.settings), n = (k, l, st) => '<label class="f">' + l + '<input name="' + k + '" type="number" step="' + st + '" value="' + s[k] + '"></label>';
+  modal('<h2>Settings for ' + esc(p.name) + '</h2><form data-form="personSettings"><label class="f">Name<input name="name" value="' + esc(p.name) + '" required></label><div class="row">' + n('weeks', 'Weeks in report', 1) + n('days', 'Days in week', 1) + n('hours', 'Hours in day', 0.25) + n('months', 'Window (months)', 1) + '</div>' +
+    '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="includeFuture"' + (s.includeFuture ? ' checked' : '') + '>Count future-dated entries (e.g. upcoming PTO)</label><div class="err"></div>' +
+    (isAdmin() ? '<p style="margin:4px 0 0"><button type="button" class="linkbtn" data-act="mergeInto">Merge a duplicate record into this one…</button></p>' : '') +
+    '<div class="acts" style="justify-content:space-between"><button type="button" class="btn danger" data-act="removePerson">Remove person</button><span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
+};
+FORM.personSettings = async (d) => { await api('PATCH', '/api/people/' + S.person.person.id, { name: d.name, settings: { weeks: +d.weeks, days: +d.days, hours: +d.hours, months: +d.months, includeFuture: d.includeFuture } }); closeModal(); toast('Settings saved.'); route(); };
+ACT.removePerson = async () => { const p = S.person.person; if (!(await ask('Remove ' + p.name + ' from the team? Their history is kept and an admin can still see it in the activity log.', 'Remove from team', true))) return; await api('DELETE', '/api/people/' + p.id); closeModal(); toast(p.name + ' removed.'); location.hash = p.team ? '#/team/' + p.team.id : '#/attendance'; };
+ACT.exportCsv = () => {
+  const { person, entries, c } = S.person;
+  const lines = [['Person', person.name], ['Window', fmt(c.start) + ' - ' + fmt(c.end)], ['Hours Scheduled', c.scheduled], ['Hours Missed', c.missed], ['PTO Taken', c.pto], ['Absent', pct(c.rv)], [], ['Date', 'Category', 'Hours', 'Type', 'Note', 'Falls Off']];
+  entries.forEach((e) => lines.push([fmt(e.date), e.cat === 'absent' ? 'Absent' : 'Pre-planned', e.hours, e.type, e.note, fmt(fallOff(e.date, c.s.months))]));
+  download(person.name.replace(/[^\w\- ]/g, '') + ' absence ' + iso(todayD()) + '.csv', lines.map((r) => r.map((v) => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n'), 'text/csv');
+};
+function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+
+// ---------- Paycom timesheet import ----------
+const PAYCOM = {
+  PTO: ['ask', 'PTO'], BIR: ['planned', 'Birthday'], VAC: ['ask', 'Vacation'], FML: ['planned', 'FMLA/ADA'], FMLA: ['planned', 'FMLA/ADA'], ADA: ['planned', 'FMLA/ADA'],
+  BRV: ['planned', 'Bereavement'], BER: ['planned', 'Bereavement'], BRE: ['planned', 'Bereavement'], JRY: ['planned', 'Jury duty'], JUR: ['planned', 'Jury duty'], JURY: ['planned', 'Jury duty'],
+  UPP: ['ask', 'UPTO'],
+  WLN: ['planned', null],
+  HOL: ['skip', 'Holiday']
+};
+ACT.paycom = () => {
+  modal('<h2>Import from Paycom</h2><p class="sub" style="font-size:13px;margin-bottom:6px">What to get from Paycom:</p><ol class="sub" style="font-size:13px;margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px">' +
+    '<li>In Paycom, open your <b>Web Time Sheet</b>. Not the time-off history; it only shows payroll dates.</li>' +
+    '<li>Pick a <b>pay period</b> from the Selected Pay Period list.</li>' +
+    '<li>Press <b>Ctrl+P</b>, choose <b>Microsoft Print to PDF</b> and save it. Repeat for each pay period you want, all into one folder.</li>' +
+    '<li>Drop all the PDFs below. They\u2019re read on this computer and never uploaded.</li></ol>' +
+    '<label class="drop" id="pcDrop"><input type="file" accept=".pdf,application/pdf" multiple id="pcFiles" data-change="pcPick"><b>Drop timesheet PDFs here</b><span>or click to choose (Ctrl+A selects every file in a folder)</span><em id="pcPicked"></em></label>' +
+    '<label class="f" style="margin-top:10px">or paste the timesheet<textarea id="pcText" rows="4" style="font:12px ui-monospace,monospace;border:1px solid var(--input);border-radius:8px;padding:8px" placeholder="Selected Pay Period 03/29/2026 - 04/11/2026&#10;Mon 03/30   12:00 PM ... 8.00"></textarea></label>' +
+    '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="pcGaps" checked>Count scheduled hours with no punches or pay code as Absent (UPTO)</label>' +
+    '<div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="paycomRead">Read timesheet</button></div>');
+};
+CHANGE.pcPick = (el) => { const n = el.files.length; $('#pcPicked').textContent = n ? n + ' file' + (n === 1 ? '' : 's') + ' selected' : ''; };
+['dragover', 'dragleave', 'drop'].forEach((ev) => document.addEventListener(ev, (e) => {
+  const z = e.target.closest && e.target.closest('#pcDrop'); if (!z) return; e.preventDefault();
+  z.classList.toggle('over', ev === 'dragover');
+  if (ev === 'drop') { const inp = $('#pcFiles'), dt = new DataTransfer(); [...e.dataTransfer.files].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf').forEach((f) => dt.items.add(f)); inp.files = dt.files; CHANGE.pcPick(inp); }
+}));
+ACT.paycomRead = async () => {
+  const files = [...($('#pcFiles').files || [])], text = $('#pcText').value.trim(), gaps = $('#pcGaps').checked, err = $('#modalBody .err');
+  if (!files.length && !text) { err.textContent = 'Choose a PDF or paste the timesheet first.'; return; }
+  if (files.length && typeof DecompressionStream === 'undefined') { err.textContent = 'This browser can\u2019t read PDFs here. Use Chrome or Edge, or paste the table instead.'; return; }
+  err.textContent = 'Reading\u2026';
+  const sheets = [], failed = [];
+  for (let i = 0; i < files.length; i++) {
+    err.textContent = 'Reading ' + (i + 1) + ' of ' + files.length + '\u2026';
+    try { const sh = await Paycom.readPdf(await files[i].arrayBuffer()); if (sh.days.length) sheets.push(sh); else failed.push(files[i].name); } catch { failed.push(files[i].name); }
+  }
+  if (text) { const sh = Paycom.readText(text); if (sh.days.length) sheets.push(sh); else failed.push('pasted text'); }
+  sheets.sort((a, b) => ((a.days[0] || {}).date < (b.days[0] || {}).date ? -1 : 1));
+  const { person, entries } = S.person, st = Object.assign({}, DEFAULTS, person.settings), today = iso(todayD()), rows = [], seen = new Set();
+  sheets.forEach((sh) => sh.days.forEach((d) => {
+    if (seen.has(d.date)) return; seen.add(d.date);
+    let paid = 0;
+    d.codes.forEach((c) => { paid += c.hours; const m = PAYCOM[c.code] || ['skip', c.name || c.code]; rows.push({ date: d.date, hours: c.hours, cat: m[0], type: m[1] || c.name || c.code, what: '[' + c.code + '] ' + c.name, known: !!PAYCOM[c.code] }); });
+    if (gaps && d.date < today && workdays(d.date, d.date, st).length) { const miss = Math.round((st.hours - d.worked - paid) * 100) / 100; if (miss >= 0.25) rows.push({ date: d.date, hours: miss, cat: 'absent', type: 'UPTO', what: d.worked || paid ? 'Short day: ' + hrs(d.worked + paid) + ' of ' + hrs(st.hours) + ' hrs' : 'No punches or pay code', known: true, gap: true }); }
+  }));
+  if (!rows.length) { err.textContent = sheets.length ? 'No time off or missing time found in ' + (sheets.length === 1 ? 'that timesheet' : 'those ' + sheets.length + ' timesheets') + '.' + (failed.length ? ' Couldn\u2019t read: ' + failed.join(', ') : '') : 'No timesheet days found. Make sure these are Paycom Web Time Sheets printed to PDF.'; return; }
+  rows.sort((a, b) => (a.date < b.date ? -1 : 1));
+  rows.forEach((r) => { r.dupe = entries.some((e) => e.date === r.date && e.cat === r.cat && Math.abs(e.hours - r.hours) < 0.01); r.overlap = !r.dupe && entries.some((e) => e.date === r.date && e.cat === r.cat); r.on = r.cat !== 'skip' && r.cat !== 'ask' && !r.dupe && !r.overlap; });
+  const asks = rows.filter((r) => r.cat === 'ask').length;
+  S.pc = rows;
+  const ps = [...new Set(sheets.map((x) => x.period && x.period.from + '|' + x.period.to).filter(Boolean))].sort(), dupP = sheets.filter((x) => x.period).length - ps.length;
+  const span = ps.length ? fmt(ps[0].split('|')[0]) + ' \u2013 ' + fmt(ps[ps.length - 1].split('|')[1]) : '';
+  modal('<h2>Review Paycom import</h2><p class="sub" style="font-size:13px">' + (ps.length ? '<b>' + ps.length + ' pay period' + (ps.length === 1 ? '' : 's') + '</b>, ' + span + (dupP ? ' (' + dupP + ' repeated file' + (dupP === 1 ? '' : 's') + ' ignored)' : '') + '. ' : '') + 'Uncheck anything you don\u2019t want. Rows you already have are unchecked.</p>' +
+    (failed.length ? '<div class="banner err" style="margin:8px 0">Couldn\u2019t read ' + failed.length + ' file' + (failed.length === 1 ? '' : 's') + ': ' + failed.map(esc).join(', ') + '. Everything else is below.</div>' : '') +
+    (asks ? '<div class="banner warn" style="margin:8px 0">Paycom codes PTO (and UPP, unpaid time when PTO runs short) the same whether the time was approved ahead or was a call-out. Choose <b>Absent</b> or <b>Pre-planned</b> for the ' + asks + ' ' + (asks === 1 ? 'row' : 'rows') + ' marked <b>Choose\u2026</b>. <span style="white-space:nowrap">Set all: <button class="linkbtn" data-act="pcAll" data-v="planned">Pre-planned</button> \u00b7 <button class="linkbtn" data-act="pcAll" data-v="absent">Absent</button></span></div>' : '') +
+    '<div class="scroll" style="max-height:50vh;overflow:auto;margin:10px -24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><table><thead><tr><th class="chk"><span class="sr">Include</span></th><th>Date</th><th>From Paycom</th><th class="num">Hours</th><th>Add as</th></tr></thead><tbody>' +
+    rows.map((r, i) => '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="pcOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + fmt(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + esc(r.what) +
+      (r.dupe ? '<span class="tag new">already entered</span>' : r.overlap ? '<span class="tag warn">you have other ' + (r.cat === 'absent' ? 'absent' : 'pre-planned') + ' time this day</span>' : '') + (!r.known ? '<span class="tag warn">unknown code</span>' : '') + '</td><td class="num">' + hrs(r.hours) + '</td>' +
+      '<td><label class="sr" for="pcc' + i + '">Add as</label><select id="pcc' + i + '" data-change="pcCat" data-i="' + i + '" style="height:32px' + (r.cat === 'ask' ? ';border-color:var(--c1);background:var(--warnbg)' : '') + '">' + (r.cat === 'ask' ? '<option value="ask" selected>Choose\u2026</option>' : '') + '<option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent \u00b7 ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned \u00b7 ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip"' + (r.cat === 'skip' ? ' selected' : '') + '>Don\u2019t track</option></select></td></tr>').join('') +
+    '</tbody></table></div><div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="paycomAdd" id="pcAdd"></button></div>', true);
+  pcCount();
+};
+function pcCount() { const n = S.pc.filter((r) => r.on && r.cat !== 'skip' && r.cat !== 'ask'), left = S.pc.filter((r) => r.cat === 'ask').length; const b = $('#pcAdd'); if (b) { b.textContent = n.length ? 'Add ' + n.length + ' ' + (n.length === 1 ? 'entry' : 'entries') + ' (' + hrs(n.reduce((a, r) => a + r.hours, 0)) + ' hrs)' : 'Nothing to add'; if (left) b.textContent += ' \u00b7 ' + left + ' still to choose'; b.disabled = !n.length; } }
+CHANGE.pcOn = (el) => { const r = S.pc[+el.dataset.i]; if (el.checked && r.cat === 'ask') { el.checked = false; toast('Choose Absent or Pre-planned for that row first.'); return; } r.on = el.checked; el.closest('tr').style.color = el.checked ? '' : 'var(--faint)'; pcCount(); };
+function pcSet(i, v) {
+  const r = S.pc[i], wasAsk = r.cat === 'ask';
+  if (v !== 'skip' && v !== 'ask' && v !== r.cat && !wasAsk) r.type = v === 'absent' ? 'UPTO' : 'PTO';
+  r.cat = v; r.on = v !== 'skip' && v !== 'ask' && !r.dupe && !r.overlap ? true : v === 'skip' || v === 'ask' ? false : r.on;
+  const sel = $('#pcc' + i); if (sel) { sel.value = v; if (v !== 'ask') { sel.style.borderColor = ''; sel.style.background = ''; const o = sel.querySelector('option[value=ask]'); if (o) o.remove(); } const tr = sel.closest('tr'); tr.querySelector('input').checked = r.on; tr.style.color = r.on ? '' : 'var(--faint)'; }
+}
+CHANGE.pcCat = (el) => { pcSet(+el.dataset.i, el.value); pcCount(); };
+ACT.pcAll = (b) => { S.pc.forEach((r, i) => { if (r.cat === 'ask') pcSet(i, b.dataset.v); }); pcCount(); };
+ACT.paycomAdd = async () => {
+  const add = S.pc.filter((r) => r.on && r.cat !== 'skip' && r.cat !== 'ask').map((r) => ({ date: r.date, hours: r.hours, cat: r.cat, type: r.type, note: 'From Paycom' + (r.gap ? ' (not worked)' : '') }));
+  if (!add.length) return; const pid = S.person.person.id;
+  for (let i = 0; i < add.length; i += 60) await api('POST', '/api/people/' + pid + '/entries/bulk', { entries: add.slice(i, i + 60) });
+  closeModal(); toast('Added ' + add.length + ' ' + (add.length === 1 ? 'entry' : 'entries') + ' from Paycom.'); route();
+};
+
+// history wording
+const when = (t) => { const d = new Date(t), td = todayD(); const day = d >= td ? 'Today' : d >= addDays(td, -1) ? 'Yesterday' : MON[d.getMonth()] + ' ' + d.getDate(); return day + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+const entryText = (e) => e ? MON[parse(e.date).getMonth()] + ' ' + parse(e.date).getDate() + ' · ' + hrs(e.hours) + ' hrs · ' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' · ' + esc(e.type) : '';
+function describe(h) {
+  const d = h.detail || {}, who = h.person && !d.byOwner ? ' for ' + esc(h.person) : '';
+  switch (h.action) {
+    case 'entry.added': return 'added ' + entryText(d.after) + who;
+    case 'entry.removed': return 'removed ' + entryText(d.before) + who;
+    case 'entry.restored': return 'restored ' + entryText(d.after) + who;
+    case 'entry.changed': { const ch = []; ['date', 'hours', 'cat', 'type', 'note'].forEach((k) => { if (d.before && d.after && d.before[k] !== d.after[k]) ch.push(k + ' ' + esc(d.before[k]) + ' → ' + esc(d.after[k])); }); return 'changed ' + entryText(d.before) + who + (ch.length ? ' (' + ch.join(', ') + ')' : ''); }
+    case 'person.created': return 'added ' + esc(d.name || h.person) + ' to the team';
+    case 'person.updated': return 'updated settings for ' + esc(h.person);
+    case 'person.removed': return 'removed ' + esc(d.name || h.person);
+    case 'person.moved': return 'moved ' + esc(h.person) + ' to another team';
+    case 'team.imported': return 'imported ' + d.added + ' entries (' + d.created + ' new people)';
+    case 'team.deleted': return 'deleted the team ' + esc(d.name) + (d.moved ? ' (' + d.moved + ' moved to no team)' : '');
+    case 'person.merged': return 'merged the duplicate record \u201c' + esc(d.from) + '\u201d into ' + esc(h.person) + ' (' + d.moved + ' entries)';
+    case 'user.signed_up': return 'created their own account (' + esc(d.username) + ')';
+    case 'person.assigned': return 'added ' + esc(d.name || h.person) + ' to ' + esc(d.team);
+    case 'user.created': return 'created the account ' + esc(d.username) + ' (' + esc(d.role) + ')';
+    case 'admin.backup_checked': return 'checked that the newest backup restores' + (d.ok === false ? ' (it found a problem)' : '');
+    default: return esc(h.action.replace(/[._]/g, ' ')) + (d.user ? ' · ' + esc(d.user) : '') + (d.name ? ' · ' + esc(d.name) : '');
+  }
+}
+
+// ---------- import (CSV or backup) ----------
+ACT.importTeam = (b) => {
+  S.importTeam = +b.dataset.id;
+  modal('<h2>Import into this team</h2><p class="sub">Choose a CSV (a single person’s export, or a sheet with a Name column) or a backup file from the earlier versions of the tracker. Entries that already exist are skipped.</p>' +
+    '<label class="f" style="margin-top:12px">File<input type="file" accept=".csv,.json,.txt" data-change="importFile" style="height:auto;padding:8px"></label><div id="importPreview"></div>');
+};
+CHANGE.importFile = (el) => {
+  const f = el.files[0]; if (!f) return;
+  f.text().then((text) => {
+    let people, note = '';
+    try { const r = /\.json$/i.test(f.name) || /^\s*\{/.test(text) ? parseBackup(text) : parseCsv(text); people = r.people; note = r.note || ''; }
+    catch (e) { $('#importPreview').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; return; }
+    const n = people.reduce((a, p) => a + p.entries.length, 0);
+    S.importData = { people, source: f.name };
+    $('#importPreview').innerHTML = '<div class="banner info" style="margin:12px 0">' + people.length + (people.length === 1 ? ' person' : ' people') + ' and ' + n + ' entries found: ' + people.slice(0, 8).map((p) => esc(p.name)).join(', ') + (people.length > 8 ? '…' : '') + '.' + (note ? '<br>' + esc(note) : '') + '</div>' +
+      '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="doImport">Import</button></div>';
+  });
+};
+// import a CSV into one person's attendance (the same layout Export CSV writes, or any sheet with Date and Hours columns)
+ACT.importMine = () => {
+  modal('<h2>Import CSV</h2><p class="sub">Choose a CSV with <b>Date</b> and <b>Hours</b> columns (Category, Type and Note are optional), like the one Export CSV makes. Entries that are already here are skipped.</p>' +
+    '<label class="f" style="margin-top:12px">File<input type="file" accept=".csv,.txt" data-change="importMineFile" style="height:auto;padding:8px"></label><div id="importPreview"></div>');
+};
+CHANGE.importMineFile = (el) => {
+  const f = el.files[0]; if (!f) return; const P = S.person.person, box = $('#importPreview');
+  f.text().then((text) => {
+    let r; try { r = parseCsv(text, P.name); } catch (e) { box.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; return; }
+    let people = r.people, note = r.note || '';
+    if (people.length > 1) {
+      const mine = people.filter((x) => x.name.toLowerCase() === P.name.toLowerCase());
+      if (!mine.length) { box.innerHTML = '<p class="err">This file has ' + people.length + ' people and none of them is ' + esc(P.name) + '. To bring in a whole team, use Import on the team page.</p>'; return; }
+      note = (note ? note + ' ' : '') + 'Only the rows for ' + P.name + ' are used.'; people = mine;
+    }
+    else if (people[0].name.toLowerCase() !== P.name.toLowerCase()) note = (note ? note + ' ' : '') + 'This file is for ' + people[0].name + '. The rows will be added to ' + P.name + '.';
+    const key = (e) => e.date + '|' + (+e.hours) + '|' + e.cat + '|' + String(e.type || '').toLowerCase();
+    const have = new Set(S.person.entries.map(key)), seen = new Set(), add = []; let dup = 0;
+    people[0].entries.forEach((e) => { const k = key(e); if (have.has(k) || seen.has(k)) dup++; else { seen.add(k); add.push(e); } });
+    S.importMine = add;
+    const days = add.map((e) => e.date).sort();
+    box.innerHTML = '<div class="banner info" style="margin:12px 0">' + (add.length ? add.length + ' new ' + (add.length === 1 ? 'entry' : 'entries') + ' (' + hrs(add.reduce((a, e) => a + e.hours, 0)) + ' hrs), ' + fmt(days[0]) + ' – ' + fmt(days[days.length - 1]) + '.' : 'Nothing new to add.') +
+      (dup ? ' ' + dup + ' already here.' : '') + (note ? '<br>' + esc(note) : '') + '</div>' +
+      '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button>' + (add.length ? '<button class="btn primary" data-act="doImportMine">Import</button>' : '') + '</div>';
+  });
+};
+ACT.doImportMine = async (b) => {
+  const list = S.importMine || [], id = S.person.person.id; b.disabled = true;
+  for (let i = 0; i < list.length; i += 60) await api('POST', '/api/people/' + id + '/entries/bulk', { entries: list.slice(i, i + 60) });
+  closeModal(); toast('Imported ' + list.length + (list.length === 1 ? ' entry.' : ' entries.')); route();
+};
+ACT.doImport = async () => { const r = await api('POST', '/api/teams/' + S.importTeam + '/import', S.importData); closeModal(); toast('Imported ' + r.added + ' entries, ' + r.created + ' new people' + (r.dup ? ', ' + r.dup + ' already there' : '') + (r.skipped ? ', ' + r.skipped + ' skipped' : '') + '.'); route(); };
+function parseBackup(text) {
+  const j = JSON.parse(text), out = []; let locked = 0;
+  const add = (list) => (list || []).forEach((p) => out.push({ name: p.name, settings: p.settings, entries: (p.entries || []).map((e) => ({ date: e.date, hours: +e.hours, cat: e.cat, type: e.type, note: e.note || '' })) }));
+  if (Array.isArray(j.people)) add(j.people);
+  (j.teams || []).forEach((t) => { if (Array.isArray(t.people)) add(t.people); else if (t.data) locked++; });
+  if (Array.isArray(j.legacyPeople)) add(j.legacyPeople);
+  if (!out.length) throw new Error(locked ? 'This backup only holds PIN-protected teams. Open it in the desktop edition with the PIN, then export a CSV.' : 'That file isn’t a tracker backup.');
+  return { people: out, note: locked ? locked + ' PIN-protected part(s) were skipped.' : '' };
+}
+function csvRows(text) {
+  text = text.replace(/^﻿/, ''); const rows = []; let row = [], f = '', qt = false;
+  for (let i = 0; i < text.length; i++) { const ch = text[i];
+    if (qt) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else qt = false; } else f += ch; }
+    else if (ch === '"') qt = true; else if (ch === ',') { row.push(f); f = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; } else f += ch; }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim()));
+}
+function toIso(v) {
+  v = String(v || '').trim(); let m;
+  if ((m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
+  if ((m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/))) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad(+m[1]) + '-' + pad(+m[2]);
+  if (/^\d{5}$/.test(v)) return iso(new Date(1899, 11, 30 + +v));
+  return null;
+}
+function parseCsv(text, fallbackName) {
+  const rows = csvRows(text); let hi = rows.findIndex((r) => r.some((c) => /^date$/i.test(c.trim())) && r.some((c) => /^(hours?|hrs)$/i.test(c.trim())));
+  if (hi < 0) throw new Error('Couldn’t find the Date and Hours columns in that file.');
+  let defName = ''; rows.slice(0, hi).forEach((r) => { if (/^(person|name|employee)$/i.test((r[0] || '').trim()) && (r[1] || '').trim()) defName = r[1].trim(); });
+  const H = rows[hi].map((h) => h.trim().toLowerCase()), col = (re) => H.findIndex((h) => re.test(h));
+  const cN = col(/^(name|employee|employee name|person|agent)$/), cD = col(/^date$/), cH = col(/^(hours?|hrs)$/), cC = col(/^categ/), cT = col(/^(type|reason|code)$/), cNo = col(/^note/);
+  const map = new Map(); let bad = 0;
+  rows.slice(hi + 1).forEach((r) => {
+    const name = (cN >= 0 ? r[cN] : '') || defName || fallbackName || ''; const date = toIso(r[cD]), hours = parseFloat(r[cH]);
+    if (!name || !date || !(hours > 0)) { bad++; return; }
+    const type = (cT >= 0 && r[cT] ? r[cT] : '').trim() || 'UPTO', cv = (cC >= 0 ? r[cC] : '').toLowerCase();
+    const cat = /pre|plan|pto/.test(cv) ? 'planned' : /abs|miss/.test(cv) ? 'absent' : (/pto|birthday|vacation|fmla|ada|bereave|jury|appoint|holiday/i.test(type) && !/upto/i.test(type) ? 'planned' : 'absent');
+    if (!map.has(name.toLowerCase())) map.set(name.toLowerCase(), { name: name.trim(), entries: [] });
+    map.get(name.toLowerCase()).entries.push({ date, hours, cat, type, note: cNo >= 0 ? (r[cNo] || '').trim() : '' });
+  });
+  if (!map.size) throw new Error('No rows with a name, date and hours were found.');
+  return { people: [...map.values()], note: bad ? bad + ' row(s) couldn’t be read and will be skipped.' : '' };
+}
+

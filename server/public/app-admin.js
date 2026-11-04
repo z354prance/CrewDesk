@@ -1,0 +1,411 @@
+'use strict';
+// Admin (the back end only): users, sign-in options, teams, holidays, storage and backups, Health, activity.
+// Part of the front end; shares names with the other app*.js files (see app.js).
+// ---------- admin: users ----------
+async function viewUsers() {
+  let rest = null; try { rest = JSON.parse(lsGet('at.restored', 'null')); localStorage.removeItem('at.restored'); } catch {}
+  const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]);
+  S.adminTeams = at; S.users = users; S.signupOn = st.signup;
+  S.utab = S.utab || 'people'; S.filter = S.filter || 'all'; S.ustatus = S.ustatus || 'any'; S.uq = S.uq || '';
+  const tab = (k, l) => '<button role="tab" class="' + (S.utab === k ? 'on' : '') + '" data-act="uTab" data-v="' + k + '" aria-selected="' + (S.utab === k) + '">' + l + '</button>';
+  shell('users', '<header class="between"><div><h1>Users &amp; roles' + helpLink('admin-users') + '</h1><p class="sub">Accounts and what each person can do. Admins run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
+    (rest ? '<p class="banner ok">Imported ' + rest.users + ' account' + (rest.users === 1 ? '' : 's') + ', ' + rest.people + ' attendance record' + (rest.people === 1 ? '' : 's') + ', ' + rest.teams + ' team' + (rest.teams === 1 ? '' : 's') + (rest.pictures ? ' and ' + rest.pictures + ' picture' + (rest.pictures === 1 ? '' : 's') : '') + '. Your account ' + esc(rest.you || 'is an admin') + '. Check the roles below: admins from the backup are still admins here.</p>' : '') +
+    '<div class="utabs" role="tablist">' + tab('people', 'People <span class="muted">' + users.length + '</span>') + tab('signin', 'Sign-in options') + '</div><div id="uBody"></div>');
+  if (S.utab === 'signin') return usersSignin();
+  usersPeople();
+}
+const ROLE_LABEL = { admin: 'Admins', director: 'Directors', manager: 'Managers', agent: 'Agents' };
+const uWhere = (u) => (u.role === 'director' ? (u.directs.length ? 'Director of ' + esc(u.directs.join(', ')) : '<span class="muted">No department yet</span>') : u.role === 'manager' ? (u.manages.length ? 'Manages ' + esc(u.manages.join(', ')) : '<span class="muted">No team yet</span>') : u.role === 'admin' ? '<span class="muted">Back end</span>' : u.team ? esc(u.team) : u.person_id ? '<span class="muted">Not on a team</span>' : '<span class="muted">No attendance record</span>');
+const uState = (u) => (u.disabled ? 'disabled' : u.locked ? 'locked' : u.must_change ? 'temp' : !u.last_login ? 'never' : 'active');
+const U_STATUS = { active: ['', 'Active'], never: ['', 'Never signed in'], temp: ['warn', 'Temporary password'], locked: ['warn', 'Locked'], disabled: ['bad', 'Disabled'] };
+function usersPeople() {
+  const users = S.users, body = $('#uBody'), n = (f) => users.filter(f).length;
+  const attn = [['locked', 'locked', (u) => uState(u) === 'locked'], ['temp', 'with a temporary password', (u) => uState(u) === 'temp'], ['never', 'never signed in', (u) => uState(u) === 'never'], ['disabled', 'disabled', (u) => u.disabled]].map(([k, l, f]) => [k, l, n(f)]).filter((x) => x[2]);
+  body.innerHTML = '<div class="utools"><input type="search" id="uSearch" placeholder="🔎 Search by name or username" value="' + esc(S.uq) + '" aria-label="Search people">' +
+      '<div class="uchips">' + [['all', 'Everyone']].concat(Object.entries(ROLE_LABEL)).map(([k, l]) => '<button class="uchip' + (S.filter === k ? ' on' : '') + '" data-act="filter" data-v="' + k + '">' + l + ' <span>' + n((u) => k === 'all' || u.role === k) + '</span></button>').join('') + '</div>' +
+      '<label class="sr" for="uStatus">Status</label><select id="uStatus" data-change="uStatus"><option value="any">Any status</option>' + Object.entries(U_STATUS).map(([k, [, l]]) => '<option value="' + k + '"' + (S.ustatus === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+    (attn.length ? '<p class="uattn">Needs a look: ' + attn.map(([k, l, c]) => '<button class="linkbtn" data-act="uAttn" data-v="' + k + '">' + c + ' ' + l + '</button>').join(' · ') + '</p>' : '') +
+    '<section class="card scroll"><table class="utable"><thead><tr><th>Person</th><th>Role</th><th>Team or department</th><th>Last sign-in</th><th>Status</th><th class="right"><span class="sr">Manage</span></th></tr></thead><tbody id="uRows"></tbody></table></section>' +
+    '<p class="sub" style="font-size:13px">Click a person to reset their password or two-step sign-in, disable their account or delete it. The last remaining admin can’t be disabled, demoted or deleted.</p>';
+  $('#uSearch').addEventListener('input', (e) => { S.uq = e.target.value; paintUserRows(); });
+  paintUserRows();
+}
+function paintUserRows() {
+  const q = S.uq.trim().toLowerCase(), rows = S.users.filter((u) => (S.filter === 'all' || u.role === S.filter) && (S.ustatus === 'any' || uState(u) === S.ustatus || (S.ustatus === 'disabled' && u.disabled)) && (!q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)));
+  const row = (u) => { const [cls, lab] = U_STATUS[uState(u)];
+    return '<tr class="urow' + (u.disabled ? ' off' : '') + '"><td><span class="whoav">' + av(u.name) + '<span><button class="linkbtn uname" data-act="uManage" data-id="' + u.id + '">' + esc(u.name) + '</button><span class="muted ubadges">' + esc(u.username) + (u.sso ? ' <span class="pill">SSO</span>' : '') + (u.totp_enabled ? ' <span class="pill ok">2-step</span>' : '') + '</span></span></span></td>' +
+      '<td><label class="sr" for="r' + u.id + '">Role for ' + esc(u.name) + '</label><select id="r' + u.id + '" data-change="role" data-id="' + u.id + '" style="height:34px">' + ['agent', 'manager', 'director', 'admin'].map((r) => '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join('') + '</select></td>' +
+      '<td>' + uWhere(u) + '</td><td class="muted nowrap">' + (u.last_login ? when(u.last_login) : 'Never') + '</td><td><span class="pill' + (cls ? ' ' + cls : '') + '">' + lab + '</span></td>' +
+      '<td class="right"><button class="btn sm" data-act="uManage" data-id="' + u.id + '">Manage</button></td></tr>'; };
+  let h = '';
+  if (!rows.length) h = '<tr><td colspan="6" class="muted" style="padding:18px">No one matches.</td></tr>';
+  else if (S.filter === 'all' && !q) for (const r of Object.keys(ROLE_LABEL)) { const g = rows.filter((u) => u.role === r); if (g.length) h += '<tr class="ugroup"><td colspan="6">' + ROLE_LABEL[r] + ' <span class="muted">' + g.length + '</span></td></tr>' + g.map(row).join(''); }
+  else h = rows.map(row).join('');
+  $('#uRows').innerHTML = h;
+}
+function usersSignin() {
+  $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
+    '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
+    '<section class="card pad" id="ssoAdmin"></section>' +
+    '<section class="card pad" id="modAdmin"></section>';
+  ssoAdminPaint(); modAdminPaint();
+}
+ACT.uTab = (b) => { S.utab = b.dataset.v; route(); };
+CHANGE.uStatus = (el) => { S.ustatus = el.value; paintUserRows(); };
+ACT.uAttn = (b) => { S.ustatus = b.dataset.v; S.filter = 'all'; S.uq = ''; usersPeople(); };
+// one person: everything an admin can do to their account, in one place
+ACT.uManage = (b) => {
+  const u = S.users.find((x) => x.id === +b.dataset.id); if (!u) return;
+  const [cls, lab] = U_STATUS[uState(u)], me = u.id === S.me.id;
+  const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>';
+  modal('<div class="whoav" style="gap:12px;margin-bottom:8px">' + av(u.name, 'lg') + '<span><h2 style="margin:0">' + esc(u.name) + '</h2><span class="muted">' + esc(u.username) + ' · ' + esc(u.role[0].toUpperCase() + u.role.slice(1)) + '</span></span></div>' +
+    '<dl class="ufacts">' + fact('Status', '<span class="pill' + (cls ? ' ' + cls : '') + '">' + lab + '</span>') + fact('Team or department', uWhere(u)) + fact('Last sign-in', u.last_login ? when(u.last_login) : 'Never') +
+      fact('Signs in with', ['Password', u.sso ? 'single sign-on' : '', u.totp_enabled ? 'two-step codes' : ''].filter(Boolean).join(', ')) + '</dl>' +
+    '<div class="uacts"><button class="btn" data-act="resetPw" data-id="' + u.id + '">Give a temporary password</button>' + (u.totp_enabled ? '<button class="btn" data-act="resetTfa" data-id="' + u.id + '">Turn off two-step</button>' : '') +
+      (u.role === 'agent' && !u.person_id ? '<button class="btn" data-act="linkPerson" data-id="' + u.id + '">Link to an attendance record</button>' : '') +
+      (me ? '' : '<button class="btn ' + (u.disabled ? '' : 'danger') + '" data-act="toggleUser" data-id="' + u.id + '" data-v="' + (u.disabled ? 0 : 1) + '">' + (u.disabled ? 'Enable account' : 'Disable account') + '</button>') + '</div>' +
+    (me ? '<p class="sub" style="font-size:13px">This is your own account. Another admin can disable or delete it.</p>' : '<div class="udanger"><div><b>Delete account</b><p class="sub" style="font-size:13px">Removes the sign-in for good. Use <b>Disable</b> instead if they might come back.</p></div><button class="btn danger" data-act="uDelete" data-id="' + u.id + '">Delete…</button></div>') +
+    '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+};
+ACT.uDelete = async (b) => {
+  const P = await api('GET', '/api/admin/users/' + b.dataset.id + '/delete');
+  const li = (t) => '<li>' + t + '</li>';
+  modal('<h2>Delete ' + esc(P.name) + '?</h2><p class="sub">This can’t be undone. Their sign-in is removed for good, along with:</p><ul class="ulist">' +
+      li('their personal calendar, notes and connected calendars') + (P.oneones ? li('their 1x1s (' + P.oneones + '), for both people in each') : '') + (P.myFiles ? li('their My files (' + P.myFiles + (P.myFiles === 1 ? ' file' : ' files') + ')') : '') +
+      (P.teams.length ? li('them as manager of ' + esc(P.teams.join(', ')) + '. The team' + (P.teams.length === 1 ? ' stays' : 's stay') + ', with no manager until you choose one') : '') +
+      (P.departments.length ? li('them as director of ' + esc(P.departments.join(', ')) + '. The department' + (P.departments.length === 1 ? ' stays' : 's stay') + ' without a director') : '') + '</ul>' +
+    '<form data-form="uDelete" style="display:flex;flex-direction:column;gap:12px"><input type="hidden" name="id" value="' + P.id + '">' +
+      (P.record ? '<label class="expfmt" style="display:block"><span style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px"><input type="checkbox" name="record" style="margin-top:3px"><span><b>Also erase their attendance record</b><br><span class="muted">Otherwise it stays' + (P.record.team ? ' on ' + esc(P.record.team) : '') + ' without a sign-in, so the team’s history isn’t lost. Erasing removes every entry on it.</span></span></span></label>' : '') +
+      '<label class="f"><span>Type <b>' + esc(P.username) + '</b> to confirm</span><input name="confirm" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><div class="err"></div>' +
+      '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn danger solid" type="submit">Delete for good</button></div></form>');
+};
+FORM.uDelete = async (d) => {
+  const u = S.users.find((x) => x.id === +d.id), r = await api('POST', '/api/admin/users/' + d.id + '/delete', { confirm: d.confirm, record: !!d.record });
+  closeModal(); toast((u ? u.name : 'The account') + ' was deleted.' + (r.recordKept ? ' Their attendance record stays on the team.' : '')); route();
+};
+// ---------- admin: single sign-on (Keycloak or another OpenID Connect provider) ----------
+async function ssoAdminPaint(edit) {
+  const box = $('#ssoAdmin'); if (!box) return;
+  const C = S.ssoCfg = await api('GET', '/api/admin/sso');
+  const copy = (v) => '<code class="ssocopy">' + esc(v) + '</code>';
+  const head = '<div class="between" style="align-items:center;gap:12px;flex-wrap:wrap"><div><h2>Single sign-on (Keycloak)</h2><p class="sub" style="font-size:13px;margin-top:4px">' +
+    (C.on ? 'On. The sign-in page shows “' + esc(C.label || 'Sign in with SSO') + '” under the password form. ' + (C.linked ? C.linked + ' account' + (C.linked === 1 ? ' is' : 's are') + ' linked to it.' : 'No one has used it yet.')
+      : 'Off. Let people sign in with your company’s Keycloak (or any OpenID Connect provider) as well as their password.') + '</p></div>' +
+    (C.on && !edit ? '<span class="row" style="gap:8px"><button class="btn sm" data-act="ssoEdit">Change</button><button class="btn sm danger" data-act="ssoOff">Turn off</button></span>' : '') + '</div>';
+  if (C.on && !edit) { box.innerHTML = head; return; }
+  box.innerHTML = head + '<form data-form="ssoSave" class="ssoform">' +
+    '<label class="f">Issuer address<input name="issuer" value="' + esc(C.issuer) + '" placeholder="https://keycloak.example.com/realms/your-realm" autocomplete="off" required></label>' +
+    '<div class="row"><label class="f" style="flex:1 1 200px">Client ID<input name="clientId" value="' + esc(C.clientId) + '" placeholder="crewdesk" autocomplete="off" required></label>' +
+    '<label class="f" style="flex:1 1 200px">Client secret<input name="secret" type="password" autocomplete="off" placeholder="' + (C.hasSecret ? 'Saved (leave blank to keep it)' : 'From the client’s Credentials tab') + '"></label></div>' +
+    '<label class="f">Button text<input name="label" value="' + esc(C.label) + '" placeholder="Sign in with SSO" maxlength="40"></label>' +
+    '<div class="ssohelp"><div><b>In Keycloak</b>, create an OpenID Connect client with <i>Client authentication</i> on and the <i>Standard flow</i>, then set:</div>' +
+      '<div>Valid redirect URI: ' + copy(C.callback) + '</div><div>Valid post logout redirect URI: ' + copy(C.home) + '</div><div>Web origin: ' + copy(C.home.replace(/\/$/, '')) + '</div></div>' +
+    '<p class="sub" style="font-size:12px;margin:0">Roles stay in Crewdesk. The first time someone signs in this way, Crewdesk links them to the account with the same username, or creates a new agent account with no team. Admin accounts are never linked automatically: an admin links their own from Account.</p>' +
+    '<div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">' + (C.on ? 'Save' : 'Turn on single sign-on') + '</button><button class="btn" type="button" data-act="ssoTest">Test the address</button>' + (edit ? '<button class="btn" type="button" data-act="ssoCancel">Cancel</button>' : '') + '</div></form>';
+}
+ACT.ssoEdit = () => ssoAdminPaint(true);
+ACT.ssoCancel = () => ssoAdminPaint();
+ACT.ssoTest = async (b) => {
+  const f = b.closest('form'), err = f.querySelector('.err'); err.textContent = ''; b.disabled = true;
+  try { const r = await api('POST', '/api/admin/sso/test', { issuer: f.elements.issuer.value }); toast('Found ' + r.issuer + (r.logout ? '.' : '. It doesn’t offer sign-out, so signing out of Crewdesk won’t sign people out of Keycloak.')); }
+  catch (e) { err.textContent = e.message; } b.disabled = false;
+};
+FORM.ssoSave = async (d) => {
+  const body = { on: true, issuer: d.issuer, clientId: d.clientId, label: d.label };
+  if (d.secret) body.secret = d.secret;
+  await api('PATCH', '/api/admin/sso', body); toast('Single sign-on is on.'); ssoAdminPaint();
+};
+ACT.ssoOff = async () => { if (!(await ask('Turn off single sign-on? People sign in with their passwords. Accounts created by single sign-on have no password until an admin resets it.', 'Turn off', true))) return; await api('PATCH', '/api/admin/sso', { on: false }); toast('Single sign-on is off.'); ssoAdminPaint(); };
+ACT.filter = (b) => { S.filter = b.dataset.v; usersPeople(); };
+async function modAdminPaint() {
+  const box = $('#modAdmin'); if (!box) return; const r = await api('GET', '/api/admin/modules');
+  box.innerHTML = '<h2>Team modules</h2><p class="sub" style="font-size:13px">Extra features each team’s manager can turn on for their team. Untick one to turn it off for every team; what’s in it is kept. You see how many teams use each, never what’s in it.</p>' +
+    '<div class="lookrows" style="margin-top:10px">' + r.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + ' · ' + (x.teams === 1 ? '1 team uses it' : x.teams + ' teams use it') + '</p></div><label class="lookcb"><input type="checkbox" data-change="modAllow" data-mod="' + x.id + '"' + (x.allowed ? ' checked' : '') + ' aria-label="Offer ' + esc(x.name) + '"></label></div>').join('') + '</div>';
+}
+CHANGE.modAllow = async (el) => { await api('PUT', '/api/admin/modules', { module: el.dataset.mod, allowed: el.checked }); toast(el.checked ? 'Managers can turn it on for their teams.' : 'Turned off for every team. Nothing in it was deleted.'); };
+CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
+const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
+CHANGE.role = async (el) => { try { await api('PATCH', '/api/admin/users/' + el.dataset.id, { role: el.value }); toast(uname(el.dataset.id) + ' is now ' + (el.value === 'admin' ? 'an admin' : 'a ' + el.value) + '.'); } catch (e) { toast(e.message); } route(); };
+ACT.resetPw = async (b) => { if (!(await ask('Give ' + uname(b.dataset.id) + ' a temporary password? They’ll be signed out and must choose a new one.', 'Give a temporary password', false))) return; const r = await api('POST', '/api/admin/users/' + b.dataset.id + '/reset-password'); const u = S.users.find((x) => x.id === +b.dataset.id); showTemp(u.name, u.username, r.tempPassword); route(); };
+ACT.resetTfa = async (b) => { if (!(await ask('Turn off two-step sign-in for ' + uname(b.dataset.id) + '? They can set it up again.', 'Turn off two-step sign-in', true))) return; await api('POST', '/api/admin/users/' + b.dataset.id + '/reset-totp'); closeModal(); toast('Two-step sign-in reset.'); route(); };
+ACT.toggleUser = async (b) => { const off = b.dataset.v === '1'; if (off && !(await ask('Disable ' + uname(b.dataset.id) + '? They’ll be signed out everywhere.', 'Disable', true))) return; try { await api('PATCH', '/api/admin/users/' + b.dataset.id, { disabled: off }); closeModal(); toast(off ? uname(b.dataset.id) + ' was disabled. Hand over their teams under Teams & access.' : uname(b.dataset.id) + ' can sign in again.'); } catch (e) { toast(e.message); } route(); };
+const teamOpts = (sel) => S.adminTeams.teams.map((t) => '<option value="' + t.id + '"' + (+sel === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
+const peopleOpts = () => S.adminTeams.teams.map((t) => '<optgroup label="' + esc(t.name) + '">' + t.people.filter((p) => !p.username).map((p) => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</optgroup>').join('');
+ACT.newUser = () => modal('<h2>New user</h2><form data-form="newUser"><label class="f">Full name<input name="name" required></label><label class="f">Username<input name="username" required autocomplete="off"></label>' +
+  '<label class="f">Role<select name="role"><option value="agent">Agent</option><option value="manager">Manager</option><option value="director">Director</option><option value="admin">Admin</option></select></label>' +
+  '<label class="f">Their attendance record<select name="link"><option value="new">Create a new record</option><option value="existing">Link to someone already in the tracker</option><option value="none">None (managers, directors and admins aren’t tracked)</option></select></label>' +
+  '<label class="f">Team (for a new record)<select name="teamId"><option value="">No team for now</option>' + teamOpts() + '</select></label><label class="f">Existing person<select name="personId"><option value="">—</option>' + peopleOpts() + '</select></label>' +
+  '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Create account</button></div></form>');
+FORM.newUser = async (d) => {
+  const body = { name: d.name, username: d.username, role: d.role };
+  if (d.link === 'existing') { if (!d.personId) throw new Error('Choose the existing person.'); body.personId = +d.personId; }
+  if (d.link === 'new') { body.createPerson = true; if (d.teamId) body.teamId = +d.teamId; }
+  const r = await api('POST', '/api/admin/users', body);
+  showTemp(d.name, d.username, r.tempPassword); route();
+};
+ACT.linkPerson = (b) => modal('<h2>Link ' + esc(uname(b.dataset.id)) + ' to a record</h2><p class="sub">They’ll see that person’s attendance as their own.</p><form data-form="linkPerson"><input type="hidden" name="uid" value="' + b.dataset.id + '"><label class="f">Person<select name="personId" required><option value="">Choose…</option>' + peopleOpts() + '</select></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Link</button></div></form>');
+FORM.linkPerson = async (d) => { await api('PATCH', '/api/admin/users/' + d.uid, { personId: +d.personId }); closeModal(); toast('Linked.'); route(); };
+
+// ---------- admin: teams & access ----------
+async function viewTeams(sel) {
+  const at = await api('GET', '/api/admin/teams'); S.adminTeams = at;
+  const t = at.teams.find((x) => x.id === +sel) || at.teams[0];
+  const mgrOpts = (cur) => at.managers.map((m) => '<option value="' + m.id + '"' + (m.id === cur ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
+  shell('teams', '<header class="between"><div><h1>Teams &amp; access' + helpLink('admin-teams') + '</h1><p class="sub">Group teams into departments (a department’s director oversees its teams), set each team’s manager, and move people between teams. Managers and directors share teams with each other themselves. History always moves with the person.</p></div><div class="row"><button class="btn" data-act="newDept">New department</button><button class="btn primary" data-act="newTeam">New team</button></div></header>' +
+    '<section class="card"><div class="cardhead"><h2>Departments</h2><span class="muted" style="font-size:12px">' + at.departments.length + '</span></div>' + (at.departments.length ? at.departments.map((d) => '<div class="dirline"><span><b>' + esc(d.name) + '</b> <span class="muted" style="font-size:12px">' + d.teams + (d.teams === 1 ? ' team' : ' teams') + '</span></span>' +
+      '<span class="row" style="gap:10px;align-items:center"><label class="row" style="gap:8px;align-items:center;font-size:13px">Director<select data-change="deptDir" data-id="' + d.id + '" style="height:34px;min-width:180px"><option value="">No director</option>' + at.directors.map((m) => '<option value="' + m.id + '"' + (m.id === d.director_id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></label>' +
+      '<button class="linkbtn" data-act="renameDept" data-id="' + d.id + '">Rename</button><button class="linkbtn" style="color:var(--red)" data-act="delDept" data-id="' + d.id + '">Delete</button></span></div>').join('') : '<p class="empty">No departments. Departments are optional: add one when a director should oversee a group of teams.</p>') + '</section>' +
+    (at.teams.length ? '<div class="cols"><section class="aside" style="flex:1 1 280px" aria-label="Teams">' + at.teams.map((x) => '<button class="card pad" style="text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;font:inherit;' + (x.id === t.id ? 'border:2px solid var(--accent)' : '') + '" data-act="selTeam" data-id="' + x.id + '"><span class="between" style="align-items:center;width:100%"><b>' + esc(x.name) + '</b><span class="muted" style="font-size:13px">' + x.people.length + ' people</span></span>' +
+      '<span style="font-size:13px;' + (x.owner ? '' : 'color:var(--c2)') + '">' + (x.owner ? 'Manager: ' + esc(x.owner) : 'No manager') + (x.department ? ' · ' + esc(x.department) + (x.director ? ' (' + esc(x.director) + ')' : '') : '') + '</span></button>').join('') + '</section>' +
+    '<section class="main" style="display:flex;flex-direction:column;gap:16px">' +
+      '<form class="card pad between" data-form="teamOwner"><input type="hidden" name="id" value="' + t.id + '"><div><span class="stat" style="border:0;padding:0"><span class="l">Team</span></span><h2 style="font-size:22px">' + esc(t.name) + ' <button type="button" class="linkbtn" style="font-size:13px;font-weight:500" data-act="renameTeam" data-id="' + t.id + '">Rename</button> <button type="button" class="linkbtn" style="font-size:13px;font-weight:500;color:var(--red)" data-act="deleteTeam" data-id="' + t.id + '">Delete team</button></h2></div>' +
+        '<div class="row"><label class="f">Department<select name="departmentId" style="min-width:180px"><option value="">No department</option>' + at.departments.map((d) => '<option value="' + d.id + '"' + (d.id === t.department_id ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select></label><label class="f">Manager<select name="ownerId" style="min-width:180px"><option value="">No manager</option>' + mgrOpts(t.owner_id) + '</select></label><button class="btn dark" type="submit">Save</button></div><div class="err" style="flex-basis:100%"></div></form>' +
+      '<div class="card"><div class="cardhead"><h2>People on this team</h2></div>' + (t.people.length ? t.people.map((p) => moveRow(p, at.teams.filter((x) => x.id !== t.id), true, false)).join('') : '<p class="empty">No one yet.</p>') + '</div>' +
+    '</section></div>' : '<div class="card pad"><p class="sub">No teams yet. Create the first one.</p></div>') +
+    (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false, false)).join('') + '</div>' : ''));
+  S.selTeam = t && t.id;
+}
+const moveRow = (p, teams, canUnassign, link) => '<div class="between" style="align-items:center;padding:10px 20px;border-top:1px solid var(--line2)"><span>' + (link ? '<a href="#/person/' + p.id + '" style="color:inherit;text-decoration:none;font-weight:600">' + esc(p.name) + '</a>' : '<b>' + esc(p.name) + '</b>') + (p.username ? ' <span class="muted" style="font-size:12px">' + esc(p.username) + '</span>' : '') + '</span>' +
+  '<span class="row" style="gap:14px;align-items:center"><button type="button" class="linkbtn" style="font-size:13px;font-weight:500" data-act="mergeAdmin" data-id="' + p.id + '" data-name="' + esc(p.name) + '">Merge a duplicate in…</button>' +
+  '<label style="display:flex;gap:8px;align-items:center;font-size:13px" class="muted">' + (canUnassign ? 'Move to' : 'Add to') + '<select data-change="move" data-id="' + p.id + '" style="height:34px"><option value="">Choose a team…</option>' + teams.map((x) => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('') + (canUnassign ? '<option value="none">No team</option>' : '') + '</select></label></span></div>';
+ACT.selTeam = (b) => { location.hash = '#/admin/teams/' + b.dataset.id; };
+ACT.newDept = () => modal('<h2>New department</h2><form data-form="newDept"><label class="f">Department name<input name="name" required maxlength="80" placeholder="Customer Support"></label><label class="f">Director<select name="directorId"><option value="">Choose later</option>' + S.adminTeams.directors.map((m) => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('') + '</select></label>' +
+  (S.adminTeams.directors.length ? '' : '<p class="sub" style="font-size:13px">No directors yet: make someone a director under Users &amp; roles.</p>') + '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Create department</button></div></form>');
+FORM.newDept = async (d) => { await api('POST', '/api/admin/departments', { name: d.name, directorId: d.directorId ? +d.directorId : null }); closeModal(); toast(d.name + ' created. Put teams in it from each team’s settings below.'); route(); };
+CHANGE.deptDir = async (el) => { try { await api('PATCH', '/api/admin/departments/' + el.dataset.id, { directorId: el.value ? +el.value : null }); toast('Director updated.'); } catch (e) { toast(e.message); } route(); };
+ACT.renameDept = (b) => { const d = S.adminTeams.departments.find((x) => x.id === +b.dataset.id); modal('<h2>Rename department</h2><form data-form="renameDept"><input type="hidden" name="id" value="' + d.id + '"><label class="f">Department name<input name="name" value="' + esc(d.name) + '" required maxlength="80"></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>'); };
+FORM.renameDept = async (d) => { await api('PATCH', '/api/admin/departments/' + d.id, { name: d.name }); closeModal(); route(); };
+ACT.delDept = async (b) => { const d = S.adminTeams.departments.find((x) => x.id === +b.dataset.id); if (!(await ask('Delete ' + d.name + '? Its ' + d.teams + ' team' + (d.teams === 1 ? '' : 's') + ' stay as they are, with their managers, just without a department or director. Its department notes are deleted with it; a director can download them first from Account › Backup & restore.', 'Delete department', true))) return; await api('DELETE', '/api/admin/departments/' + d.id); toast(d.name + ' deleted.'); route(); };
+ACT.mergeAdmin = (b) => { S.person = { person: { id: +b.dataset.id, name: b.dataset.name } }; ACT.mergeInto(); };
+ACT.newTeam = () => modal('<h2>New team</h2><form data-form="newTeam"><label class="f">Team name<input name="name" required></label><label class="f">Department<select name="departmentId"><option value="">No department</option>' + S.adminTeams.departments.map((d) => '<option value="' + d.id + '">' + esc(d.name) + '</option>').join('') + '</select></label><label class="f">Manager<select name="ownerId"><option value="">No manager yet</option>' + S.adminTeams.managers.map((m) => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('') + '</select></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Create team</button></div></form>');
+FORM.newTeam = async (d) => { const r = await api('POST', '/api/admin/teams', { name: d.name, ownerId: d.ownerId ? +d.ownerId : null, departmentId: d.departmentId ? +d.departmentId : null }); closeModal(); location.hash = '#/admin/teams/' + r.id; };
+ACT.renameTeam = (b) => { const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); modal('<h2>Rename team</h2><form data-form="renameTeam"><input type="hidden" name="id" value="' + t.id + '"><label class="f">Team name<input name="name" value="' + esc(t.name) + '" required></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>'); };
+ACT.deleteTeam = (b) => {
+  const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); if (!t) return;
+  modal('<h2>Delete ' + esc(t.name) + '?</h2><p>' + (t.people.length ? 'Its <b>' + t.people.length + ' ' + (t.people.length === 1 ? 'person' : 'people') + '</b> will be set to <b>No team</b>. They keep their sign-ins and full history, and can be added to another team any time.' : 'No one is on this team.') + '</p>' +
+    '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn danger" data-act="confirmDeleteTeam" data-id="' + t.id + '">Delete team</button></div>');
+};
+ACT.confirmDeleteTeam = async (b) => { const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); const r = await api('DELETE', '/api/admin/teams/' + b.dataset.id); closeModal(); toast(t.name + ' deleted. ' + r.moved + ' ' + (r.moved === 1 ? 'person is' : 'people are') + ' now on no team.'); if (S.homeTeam === +b.dataset.id) S.homeTeam = null; location.hash = '#/admin/teams'; route(); };
+FORM.renameTeam = async (d) => { await api('PATCH', '/api/teams/' + d.id, { name: d.name }); closeModal(); route(); };
+FORM.teamOwner = async (d) => { await api('PATCH', '/api/teams/' + d.id, { ownerId: d.ownerId ? +d.ownerId : null, departmentId: d.departmentId ? +d.departmentId : null }); toast('Saved. The team keeps all its people and history.'); route(); };
+CHANGE.move = async (el) => { if (!el.value) return; await api('POST', '/api/people/' + el.dataset.id + '/move', { teamId: el.value === 'none' ? null : +el.value }); toast(el.value === 'none' ? 'Removed from the team. They keep tracking on their own.' : 'Moved. Their full history went with them.'); route(); };
+
+// ---------- admin: holidays ----------
+async function viewHolidays() {
+  const { holidays } = await api('GET', '/api/holidays'); S.holidays = holidays;
+  const rule = (h) => h.kind === 'fixed' ? MONTHS[h.month - 1] + ' ' + h.day + ', every year' : h.kind === 'nth' ? ['', '1st', '2nd', '3rd', '4th', 'Last'][h.nth] + ' ' + WD[h.weekday] + ' of ' + MONTHS[h.month - 1] : 'Once: ' + fmt(h.date);
+  const t = todayD(), prev = holidaysBetween(t, addDays(edate(t, 12), -1)), tdy = iso(t);
+  shell('holidays', '<header class="between"><div><h1>Holidays' + helpLink('admin-holidays') + '</h1><p class="sub">Company-wide. Holiday hours come out of everyone’s scheduled hours. A change only applies from its start date, so past windows keep their numbers.</p></div><button class="btn primary" data-act="holidayForm">Add holiday</button></header>' +
+    '<div class="cols"><section class="card scroll main"><table><thead><tr><th>Holiday</th><th>Date rule</th><th>Weekends</th><th class="num">Hours</th><th>Active</th><th class="right"><span class="sr">Actions</span></th></tr></thead><tbody>' +
+      holidays.map((h) => { const retired = h.active_until && h.active_until < tdy; return '<tr' + (retired ? ' style="opacity:.55"' : '') + '><td><b>' + esc(h.name) + '</b></td><td>' + rule(h) + '</td><td>' + (h.kind === 'once' ? '—' : h.shift ? 'Nearest weekday' : 'No shift') + '</td><td class="num">' + hrs(h.hours) + '</td>' +
+        '<td class="muted">' + (h.active_from > '2000-01-01' ? 'From ' + fmt(h.active_from) : 'Always') + (h.active_until ? (retired ? ' · ended ' : ' · until ') + fmt(h.active_until) : '') + '</td>' +
+        '<td class="right nowrap"><button class="btn sm" data-act="holidayForm" data-id="' + h.id + '">Edit</button> ' + (h.active_until ? '<button class="btn sm" data-act="unretire" data-id="' + h.id + '">Restore</button>' : '<button class="btn sm" data-act="retire" data-id="' + h.id + '">Retire</button>') + '</td></tr>'; }).join('') +
+    '</tbody></table></section><aside class="aside"><section class="card pad"><h2 style="margin-bottom:8px">Next 12 months</h2><div class="list">' + (prev.length ? prev.map((p) => '<div class="between" style="align-items:center"><span><b>' + esc(p.name) + '</b></span><span class="muted">' + nice(p.date) + ', ' + p.date.getFullYear() + ' · ' + hrs(p.hours) + ' hrs</span></div>').join('') : '<div class="muted">None.</div>') +
+      '</div><p class="sub" style="margin-top:8px;font-size:13px">Total ' + hrs(prev.reduce((a, p) => a + p.hours, 0)) + ' hrs.</p></section></aside></div>');
+}
+ACT.holidayForm = (b) => {
+  const h = S.holidays.find((x) => x.id === +(b.dataset.id || 0)) || { name: '', kind: 'fixed', month: 1, day: 1, nth: 1, weekday: 1, date: iso(todayD()), hours: 8, shift: 1, active_from: iso(todayD()), active_until: null };
+  const o = (arr, cur) => arr.map(([v, l]) => '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + l + '</option>').join('');
+  modal('<h2>' + (h.id ? 'Edit holiday' : 'Add a holiday') + '</h2><form data-form="holiday"><input type="hidden" name="id" value="' + (h.id || '') + '"><label class="f">Name<input name="name" value="' + esc(h.name) + '" required></label>' +
+    '<label class="f">How the date is set<select name="kind" data-change="hkind">' + o([['fixed', 'Same date every year'], ['nth', 'Nth weekday of a month'], ['once', 'One time only']], h.kind) + '</select></label>' +
+    '<div class="row" data-k="fixed"><label class="f">Month<select name="month">' + o(MONTHS.map((m, i) => [i + 1, m]), h.month) + '</select></label><label class="f">Day<input name="day" type="number" min="1" max="31" value="' + (h.day || 1) + '" style="width:80px"></label></div>' +
+    '<div class="row" data-k="nth"><label class="f">Which<select name="nth">' + o([[1, '1st'], [2, '2nd'], [3, '3rd'], [4, '4th'], [5, 'Last']], h.nth) + '</select></label><label class="f">Weekday<select name="weekday">' + o(WD.map((w, i) => [i, w]), h.weekday) + '</select></label><label class="f">of<select name="nthMonth">' + o(MONTHS.map((m, i) => [i + 1, m]), h.month) + '</select></label></div>' +
+    '<div class="row" data-k="once"><label class="f">Date<input name="date" type="date" value="' + (h.date || iso(todayD())) + '"></label></div>' +
+    '<div class="row"><label class="f">Hours<input name="hours" type="number" step="0.5" min="0.5" max="24" value="' + h.hours + '" style="width:90px"></label><label class="f">Active from<input name="active_from" type="date" value="' + (h.active_from > '2000-01-01' ? h.active_from : '') + '"></label><label class="f">Until (optional)<input name="active_until" type="date" value="' + (h.active_until || '') + '"></label></div>' +
+    '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="shift"' + (h.shift ? ' checked' : '') + '>Move to the nearest weekday when it falls on a weekend</label><div class="err"></div>' +
+    '<div class="acts" style="justify-content:space-between">' + (h.id ? '<button type="button" class="btn danger" data-act="deleteHoliday" data-id="' + h.id + '">Delete</button>' : '<span></span>') + '<span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
+  CHANGE.hkind($('#modalBody select[name=kind]'));
+};
+CHANGE.hkind = (el) => { document.querySelectorAll('#modalBody [data-k]').forEach((r) => { r.hidden = r.dataset.k !== el.value; }); };
+FORM.holiday = async (d) => {
+  const body = { name: d.name, kind: d.kind, hours: +d.hours, shift: d.shift, active_from: d.active_from || '2000-01-01', active_until: d.active_until || null, month: d.kind === 'nth' ? +d.nthMonth : +d.month, day: +d.day, nth: +d.nth, weekday: +d.weekday, date: d.date };
+  await api(d.id ? 'PATCH' : 'POST', d.id ? '/api/admin/holidays/' + d.id : '/api/admin/holidays', body); closeModal(); toast('Holiday saved.'); route();
+};
+ACT.retire = async (b) => { await api('PATCH', '/api/admin/holidays/' + b.dataset.id, { active_until: iso(addDays(todayD(), -1)) }); toast('Retired from today. Past windows still count it.'); route(); };
+ACT.unretire = async (b) => { await api('PATCH', '/api/admin/holidays/' + b.dataset.id, { active_until: null }); toast('Holiday restored.'); route(); };
+ACT.deleteHoliday = async (b) => { if (!(await ask('Delete this holiday completely? Past windows will no longer count it. To stop it going forward instead, use Retire.', 'Delete holiday', true))) return; await api('DELETE', '/api/admin/holidays/' + b.dataset.id); closeModal(); toast('Deleted.'); route(); };
+
+// ---------- admin: activity & backups ----------
+// ---------- admin: storage & backups ----------
+const bytesTxt = (n) => (n >= 1e9 ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' bytes');
+// ---------- admin: Health ----------
+const hState = (lvl, txt) => '<span class="hstate ' + lvl + '">' + txt + '</span>';
+const hRow = (label, state, detail) => '<div class="hrow"><b>' + label + '</b><div>' + state + (detail ? '<p class="sub">' + detail + '</p>' : '') + '</div></div>';
+async function viewHealth() {
+  const H = await api('GET', '/api/admin/health'); if (S.me.admin) S.me.admin.alerts = H.alerts;
+  const d = H.disk, B = H.backups, ck = B.check, st = B.status, F = H.files, O = H.offsite, hp = H.helpers || {};
+  const diskRow = d ? hRow('Drive', hState(d.level, d.level === 'ok' ? 'Plenty of room' : d.level === 'warn' ? 'Filling up' : 'Almost full'),
+    '<b>' + bytesTxt(d.free) + '</b> free of ' + bytesTxt(d.total) + ' (' + d.used + '% used).' + (d.level !== 'ok' ? ' Free up room under <a href="#/admin/storage">Storage &amp; backups</a> (old pictures, fewer backups kept), or move Crewdesk to a bigger drive.' : '') +
+    '<span class="hbar"><i class="' + d.level + '" style="width:' + Math.min(100, d.used) + '%"></i></span>') : hRow('Drive', hState('warn', 'Unknown'), 'Crewdesk couldn’t read the drive’s size.');
+  const used = H.data, bkRow = hRow('Nightly backup', !B.last ? hState('bad', 'None yet') : st && !st.ok ? hState('bad', 'Last one failed') : B.last < iso(addDays(todayD(), -1)) ? hState('warn', 'Overdue') : hState('ok', 'Up to date'),
+    (B.last ? 'Last backup <b>' + nice(parse(B.last)) + '</b>, ' + B.count + ' kept. ' : '') + 'Runs every night at ' + B.nightly + '.' + (st && !st.ok ? ' It stopped with: ' + esc(st.error) + '.' : ''));
+  const ckRow = hRow('Restore check', !ck ? hState('warn', 'Not checked yet') : ck.ok ? hState('ok', 'Passed') : hState('bad', 'Found a problem'),
+    (ck ? (ck.backup ? 'Checked the backup from <b>' + nice(parse(ck.backup)) + '</b> ' + ago(ck.at) + '. ' : '') + (ck.ok ? 'Its database opens, passes SQLite’s integrity check, and has ' + (ck.counts.users || 0) + ' accounts, ' + (ck.counts.entries || 0) + ' attendance entries, ' + (ck.counts.pictures || 0) + ' pictures' + (ck.counts.files != null ? ' and ' + ck.counts.files + ' files' : '') + ' in it.' + (ck.counts.onNextcloud ? ' ' + ck.counts.onNextcloud + ' files are kept on Nextcloud, not in the nightly backup.' : '') : esc(ck.problems.join(' '))) + ' ' : '') +
+    'Crewdesk checks the newest backup once a week by opening a throwaway copy of it. ' + '<button class="btn sm" data-act="healthCheck">Check now</button>');
+  const offRow = O ? hRow('Off-site copy', !O.on ? hState('off', 'Off') : O.last && O.last.ok ? hState('ok', 'Up to date') : O.last ? hState('bad', 'Last copy failed') : hState('warn', 'Waiting for tonight'), O.text) : '';
+  const fRow = F ? hRow('Files storage', F.failed ? hState('bad', F.failed + ' need a look') : F.waiting ? hState('warn', 'Moving ' + F.waiting) : hState('ok', F.backend === 'nc' ? 'On Nextcloud' : 'On this server'),
+    F.total + ' stored files.' + (F.backend === 'nc' ? ' ' + F.onNextcloud + ' on Nextcloud.' : '') + ' Details under <a href="#/admin/storage">Storage &amp; backups</a>.') : '';
+  const hl = (x, name) => (!x ? '' : hRow(name, x.state === 'off' ? hState('off', 'Off') : x.state === 'ready' ? hState('ok', 'Running') : x.state === 'missing' ? hState('bad', 'Not installed') : /error/.test(x.state) ? hState('bad', 'Needs a look') : hState('warn', x.state === 'downloading' ? 'Downloading' : 'Starting'), esc(x.msg || '')));
+  shell('health', '<header class="between"><div><h1>Health' + helpLink('admin-health') + '</h1><p class="sub">Everything that keeps Crewdesk running, at a glance. Sizes and dates only, never anyone’s data.</p></div><button class="btn noprint" data-act="healthRefresh">Refresh</button></header>' +
+    (H.alerts.length ? '<div class="banner ' + (H.alerts.some((x) => x.level === 'bad') ? 'err' : 'warn') + '">' + H.alerts.map((x) => esc(x.text)).join(' ') + '</div>' : '<div class="banner ok">All good.</div>') +
+    '<section class="card pad"><h2>Space</h2><div class="hrows">' + diskRow + hRow('Crewdesk’s data', '<span>' + bytesTxt(used.db + used.images + used.files) + '</span>', 'Database ' + bytesTxt(used.db) + ' · pictures ' + bytesTxt(used.images) + ' · files ' + bytesTxt(used.files) + ' · backups ' + bytesTxt(used.backups) + ' (unchanged pictures and files cost nothing extra in backups).') + '</div></section>' +
+    '<section class="card pad"><h2>Backups</h2><div class="hrows">' + bkRow + ckRow + offRow + '</div></section>' +
+    '<section class="card pad"><h2>Running</h2><div class="hrows">' + fRow + hl(hp.scanning, 'Virus scanning') + hl(hp.snapshots, 'Website snapshots') +
+      hRow('Version', '<span>' + esc(H.version) + '</span>', 'Running since ' + new Date(H.started).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(' AM', 'am').replace(' PM', 'pm') + '. Only admins see this.') + '</div></section>');
+}
+ACT.healthRefresh = () => viewHealth();
+ACT.healthCheck = async (b) => { b.disabled = true; b.textContent = 'Checking…'; try { const r = await api('POST', '/api/admin/health/check'); toast(r.ok ? 'The newest backup passed.' : 'The check found a problem: ' + r.problems.join(' ')); } catch (e) { toast(e.message); } viewHealth(); };
+async function viewStorage() {
+  const st = await api('GET', '/api/admin/storage'), P = st.pictures, bk = st.backups, bkExtra = bk.reduce((n, b) => n + b.extra, 0);
+  const crew = st.db + P.bytes + bkExtra, opt = P.toOptimize;
+  const seg = (n, cls, label) => (st.disk && n > 0 ? '<i class="' + cls + '" style="width:' + Math.max(0.6, (n / st.disk.total) * 100) + '%" title="' + label + ': ' + bytesTxt(n) + '"></i>' : '');
+  const other = st.disk ? Math.max(0, st.disk.total - st.disk.free - crew) : 0;
+  shell('storage', '<header class="between"><div><h1>Storage &amp; backups' + helpLink('admin-storage') + '</h1><p class="sub">Nothing here ever removes a picture that’s in a post.</p></div><a class="btn primary" href="/api/admin/backup" style="display:inline-flex;align-items:center;text-decoration:none">Download a backup</a></header>' +
+    (st.disk ? '<section class="card pad"><div class="between" style="align-items:baseline"><h2>Drive</h2><span class="muted">' + bytesTxt(st.disk.free) + ' free of ' + bytesTxt(st.disk.total) + '</span></div>' +
+      '<div class="sbar">' + seg(st.db, 's-db', 'Database') + seg(P.bytes, 's-pic', 'Pictures') + seg(bkExtra, 's-bk', 'Backups') + seg(other, 's-oth', 'Everything else on the drive') + '</div>' +
+      '<div class="slegend"><span><i class="s-db"></i>Database ' + bytesTxt(st.db) + '</span><span><i class="s-pic"></i>Pictures ' + bytesTxt(P.bytes) + '</span><span><i class="s-bk"></i>Backups ' + bytesTxt(bkExtra) + '</span><span><i class="s-oth"></i>Everything else on the drive ' + bytesTxt(other) + '</span><span><i class="s-free"></i>Free ' + bytesTxt(st.disk.free) + '</span></div>' +
+      '<p class="muted" style="margin:8px 0 0;font-size:13px">Crewdesk uses ' + bytesTxt(crew) + ' in total.</p></section>' : '') +
+    '<div class="sgrid">' +
+      '<section class="card pad dash"><h2>Pictures</h2><div class="sbig">' + P.files + '<span> picture file' + (P.files === 1 ? '' : 's') + ', ' + bytesTxt(P.bytes) + '</span></div>' +
+        '<p class="dsent">Each picture is stored once, even when it’s in several posts or every backup.</p>' +
+        (P.teams.length || P.oneones.n ? '<table class="stbl"><tbody>' + P.teams.map((t) => '<tr><td>' + esc(t.name) + '</td><td class="num">' + t.n + '</td><td class="num">' + bytesTxt(t.bytes || 0) + '</td></tr>').join('') +
+          (P.oneones.n ? '<tr><td>All 1x1s <span class="muted">(private, totals only)</span></td><td class="num">' + P.oneones.n + '</td><td class="num">' + bytesTxt(P.oneones.bytes) + '</td></tr>' : '') + '</tbody></table><p class="muted" style="font-size:12px;margin:6px 0 0">Sizes above count each picture where it’s used. A picture used in more than one place is stored once, so the total at the top is what’s really on disk.</p>' : '<p class="muted">No pictures yet.</p>') + '</section>' +
+      '<section class="card pad dash"><h2>Tidy up</h2>' +
+        '<div class="stask"><div><b>Unused pictures</b><p>' + (P.unused.pictures || P.unused.files ? P.unused.pictures + ' picture' + (P.unused.pictures === 1 ? '' : 's') + ' (' + bytesTxt(P.unused.bytes) + ') aren’t in any post any more.' : 'None right now.') + ' Pictures that stay out of every post for 7 days are removed automatically each night.</p></div>' +
+          '<button class="btn" data-act="stClean"' + (P.unused.pictures || P.unused.files ? '' : ' disabled') + '>Clean up now</button></div>' +
+        '<div class="stask"><div><b>Optimize pictures</b><p>' + (opt.n ? opt.n + ' team picture' + (opt.n === 1 ? ' is' : 's are') + ' saved as PNG or JPEG (' + bytesTxt(opt.bytes) + '). Converting to WebP usually saves 30–60% with no visible change. 1x1 pictures stay private, so they aren’t included; new ones are already saved small.' : 'All team pictures are already optimized. New pictures are saved small automatically.') + '</p><div class="sprog" id="stProg" hidden></div></div>' +
+          '<button class="btn" data-act="stOpt"' + (opt.n ? '' : ' disabled') + '>Optimize pictures</button></div></section>' +
+      '<section class="card pad dash"><h2>Move or hand over</h2><p class="dsent"><b>Download a backup</b> gives you one file with everything: accounts, teams, attendance, notes, 1x1s, calendars and pictures. On the new Crewdesk, create an admin account, then import the file here.</p>' +
+        '<div class="stask"><div><b>Import from a backup</b><p>Replaces all data here with a backup’s. You stay an admin and signed in; everyone else signs in again. The current data is kept on the server.</p></div><button class="btn danger" data-act="restoreOpen">Import…</button></div></section>' +
+      '<section class="card pad dash"><h2>Backups</h2><div class="sbig">' + bk.length + '<span> backup' + (bk.length === 1 ? '' : 's') + ', ' + bytesTxt(bkExtra) + ' of extra space</span></div>' +
+        '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
+        '<table class="stbl"><tbody>' + bk.slice(0, 20).map((b) => '<tr><td>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</td><td class="num">' + bytesTxt(b.extra) + '</td></tr>').join('') + '</tbody></table>' +
+        (bk.some((b) => b.old) ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Older-format backups hold a full copy of everything, pictures included. They age out on the new schedule.</p>' : '') + '</section>' +
+    '</div><section class="card pad" id="offsiteAdmin"></section><section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section><section class="card pad" id="snapAdmin"></section>');
+  offsitePaint(); filesAdminPaint(); filesStorePaint(); filesScanPaint(); snapPaint();
+}
+// Files: limits, blocked file types and how much each space uses (sizes only, never names or contents)
+async function filesAdminPaint() {
+  const box = $('#filesAdmin'); if (!box) return; const r = await api('GET', '/api/admin/files'), G = 1024 ** 3, M = 1024 ** 2;
+  box.innerHTML = '<h2>Files</h2><p class="sub" style="font-size:13px">' + (r.on ? 'On. Teams turn it on under Modules; people turn on My files under Account.' : 'Off for everyone. Turn it on under Users &amp; roles › Sign-in options › Team modules.') + ' Stored files use ' + fileSize(r.onDisk) + '. You see sizes only, never names or contents.</p>' +
+    '<form data-form="filesAdmin" class="flagrid"><label class="f">Largest file (MB)<input name="maxFile" type="number" min="1" max="10240" value="' + Math.round(r.maxFile / M) + '"></label>' +
+      '<label class="f">My files, each person (GB)<input name="userQuota" type="number" min="0.01" step="0.01" value="' + +(r.userQuota / G).toFixed(2) + '"></label>' +
+      '<label class="f">Each team (GB)<input name="teamQuota" type="number" min="0.1" step="0.1" value="' + +(r.teamQuota / G).toFixed(2) + '"></label>' +
+      '<label class="f">Each department (GB)<input name="deptQuota" type="number" min="0.1" step="0.1" value="' + +(r.deptQuota / G).toFixed(2) + '"></label>' +
+      '<label class="f" style="grid-column:1/-1">Blocked file types (they can run programs)<textarea name="blocked" rows="2">' + esc(r.blocked.join(', ')) + '</textarea><span class="sub" style="font-weight:400">Separate them with commas. Zip files are allowed unless you add zip. <button type="button" class="linkbtn" data-act="filesBlockedReset">Use the standard list</button></span></label>' +
+      '<div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1"><button class="btn primary">Save</button></div></form>' +
+    (r.spaces.length ? '<table class="stbl" style="margin-top:14px"><thead><tr><th>Space</th><th class="num">Used</th><th class="num">Limit</th><th></th></tr></thead><tbody>' + r.spaces.map((x) => '<tr><td>' + esc(x.name) + (x.on ? '' : ' <span class="muted">(off)</span>') + '</td><td class="num">' + fileSize(x.used) + '</td><td class="num">' + fileSize(x.quota) + (x.custom ? ' <span class="muted">(custom)</span>' : '') + '</td><td><button class="btn sm" data-act="filesQuota" data-id="' + x.id + '" data-gb="' + +(x.quota / G).toFixed(2) + '" data-custom="' + (x.custom ? 1 : '') + '">Change limit</button></td></tr>').join('') + '</tbody></table>' : '');
+  S.filesStd = r.blockedDefault;
+}
+// off-site copies: each nightly backup, encrypted, on Nextcloud
+let OSTIMER = null;
+async function offsitePaint() {
+  const box = $('#offsiteAdmin'); if (!box) { clearTimeout(OSTIMER); return; }
+  const r = await api('GET', '/api/admin/offsite'), L = r.last, R = r.restoring;
+  const form = (on) => '<form data-form="offsiteOn" class="flagrid" style="margin-top:12px">' +
+    (r.filesNextcloud ? '<label class="f" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px;font-weight:500"><input type="checkbox" name="useFiles" data-change="osUseFiles"' + (!on || (r.url === r.filesNextcloud.url && r.username === r.filesNextcloud.username) ? ' checked' : '') + '> Use the Nextcloud that Files is connected to (' + esc(r.filesNextcloud.url) + ')</label>' : '') +
+    '<div class="osconn flagrid" style="grid-column:1/-1;margin:0"' + (r.filesNextcloud && (!on || r.url === r.filesNextcloud.url) ? ' hidden' : '') + '><label class="f">Nextcloud address<input name="url" placeholder="https://cloud.example.com" value="' + esc(r.url || '') + '"></label><label class="f">Username<input name="username" value="' + esc(r.username || '') + '" autocomplete="off"></label>' +
+      '<label class="f" style="grid-column:1/-1">App password<input name="password" type="password" placeholder="' + (on ? 'Leave empty to keep the saved one' : 'From Nextcloud › Settings › Security') + '" autocomplete="new-password"></label></div>' +
+    '<label class="f">Folder in Nextcloud<input name="folder" value="' + esc(r.folder || 'Crewdesk backups') + '"></label>' +
+    '<div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1" class="row"><button class="btn primary">' + (on ? 'Save' : 'Turn on off-site copies') + '</button>' + (on ? '<button type="button" class="btn" data-act="osCancel">Cancel</button>' : '') + '</div></form>';
+  box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Off-site copy</h2><p class="sub" style="font-size:13px">Each night after the backup, Crewdesk copies it to Nextcloud: the database and pictures as one .tar file (the same one <b>Download a backup</b> gives), and each file in Files once. It keeps them by the same 7 days, 4 weeks and 6 months rule.</p></div>' +
+    (r.on ? '<label class="lookcb"><input type="checkbox" data-change="osOff" checked aria-label="Off-site copy"></label>' : '') + '</div>' +
+    (r.on ? '<p style="font-size:13px;margin:8px 0 0">' + (L ? (L.ok ? '✓ ' : '⚠️ ') : '⏳ ') + r.text + '</p>' +
+      '<div class="row" style="margin-top:10px"><button class="btn" data-act="osRun">Copy now</button><button class="btn" data-act="osEdit">Change settings</button></div><div id="osEditBox"></div>' : form(false)) +
+    '<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;font-size:13.5px">Restoring from the off-site copy</summary><div style="font-size:13px" class="sub"><p>1. On the new machine, install Crewdesk and create your admin account. 2. Download the newest <b>crewdesk-<i>date</i>.tar</b> from the Nextcloud folder, then use <b>Import from a backup</b> above. 3. Back here, bring Files’ contents back:</p></div>' +
+      (R && R.running ? '<p style="font-size:13px">Bringing files back: ' + R.done + ' of ' + R.total + (R.failed ? ', ' + R.failed + ' failed' : '') + '…</p>'
+        : (R ? '<p style="font-size:13px">' + (R.failed ? '⚠️ Brought back ' + R.done + ' of ' + R.total + ' files; ' + R.failed + ' couldn’t be (' + esc(R.lastError || '') + ').' : '✓ Brought back all ' + R.done + ' files.') + '</p>' : '') +
+          '<form data-form="osRestore" class="flagrid"><label class="f">Nextcloud address<input name="url" value="' + esc(r.url || '') + '" required></label><label class="f">Username<input name="username" value="' + esc(r.username || '') + '" required autocomplete="off"></label><label class="f">App password<input name="password" type="password" required autocomplete="new-password"></label><label class="f">Folder<input name="folder" value="' + esc(r.folder || 'Crewdesk backups') + '"></label><div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1"><button class="btn">Bring back files</button></div></form>') + '</details>';
+  S.osForm = form;
+  clearTimeout(OSTIMER); if (R && R.running) OSTIMER = setTimeout(offsitePaint, 2000);
+}
+CHANGE.osUseFiles = (el) => { const c = el.form.querySelector('.osconn'); if (c) c.hidden = el.checked; };
+FORM.offsiteOn = async (v) => { await api('PUT', '/api/admin/offsite', { on: true, useFiles: !!v.useFiles, url: v.url, username: v.username, password: v.password, folder: v.folder }); toast('Off-site copies are on. The first one goes up after tonight’s backup, or click Copy now.'); offsitePaint(); };
+ACT.osEdit = () => { const b = $('#osEditBox'); b.innerHTML = b.innerHTML ? '' : S.osForm(true); };
+ACT.osCancel = () => { $('#osEditBox').innerHTML = ''; };
+CHANGE.osOff = async (el) => { if (!(await ask('Turn off off-site copies? What’s already on Nextcloud stays there.', 'Turn off'))) { el.checked = true; return; } await api('PUT', '/api/admin/offsite', { on: false }); toast('Off-site copies are off.'); offsitePaint(); };
+ACT.osRun = async (b) => { b.disabled = true; b.textContent = 'Copying…'; try { const r = await api('POST', '/api/admin/offsite/run'); toast(r.ran && r.ran.ok ? 'Copied to Nextcloud.' : 'The copy didn’t finish: ' + ((r.ran && r.ran.error) || 'try again')); } catch (e) { toast(e.message); } offsitePaint(); };
+FORM.osRestore = async (v) => { const r = await api('POST', '/api/admin/offsite/restore-files', v); toast(r.total ? 'Bringing back ' + r.total + ' files in the background.' : 'No files are missing.'); offsitePaint(); };
+// where files are kept: Crewdesk's disk or Nextcloud, with the background move's progress
+let FSTIMER = null;
+async function filesStorePaint() {
+  const box = $('#filesStore'); if (!box) { clearTimeout(FSTIMER); return; }
+  const r = await api('GET', '/api/admin/files/storage'), nc = r.nextcloud, moving = r.waiting > 0;
+  const pct = r.total ? Math.round(((r.backend === 'nc' ? r.onNextcloud : r.local) / r.total) * 100) : 100;
+  box.innerHTML = '<h2>Where files are kept</h2>' +
+    (r.backend === 'nc' ? '<p class="sub" style="font-size:13px">On <b>Nextcloud</b> (' + esc(nc.url) + ', folder <b>' + esc(nc.folder) + '</b>, as ' + esc(nc.username) + '). Nextcloud only holds the bytes; folders, names, access, versions and the recycle bin stay in Crewdesk. Nextcloud’s own backups cover the files; Crewdesk’s backups cover the rest.</p>'
+      : '<p class="sub" style="font-size:13px">On this server’s drive' + (nc ? ', moving back from Nextcloud' : '') + '. Nightly backups include them.</p>') +
+    (r.total ? '<div class="flmeter" style="margin:10px 0"><div class="flbar"><i style="width:' + pct + '%"></i></div><div class="flmeta"><b>' + (moving ? (r.backend === 'nc' ? 'Moving to Nextcloud: ' : 'Bringing files home: ') + r.waiting + ' left (' + fileSize(r.waitingBytes) + ')' : r.backend === 'nc' ? 'All ' + r.total + ' files are on Nextcloud' : 'All ' + r.total + ' files are on this server') + '</b>' +
+      (r.backend === 'nc' && r.local && !moving ? '<span class="sub"> Copies stay on this server until ' + new Date(r.graceUntil).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', just in case.</span>' : '') + '<span class="sub"> Nobody has to wait: people keep using Files while it runs.</span></div></div>' : '') +
+    (r.failed.length || r.retrying ? '<p class="banner warn" style="margin:8px 0">' + (r.failed.length ? r.failed.map((f) => f.c + (f.c === 1 ? ' file' : ' files') + ': ' + esc(f.error)).join('<br>') : r.retrying + ' to try again soon.') + ' <button class="linkbtn" data-act="fsRetry">Try again now</button></p>' : '') +
+    (r.backend === 'nc' ? '<div class="row" style="margin-top:10px"><button class="btn" data-act="fsLocal">Move files back to this server</button></div>'
+      : '<form data-form="fsNc" class="flagrid"><label class="f">Nextcloud address<input name="url" placeholder="https://cloud.example.com" value="' + esc(nc ? nc.url : '') + '" required></label><label class="f">Username (a service account)<input name="username" value="' + esc(nc ? nc.username : '') + '" required autocomplete="off"></label>' +
+        '<label class="f">App password<input name="password" type="password" placeholder="' + (nc ? 'Leave empty to keep the saved one' : 'From Nextcloud › Settings › Security') + '" autocomplete="new-password"></label><label class="f">Folder in Nextcloud<input name="folder" value="' + esc(nc ? nc.folder : 'Crewdesk') + '"></label>' +
+        '<div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1" class="row"><button class="btn primary">Connect and move files to Nextcloud</button>' + (nc && !moving ? '<button type="button" class="btn" data-act="fsForget">Forget this Nextcloud</button>' : '') + '</div>' +
+        '<p class="sub" style="grid-column:1/-1;font-size:12px;margin:0">Crewdesk checks it can sign in and make the folder first. Every file is copied and checked, then this server keeps its copies 30 more days. Use a separate account (or an app password) just for Crewdesk.</p></form>');
+  clearTimeout(FSTIMER); if (moving) FSTIMER = setTimeout(filesStorePaint, 3000);
+}
+FORM.fsNc = async (v) => { await api('POST', '/api/admin/files/storage/nextcloud', v); toast('Connected. Files are moving to Nextcloud in the background.'); filesStorePaint(); };
+ACT.fsLocal = async () => { if (!(await ask('Move every file back to this server? It runs in the background; Nextcloud’s copies stay until you forget Nextcloud.', 'Move files back'))) return; await api('POST', '/api/admin/files/storage/local'); filesStorePaint(); };
+ACT.fsForget = async () => { if (!(await ask('Forget this Nextcloud? Crewdesk stops using it. Its copies of the files stay on Nextcloud for you to delete there.', 'Forget it', true))) return; await api('POST', '/api/admin/files/storage/forget'); filesStorePaint(); };
+ACT.fsRetry = async () => { await api('POST', '/api/admin/files/storage/retry'); filesStorePaint(); };
+// virus scanning (optional): a ClamAV scanner next to Crewdesk
+async function filesScanPaint() {
+  const box = $('#filesScan'); if (!box) return; const r = await api('GET', '/api/admin/files/scan');
+  const st = !r.on ? 'Off.' : r.ok ? '✓ On. Every upload waits for the scan; anything flagged is set aside and never saved.' : r.state === 'missing' ? '⚠️ ' + esc(r.msg) : '⏳ ' + esc(r.msg || 'Starting…');
+  box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Virus scanning</h2><p class="sub" style="font-size:13px">ClamAV comes with Crewdesk and runs next to it while this is on. The first time, it downloads its virus definitions (about 300 MB) and keeps them up to date. It uses about 1 to 1.5 GB of memory, so turn it on on the mini PC, not the Pi.</p><p style="font-size:13px;margin:6px 0 0">' + st + '</p></div>' +
+    '<label class="lookcb"><input type="checkbox" data-change="fsScanOn"' + (r.on && r.builtin ? ' checked' : '') + ' aria-label="Virus scanning"></label></div>' +
+    (r.on ? '<label class="f" style="max-width:320px;margin-top:12px">If the scanner isn’t ready<select data-change="fsScanDown"><option value="allow">Let uploads through</option><option value="refuse"' + (r.onDown === 'refuse' ? ' selected' : '') + '>Pause uploads</option></select></label>' : '') +
+    (r.quarantine.length ? '<h3 class="lookh">Set aside (' + r.quarantine.length + ')</h3><table class="stbl"><tbody>' + r.quarantine.map((x) => '<tr><td>' + when(x.at) + '</td><td>' + esc(x.finding) + '</td><td class="muted">' + esc(x.where) + '</td><td class="num">' + fileSize(x.size) + '</td><td><button class="btn sm danger" data-act="fsQDrop" data-id="' + x.id + '">Delete</button></td></tr>').join('') + '</tbody></table>' : '');
+  clearTimeout(S.scanT); if (r.on && !r.ok && r.state !== 'missing') S.scanT = setTimeout(() => { if ($('#filesScan')) filesScanPaint(); }, 4000);
+}
+// Website snapshots: the helper that takes a full-page picture of a finished website (for Website builds)
+async function snapPaint() {
+  const box = $('#snapAdmin'); if (!box) return; const r = await api('GET', '/api/admin/snapshot');
+  const st = !r.on ? 'Off.' : r.ok ? '✓ On and ready.' : r.state === 'missing' ? '⚠️ ' + esc(r.msg) : '⏳ ' + esc(r.msg || 'Starting…');
+  box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Website snapshots</h2><p class="sub" style="font-size:13px">Website builds uses this to take a picture of each finished website. It comes with Crewdesk and runs next to it while this is on. It only opens public websites, and its browser only runs while it’s taking a picture (about 300 to 500 MB of memory each).</p><p style="font-size:13px;margin:6px 0 0">' + st + '</p></div>' +
+    '<label class="lookcb"><input type="checkbox" data-change="snapOn"' + (r.on ? ' checked' : '') + ' aria-label="Website snapshots"></label></div>' +
+    (r.on && r.ok ? '<form data-form="snapTest" class="row" style="margin-top:14px;gap:8px;flex-wrap:wrap"><input name="url" placeholder="https://example.com" style="flex:1;min-width:220px" required><button class="btn">Take a test picture</button></form><div id="snapOut"></div>' : '');
+  clearTimeout(S.snapT); if (r.on && !r.ok && r.state !== 'missing') S.snapT = setTimeout(() => { if ($('#snapAdmin')) snapPaint(); }, 2000);
+}
+CHANGE.snapOn = async (el) => { await api('PUT', '/api/admin/snapshot', { on: el.checked }); toast(el.checked ? 'Website snapshots are on.' : 'Website snapshots are off.'); snapPaint(); };
+FORM.snapTest = async (v, f) => {
+  const out = $('#snapOut'), btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Taking the picture…'; out.innerHTML = '';
+  try { const r = await api('POST', '/api/admin/snapshot/test', { url: v.url }); out.innerHTML = '<p class="sub" style="font-size:13px;margin:10px 0 6px"><b>' + esc(r.title || r.finalUrl) + '</b> · ' + fileSize(r.bytes) + ' · ' + (r.ms ? (r.ms / 1000).toFixed(1) + ' seconds' : '') + (r.fullHeight > r.height ? ' · cut off at ' + r.height + ' px of ' + r.fullHeight : '') + '</p><div class="snapprev"><img src="' + r.image + '" alt="Test picture of the website"></div>'; }
+  catch (e) { out.innerHTML = '<p class="err" style="margin-top:8px">' + esc(e.message) + '</p>'; }
+  btn.disabled = false; btn.textContent = 'Take a test picture';
+};
+CHANGE.fsScanOn = async (el) => { await api('PUT', '/api/admin/files/scan', { builtin: el.checked }); toast(el.checked ? 'Starting the virus scanner.' : 'Virus scanning is off.'); filesScanPaint(); };
+CHANGE.fsScanDown = async (el) => { await api('PUT', '/api/admin/files/scan', { onDown: el.value }); toast('Saved.'); };
+ACT.fsQDrop = async (el) => { if (!(await ask('Delete this flagged file for good?', 'Delete', true))) return; await api('DELETE', '/api/admin/files/scan/quarantine/' + el.dataset.id); filesScanPaint(); };
+FORM.filesAdmin = async (v) => { const G = 1024 ** 3; await api('PATCH', '/api/admin/files', { maxFile: Math.round(+v.maxFile * 1024 ** 2), userQuota: Math.round(+v.userQuota * G), teamQuota: Math.round(+v.teamQuota * G), deptQuota: Math.round(+v.deptQuota * G), blocked: v.blocked }); toast('Files settings saved.'); filesAdminPaint(); };
+ACT.filesBlockedReset = () => { const t = document.querySelector('#filesAdmin textarea[name=blocked]'); if (t && S.filesStd) t.value = S.filesStd.join(', '); };
+ACT.filesQuota = (el) => modal('<h2>Change this limit</h2><form data-form="filesQuota" data-id="' + el.dataset.id + '"><label class="f">Limit (GB)<input name="gb" type="number" min="0.01" step="0.01" value="' + el.dataset.gb + '"></label><label class="nicb"><input type="checkbox" name="std"' + (el.dataset.custom ? '' : ' checked') + '> Use the standard limit</label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Save</button></div></form>');
+FORM.filesQuota = async (v, f) => { await api('PATCH', '/api/admin/files/space/' + f.dataset.id, { quota: v.std ? null : Math.round(+v.gb * 1024 ** 3) }); closeModal(); filesAdminPaint(); };
+ACT.stClean = async (b) => {
+  b.disabled = true; b.textContent = 'Cleaning up…';
+  try { const r = await api('POST', '/api/admin/storage/cleanup'); toast('Removed ' + r.pictures + ' unused picture' + (r.pictures === 1 ? '' : 's') + ', freeing ' + bytesTxt(r.bytes) + '.'); } catch (e) { toast(e.message); }
+  route();
+};
+ACT.stOpt = async (b) => {
+  const { images } = await api('GET', '/api/admin/images'), prog = $('#stProg'); if (!images.length) return toast('Nothing to optimize.');
+  b.disabled = true; prog.hidden = false; let saved = 0, done = 0, smaller = 0;
+  for (const im of images) {
+    if (!$('#stProg')) return;   // left the page
+    prog.innerHTML = 'Optimizing ' + (done + 1) + ' of ' + images.length + '… saved ' + bytesTxt(saved) + ' so far.<span style="width:' + (done / images.length) * 100 + '%"></span>';
+    try {
+      const blob = await (await fetch('/api/teams/' + im.team + '/images/' + im.id, { credentials: 'same-origin' })).blob();
+      const small = await smallestPicture(await readAsDataUrl(blob));
+      if (small.length * 0.75 < im.size * 0.95) { const r = await api('POST', '/api/admin/images/' + im.id + '/replace', { data: small }); if (!r.kept) { saved += r.before - r.size; smaller++; } }
+    } catch {}
+    done++;
+  }
+  toast('Optimized ' + smaller + ' picture' + (smaller === 1 ? '' : 's') + ', saving ' + bytesTxt(saved) + '. The old copies are cleared out at the next nightly cleanup.');
+  route();
+};
+async function viewActivity() {
+  const { history } = await api('GET', '/api/admin/audit');
+  shell('activity', '<header><h1>Activity' + helpLink('admin-activity') + '</h1><p class="sub">Every change, sign-in and admin action. Backups are under <a href="#/admin/storage">Storage &amp; backups</a>.</p></header>' +
+    '<section class="card pad"><div class="list">' + history.map((h) => '<div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<div class="muted" style="font-size:12px">' + when(h.at) + '</div></div>').join('') + '</div></section>');
+}
+

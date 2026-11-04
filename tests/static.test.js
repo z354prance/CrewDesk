@@ -1,5 +1,5 @@
 'use strict';
-// Code checks that need no server: every file parses, no duplicate names in app.js, cache tags agree.
+// Code checks that need no server: every file parses, no duplicate names across the app*.js files, cache tags agree.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -7,7 +7,8 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { ROOT } = require('./helpers');
 
-const files = ['server/server.js', 'server/teamnotes.js', 'server/dav.js', 'server/extcal.js', 'server/sso.js', 'server/teamdata.js', 'server/modules.js', 'server/files.js', 'server/filestore.js', 'server/sidecars.js', 'server/snapshot.js', 'helper/snapshot/server.js', 'server/public/app.js', 'server/public/noteimport.js', 'server/public/paycom.js', 'server/public/theme.js', 'server/public/guide.js', 'server/public/files.js'];
+const APP = fs.readdirSync(path.join(ROOT, 'server/public')).filter((f) => /^app(-[a-z]+)?\.js$/.test(f)).map((f) => 'server/public/' + f);   // the front end, split by area
+const files = ['server/server.js', 'server/teamnotes.js', 'server/dav.js', 'server/extcal.js', 'server/sso.js', 'server/teamdata.js', 'server/modules.js', 'server/files.js', 'server/filestore.js', 'server/sidecars.js', 'server/snapshot.js', 'helper/snapshot/server.js', 'server/public/noteimport.js', 'server/public/paycom.js', 'server/public/theme.js', 'server/public/guide.js', 'server/public/files.js', 'server/health.js', 'server/offsite.js'].concat(APP);
 
 test('every JavaScript file parses', () => {
   for (const f of files) {
@@ -16,14 +17,25 @@ test('every JavaScript file parses', () => {
   }
 });
 
-test('app.js has no duplicate top-level names (a second one silently replaces the first)', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'server/public/app.js'), 'utf8'), seen = new Map(), dups = [];
-  src.split('\n').forEach((line, i) => {
+// The app*.js files share one set of names (classic scripts, no wrapper). A second top-level function with the same name
+// silently replaces the first, in any of them; a repeated const would stop the page loading.
+test('the app*.js files have no duplicate top-level names between them', () => {
+  const seen = new Map(), dups = [];
+  for (const f of APP) fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((line, i) => {
     const m = line.match(/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/) || line.match(/^(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/);
     if (!m) return;
-    if (seen.has(m[1])) dups.push(m[1] + ' (lines ' + seen.get(m[1]) + ' and ' + (i + 1) + ')'); else seen.set(m[1], i + 1);
+    const at = path.basename(f) + ':' + (i + 1);
+    if (seen.has(m[1])) dups.push(m[1] + ' (' + seen.get(m[1]) + ' and ' + at + ')'); else seen.set(m[1], at);
   });
   assert.deepStrictEqual(dups, []);
+});
+
+test('index.html loads every app*.js file, app.js first and app-main.js last', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'server/public/index.html'), 'utf8');
+  const order = [...html.matchAll(/src="\/(app(?:-[a-z]+)?\.js)\?/g)].map((m) => m[1]);
+  assert.deepStrictEqual(order.slice().sort(), APP.map((f) => path.basename(f)).sort(), 'every file is loaded, once');
+  assert.strictEqual(order[0], 'app.js'); assert.strictEqual(order[order.length - 1], 'app-main.js');
+  for (const f of APP) { const src = fs.readFileSync(path.join(ROOT, f), 'utf8'); assert.ok(src.startsWith("'use strict';"), f + ' is strict'); assert.ok(!/^\(\(\) => \{$/m.test(src.split('\n').slice(0, 5).join('\n')), f + ' has no wrapper'); }
 });
 
 test('index.html loads every script with the same ?v= version', () => {

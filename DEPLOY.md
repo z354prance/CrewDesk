@@ -127,6 +127,12 @@ Files (a module: team, department and personal folders) keeps each file's conten
 - **Website snapshots (for Website builds):** Chromium comes inside the image too. Turn on **Website snapshots** under **Storage & backups** and use **Take a test picture**. Its browser only runs while it's taking a picture (about 300 to 500 MB each) and only opens public websites.
 - Both helpers run as their own processes inside the Crewdesk container, started and watched by Crewdesk, only while they're on. They make the image about 400 MB bigger; `sudo docker compose build --build-arg EXTRAS=no` builds it without them.
 
+### Off-site copies (Nextcloud)
+
+Under *Admin* → **Storage & backups** → **Off-site copy**, Crewdesk can copy each nightly backup to Nextcloud after it's made: the database and pictures as one `crewdesk-<date>.tar` (the same file **Download a backup** gives), and each file in Files once (`files/<sha256>`), kept by the same 7 days / 4 weeks / 6 months rule. It can use the same Nextcloud Files is connected to, or another one. To restore on a new machine: install Crewdesk, create your admin account, **Import from a backup** with the newest `crewdesk-<date>.tar` from that folder, then **Bring back files** under *Restoring from the off-site copy* (each file is checked by its SHA-256).
+
+*Admin* → **Health** shows the last backup, the weekly restore check (a throwaway copy of the newest backup is opened and checked), the off-site copy, drive space and the version running.
+
 ## Moving to a new machine (or handing the data to someone else)
 
 Everything people use in the app (accounts and passwords, teams, attendance, team notes, 1x1s, calendars, holidays and pictures) moves as one file. Machine settings like the port and time zone stay in `docker-compose.yml` and are set up fresh on the new install.
@@ -142,6 +148,8 @@ After the import:
 - Admins from the backup are still admins. Check **Users & roles** and change anyone who shouldn't be.
 - What the new install had before the import is kept in `data/backups/before-restore-<time>.db`.
 - Connected calendars come over, but their saved passwords can't be read on the new machine (the key isn't in the backup): people re-enter their password once under Account.
+
+**Moving the whole data folder instead** keeps everything exactly as it was, including Files, nightly backups, virus definitions and `secret.key` (so connected calendar passwords keep working): stop Crewdesk on the old machine (`docker compose stop`), copy `data/` across with its hard links (`tar -cf` on one side, `tar -xpf` on the other), check the files arrived (for example a `sha256sum` list made before the copy), make the new copy owned by uid 1000 (`chown -R 1000:1000 data`), then install and start Crewdesk next to it. Keep the old machine's copy, stopped, until the new one is working.
 
 If a reverse proxy sits in front of Crewdesk and the upload fails with "too large", raise the proxy's upload size limit for the import, or copy the files by hand as shown under **Restore a backup** above.
 

@@ -603,6 +603,22 @@ module.exports = function setupTeamNotes(x) {
     }
     return { reminders, mentions, shout, away };
   });
+  // ----- the weekly summary on Home (managers and directors): last week's team notes, 1x1s and new files, per team -----
+  // Counts and dates only; attendance comes from the team data Home already has. Only teams this person runs or oversees.
+  route('GET', '/api/home/week', ({ user, url }) => {
+    if (!['manager', 'director'].includes(user.role)) return { teams: [], oneones: [] };
+    const from = url.searchParams.get('from'); if (!isDate(from)) bad('Give the Monday the week starts on.');
+    const d = new Date(from + 'T12:00:00'); d.setDate(d.getDate() + 6); const to = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    const t0 = new Date(from + 'T00:00:00').getTime(), t1 = new Date(to + 'T00:00:00').getTime() + 86400e3;
+    const teams = visibleTeams(user).filter((t) => t.level === 'owner' || t.level === 'director').map((t) => {
+      const notes = q("SELECT date FROM team_notes WHERE team_id=? AND date BETWEEN ? AND ? AND html<>'' ORDER BY date").all(t.id, from, to).map((r) => r.date);
+      let files = 0; try { files = q("SELECT COUNT(*) c FROM file_nodes n JOIN file_spaces s ON s.id=n.space_id WHERE s.team_id=? AND n.kind='file' AND n.deleted_at IS NULL AND n.created_at>=? AND n.created_at<?").get(t.id, t0, t1).c; } catch {}
+      return { id: t.id, name: t.name, notes, files };
+    });
+    const oneones = q('SELECT t.id, u.name, (SELECT MAX(date) FROM oneone_entries e WHERE e.thread_id=t.id) AS last, (SELECT COUNT(*) FROM oneone_entries e WHERE e.thread_id=t.id AND e.date BETWEEN ? AND ?) AS week, t.skip_week FROM oneone_threads t JOIN users u ON u.id=t.agent_id WHERE t.manager_id=? AND u.disabled=0 ORDER BY u.name')
+      .all(from, to, user.id).map((r) => ({ name: r.name, last: r.last, met: r.week > 0, skipped: r.skip_week === from }));
+    return { from, to, teams, oneones };
+  });
   // ---------- department notes: the notes for a department's (monthly) all-hands ----------
   // Work like team notes, minus reminders and note takers. Every manager with a team in the department and its
   // director read and write them (header and imports too); agents on its teams read them. Admins never see them.
@@ -765,5 +781,18 @@ module.exports = function setupTeamNotes(x) {
   });
   route('GET', '/api/notes-unread', ({ user }) => ({ team: unreadFor(user), oneone: oneoneUnread(user) }));
 
-  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, members, deptMembers };
+  // search across everything (/api/search, in server.js): only what this person can already read, by the same rules as each page
+  function searchIn(user, like, take) {
+    const out = { teamNotes: [], deptNotes: [], oneones: [] };
+    for (const t of noteTeams(user)) for (const n of q("SELECT id, date, text FROM team_notes WHERE team_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(t.id, like, take)) out.teamNotes.push({ team: t.id, where: t.name, date: n.date, text: n.text });
+    for (const d of myDepts(user)) for (const n of q("SELECT id, date, text FROM dept_notes WHERE department_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(d.id, like, take)) out.deptNotes.push({ dept: d.id, where: d.name, date: n.date, text: n.text });
+    const threads = q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).concat(user.role === 'director' ? q('SELECT * FROM oneone_threads WHERE manager_id<>? AND agent_id<>?').all(user.id, user.id).filter((t) => isDirectorFor(user, t)) : []);
+    for (const t of threads) {
+      const names = q('SELECT id, name FROM users WHERE id IN (?,?)').all(t.manager_id, t.agent_id), nm = (id) => (names.find((u) => u.id === id) || {}).name || '';
+      const where = t.manager_id === user.id ? nm(t.agent_id) : t.agent_id === user.id ? nm(t.manager_id) : nm(t.manager_id) + ' and ' + nm(t.agent_id);
+      for (const e of q("SELECT date, text FROM oneone_entries WHERE thread_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(t.id, like, take)) out.oneones.push({ thread: t.id, where, date: e.date, text: e.text });
+    }
+    return out;
+  }
+  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, members, deptMembers, searchIn };
 };

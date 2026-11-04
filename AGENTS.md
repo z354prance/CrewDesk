@@ -17,17 +17,21 @@ anything structural; this file is the short list of rules.
   columns added with an existence check (see `addCol`, the `director_id` / `department_id` migrations). Never
   require a manual migration, and never drop user data. A SQLite `CHECK` change needs a table rebuild (see the
   `users` rebuild for the `director` role).
-- **One global namespace in `app.js`.** The whole front end is one IIFE. A second top-level `function name()` with
-  the same name silently replaces the first. That once broke the Calendar page; `tests/static.test.js` checks for
-  duplicate names.
+- **One set of names across the `app*.js` files.** The front end is split by area (`app.js` basics first, then
+  `app-attendance`, `app-account`, `app-admin`, `app-planner`, `app-notes`, `app-home`, and `app-main` last with routing
+  and start-up). They're plain scripts with no wrapper, so they share every top-level name: a second top-level
+  `function name()` in any of them silently replaces the first (that once broke the Calendar page), and a repeated
+  `const` stops the page loading. `tests/static.test.js` checks both, and the load order in `index.html`. Code that runs
+  as a file loads may only use names from files before it; everything else runs later, from `boot()`. Add a new screen
+  to the file for its area. `files.js` and `noteimport.js` are wrapped and use `window.CD` instead.
 - **Escape everything** that goes into HTML with `esc()`. Rich text from users goes through the server-side
   sanitizer in `server/teamnotes.js` (`sanitize`), never straight to the page.
 - **Colors come from the theme variables** (`--accent`, `--accent-h`, `--accent-soft`, `--accent-deep`, `--primary`,
   `--nav`, `--navlink`, `--brand1/2`, status `--c0`…`--c3`), never a fixed blue, so the color themes and the
   colorblind setting reach new screens. The themes are in `app.css`; their ids must match `PALETTES` in `server.js`
-  and `app.js` (`tests/personalize.test.js` checks).
+  and `app-account.js` (`tests/personalize.test.js` checks).
 - **Keep the User guide current.** Its text is `server/public/guide.js` (topics tagged by role and by feature in use;
-  `?` links on page titles come from `helpLink(id)` in `app.js`). When you add or change a feature, update its topic,
+  `?` links on page titles come from `helpLink(id)` in `app-main.js`). When you add or change a feature, update its topic,
   using the button and page names exactly as the app shows them, and add a line to `news`. `tests/guide.test.js` checks it.
 - **Writing style for the UI:** plain, friendly sentences; American English; times like "2pm", dates like
   "Mon, Nov 2". Error messages say what to do next.
@@ -82,6 +86,15 @@ anything structural; this file is the short list of rules.
   Crewdesk's Docker image and run as their own processes only while an admin has them on. They listen on 127.0.0.1
   only; the snapshot helper takes a fresh token at each start and opens public addresses only (every request the page
   makes is checked; `SNAPSHOT_ALLOW_PRIVATE=true` is for tests). `EXTRAS=no` builds the image without them.
+- **Health and off-site copies** (`server/health.js`, `server/offsite.js`): admins only. Health shows sizes, dates and
+  states, never names or contents; the version (`server/version.txt`, written by the deploy script) goes to admins only
+  (`/api/me` adds `admin` for admins, nothing for anyone else). The weekly restore check opens a throwaway copy of the
+  newest backup and never touches live data. Off-site copies are plain (the owner's own Nextcloud; the point is that
+  admins can't see team data inside Crewdesk, not secrecy of the backup); the Nextcloud password never comes back
+  from the API.
+- **Search** (`/api/search` in `server.js`, with `searchIn` in `teamnotes.js`, `searchShared` in `modules.js`, `searchNames` in
+  `files.js`): each kind of result comes only from what the page itself would show that person (the same team, department,
+  1x1 and Files rules); planner results are the person's own. Admins get no team data. Add new content types here too.
 - **Sharing a team** (`/api/teams/:id/shares`): granted by the team's manager or its director, never admins, only to
   managers in the same department (any manager if the team has none). Levels `notes` / `attview` / `full`; never 1x1s
   at any level (`myAgents()` only counts teams someone owns). A share ends on its date, when it's stopped, or when the

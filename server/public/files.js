@@ -29,6 +29,7 @@ async function viewFiles(sp, folder, bin) {
   Object.assign(FL, { sp: +sp, folder: folder ? +folder : null, bin: !!bin });
   FL.d = bin ? await api('GET', '/api/files/space/' + sp + '/bin') : await api('GET', '/api/files/space/' + sp + (FL.folder ? '?folder=' + FL.folder : '') + (FL.q ? (FL.folder ? '&' : '?') + 'q=' + encodeURIComponent(FL.q) : ''));
   paint();
+  if (window.CDFILES.openAfter) { const id = window.CDFILES.openAfter; window.CDFILES.openAfter = null; const it = FL.d.items && FL.d.items.find((x) => x.id === id); if (it) { if (canPreview(it)) openViewer(id); const tr = document.querySelector('[data-id="' + id + '"]'); if (tr) { tr.classList.add('flhit'); tr.scrollIntoView({ block: 'center' }); } } }   // from Search
 }
 // nothing to show yet: say how each level gets turned on
 function paintOff() {
@@ -62,10 +63,12 @@ function paint() {
   const who = s.kind === 'shared' ? (d.shared.can === 'edit' ? 'Shared with you. You can add and change things here.' : 'Shared with you to look at.') : s.kind === 'user' ? 'Only you, and anyone you share something with, can see these.' : s.kind === 'team' ? (s.role === 'member' ? 'Everyone on the team can see these and add files. You can change what you upload.' : s.role === 'manage' ? 'Everyone on the team can see these and add files.' : 'You can read these.') : (s.role === 'manage' ? 'Every team in the department can read these. You add and change them.' : 'Your director keeps these for the department.');
   const head = '<header class="between"><div><h1>' + title + helpLink('files') + '</h1><p class="sub">' + who + '</p></div>' + levelSwitch(s) + '</header>' + (s.kind === 'shared' ? '' : meter(FL.bin ? { ...s, used: d.used, bin: d.bin } : s));
   if (FL.bin) return paintBin(head, s);
-  const can = d.can, crumbs = !d.crumbs.length ? '' : '<nav class="flcrumbs" aria-label="Folders">' + (s.kind === 'shared' ? '<a href="#/files/shared">Shared with me</a>' : '<a href="' + hashFor(s.id) + '">' + title + '</a>') + d.crumbs.map((c) => ' <span>›</span> <a href="' + hashFor(s.id, c.id) + '">' + esc(c.name) + '</a>').join('') + '</nav>';
+  const can = d.can, crumbs = !d.crumbs.length ? '' : '<nav class="flcrumbs" aria-label="Folders">' + (s.kind === 'shared' ? '<a href="#/files/shared">Shared with me</a>' : '<a href="' + hashFor(s.id) + '" data-drop="">' + title + '</a>') + d.crumbs.map((c) => ' <span>›</span> <a href="' + hashFor(s.id, c.id) + '" data-drop="' + c.id + '">' + esc(c.name) + '</a>').join('') + '</nav>';
   const pick = (it) => (FL.selecting ? '<input type="checkbox" class="flsel" data-change="flSel" data-id="' + it.id + '"' + (FL.sel.has(it.id) ? ' checked' : '') + ' aria-label="Select ' + esc(it.name) + '">' : '');
   const nameLink = (it) => (it.kind === 'folder' ? '<a href="' + hashFor(s.id, it.id) + '">' + esc(it.name) + '</a>' : '<a href="/api/files/node/' + it.id + '/download' + (it.inline ? '?inline=1' : '') + '" data-act="flView" data-id="' + it.id + '">' + esc(it.name) + '</a>');
-  const row = (it) => '<tr data-id="' + it.id + '"' + (FL.sel.has(it.id) ? ' class="on"' : '') + '><td class="flname">' + pick(it) + '<span class="flico">' + ICON(it) + '</span>' + nameLink(it) +
+  // drag and drop: anything someone can change can be dragged onto a folder (in the list, the grid or the path above)
+  const dnd = (it) => (it.can && it.can.change && s.kind !== 'shared' ? ' draggable="true" data-drag="' + it.id + '"' : '') + (it.kind === 'folder' ? ' data-drop="' + it.id + '"' : '');
+  const row = (it) => '<tr data-id="' + it.id + '"' + (FL.sel.has(it.id) ? ' class="on"' : '') + dnd(it) + '><td class="flname">' + pick(it) + '<span class="flico">' + ICON(it) + '</span>' + nameLink(it) +
       (it.pinned ? '<span class="flbadge">📌 Pinned to ' + (s.kind === 'dept' ? 'department notes' : 'team notes') + '</span>' : '') + badge(it, s) + (it.where ? '<span class="sub flwhere">in ' + (esc(it.where) || 'the top folder') + '</span>' : '') + '</td>' +
     '<td class="num sub">' + (it.kind === 'folder' ? it.items + (it.items === 1 ? ' item' : ' items') : size(it.size)) + '</td>' +
     '<td class="sub flwhen">' + when(it.updated_at) + (it.updated_by ? ' · ' + esc(it.updated_by) : '') + (it.versions ? ' · <button class="linkbtn" data-act="flVersions" data-id="' + it.id + '">' + it.versions + (it.versions === 1 ? ' earlier version' : ' earlier versions') + '</button>' : '') + '</td>' +
@@ -76,7 +79,7 @@ function paint() {
       (it.can && it.can.manage && (s.kind === 'user' || it.kind === 'folder') ? '<button class="btn sm" data-act="flAccess" data-id="' + it.id + '">' + (s.kind === 'user' ? 'Share' : 'Access') + '</button>' : '') +
       (it.can && it.can.change ? '<button class="btn sm" data-act="flRename" data-id="' + it.id + '">Rename</button><button class="btn sm" data-act="flMove" data-id="' + it.id + '">Move</button><button class="btn sm danger" data-act="flDelete" data-id="' + it.id + '">Delete</button>' : '');
   // grid: a tile per item, pictures as thumbnails
-  const tile = (it) => '<div class="fltile' + (FL.sel.has(it.id) ? ' on' : '') + '">' + pick(it) +
+  const tile = (it) => '<div class="fltile' + (FL.sel.has(it.id) ? ' on' : '') + '"' + dnd(it) + '>' + pick(it) +
       (it.kind === 'folder' ? '<a class="flthumb" href="' + hashFor(s.id, it.id) + '">' : '<a class="flthumb" href="/api/files/node/' + it.id + '/download" data-act="flView" data-id="' + it.id + '">') +
       (/^image\//.test(it.mime) && it.size < 8 * 1024 * 1024 ? '<img loading="lazy" src="/api/files/node/' + it.id + '/download?inline=1&thumb=1" alt="">' : '<span class="flbig">' + ICON(it) + '</span>') + '</a>' +
       '<div class="fltname" title="' + esc(it.name) + '">' + nameLink(it) + '</div><div class="sub fltmeta">' + (it.kind === 'folder' ? it.items + (it.items === 1 ? ' item' : ' items') : size(it.size)) + (it.pinned ? ' · 📌' : '') + '</div></div>';
@@ -161,22 +164,26 @@ async function openViewer(id) {
       '<a class="btn sm" href="' + src + '" target="_blank" rel="noopener">Open in a new tab</a><a class="btn sm" href="/api/files/node/' + it.id + '/download">Download</a>' +
       '<button class="btn sm" data-act="flvBig" title="Bigger or smaller" aria-label="Bigger or smaller">' + (V.big ? '🗗' : '⛶') + '</button><button class="btn sm" data-act="flvClose" aria-label="Close">✕</button></span></header><div class="flvbody" id="flvBody"><p class="sub" style="padding:20px">Opening…</p></div></div>';
   box.onclick = (e) => { if (e.target === box) ACT.flvClose(); };
-  const body = $('#flvBody');
+  previewInto($('#flvBody'), it, null, () => V.id === id);
+}
+// a file's preview (or an earlier version's, with ver) inside body; alive() says the window still wants it
+async function previewInto(body, it, ver, alive) {
+  const k = kindOf(it), q = ver ? '?version=' + ver : '', src = '/api/files/node/' + it.id + '/download' + (q ? q + '&' : '?') + 'inline=1', raw = '/api/files/node/' + it.id + '/download' + q;
   if (k === 'image') body.innerHTML = '<div class="flvimg"><img src="' + src + '" alt="' + esc(it.name) + '"></div>';
   else if (k === 'pdf') body.innerHTML = '<iframe class="flvpdf" src="' + src + '" title="' + esc(it.name) + '"></iframe>';
-  else if (k === 'video') body.innerHTML = '<video class="flvmedia" src="' + src + '" controls autoplay></video>';
-  else if (k === 'audio') body.innerHTML = '<div class="flvaudio"><audio src="' + src + '" controls autoplay></audio></div>';
+  else if (k === 'video') body.innerHTML = '<video class="flvmedia" src="' + src + '" controls' + (ver ? '' : ' autoplay') + '></video>';
+  else if (k === 'audio') body.innerHTML = '<div class="flvaudio"><audio src="' + src + '" controls' + (ver ? '' : ' autoplay') + '></audio></div>';
   else if (k === 'text' || k === 'md' || k === 'sheet') {
     if (it.size > 5 * 1024 * 1024) { body.innerHTML = '<p class="sub" style="padding:20px">This file is too big to show here. Download it instead.</p>'; return; }
-    const r = await fetch('/api/files/node/' + it.id + '/download'); const txt = await r.text(); if (V.id !== id) return;
+    const r = await fetch(raw); const txt = await r.text(); if (!alive()) return;
     if (k === 'md') body.innerHTML = '<div class="flvdoc rich mdprev">' + md(txt) + '</div>';
     else if (k === 'sheet') body.innerHTML = sheetHtml(parseCsv(txt, /\.tsv$/i.test(it.name) || (!txt.includes(',') && txt.includes('\t')) ? '\t' : ','));
     else body.innerHTML = '<pre class="flvtext">' + esc(txt) + '</pre>';
   } else if (k === 'xlsx') {
-    try { const buf = await (await fetch('/api/files/node/' + it.id + '/download')).arrayBuffer(); if (V.id !== id) return; V.book = await readXlsx(buf); V.sheet = 0; paintBook(); }
+    try { const buf = await (await fetch(raw)).arrayBuffer(); if (!alive()) return; const book = await readXlsx(buf); if (body.id === 'flvBody') { V.book = book; V.sheet = 0; paintBook(); } else body.innerHTML = sheetHtml(book[0].rows); }
     catch (e) { body.innerHTML = '<p class="sub" style="padding:20px">This spreadsheet couldn’t be shown (' + esc(e.message) + '). Download it to open it in Excel.</p>'; }
   } else if (k === 'docx') {
-    try { const buf = await (await fetch('/api/files/node/' + it.id + '/download')).arrayBuffer(); if (V.id !== id) return; const html = window.CDDOCX ? await window.CDDOCX(buf) : ''; body.innerHTML = '<p class="flvnote">A preview of the document. To change it, download it and open it in Word.</p><div class="flvdoc rich">' + (html || '<p class="sub">This document is empty.</p>') + '</div>'; }
+    try { const buf = await (await fetch(raw)).arrayBuffer(); if (!alive()) return; const html = window.CDDOCX ? await window.CDDOCX(buf) : ''; body.innerHTML = '<p class="flvnote">A preview of the document. To change it, download it and open it in Word.</p><div class="flvdoc rich">' + (html || '<p class="sub">This document is empty.</p>') + '</div>'; }
     catch { body.innerHTML = '<p class="sub" style="padding:20px">This document couldn’t be shown. Download it to open it in Word.</p>'; }
   } else body.innerHTML = '<div class="flvnone"><span class="flbig">' + ICON(it) + '</span><p>There’s no preview for this kind of file.</p><a class="btn primary" href="/api/files/node/' + it.id + '/download">Download it</a></div>';
 }
@@ -189,7 +196,7 @@ const step = (n) => { const list = viewList(), i = list.findIndex((x) => x.id ==
 ACT.flvPrev = () => step(-1); ACT.flvNext = () => step(1);
 ACT.flvBig = () => { V.big = !V.big; const w = document.querySelector('.flview'); if (w) w.classList.toggle('big', V.big); };
 ACT.flvClose = () => {
-  const box = $('#flViewer'); if (box) box.remove(); document.removeEventListener('keydown', viewerKeys, true); V.id = null;
+  const box = $('#flViewer'); if (box) box.remove(); document.removeEventListener('keydown', viewerKeys, true); V.id = null; V.cmp = null;
 };
 // ---------- spreadsheets: CSV, TSV and .xlsx, shown read-only ----------
 function parseCsv(text, d) {
@@ -317,11 +324,65 @@ ACT.flVersions = async (el) => {
   const id = +el.dataset.id, it = item(id), v = await api('GET', '/api/files/node/' + id + '/versions');
   modal('<h2>Versions of “' + esc(it.name) + '”</h2><p class="sub">Uploading a file with the same name keeps the old one here. The last ' + v.keep.count + ', and anything from the last ' + v.keep.days + ' days, are kept.</p>' +
     '<table class="fltable"><tbody><tr><td><b>Current</b></td><td class="sub">' + size(v.current.size) + '</td><td class="sub">' + when(v.current.at) + (v.current.by ? ' · ' + esc(v.current.by) : '') + '</td><td></td></tr>' +
-    v.versions.map((x) => '<tr><td>Earlier</td><td class="sub">' + size(x.size) + '</td><td class="sub">' + when(x.at) + (x.by ? ' · ' + esc(x.by) : '') + '</td><td class="flacts"><a class="btn sm" href="/api/files/node/' + id + '/download?version=' + x.id + '">Download</a>' + (it.can.change ? '<button class="btn sm" data-act="flVerRestore" data-id="' + id + '" data-v="' + x.id + '">Restore</button>' : '') + '</td></tr>').join('') + '</tbody></table>' +
+    v.versions.map((x) => '<tr><td>Earlier</td><td class="sub">' + size(x.size) + '</td><td class="sub">' + when(x.at) + (x.by ? ' · ' + esc(x.by) : '') + '</td><td class="flacts">' + (canPreview(it) ? '<button class="btn sm" data-act="flCompare" data-id="' + id + '" data-v="' + x.id + '" data-at="' + x.at + '">Compare</button>' : '') + '<a class="btn sm" href="/api/files/node/' + id + '/download?version=' + x.id + '">Download</a>' + (it.can.change ? '<button class="btn sm" data-act="flVerRestore" data-id="' + id + '" data-v="' + x.id + '">Restore</button>' : '') + '</td></tr>').join('') + '</tbody></table>' +
     '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>', true);
 };
+// an earlier version next to the current one; text, Markdown and CSV show what changed, line by line
+ACT.flCompare = async (el) => {
+  const it = item(el.dataset.id), ver = +el.dataset.v, k = kindOf(it); closeModal(); if (!it) return;
+  V.id = -1; const tok = {}; V.cmp = tok; const alive = () => V.cmp === tok && !!$('#flViewer');
+  let box = $('#flViewer'); if (!box) { box = document.createElement('div'); box.id = 'flViewer'; box.className = 'flview-ov'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); document.body.appendChild(box); document.addEventListener('keydown', viewerKeys, true); }
+  box.innerHTML = '<div class="flview big"><header class="flvhead"><span class="flico">' + ICON(it) + '</span><b class="flvname">' + esc(it.name) + '</b><span class="sub">Earlier version and current</span><span class="flvbtns"><button class="btn sm" data-act="flvClose" aria-label="Close">✕</button></span></header>' +
+    '<div class="flcmp"><div class="flcmpcol"><div class="flcmph">Earlier · ' + when(+el.dataset.at) + '</div><div class="flvbody" id="cmpA"><p class="sub" style="padding:20px">Opening…</p></div></div>' +
+    '<div class="flcmpcol"><div class="flcmph">Current · ' + when(it.updated_at) + '</div><div class="flvbody" id="cmpB"><p class="sub" style="padding:20px">Opening…</p></div></div></div></div>';
+  box.onclick = (e) => { if (e.target === box) ACT.flvClose(); };
+  const A = $('#cmpA'), B = $('#cmpB');
+  if (['text', 'md', 'sheet'].includes(k) && it.size <= 2 * 1024 * 1024) {
+    const [a, b] = await Promise.all([fetch('/api/files/node/' + it.id + '/download?version=' + ver).then((r) => r.text()), fetch('/api/files/node/' + it.id + '/download').then((r) => r.text())]); if (!alive()) return;
+    const d = lineDiff(a.split(/\r?\n/), b.split(/\r?\n/)), n = d.filter((x) => x.t !== '=').length;
+    const side = (want) => '<pre class="flvtext fldiff">' + d.map((x) => (x.t === '=' || x.t === want ? '<span class="' + (x.t === '=' ? '' : want === '-' ? 'del' : 'add') + '">' + (esc(x.s) || ' ') + '</span>' : '<span class="gap"> </span>')).join('') + '</pre>';
+    A.innerHTML = side('-'); B.innerHTML = side('+');
+    box.querySelector('.flvhead .sub').textContent = n ? n + ' line' + (n === 1 ? '' : 's') + ' changed (removed on the left, added on the right)' : 'No differences';
+    [A, B].forEach((p, i) => p.addEventListener('scroll', () => { const o = i ? A : B; if (Math.abs(o.scrollTop - p.scrollTop) > 2) o.scrollTop = p.scrollTop; }));   // scroll together
+  } else { previewInto(A, it, ver, alive); previewInto(B, it, null, alive); }
+};
+// a simple line diff (longest common subsequence), enough for notes, lists and CSVs; huge files just show side by side
+function lineDiff(a, b) {
+  if (a.length * b.length > 4e6) return a.map((s) => ({ t: '-', s })).concat(b.map((s) => ({ t: '+', s })));
+  const m = a.length, n = b.length, L = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < m && j < n) { if (a[i] === b[j]) { out.push({ t: '=', s: a[i] }); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) out.push({ t: '-', s: a[i++] }); else out.push({ t: '+', s: b[j++] }); }
+  while (i < m) out.push({ t: '-', s: a[i++] }); while (j < n) out.push({ t: '+', s: b[j++] });
+  return out;
+}
 ACT.flVerRestore = async (el) => { await api('POST', '/api/files/node/' + el.dataset.id + '/versions/' + el.dataset.v + '/restore'); closeModal(); toast('Restored. The version you replaced is kept too.'); reload(); };
 
+// ---------- moving by dragging: one item, or everything selected when a selected one is dragged ----------
+const DRAG_T = 'application/x-crewdesk-files';
+let dragIds = null;
+document.addEventListener('dragstart', (e) => {
+  const el = e.target.closest && e.target.closest('[data-drag]'); if (!el || !FL.d) return;
+  const id = +el.dataset.drag; dragIds = FL.sel.has(id) && FL.sel.size > 1 ? [...FL.sel] : [id];
+  e.dataTransfer.setData(DRAG_T, dragIds.join(',')); e.dataTransfer.effectAllowed = 'move';
+  const n = dragIds.length; if (n > 1) { const g = document.createElement('div'); g.className = 'fldragghost'; g.textContent = 'Moving ' + n + ' items'; document.body.appendChild(g); e.dataTransfer.setDragImage(g, 12, 12); setTimeout(() => g.remove(), 0); }
+  document.body.classList.add('fldragging');
+});
+document.addEventListener('dragend', () => { dragIds = null; document.body.classList.remove('fldragging'); document.querySelectorAll('.fldropto').forEach((x) => x.classList.remove('fldropto')); });
+const dropTarget = (e) => { if (!dragIds || ![...e.dataTransfer.types].includes(DRAG_T)) return null; const t = e.target.closest && e.target.closest('[data-drop]'); if (!t) return null; const to = t.dataset.drop ? +t.dataset.drop : null; return dragIds.includes(to) ? null : { t, to }; };
+document.addEventListener('dragover', (e) => { const x = dropTarget(e); if (!x) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; document.querySelectorAll('.fldropto').forEach((y) => { if (y !== x.t) y.classList.remove('fldropto'); }); x.t.classList.add('fldropto'); });
+document.addEventListener('dragleave', (e) => { const t = e.target.closest && e.target.closest('.fldropto'); if (t && !t.contains(e.relatedTarget)) t.classList.remove('fldropto'); });
+document.addEventListener('drop', async (e) => {
+  const x = dropTarget(e); if (!x) return; e.preventDefault(); e.stopPropagation();
+  const ids = dragIds.slice(), cur = FL.folder || null; dragIds = null; x.t.classList.remove('fldropto');
+  if (x.to === cur) return;
+  let ok = 0; const errs = [];
+  for (const id of ids) { const it = item(id); if (!it) continue; if ((it.parent || null) === x.to) continue; try { await api('PATCH', '/api/files/node/' + id, { parent: x.to }); ok++; } catch (err) { errs.push(it.name + ': ' + err.message); } }
+  const where = x.to ? '“' + (x.t.textContent || 'the folder').trim() + '”' : 'the top folder';
+  if (ok) toast('Moved ' + (ok === 1 ? '1 item' : ok + ' items') + ' to ' + where + '.' + (errs.length ? ' ' + errs.length + ' couldn’t be moved: ' + errs[0] : ''));
+  else if (errs.length) toast(errs[0]);
+  FL.sel = new Set(); reload();
+}, true);
 // ---------- uploading: picked files, a picked folder, or anything dropped (folders keep their shape) ----------
 CHANGE.flPick = (el) => { const list = [...el.files].map((f) => ({ file: f, path: (f.webkitRelativePath || '').split('/').slice(0, -1).join('/') })); el.value = ''; enqueue(list); };
 function dropZone(el) {
@@ -380,5 +441,5 @@ function paintQueue() {
 ACT.flQueueClear = () => { FL.queue = []; paintQueue(); };
 window.addEventListener('beforeunload', (e) => { if (FL.busy) { e.preventDefault(); e.returnValue = ''; } });
 
-window.CDFILES = { viewFiles };
+window.CDFILES = { viewFiles, openAfter: null };
 })();

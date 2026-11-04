@@ -1,0 +1,735 @@
+'use strict';
+// Team notes, department notes, 1x1s and team sharing, with the shared rich-text editor and floating composer.
+// Part of the front end; shares names with the other app*.js files (see app.js).
+// ---------- shared rich-text editor (team notes, team header, reminders, 1x1s) ----------
+const EMOJI = ['😀', '😄', '😅', '😂', '🙂', '😉', '😍', '🥳', '😎', '🤠', '🤔', '😬', '😴', '🙏', '👍', '👏', '🙌', '💪', '🎉', '🎊', '🏆', '⭐', '🌟', '🔥', '💯', '✅', '❌', '⚠️', '❗', '❓', '📣', '📌', '📅', '🕑', '☕', '🍕', '📞', '☎️', '📬', '✉️', '📊', '📈', '📉', '🎯', '💡', '🛠️', '🚫', '🚨', '❤️', '💙', '💚', '💜', '🧡', '🤝', '👀', '🗓️', '🏖️', '🎂', '🌮', '🎃'];
+const TXT_COLORS = [['#B91C1C', 'Red'], ['#C2410C', 'Orange'], ['#15803D', 'Green'], ['#2F5BEA', 'Blue'], ['#7C3AED', 'Purple'], ['#BE185D', 'Pink'], ['#0F172A', 'Black']];
+const HL_COLORS = [['#FEF3C7', 'Yellow'], ['#DCFCE7', 'Green'], ['#DBEAFE', 'Blue'], ['#FCE7F3', 'Pink'], ['#EDE9FE', 'Purple'], ['#FEE2E2', 'Red']];
+const PILL_COLORS = [['', 'Plain'], ['green', 'Green'], ['blue', 'Blue'], ['orange', 'Orange'], ['red', 'Red'], ['purple', 'Purple'], ['gray', 'Gray']];
+const ED = {};   // editors by id
+// a client-side copy of the server's cleaner, used for pasted content (the server cleans again on save)
+function cleanPaste(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html'), OK = { P: 1, DIV: 1, BR: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, S: 1, UL: 1, OL: 1, LI: 1, H2: 1, H3: 1, BLOCKQUOTE: 1, A: 1, SPAN: 1, MARK: 1, IMG: 1, TABLE: 1, THEAD: 1, TBODY: 1, TR: 1, TH: 1, TD: 1, CAPTION: 1 };
+  const walk = (node) => {
+    for (const ch of [...node.childNodes]) {
+      if (ch.nodeType === 8) { ch.remove(); continue; }
+      if (ch.nodeType !== 1) continue;
+      if (['SCRIPT', 'STYLE', 'META', 'LINK', 'TITLE', 'XML', 'O:P'].includes(ch.tagName)) { ch.remove(); continue; }
+      walk(ch);
+      if (!OK[ch.tagName]) { ch.replaceWith(...ch.childNodes); continue; }
+      const keep = { color: ch.style.color, backgroundColor: ch.style.backgroundColor, fontWeight: ch.style.fontWeight };
+      const href = ch.tagName === 'A' ? ch.getAttribute('href') : null, src = ch.tagName === 'IMG' ? ch.getAttribute('src') || '' : null;
+      const span = /^T[DH]$/.test(ch.tagName) ? [ch.getAttribute('colspan'), ch.getAttribute('rowspan')] : null, tcls = ch.tagName === 'TABLE' ? (ch.className.match(/\bchart-(bar|line|pie|only)\b/g) || []).join(' ') : '';
+      if (src !== null && !/^\/api\/(teams|oneones)\/\d+\/images\/\d+$/.test(src)) { ch.remove(); continue; }
+      for (const at of [...ch.attributes]) ch.removeAttribute(at.name);
+      Object.entries(keep).forEach(([k, v]) => { if (v) ch.style[k] = v; });
+      if (href && /^(https?:|mailto:)/i.test(href)) ch.setAttribute('href', href);
+      if (src) ch.setAttribute('src', src);
+      if (span) { if (+span[0] > 1) ch.setAttribute('colspan', span[0]); if (+span[1] > 1) ch.setAttribute('rowspan', span[1]); }
+      if (tcls) ch.className = tcls;
+    }
+  };
+  doc.body.querySelectorAll('.chartview').forEach((v) => v.remove());
+  walk(doc.body); doc.body.querySelectorAll('tr').forEach((r) => { if (!r.textContent.trim() && !r.querySelector('img')) r.remove(); });
+  return doc.body.innerHTML;
+}
+function editorHtml(id, opts) {
+  const b = (cmd, label, title, extra) => '<button type="button" class="tbtn" data-act="edCmd" data-ed="' + id + '" data-cmd="' + cmd + '" title="' + title + '" aria-label="' + title + '"' + (extra || '') + '>' + label + '</button>';
+  const menu = (name, label, title, body) => '<span class="tmenu"><button type="button" class="tbtn" data-act="edMenu" data-ed="' + id + '" data-menu="' + name + '" title="' + title + '" aria-label="' + title + '" aria-haspopup="true">' + label + '</button><span class="tpop" data-pop="' + name + '" hidden>' + body + '</span></span>';
+  return '<div class="rte" id="' + id + '">' +
+    '<div class="rtb" role="toolbar" aria-label="Formatting">' + b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + b('strikeThrough', '<s>S</s>', 'Strikethrough') + '<span class="tsep"></span>' +
+      menu('color', '<span class="tcolor">A</span>', 'Text color', TXT_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="foreColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' text"></button>').join('')) +
+      menu('hl', '<span class="thl">▮</span>', 'Highlight', HL_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' highlight"></button>').join('') + '<button type="button" class="tbtn sm2" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="transparent">None</button>') +
+      '<span class="tsep"></span>' + b('insertUnorderedList', '• List', 'Bulleted list') + b('insertOrderedList', '1. List', 'Numbered list') + b('h3', 'H', 'Heading') + b('blockquote', '❝', 'Quote') + b('link', '🔗', 'Link') + (S.nav.files ? '<button type="button" class="tbtn" data-act="edAttach" data-ed="' + id + '" title="Attach from Files" aria-label="Attach from Files">📎</button>' : '') + (opts.tables ? menu('table', '▦ Table', 'Table or chart', '<span class="tpoptitle">Add a table or chart</span>' + CH_KINDS.map(([v, l]) => '<button type="button" class="mlist" data-act="edTable" data-ed="' + id + '" data-v="' + v + '">' + ({ '': '▦', bar: '📊', line: '📈', pie: '🥧' })[v] + ' ' + (v ? l : 'Table') + '</button>').join('') + '<span class="tpophint">Charts start with sample numbers to type over. You can also copy cells from Excel or Google Sheets and paste them in.</span>') : '') + (opts.upload ? '<label class="tbtn tpic" title="Add a picture (or paste or drop one in)" aria-label="Add a picture">🖼️<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="edImg" data-ed="' + id + '" hidden></label>' : '') + '<span class="tsep"></span>' +
+      (opts.pills === false ? '' : menu('pill', '📊 Stat', 'Stat pill', '<span class="tpoptitle">Stat pill color</span>' + PILL_COLORS.map(([c, n]) => '<button type="button" class="pillbtn stat' + (c ? ' stat-' + c : '') + '" data-act="edPill" data-ed="' + id + '" data-v="' + c + '">' + n + '</button>').join(''))) +
+      menu('emoji', '😀', 'Emoji', '<span class="emgrid">' + EMOJI.map((e) => '<button type="button" data-act="edEmoji" data-ed="' + id + '" data-v="' + e + '">' + e + '</button>').join('') + '</span>') +
+      (opts.members && opts.members.length ? menu('mention', '@', 'Mention someone', opts.members.map((m) => '<button type="button" class="mlist" data-act="edMention" data-ed="' + id + '" data-id="' + m.id + '" data-u="' + esc(m.username) + '">' + esc(m.name) + ' <span class="muted">@' + esc(m.username) + '</span></button>').join('')) : '') +
+      b('removeFormat', '✕̲', 'Clear formatting') + (opts.help === false ? '' : b('help', '?', 'How to format')) + '</div>' +
+    (opts.tables ? '<div class="rtbl" role="toolbar" aria-label="Table" hidden></div>' : '') +
+    (opts.help === false ? '' : '<div class="rhelp" data-help="' + id + '"' + (lsGet('at.edHelpHidden', '') ? ' hidden' : '') + '><b>How to make it pretty</b><ul>' +
+      '<li><b>📊 Stat pills:</b> type something like <i>Answer rate 96%</i>, select it, then click <b>📊 Stat</b> and pick a color. Click 📊 with nothing selected to add an empty pill to type into. Bold the number inside with <b>B</b> to make it pop.</li>' +
+      '<li><b>Colors:</b> select text, then <span class="tcolor">A</span> for text color or <span class="thl">▮</span> to highlight it, like the colored boxes in the team header.</li>' +
+      '<li><b>Shout-outs:</b> type <b>@</b> (or click @) to mention a teammate; it’s highlighted for them.</li>' +
+      (opts.upload ? '<li><b>Pictures:</b> click 🖼️, or paste or drag a picture in. Big photos are shrunk for you. Click a picture in a post to see it full size.</li>' : '') +
+      (opts.tables ? '<li><b>Tables and charts:</b> click <b>▦ Table</b>, or paste cells from Excel or Google Sheets. Click in a table to add rows and columns or show it as a bar, line or pie chart (first column = labels, the next columns = numbers).</li>' : '') +
+      '<li><b>Emoji:</b> 😀 in the toolbar, or your keyboard’s emoji panel (Windows key + period).</li></ul><button type="button" class="linkbtn" data-act="edHelpHide" data-ed="' + id + '">Hide tips</button></div>') +
+    '<div class="rbody" contenteditable="true" role="textbox" aria-multiline="true" aria-label="' + esc(opts.label || 'Notes') + '" data-ph="' + esc(opts.placeholder || 'Write here…') + '"></div></div>';
+}
+function mountEditor(id, opts) {
+  const root = $('#' + id), body = root.querySelector('.rbody');
+  ED[id] = { root, body, opts, range: null };
+  setEditorHtml(id, opts.html || '');
+  try { document.execCommand('styleWithCSS', false, true); } catch {}
+  const saveRange = () => { const s = window.getSelection(); if (s.rangeCount && body.contains(s.anchorNode)) ED[id].range = s.getRangeAt(0).cloneRange(); };
+  ['keyup', 'mouseup', 'input', 'focus'].forEach((t) => body.addEventListener(t, saveRange));
+  body.addEventListener('input', () => { body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img,table')); if (opts.tables) { clearTimeout(ED[id].chT); ED[id].chT = setTimeout(() => drawCharts(body, true), 250); } opts.onChange && opts.onChange(); });
+  body.addEventListener('paste', (e) => {
+    const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain'), pics = [...e.clipboardData.files].filter((f) => /^image\//.test(f.type));
+    if (pics.length && !/<(p|div|span|li|table|b|i)\b/i.test(html || '')) { e.preventDefault(); if (opts.upload) edPictures(id, pics); else toast('Pictures can’t be added here.'); return; }
+    e.preventDefault(); const tsv = opts.tables && !/<table\b/i.test(html || '') && tsvTable(text || '');
+    let ins = tsv || (html ? cleanPaste(html) : esc(text).replace(/\n/g, '<br>')); if (!opts.tables) ins = ins.replace(/<\/t[dh]>/gi, ' ').replace(/<\/tr>/gi, '<br>').replace(/<\/?(table|thead|tbody|tr|th|td|caption)\b[^>]*>/gi, '');
+    document.execCommand('insertHTML', false, ins);
+  });
+  body.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); body.classList.add('dropping'); } });
+  body.addEventListener('dragleave', () => body.classList.remove('dropping'));
+  body.addEventListener('drop', (e) => {
+    const pics = [...e.dataTransfer.files].filter((f) => /^image\//.test(f.type)); body.classList.remove('dropping'); if (!pics.length) return;
+    e.preventDefault(); if (!opts.upload) return toast('Pictures can’t be added here.');
+    const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null; if (r && body.contains(r.startContainer)) ED[id].range = r;
+    edPictures(id, pics);
+  });
+  body.addEventListener('keydown', (e) => {
+    if (e.key === '@' && opts.members && opts.members.length) { setTimeout(() => { saveRange(); openMenu(id, 'mention'); }, 0); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); opts.onSubmit && opts.onSubmit(); }
+    if (e.key === 'Tab' && opts.tables) {
+      const c = edCell(id); if (!c) return; e.preventDefault();
+      const cells = [...c.closest('table').querySelectorAll('td,th')], i = cells.indexOf(c);
+      let nx = cells[i + (e.shiftKey ? -1 : 1)];
+      if (!nx && !e.shiftKey) { ED[id].cell = c; ACT.tblOp({ dataset: { ed: id, op: 'addRow' } }); const r = c.parentElement.nextElementSibling; nx = r && r.cells[0]; }
+      if (nx) { const r = document.createRange(); r.selectNodeContents(nx); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    }
+  });
+  body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img,table'));
+}
+function setEditorHtml(id, html) {
+  const ed = ED[id]; ed.body.innerHTML = html || '';
+  ed.body.querySelectorAll('.mention').forEach((m) => m.setAttribute('contenteditable', 'false'));
+  if (ed.opts.tables) drawCharts(ed.body, true);
+  ed.body.classList.toggle('empty', !ed.body.textContent.trim() && !ed.body.querySelector('li,.stat,img,table'));
+}
+const editorValue = (id) => { const b = ED[id].body.cloneNode(true); b.querySelectorAll('.chartview').forEach((v) => v.remove()); b.querySelectorAll('[contenteditable]').forEach((m) => m.removeAttribute('contenteditable')); return b.innerHTML.replace(/^(<br>|\s)+$/, ''); };
+// ---------- tables and charts in notes ----------
+// A chart is just a table with a chart-bar / chart-line / chart-pie class: the first row names the columns, the
+// first column names each bar or slice, and the number columns are drawn. chart-only hides the numbers under it.
+const CH_KINDS = [['', 'Table only'], ['bar', 'Bar chart'], ['line', 'Line chart'], ['pie', 'Pie chart']];
+const chKind = (t) => ((t.className.match(/\bchart-(bar|line|pie)\b/) || [])[1] || '');
+const chNum = (v) => { v = String(v).replace(/[\s$€£,]/g, '').replace(/%$/, ''); return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(v) ? +v : NaN; };
+const chFmt = (v, pct) => (Math.round(v * 100) / 100).toLocaleString() + (pct ? '%' : '');
+function chData(table) {
+  const rows = [...table.rows].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
+  if (rows.length < 2) return null;
+  const head = rows[0], body = rows.slice(1).filter((r) => r.some((x) => x)), cols = Math.max(...rows.map((r) => r.length)), series = [];
+  for (let j = 1; j < cols; j++) {
+    const vals = body.map((r) => chNum(r[j] ?? '')), n = vals.filter((v) => !isNaN(v)).length;
+    if (n && n >= Math.ceil(body.length / 2)) series.push({ name: head[j] || 'Column ' + (j + 1), vals: vals.map((v) => (isNaN(v) ? 0 : v)), pct: body.every((r) => !r[j] || /%\s*$/.test(r[j])) });
+  }
+  if (!series.length || !body.length) return null;
+  return { title: table.caption ? table.caption.textContent.trim() : '', labels: body.map((r) => r[0] || ''), series };
+}
+const chCut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+function chTicks(lo, hi) {
+  if (hi === lo) hi = lo + 1;
+  const raw = (hi - lo) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, out = [];
+  for (let v = a; v <= b + step / 2; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  return out;
+}
+function chSvg(kind, d) {
+  const S2 = d.series, pct = S2.every((s) => s.pct), legend = (items) => '<div class="chleg">' + items.map(([n, i]) => '<span><i class="chsw c' + (i % 6) + '"></i>' + esc(n) + '</span>').join('') + '</div>';
+  const title = d.title ? '<div class="chtitle">' + esc(d.title) + '</div>' : '';
+  if (kind === 'pie') {
+    const s = S2[0], parts = d.labels.map((l, i) => [l, Math.max(0, s.vals[i]), i]).filter((p) => p[1] > 0), tot = parts.reduce((a, p) => a + p[1], 0);
+    if (!tot) return title + '<p class="chnote">Add some numbers above zero to draw the pie.</p>';
+    let a0 = -Math.PI / 2, paths = '';
+    const pt = (a, r) => (110 + r * Math.cos(a)).toFixed(2) + ' ' + (110 + r * Math.sin(a)).toFixed(2);
+    for (const [l, v, i] of parts) {
+      const a1 = a0 + (v / tot) * Math.PI * 2;
+      paths += parts.length === 1 ? '<circle class="c' + (i % 6) + '" cx="110" cy="110" r="100"><title>' + esc(l) + ': ' + chFmt(v, s.pct) + '</title></circle>'
+        : '<path class="c' + (i % 6) + '" d="M110 110 L' + pt(a0, 100) + ' A100 100 0 ' + (a1 - a0 > Math.PI ? 1 : 0) + ' 1 ' + pt(a1, 100) + ' Z"><title>' + esc(l) + ': ' + chFmt(v, s.pct) + '</title></path>';
+      a0 = a1;
+    }
+    return (title || '<div class="chtitle">' + esc(s.name) + '</div>') + '<div class="chpie"><svg viewBox="0 0 220 220" class="chsvg" role="img" aria-label="' + esc(s.name) + ' pie chart">' + paths + '<circle class="chhole" cx="110" cy="110" r="46"></circle></svg>' +
+      '<div class="chpleg">' + parts.map(([l, v, i]) => '<div><i class="chsw c' + (i % 6) + '"></i><span>' + esc(l) + '</span><b>' + chFmt(v, s.pct) + '</b><em>' + Math.round((v / tot) * 100) + '%</em></div>').join('') + '</div></div>';
+  }
+  const W = 640, H = 220, L = 48, R = 12, T = 14, B = 34, n = d.labels.length, all = S2.flatMap((s) => s.vals);
+  const ticks = chTicks(Math.min(0, ...all), Math.max(0, ...all)), lo = ticks[0], hi = ticks[ticks.length - 1];
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo)), slot = (W - L - R) / n, every = Math.ceil(n / 12);
+  let g = ticks.map((t) => '<line class="chgrid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '"></line><text class="chax" x="' + (L - 6) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end">' + chFmt(t, pct) + '</text>').join('');
+  g += d.labels.map((l, i) => (i % every ? '' : '<text class="chax" x="' + (L + slot * (i + 0.5)).toFixed(1) + '" y="' + (H - B + 18) + '" text-anchor="middle">' + esc(chCut(l, Math.max(4, Math.floor(slot * every / 7)))) + '</text>')).join('');
+  if (kind === 'line') {
+    S2.forEach((s, k) => {
+      const pts = s.vals.map((v, i) => [L + slot * (i + 0.5), y(v)]);
+      g += '<polyline class="chline s' + (k % 6) + '" points="' + pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ') + '"></polyline>';
+      g += pts.map((p, i) => '<circle class="c' + (k % 6) + '" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.5"><title>' + esc(d.labels[i]) + ' · ' + esc(s.name) + ': ' + chFmt(s.vals[i], s.pct) + '</title></circle>').join('');
+    });
+  } else {
+    const bw = Math.min(46, (slot * 0.76) / S2.length), z = y(Math.max(lo, 0)), show = n * S2.length <= 16;
+    S2.forEach((s, k) => s.vals.forEach((v, i) => {
+      const x = L + slot * i + (slot - bw * S2.length) / 2 + bw * k, top = Math.min(y(v), z), h = Math.max(Math.abs(y(v) - z), v ? 1 : 0);
+      g += '<rect class="c' + (k % 6) + '" x="' + x.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + Math.max(2, bw - 3).toFixed(1) + '" height="' + h.toFixed(1) + '" rx="3"><title>' + esc(d.labels[i]) + ' · ' + esc(s.name) + ': ' + chFmt(v, s.pct) + '</title></rect>';
+      if (show) g += '<text class="chval" x="' + (x + (bw - 3) / 2).toFixed(1) + '" y="' + (v >= 0 ? top - 4 : top + h + 12).toFixed(1) + '" text-anchor="middle">' + chFmt(v, s.pct) + '</text>';
+    }));
+  }
+  g += '<line class="chbase" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(Math.max(lo, 0)).toFixed(1) + '" y2="' + y(Math.max(lo, 0)).toFixed(1) + '"></line>';
+  return title + (S2.length > 1 ? legend(S2.map((s, k) => [s.name, k])) : '<div class="chleg one">' + esc(S2[0].name) + '</div>') + '<svg viewBox="0 0 ' + W + ' ' + H + '" class="chsvg" role="img" aria-label="' + kind + ' chart">' + g + '</svg>';
+}
+function chartHtml(table) { const k = chKind(table), d = k && chData(table); return k ? (d ? chSvg(k, d) : '<p class="chnote">Put labels in the first column and numbers in the next ones to draw the chart.</p>') : ''; }
+// draw (or redraw) the chart above each chart table inside el; editing=true keeps the drawings out of the saved text
+function drawCharts(el, editing) {
+  if (!el || !el.querySelectorAll) return;
+  el.querySelectorAll('.chartview').forEach((v) => { const t = v.nextElementSibling; if (!t || t.tagName !== 'TABLE' || !chKind(t)) v.remove(); });
+  el.querySelectorAll('table').forEach((t) => {
+    if (!editing && t.closest('.rbody')) return;
+    const prev = t.previousElementSibling, has = prev && prev.classList.contains('chartview') ? prev : null;
+    if (!chKind(t)) { if (has) has.remove(); return; }
+    const html = chartHtml(t);
+    if (has) { if (has.dataset.sig !== html) { has.innerHTML = html; has.dataset.sig = html; } return; }
+    const v = document.createElement('div'); v.className = 'chartview'; v.innerHTML = html; v.dataset.sig = html;
+    if (editing) v.setAttribute('contenteditable', 'false');
+    t.before(v);
+  });
+}
+new MutationObserver((list) => {
+  for (const m of list) for (const n of m.addedNodes) {
+    if (n.nodeType !== 1 || n.classList.contains('chartview') || n.closest('.rbody,.chartview')) continue;
+    if (n.tagName === 'TABLE' ? chKind(n) : n.querySelector('table[class*="chart-"]')) drawCharts(n.tagName === 'TABLE' ? n.parentElement : n, false);
+  }
+}).observe(document.documentElement, { childList: true, subtree: true });
+// editor: insert a table, keep the table bar in step with the cursor
+const cellHtml = (tag, v) => '<' + tag + '>' + (v === '' || v == null ? '<br>' : esc(String(v))) + '</' + tag + '>';
+function tableHtml(rows, kind) { return '<table' + (kind ? ' class="chart-' + kind + '"' : '') + '><tbody>' + rows.map((r, i) => '<tr>' + r.map((v) => cellHtml(i ? 'td' : 'th', v)).join('') + '</tr>').join('') + '</tbody></table>'; }
+ACT.edTable = (b) => {
+  const id = b.dataset.ed, k = b.dataset.v; closeMenus(); restoreRange(id);
+  const rows = k ? (k === 'pie' ? [['Reason', 'Calls'], ['Billing', 42], ['Tech', 31], ['Account', 18]] : [['Week', 'Answer rate'], ['Oct 5', '91%'], ['Oct 12', '94%'], ['Oct 19', '96%']]) : [['', '', ''], ['', '', ''], ['', '', '']];
+  document.execCommand('insertHTML', false, tableHtml(rows, k) + '<p><br></p>');
+  const t = [...ED[id].body.querySelectorAll('table')].pop(); if (t) { const c = t.rows[0].cells[0], r = document.createRange(); r.selectNodeContents(c); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+  edTables(id); ED[id].body.dispatchEvent(new Event('input'));
+};
+function edCell(id) { const ed = ED[id], s = getSelection(); const n = s.rangeCount && s.anchorNode; const c = n && (n.nodeType === 1 ? n : n.parentElement).closest('td,th'); return c && ed.body.contains(c) ? c : null; }
+function edTables(id) {
+  const ed = ED[id]; if (!ed || !ed.opts.tables) return;
+  drawCharts(ed.body, true);
+  const c = edCell(id) || (ed.cell && ed.body.contains(ed.cell) && document.activeElement !== ed.body ? ed.cell : null), bar = ed.root.querySelector('.rtbl');
+  ed.cell = c; if (!bar) return;
+  if (!c) { bar.hidden = true; return; }
+  const t = c.closest('table'), k = chKind(t), only = t.classList.contains('chart-only');
+  bar.hidden = false;
+  bar.innerHTML = '<span class="rtl">Table</span>' + [['addRow', '+ Row'], ['addCol', '+ Column'], ['delRow', '− Row'], ['delCol', '− Column']].map(([a, l]) => '<button type="button" class="tbtn sm2" data-act="tblOp" data-ed="' + id + '" data-op="' + a + '">' + l + '</button>').join('') +
+    '<span class="tsep"></span><span class="rtl">Show as</span>' + CH_KINDS.map(([v, l]) => '<button type="button" class="tbtn sm2' + (k === v ? ' on' : '') + '" data-act="tblOp" data-ed="' + id + '" data-op="kind" data-v="' + v + '">' + l.replace(' chart', '') + '</button>').join('') +
+    (k ? '<label class="rtlck"><input type="checkbox" data-change="tblOnly" data-ed="' + id + '"' + (only ? ' checked' : '') + '> Hide the numbers</label>' : '') +
+    '<span class="tsep"></span><input class="rtltitle" data-change="tblTitle" data-ed="' + id + '" maxlength="120" placeholder="Title (optional)" aria-label="Table title" value="' + esc(t.caption ? t.caption.textContent : '') + '"><button type="button" class="tbtn sm2 danger" data-act="tblOp" data-ed="' + id + '" data-op="delTable">Delete table</button>';
+}
+document.addEventListener('selectionchange', () => { const s = getSelection(); if (!s.rangeCount) return; const n = s.anchorNode, b = n && (n.nodeType === 1 ? n : n.parentElement).closest('.rbody'); const id = b && b.closest('.rte') && b.closest('.rte').id; if (id && ED[id] && ED[id].opts.tables) edTables(id); });
+ACT.tblOp = (b) => {
+  const id = b.dataset.ed, ed = ED[id], c = ed.cell; if (!c || !ed.body.contains(c)) return;
+  const t = c.closest('table'), tr = c.parentElement, ci = c.cellIndex, op = b.dataset.op; let focus = c;
+  if (op === 'addRow') { const nr = document.createElement('tr'); nr.innerHTML = [...tr.cells].map(() => '<td><br></td>').join(''); tr.after(nr); focus = nr.cells[Math.min(ci, nr.cells.length - 1)]; }
+  else if (op === 'addCol') { [...t.rows].forEach((r, i) => { const x = document.createElement(r.cells[0] && r.cells[0].tagName === 'TH' && i === 0 ? 'th' : 'td'); x.innerHTML = '<br>'; const ref = r.cells[Math.min(ci, r.cells.length - 1)]; if (ref) ref.after(x); else r.append(x); }); focus = tr.cells[ci + 1]; }
+  else if (op === 'delRow') { if (t.rows.length <= 1) return ACT.tblOp({ dataset: { ed: id, op: 'delTable' } }); const nx = tr.nextElementSibling || tr.previousElementSibling; tr.remove(); focus = nx && nx.cells[Math.min(ci, nx.cells.length - 1)]; }
+  else if (op === 'delCol') { if (tr.cells.length <= 1) return ACT.tblOp({ dataset: { ed: id, op: 'delTable' } }); [...t.rows].forEach((r) => r.cells[ci] && r.cells[ci].remove()); focus = tr.cells[Math.max(0, ci - 1)]; }
+  else if (op === 'delTable') { const p = document.createElement('p'); p.innerHTML = '<br>'; t.replaceWith(p); focus = null; ed.cell = null; const r = document.createRange(); r.selectNodeContents(p); r.collapse(true); ed.body.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+  else if (op === 'kind') { t.classList.remove('chart-bar', 'chart-line', 'chart-pie'); if (b.dataset.v) t.classList.add('chart-' + b.dataset.v); else t.classList.remove('chart-only'); if (!t.className) t.removeAttribute('class'); }
+  if (focus) { const r = document.createRange(); r.selectNodeContents(focus); r.collapse(false); ed.body.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(r); ed.range = r.cloneRange(); }
+  edTables(id); ed.body.dispatchEvent(new Event('input'));
+};
+CHANGE.tblTitle = (el) => { const ed = ED[el.dataset.ed], c = ed && ed.cell; if (!c) return; const t = c.closest('table'), v = el.value.trim(); if (!v) { if (t.caption) t.caption.remove(); } else (t.caption || t.createCaption()).textContent = v; drawCharts(ed.body, true); ed.body.dispatchEvent(new Event('input')); };
+CHANGE.tblOnly = (el) => { const ed = ED[el.dataset.ed], c = ed && ed.cell; if (!c) return; c.closest('table').classList.toggle('chart-only', el.checked); ed.body.dispatchEvent(new Event('input')); };
+// a plain tab-separated paste (cells copied from a spreadsheet as text) becomes a table
+const tsvTable = (text) => { const lines = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n'); if (lines.length < 2 || !lines.every((l) => l.includes('\t'))) return ''; const rows = lines.map((l) => l.split('\t')), w = Math.max(...rows.map((r) => r.length)); return tableHtml(rows.map((r) => [...r, ...Array(w - r.length).fill('')])) + '<p><br></p>'; };
+function restoreRange(id) {
+  const ed = ED[id]; ed.body.focus();
+  if (ed.range) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(ed.range); }
+}
+function closeMenus(except) { document.querySelectorAll('.tpop').forEach((p) => { if (p !== except) p.hidden = true; }); }
+function openMenu(id, name) { const p = ED[id].root.querySelector('[data-pop="' + name + '"]'); closeMenus(p); p.hidden = !p.hidden; }
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('.tmenu')) closeMenus(); });
+ACT.edMenu = (b) => openMenu(b.dataset.ed, b.dataset.menu);
+ACT.edCmd = (b) => {
+  const id = b.dataset.ed, cmd = b.dataset.cmd; closeMenus();
+  if (cmd === 'help') { const h = ED[id].root.querySelector('.rhelp'); h.hidden = !h.hidden; lsSet('at.edHelpHidden', h.hidden ? '1' : ''); return; }
+  restoreRange(id);
+  if (cmd === 'h3') document.execCommand('formatBlock', false, document.queryCommandValue('formatBlock').toLowerCase() === 'h3' ? 'p' : 'h3');
+  else if (cmd === 'blockquote') document.execCommand('formatBlock', false, 'blockquote');
+  else if (cmd === 'link') { const u = prompt('Link address (https://…)'); if (u && /^(https?:\/\/|mailto:)/i.test(u.trim())) document.execCommand('createLink', false, u.trim()); else if (u) toast('Links need to start with https://'); }
+  else if (cmd === 'hiliteColor') { if (!document.execCommand('hiliteColor', false, b.dataset.v)) document.execCommand('backColor', false, b.dataset.v); }
+  else document.execCommand(cmd, false, b.dataset.v || null);
+  ED[id].body.dispatchEvent(new Event('input'));
+};
+// pictures in notes: shrink in the browser, upload, then drop an <img> at the cursor
+const readAsDataUrl = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+// Make a picture as small as it can be without visibly losing quality: at most 1600 px wide, saved as WebP when
+// that's smaller (screenshots get a higher quality so text stays sharp). Animated GIFs are left alone.
+async function smallestPicture(dataUrl) {
+  const bytes = (u) => Math.round(u.length * 0.75);
+  if (/^data:image\/gif/.test(dataUrl)) { if (bytes(dataUrl) <= 3.4e6) return dataUrl; throw new Error('That GIF is too large (3.4 MB max).'); }
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That picture couldn’t be opened.')); i.src = dataUrl; });
+  const png = /^data:image\/png/.test(dataUrl);
+  for (const max of [1600, 1200, 900]) {
+    const scale = Math.min(1, max / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const opts = [c.toDataURL('image/webp', png ? 0.9 : 0.82), c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.85)].filter((u) => /^data:image\/(webp|png|jpeg)/.test(u));
+    if (scale === 1 && /^data:image\/(png|jpeg|webp)/.test(dataUrl)) opts.push(dataUrl);   // the original, when it needs no resizing
+    const best = opts.sort((x, y) => x.length - y.length)[0];
+    if (bytes(best) <= 3.4e6) return best;
+  }
+  throw new Error('That picture is too large.');
+}
+const shrinkPicture = async (f) => smallestPicture(await readAsDataUrl(f));
+async function edPictures(id, files) {
+  const ed = ED[id]; if (!ed || !ed.opts.upload) return;
+  for (const f of files.slice(0, 10)) {
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) { toast('Use a PNG, JPEG, WebP or GIF picture.'); continue; }
+    toast('Adding picture…');
+    try {
+      const r = await api('POST', ed.opts.upload, { data: await shrinkPicture(f) });
+      restoreRange(id); document.execCommand('insertHTML', false, '<img src="' + esc(r.url) + '" alt=""><br>');
+      const s = window.getSelection(); if (s.rangeCount) ed.range = s.getRangeAt(0).cloneRange();
+      ed.body.dispatchEvent(new Event('input'));
+    } catch (e) { toast(e.message || 'That picture couldn’t be added.'); }
+  }
+  toast('Picture added.');
+}
+CHANGE.edImg = (el) => { const files = [...el.files]; el.value = ''; if (files.length) edPictures(el.dataset.ed, files); };
+// open a picture in a note at full size
+document.addEventListener('click', (e) => { const im = e.target.closest('.rich img, .tn-body img'); if (im && !im.closest('[contenteditable=true]')) window.open(im.src, '_blank', 'noopener'); });
+ACT.edHelpHide = (b) => { ED[b.dataset.ed].root.querySelector('.rhelp').hidden = true; lsSet('at.edHelpHidden', '1'); };
+ACT.edEmoji = (b) => { closeMenus(); restoreRange(b.dataset.ed); document.execCommand('insertText', false, b.dataset.v); };
+ACT.edMention = (b) => {
+  const id = b.dataset.ed; closeMenus(); restoreRange(id);
+  const s = window.getSelection();   // drop the "@" the person just typed, if any
+  if (s.rangeCount && s.anchorNode.nodeType === 3 && s.anchorOffset > 0 && s.anchorNode.textContent[s.anchorOffset - 1] === '@') { const r = document.createRange(); r.setStart(s.anchorNode, s.anchorOffset - 1); r.setEnd(s.anchorNode, s.anchorOffset); r.deleteContents(); }
+  // insert the mention as a real element (the browser's insertHTML strips classes from spans)
+  const sel = window.getSelection(); if (!sel.rangeCount) return;
+  const rg = sel.getRangeAt(0); rg.deleteContents();
+  const span = document.createElement('span'); span.className = 'mention'; span.dataset.user = b.dataset.id; span.setAttribute('contenteditable', 'false'); span.textContent = '@' + b.dataset.u;
+  const after = document.createTextNode('\u00a0');
+  rg.insertNode(after); rg.insertNode(span);
+  const nr = document.createRange(); nr.setStartAfter(after); nr.collapse(true); sel.removeAllRanges(); sel.addRange(nr);
+  ED[id].range = nr.cloneRange(); ED[id].body.dispatchEvent(new Event('input'));
+};
+ACT.edPill = (b) => {
+  const id = b.dataset.ed, cls = 'stat' + (b.dataset.v ? ' stat-' + b.dataset.v : ''); closeMenus(); restoreRange(id);
+  const s = window.getSelection(), text = s.rangeCount ? s.toString() : '';
+  const inPill = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement).closest('.stat');
+  if (inPill && ED[id].body.contains(inPill)) { inPill.className = cls; }   // recolor the pill the cursor is in
+  else if (text.trim()) {
+    const frag = s.getRangeAt(0).cloneContents(), tmp = document.createElement('div'); tmp.appendChild(frag);
+    document.execCommand('insertHTML', false, '<span class="' + cls + '">' + tmp.innerHTML + '</span>&nbsp;');
+  } else document.execCommand('insertHTML', false, '<span class="' + cls + '">Label <b>0</b></span>&nbsp;');
+  ED[id].body.dispatchEvent(new Event('input'));
+};
+
+// ---------- floating composer: one per page, for a team's or a 1x1's day ----------
+// scope = { key, title, load(date) -> {note, previous}, save(date, html, version, force) -> saved, members, after() }
+const CP = { scope: null, date: null, version: null, dirty: false, timer: null };
+const cpPos = () => { try { return JSON.parse(lsGet('at.cpPos', 'null')); } catch { return null; } };
+function composerShell() {
+  let el = $('#composer'); if (el) return el;
+  el = document.createElement('section'); el.id = 'composer'; el.className = 'composer noprint'; el.hidden = true; el.setAttribute('aria-label', 'Notes editor');
+  document.body.appendChild(el); return el;
+}
+function cpPill(show) {
+  let p = $('#cpPill');
+  if (!p) { p = document.createElement('button'); p.id = 'cpPill'; p.className = 'cppill noprint'; p.setAttribute('data-act', 'cpOpen'); document.body.appendChild(p); }
+  p.hidden = !show; if (CP.scope) p.innerHTML = '✏️ ' + esc(CP.scope.pill || 'Today’s notes') + (CP.dirty ? ' <span class="dotdirty" title="Unsaved draft"></span>' : '');
+}
+function closeComposer(keepPill) { const el = $('#composer'); if (el) el.hidden = true; cpPill(!!keepPill && !!CP.scope); }
+function setComposerScope(scope) {   // called by the page; shows the pill only
+  if (CP.scope && CP.scope.key !== scope.key) { closeComposer(); CP.date = null; }
+  CP.scope = scope; cpPill(true);
+}
+function dropComposer() { CP.scope = null; closeComposer(); cpPill(false); }
+const draftKey = (date) => 'at.draft.' + CP.scope.key + '.' + date;
+async function openComposer(date) {
+  const sc = CP.scope; if (!sc) return;
+  date = date || CP.date || sc.today;
+  const el = composerShell(), r = await sc.load(date);
+  CP.date = date; CP.version = r.note ? r.note.version : null; CP.dirty = false; CP.previous = r.previous;
+  let draft = null; try { draft = JSON.parse(lsGet(draftKey(date), 'null')); } catch {}
+  el.innerHTML = '<header class="cph" data-drag="1"><span aria-hidden="true">✏️</span><label class="sr" for="cpDate">Date</label><input type="date" id="cpDate" value="' + date + '" data-change="cpDate">' +
+    '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + fmt(r.previous.date) + ' notes">Start from last notes</button>' : '') +
+    '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
+    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, tables: true, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) +
+    '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + fmt(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + fmt(date)) + '</span>' +
+    '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>';
+  mountEditor('cpEd', { html: r.note ? r.note.html : '', members: sc.members, upload: sc.upload, tables: true, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
+  if (draft && draft.html && draft.html !== (r.note ? r.note.html : '')) {
+    const warn = $('#cpWarn'); warn.hidden = false;
+    warn.innerHTML = 'You have an unsaved draft for this day from ' + when(draft.at) + '. <button class="linkbtn" data-act="cpDraft">Restore it</button> · <button class="linkbtn" data-act="cpDraftDrop">Discard</button>';
+    CP.draft = draft;
+  }
+  const pos = cpPos(); if (pos && window.innerWidth > 760) { el.style.left = Math.min(pos.x, window.innerWidth - 120) + 'px'; el.style.top = Math.min(pos.y, window.innerHeight - 80) + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
+  el.hidden = false; cpPill(false); ED.cpEd.body.focus();
+}
+function saveDraft() { if (!CP.scope || !ED.cpEd) return; lsSet(draftKey(CP.date), JSON.stringify({ html: editorValue('cpEd'), base: CP.version, at: Date.now() })); const st = $('#cpState'); if (st) st.textContent = 'Draft saved on this device'; }
+ACT.cpOpen = () => openComposer();
+ACT.cpMin = () => { saveDraft(); closeComposer(true); };
+ACT.cpCancel = () => { if (CP.dirty) saveDraft(); closeComposer(true); };
+ACT.cpDraft = () => { setEditorHtml('cpEd', CP.draft.html); CP.dirty = true; $('#cpWarn').hidden = true; };
+ACT.cpDraftDrop = () => { lsSet(draftKey(CP.date), ''); $('#cpWarn').hidden = true; };
+CHANGE.cpDate = async (el) => { if (!el.value) return; if (CP.dirty) saveDraft(); await openComposer(el.value); };
+ACT.cpYesterday = async () => {
+  if (!CP.previous) return;
+  if (editorValue('cpEd') && !(await ask('Replace what’s in the box with the layout from ' + fmt(CP.previous.date) + '?', 'Replace', false))) return;
+  const tmp = document.createElement('div'); tmp.innerHTML = CP.previous.html;
+  tmp.querySelectorAll('.stat b, .stat strong').forEach((n) => { n.textContent = '__'; });   // numbers in stat pills are blanked so they're easy to fill in
+  setEditorHtml('cpEd', tmp.innerHTML); CP.dirty = true; toast('Copied the layout. Stat numbers are blank (__) and ready to fill in.');
+};
+ACT.cpSave = async (force) => {
+  const html = editorValue('cpEd');
+  try {
+    await CP.scope.save(CP.date, html, CP.version, force === true);
+    lsSet(draftKey(CP.date), ''); CP.dirty = false; closeComposer(true); toast('Saved.'); CP.scope.after && CP.scope.after(CP.date);
+  } catch (e) {
+    if (e.current) {   // someone else saved first
+      CP.theirs = e.current; const w = $('#cpWarn'); w.hidden = false;
+      w.innerHTML = esc(e.message) + ' <button class="linkbtn" data-act="cpTheirs">Load their version</button> · <button class="linkbtn" data-act="cpForce">Save mine over it</button>';
+    } else toast(e.message);
+  }
+};
+ACT.cpTheirs = () => { saveDraft(); setEditorHtml('cpEd', CP.theirs.html); CP.version = CP.theirs.version; $('#cpWarn').innerHTML = 'Loaded ' + esc(CP.theirs.updated_by) + '’s version. Your text is kept as a draft on this device.'; };
+ACT.cpForce = () => ACT.cpSave(true);
+// drag the composer by its header
+document.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('#composer [data-drag]'); if (!h || e.target.closest('button,input') || window.innerWidth <= 760) return;
+  const el = $('#composer'), r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  const z = parseFloat(document.documentElement.style.zoom) || 1;   // Account › Text size zooms the page; positions are set in unzoomed pixels
+  const move = (ev) => { el.style.left = Math.max(0, Math.min(window.innerWidth / z - 120, (ev.clientX - dx) / z)) + 'px'; el.style.top = Math.max(0, Math.min(window.innerHeight / z - 60, (ev.clientY - dy) / z)) + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; };
+  const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); lsSet('at.cpPos', JSON.stringify({ x: parseInt(el.style.left, 10), y: parseInt(el.style.top, 10) })); };
+  document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+});
+window.addEventListener('beforeunload', (e) => { if (CP.dirty) { saveDraft(); } });
+
+// ---------- badges in the sidebar (unread team notes / 1x1s) ----------
+S.nav = { teams: [], oneones: false, unread: { team: { count: 0, mention: false }, oneone: 0 } };
+async function loadNav() {
+  try {
+    const none = { teams: [], unread: { count: 0, mention: false } };
+    const [t, o] = await Promise.all([api('GET', '/api/team-notes').catch(() => none), api('GET', '/api/oneones').catch(() => ({ threads: [], canStart: [] }))]);
+    S.nav.teams = t.teams; S.nav.oneones = !isAdmin(); S.nav.unread.team = t.unread;   // 1x1s are always in the sidebar, like Team notes; empty until a manager starts one
+    S.nav.depts = (await api('GET', '/api/dept-notes').catch(() => ({ departments: [] }))).departments;
+    S.nav.snotes = (await api('GET', '/api/shared-notes').catch(() => ({ teams: [] }))).teams;
+    const fl = await api('GET', '/api/files').catch(() => ({ on: false }));   // the Files link shows once any level is on for this person
+    S.nav.files = !!(fl.on && ((fl.me && fl.me.id) || fl.teams.length || fl.depts.some((d) => d.id) || fl.shared));
+    S.nav.filesOn = !!fl.on;
+    S.nav.unread.oneone = o.threads.reduce((n, x) => n + x.unread, 0);
+  } catch {}
+}
+function paintBadges() {
+  const u = S.nav.unread;
+  for (const t of [$('#bTeam'), $('#bTeamM')]) if (t) { t.textContent = u.team.count ? (u.team.mention ? '@ ' : '') + u.team.count : ''; t.hidden = !u.team.count; }
+  for (const o of [$('#bOne'), $('#bOneM')]) if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
+}
+async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = r; paintBadges(); } catch {} }
+setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
+const navNotesLinks = (a) => { const inner =
+  (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
+  (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
+  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '');
+  const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'files') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +
+    (isMgr() ? a('#/modules', 'Choose modules', 'modules', 'modules') : '');   // managers and directors turn modules on for their teams
+  return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Modules</p>' + mods + '</div>' : ''); };
+
+// ---------- team notes page ----------
+const TN = { team: null, data: null, q: '', around: null };
+const meMention = (html) => html.replace(new RegExp('class="mention" data-user="' + S.me.id + '"|data-user="' + S.me.id + '" class="mention"', 'g'), 'class="mention me" data-user="' + S.me.id + '"');
+async function viewTeamNotes(teamId, extra) {
+  if (!S.nav.teams.length) await loadNav();
+  if (!S.nav.teams.length) return shell('teamnotes', '<h1>Team notes</h1><div class="card pad"><p class="sub">' + (isDir() ? 'Your department has no teams yet.' : 'You’re not on a team yet.') + '</p></div>');
+  if (isDir() && !teamId) return viewTeamNotesPicker();   // a director starts from all their teams, then opens one
+  // everyone else lands on their own team; teams shared with them sit under "Other teams"
+  const own = S.nav.teams.filter((t) => !t.shared), others = S.nav.teams.filter((t) => t.shared), isOwn = (v) => own.some((t) => t.id === +v);
+  if (!teamId && !own.length) return viewTeamNotesPicker('others');
+  const id = +(teamId || (isOwn(TN.team) && TN.team) || (isOwn(lsGet('at.tnTeam', '')) && lsGet('at.tnTeam', '')) || (own[0] || S.nav.teams[0]).id), team = S.nav.teams.find((t) => t.id === id) || own[0] || S.nav.teams[0];
+  if (TN.kind !== 'team' || team.id !== TN.team) { TN.q = ''; TN.around = null; }
+  TN.kind = 'team'; TN.team = team.id; TN.base = '/api/teams/' + team.id; if (!team.shared) lsSet('at.tnTeam', String(team.id));   // land on your own team next time
+  const qs = TN.q ? '?q=' + encodeURIComponent(TN.q) : TN.around ? '?around=' + TN.around : '';
+  const d = TN.data = await api('GET', TN.base + '/notes' + qs);
+  if (!S.nav.depts) S.nav.depts = (await api('GET', '/api/dept-notes').catch(() => ({ departments: [] }))).departments;
+  if (extra && extra.print) return printMonth(d, extra.print);
+  const A = d.access, today = d.today;
+  const sh = A.shared;
+  shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : team.shared ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← ' + (own.length ? 'Your team’s notes' : 'Team notes') + '</a>' : notesSwitch('team')) + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + helpLink(isDir() ? 'team-notes-director' : team.shared ? 'covering' : isMgr() ? 'writing-team-notes' : 'reading-team-notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>.' + (team.shared ? '' : ' Only people on this team' + (A.shareAdmin ? ' and anyone you share it with' : '') + ' can see them.') + '</p></div>' +
+    '<div class="row noprint">' + (!isDir() && others.length && !team.shared ? '<button class="btn" data-act="tnOthers">Other teams <span class="muted">' + others.length + '</span></button>' : '') + (A.shareAdmin ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Sharing</button>' : '') + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
+    (A.write ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
+    (sh ? '<p class="banner info noprint" style="margin:0">' + (sh.readOnly ? 'Shared with your manager' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + '. You can read these notes.' : 'Shared with you' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[sh.level]) + (sh.until ? ' until ' + nice(parse(sh.until)) : ', ongoing') + '. You can read and write the notes.') + '</p>' : '') +
+    (own.length > 1 && !isDir() && !team.shared ? '<div class="teamtabs noprint">' + own.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
+    teamHeader(d) + remindersBox(d) +
+    pinsSlot() + '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="🔎 Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
+    '<label class="sr" for="tnJump">Jump to date</label><input type="date" id="tnJump" data-change="tnJump" value="' + (TN.around || '') + '" title="Jump to a date">' +
+    '<button class="btn" data-act="tnPrint">Print a month</button></div>' +
+    (TN.q ? '<p class="sub">' + d.notes.length + ' day' + (d.notes.length === 1 ? '' : 's') + ' matching “' + esc(TN.q) + '”</p>' : '') +
+    '<div id="tnList">' + (d.notes.length ? d.notes.map((n) => noteCard(n, d)).join('') : '<div class="card pad"><p class="sub">' + (TN.q ? 'Nothing matches.' : 'No notes yet.' + (A.write ? ' Click <b>Add today’s notes</b> to post the first one.' : '')) + '</p></div>') + '</div>' +
+    (d.older && !TN.q ? '<button class="btn noprint" data-act="tnOlder" style="align-self:flex-start">Load older notes</button>' : ''));
+  paintBadges();
+  if (A.write) setComposerScope({ key: 'team' + team.id, upload: '/api/teams/' + team.id + '/images', title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
+    load: (date) => api('GET', '/api/teams/' + team.id + '/notes/day?date=' + date),
+    save: (date, html, version, force) => api('PUT', '/api/teams/' + team.id + '/notes/day', { date, html, version, force }),
+    after: () => route() });
+  else dropComposer();
+  markSeen('/api/teams/' + team.id + '/notes/seen', d.notes);
+}
+// ---------- department notes: the notes for a department's (monthly) meeting ----------
+function notesSwitch(on) {   // Team | Department, for managers and agents whose team is in a department
+  const ds = S.nav.depts || []; if (isDir() || !ds.length) return '';
+  const u = ds.reduce((n, x) => n + x.unread.count, 0);
+  return '<div class="lvlswitch noprint" role="tablist" aria-label="Notes"><a role="tab" href="#/team-notes" class="' + (on === 'team' ? 'on' : '') + '" aria-selected="' + (on === 'team') + '">Team</a>' +
+    '<a role="tab" href="#/dept-notes" class="' + (on === 'dept' ? 'on' : '') + '" aria-selected="' + (on === 'dept') + '">Department' + (u && on !== 'dept' ? ' <span class="nbadge">' + u + '</span>' : '') + '</a></div>';
+}
+async function viewDeptNotes(deptId, extra) {
+  S.nav.depts = (await api('GET', '/api/dept-notes')).departments; const ds = S.nav.depts;
+  if (!ds.length) return shell('teamnotes', '<h1>Department notes</h1><div class="card pad"><p class="sub">Your team isn’t in a department, so there are no department notes.</p></div>');
+  const dept = ds.find((x) => x.id === +deptId) || ds.find((x) => x.id === +lsGet('at.dnDept', '')) || ds[0];
+  if (TN.kind !== 'dept' || TN.dept !== dept.id) { TN.q = ''; TN.around = null; }
+  TN.kind = 'dept'; TN.dept = dept.id; TN.base = '/api/departments/' + dept.id; lsSet('at.dnDept', String(dept.id));
+  const qs = TN.q ? '?q=' + encodeURIComponent(TN.q) : TN.around ? '?around=' + TN.around : '';
+  const d = TN.data = await api('GET', TN.base + '/notes' + qs);
+  if (extra && extra.print) return printMonth(d, extra.print);
+  const A = d.access, today = d.today;
+  shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : notesSwitch('dept')) +
+    '<header class="between"><div><h1>' + esc(dept.name) + helpLink(isMgr() ? 'dept-notes-write' : 'dept-notes-read') + '</h1><p class="sub">Notes from the ' + esc(dept.name) + ' department meeting. Everyone in the department can read them; its managers' + (dept.director ? ' and director' : '') + ' write them.</p></div>' +
+    '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnHeader">Edit department header</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
+    (A.write ? '<button class="btn primary" data-act="cpOpen">✏️ Add meeting notes</button>' : '') + '</div></header>' +
+    (ds.length > 1 ? '<div class="teamtabs noprint">' + ds.map((x) => '<button data-act="dnDept" data-id="' + x.id + '"' + (x.id === dept.id ? ' class="on"' : '') + '>' + esc(x.name) + (x.unread.count && x.id !== dept.id ? ' <span class="nbadge">' + x.unread.count + '</span>' : '') + '</button>').join('') + '</div>' : '') +
+    teamHeader(d) +
+    pinsSlot() + '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="🔎 Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
+    '<label class="sr" for="tnJump">Jump to date</label><input type="date" id="tnJump" data-change="tnJump" value="' + (TN.around || '') + '" title="Jump to a date">' +
+    '<button class="btn" data-act="tnPrint">Print a month</button></div>' +
+    (TN.q ? '<p class="sub">' + d.notes.length + ' meeting' + (d.notes.length === 1 ? '' : 's') + ' matching “' + esc(TN.q) + '”</p>' : '') +
+    '<div id="tnList">' + (d.notes.length ? d.notes.map((n) => noteCard(n, d)).join('') : '<div class="card pad"><p class="sub">' + (TN.q ? 'Nothing matches.' : 'No meeting notes yet.' + (A.write ? ' Click <b>Add meeting notes</b> to post the first ones. You can pick the meeting’s date.' : '')) + '</p></div>') + '</div>' +
+    (d.older && !TN.q ? '<button class="btn noprint" data-act="tnOlder" style="align-self:flex-start">Load older notes</button>' : ''));
+  paintBadges();
+  if (A.write) setComposerScope({ key: 'dept' + dept.id, upload: TN.base + '/images', title: dept.name + ' meeting notes', pill: 'Meeting notes', today, members: d.members,
+    load: (date) => api('GET', TN.base + '/notes/day?date=' + date),
+    save: (date, html, version, force) => api('PUT', TN.base + '/notes/day', { date, html, version, force }),
+    after: () => route() });
+  else dropComposer();
+  markSeen(TN.base + '/notes/seen', d.notes);
+}
+ACT.dnDept = (b) => { location.hash = '#/dept-notes/' + b.dataset.id; };
+async function markSeen(path, list) {
+  const ids = list.filter((n) => n.unseen).map((n) => n.id); if (!ids.length) return;
+  try { const r = await api('POST', path, { ids }); if (r.unread != null) { if (typeof r.unread === 'number') S.nav.unread.oneone = r.unread; else S.nav.unread.team = r.unread; } paintBadges(); } catch {}
+}
+function teamHeader(d) {
+  const b = d.board; if (!b.logo && !b.blurb) return d.access.manage ? '<div class="banner info noprint">' + (d.kind === 'dept' ? 'Add the department’s logo and a welcome blurb with <b>Edit department header</b>.' : 'Add your team’s logo and a welcome blurb with <b>Edit team header</b>.') + ' It stays at the top of this page.</div>' : '';
+  return '<section class="card tn-head' + (b.logo ? '' : ' nologo') + '">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="' + esc(d.team.name) + ' logo">' : '') + '<div class="tn-blurb rich">' + b.blurb + '</div></section>';
+}
+function remindersBox(d) {
+  if (!d.reminders.length && !d.access.write) return '';
+  return '<section class="reminders"><div class="between" style="align-items:center"><h2>📌 Reminders</h2>' + (d.access.write ? '<button class="btn sm noprint" data-act="tnRemNew">+ Reminder</button>' : '') + '</div>' +
+    (d.reminders.length ? d.reminders.map((r) => '<div class="remrow"><div class="rich">' + meMention(r.html) + '</div><span class="muted remmeta">until ' + nice(parse(r.until)) + (d.access.manage || r.created_by === S.me.id ? ' <button class="ibtn del noprint" data-act="tnRemDel" data-id="' + r.id + '" aria-label="Remove reminder">✕</button>' : '') + '</span></div>').join('')
+      : '<p class="muted" style="margin:4px 0 0;font-size:13px">Pin short reminders here (“Daylight savings this weekend!”). They disappear on the date you pick.</p>') + '</section>';
+}
+function noteCard(n, d) {
+  const dt = parse(n.date), mgr = d.access.manage;
+  return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') +
+    (n.unseen ? '<span class="new-flag">' + (n.mentionsMe ? '@ you' : 'New') + '</span>' : '') + '</div>' +
+    '<article class="card tn-post' + (n.unseen ? ' unseen' : '') + '"><div class="tn-meta"><span class="whoav">' + av(n.contributors[0] || n.updated_by || '?', 'sm') + '<span><b>' + esc(n.contributors.join(', ') || n.updated_by || '') + '</b>' +
+      (n.updated_by ? ' · last edited by ' + esc(n.updated_by) + ' ' + when(n.updated_at) : '') + '</span></span><span class="noprint">' +
+      (d.access.write ? '<button class="btn sm" data-act="tnEdit" data-date="' + n.date + '">Edit</button> ' : '') + (mgr ? '<button class="ibtn del" data-act="tnDel" data-id="' + n.id + '" aria-label="Delete this day’s notes">✕</button>' : '') + '</span></div>' +
+    '<div class="tn-body rich">' + meMention(n.html) + '</div>' +
+    '<div class="reacts noprint">' + d.reactions.map((e) => { const r = n.reactions.find((x) => x.emoji === e); return r ? '<button class="react' + (r.mine ? ' on' : '') + '" data-act="tnReact" data-id="' + n.id + '" data-e="' + e + '" title="' + esc(r.names.join(', ')) + '">' + e + ' ' + r.count + '</button>' : ''; }).join('') +
+      '<span class="tmenu"><button class="react add" data-act="tnReactMenu" data-id="' + n.id + '" aria-label="Add a reaction">☺+</button><span class="tpop" id="rp' + n.id + '" hidden>' + d.reactions.map((e) => '<button data-act="tnReact" data-id="' + n.id + '" data-e="' + e + '">' + e + '</button>').join('') + '</span></span>' +
+      (mgr ? '<button class="seen linkbtn" data-act="tnSeen" data-id="' + n.id + '">Seen by ' + n.seenCount + ' of ' + Math.max(0, d.memberCount - 1) + '</button>' : '<span class="seen">Seen by ' + n.seenCount + '</span>') + '</div></article>';
+}
+// a director's Team notes: every team in their department at a glance; choosing one opens its notes
+async function viewTeamNotesPicker(mode) {
+  const r = await api('GET', '/api/team-notes'); S.nav.teams = r.teams; S.nav.unread.team = r.unread;
+  const byDept = {};
+  if (mode === 'others') for (const t of r.teams) (byDept[t.shared ? '2Shared with you' : '1Your team' + (r.teams.filter((x) => !x.shared).length > 1 ? 's' : '')] ||= []).push(t);
+  else for (const t of r.teams) (byDept[t.department || ''] ||= []).push(t);
+  const ago = (d) => { if (!d) return 'No notes yet'; const n = Math.round((parse(r.today) - parse(d)) / 864e5); return 'Last notes ' + (n === 0 ? 'today' : n === 1 ? 'yesterday' : nice(parse(d))); };
+  const tile = (t) => '<a class="tnpick card" href="#/team-notes/' + t.id + '">' +
+    '<span class="tnpick-top">' + (t.logo ? '<img src="' + esc(t.logo) + '" alt="">' : '<span class="tnpick-ini">' + esc(t.name.trim().slice(0, 1).toUpperCase()) + '</span>') +
+      '<span><b>' + esc(t.name) + '</b><span class="muted" style="display:block;font-size:13px">' + (t.shared ? (t.shared.readOnly ? 'Shared with your manager · read-only' : 'Shared with you' + (t.shared.until ? ' until ' + nice(parse(t.shared.until)) : '')) : mode === 'others' ? 'Your team' : t.owner ? 'Manager: ' + esc(t.owner) : 'No manager yet') + '</span></span>' +
+      (t.unread.count ? '<span class="nbadge' + (t.unread.mention ? ' mention' : '') + '" title="Unread">' + t.unread.count + '</span>' : '') + '</span>' +
+    '<span class="tnpick-stats"><span class="' + (t.todayWritten ? 'dok' : 'muted') + '">' + (t.todayWritten ? '✓ Today’s notes are in' : 'No notes today yet') + '</span>' +
+      '<span class="muted">' + t.week + ' day' + (t.week === 1 ? '' : 's') + ' this week · ' + esc(ago(t.last)) + '</span></span></a>';
+  const groups = Object.keys(byDept).sort();
+  const depts = mode === 'others' ? [] : (S.nav.depts = (await api('GET', '/api/dept-notes').catch(() => ({ departments: [] }))).departments);
+  const dtile = (x) => '<a class="tnpick card tnpick-dept" href="#/dept-notes/' + x.id + '"><span class="tnpick-top">' + (x.logo ? '<img src="' + esc(x.logo) + '" alt="">' : '<span class="tnpick-ini">' + esc(x.name.trim().slice(0, 1).toUpperCase()) + '</span>') +
+    '<span><b>' + esc(x.name) + '</b><span class="muted" style="display:block;font-size:13px">Department meeting notes</span></span>' + (x.unread.count ? '<span class="nbadge" title="Unread">' + x.unread.count + '</span>' : '') + '</span>' +
+    '<span class="tnpick-stats"><span class="muted">' + (x.last ? 'Last meeting ' + nice(parse(x.last)) : 'No meeting notes yet') + '</span></span></a>';
+  shell('teamnotes', (depts.length ? '<header><h1>Team notes</h1><p class="sub">Department meeting notes first, then your teams. Anything you haven’t read shows a count.</p></header><div class="tnpicks">' + depts.map(dtile).join('') + '</div>' : '') + (mode === 'others' && r.teams.some((t) => !t.shared) ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← Your team’s notes</a>' : '') +
+    (depts.length ? '<h2 style="font-size:16px;margin:8px 0 -4px">Teams</h2>' : '<header><h1>' + (mode === 'others' ? 'Other teams' : 'Team notes') + '</h1><p class="sub">' + (mode === 'others' ? 'Teams that share their notes with you, and your own. Teams with notes you haven’t read show a count.' : 'Choose a team to read its daily notes. Teams with notes you haven’t read show a count.') + '</p></header>') +
+    groups.map((g) => (groups.length > 1 && g ? '<h2 style="font-size:16px;margin:8px 0 -4px">' + esc(mode === 'others' ? g.slice(1) : g) + '</h2>' : '') + '<div class="tnpicks">' + byDept[g].map(tile).join('') + '</div>').join(''));
+  paintBadges(); dropComposer();
+}
+// ---------- sharing a team with another manager (its manager or director decides) ----------
+const SHARE_LABEL = { notes: 'Team notes', attview: 'Notes and attendance (view)', full: 'Full cover' };
+const SHARE_HELP = { notes: 'Read and write the team notes.', attview: 'Team notes, plus seeing attendance.', full: 'Team notes, plus editing attendance and team settings.' };
+function coverNotice(nav) {
+  const c = ((nav && nav.teams) || []).filter((t) => t.shared && t.shared.level && t.shared.until);
+  return c.map((t) => '<p class="banner info dcover">You’re covering <b>' + esc(t.name) + '</b> (' + esc(SHARE_LABEL[t.shared.level].toLowerCase()) + ') until ' + nice(parse(t.shared.until)) + '. <a href="#/team-notes/' + t.id + '">Open its notes</a>' + (t.shared.level !== 'notes' ? ' · <a href="#/team/' + t.id + '">Attendance</a>' : '') + '</p>').join('');
+}
+ACT.teamShare = async (b) => shareModal(+b.dataset.id);
+async function shareModal(teamId) {
+  const S2 = await api('GET', '/api/teams/' + teamId + '/shares'); S.share = S2;
+  const lvlSel = (name, v, attrs) => '<select name="' + name + '"' + (attrs || '') + '>' + Object.entries(SHARE_LABEL).map(([k, l]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
+  modal('<h2>Share ' + esc(S2.team.name) + '</h2><p class="sub" style="margin-bottom:12px">Let another manager' + (S2.team.department ? ' in this department' : '') + ' read and write the team notes while you’re out, or for good. 1x1s are never shared.</p>' +
+    (S2.shares.length ? '<div class="sharelist">' + S2.shares.map((a) => '<div class="sharerow"><div class="whoav">' + av(a.name) + '<span><b>' + esc(a.name) + '</b><span class="muted" style="display:block;font-size:12px">' + (a.until ? 'Covering until ' + nice(parse(a.until)) : 'Ongoing, until turned off') + (a.by ? ' · shared by ' + esc(a.by) : '') + '</span></span></div>' +
+        '<div class="shareacts">' + lvlSel('lvl', a.level, ' data-change="shareLevel" data-id="' + a.userId + '" aria-label="What ' + esc(a.name) + ' can do"') +
+        '<label class="row" style="gap:6px;font-size:13px;align-items:center"><input type="checkbox" data-change="shareAgents" data-id="' + a.userId + '"' + (a.agents ? ' checked' : '') + '>Their agents can read the notes</label>' +
+        '<button class="btn sm danger" data-act="shareStop" data-id="' + a.userId + '" data-name="' + esc(a.name) + '">Stop</button></div></div>').join('') + '</div>' : '<p class="muted" style="margin:0 0 12px">Not shared with anyone.</p>') +
+    (S2.candidates.length ? '<form data-form="shareAdd" class="shareform"><h3 style="margin:0;font-size:15px">Share with</h3>' +
+      '<div class="row"><label class="f" style="flex:1 1 200px">Manager<select name="userId" required><option value="">Choose…</option>' + S2.candidates.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('') + '</select></label>' +
+      '<label class="f" style="flex:1 1 200px">What they get' + lvlSel('level', 'notes', ' data-change="shareHelp"') + '</label></div><p class="sub" id="shareHelp" style="font-size:12px;margin:-4px 0 0">' + SHARE_HELP.notes + '</p>' +
+      '<fieldset class="expfmt"><legend>For how long</legend><label><input type="radio" name="how" value="until" checked data-change="shareHow"><span><b>Covering, until a date</b><br><span class="muted">They see a reminder on Home, and it ends by itself.</span></span></label>' +
+        '<label class="f" id="shareUntil" style="margin:0 0 0 30px;max-width:220px">Last day<input type="date" name="until" min="' + S2.today + '"></label>' +
+        '<label><input type="radio" name="how" value="ongoing" data-change="shareHow"><span><b>Ongoing</b><br><span class="muted">Their Team notes shows this team under Other teams, until you turn it off.</span></span></label></fieldset>' +
+      '<label class="row" style="gap:8px;font-size:14px;align-items:center"><input type="checkbox" name="agents">Their agents can read the notes too (read-only)</label>' +
+      '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Close</button><button class="btn primary" type="submit">Share</button></div></form>'
+      : '<p class="sub" style="font-size:13px">' + (S2.shares.length ? 'Everyone who can be added already has access.' : S2.team.department ? 'There are no other managers in this department yet.' : 'There are no other managers yet.') + '</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>'), true);
+}
+CHANGE.shareHow = (el) => { const u = $('#shareUntil'); if (u) u.hidden = el.value !== 'until'; };
+CHANGE.shareHelp = (el) => { const h = $('#shareHelp'); if (h) h.textContent = SHARE_HELP[el.value]; };
+FORM.shareAdd = async (d) => {
+  if (!d.userId) throw new Error('Choose a manager.');
+  if (d.how === 'until' && !d.until) throw new Error('Choose the last day, or make it ongoing.');
+  await api('POST', '/api/teams/' + S.share.team.id + '/shares', { userId: +d.userId, level: d.level, until: d.how === 'until' ? d.until : null, agents: !!d.agents });
+  toast('Shared.'); shareModal(S.share.team.id);
+};
+CHANGE.shareLevel = async (el) => { try { await api('PATCH', '/api/teams/' + S.share.team.id + '/shares/' + el.dataset.id, { level: el.value }); toast('Updated.'); } catch (e) { toast(e.message); } shareModal(S.share.team.id); };
+CHANGE.shareAgents = async (el) => { try { await api('PATCH', '/api/teams/' + S.share.team.id + '/shares/' + el.dataset.id, { agents: el.checked }); toast(el.checked ? 'Their agents can read the notes.' : 'Only they can see it now.'); } catch (e) { toast(e.message); } };
+ACT.shareStop = async (b) => { if (!(await ask('Stop sharing with ' + b.dataset.name + '? Anything they wrote stays.', 'Stop sharing', true))) return; await api('DELETE', '/api/teams/' + S.share.team.id + '/shares/' + b.dataset.id); toast('Sharing stopped.'); shareModal(S.share.team.id); };
+ACT.tnOthers = () => { location.hash = '#/team-notes/others'; };
+ACT.tnTeam = (b) => { location.hash = '#/team-notes/' + b.dataset.id; };
+ACT.tnEdit = (b) => openComposer(b.dataset.date);
+FORM.tnSearch = (d) => { TN.q = d.q.trim(); TN.around = null; route(); };
+ACT.tnClear = () => { TN.q = ''; TN.around = null; route(); };
+CHANGE.tnJump = (el) => { TN.q = ''; TN.around = el.value || null; route(); };
+ACT.tnOlder = async (b) => {
+  const last = TN.data.notes[TN.data.notes.length - 1]; b.disabled = true;
+  const d = await api('GET', TN.base + '/notes?before=' + last.date);
+  TN.data.notes = TN.data.notes.concat(d.notes); $('#tnList').insertAdjacentHTML('beforeend', d.notes.map((n) => noteCard(n, TN.data)).join(''));
+  if (!d.older) b.remove(); else b.disabled = false; markSeen(TN.base + '/notes/seen', d.notes);
+};
+ACT.tnReactMenu = (b) => { const p = $('#rp' + b.dataset.id); closeMenus(p); p.hidden = !p.hidden; };
+ACT.tnReact = async (b) => {
+  closeMenus(); const r = await api('POST', TN.base + '/notes/' + b.dataset.id + '/react', { emoji: b.dataset.e });
+  const i = TN.data.notes.findIndex((n) => n.id === r.note.id); TN.data.notes[i] = r.note;
+  const card = b.closest('article'); const tmp = document.createElement('div'); tmp.innerHTML = noteCard(r.note, TN.data);
+  card.replaceWith(tmp.querySelector('article'));
+};
+ACT.tnSeen = (b) => {
+  const n = TN.data.notes.find((x) => x.id === +b.dataset.id), seen = new Map(n.seen.map((s) => [s.name, s]));
+  const rows = TN.data.members.map((m) => { const s = seen.get(m.name); return '<div class="between" style="align-items:center"><span>' + esc(m.name) + '</span><span class="muted">' + (s ? (s.current ? '✅ Seen ' : '🔄 Saw an earlier version ') + when(s.at) : '— Not yet') + '</span></div>'; });
+  modal('<h2>Who has seen these notes</h2><p class="sub" style="margin-bottom:10px">' + nice(parse(n.date)) + '. “Earlier version” means they looked before the last edit.</p><div class="list">' + rows.join('') + '</div><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+};
+ACT.tnDel = async (b) => { if (!(await ask('Delete this day’s notes for everyone? This can’t be undone.', 'Delete these notes', true))) return; await api('DELETE', TN.base + '/notes/' + b.dataset.id); toast('Deleted.'); route(); };
+ACT.tnTakers = () => {
+  const d = TN.data, agents = d.members.filter((m) => m.id !== S.me.id);
+  modal('<h2>Note takers</h2><p class="sub" style="margin-bottom:10px">Managers can always add notes. Pick the agents on ' + esc(d.team.name) + ' who can add and edit them too.</p><form data-form="tnTakers"><div class="list">' +
+    (agents.length ? agents.map((m) => '<div><label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="u' + m.id + '"' + (d.takers.includes(m.id) ? ' checked' : '') + '>' + esc(m.name) + ' <span class="muted">@' + esc(m.username) + '</span></label></div>').join('') : '<div class="muted">Nobody on this team has a sign-in yet.</div>') +
+    '</div><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
+};
+FORM.tnTakers = async (d) => { const ids = Object.keys(d).filter((k) => k.startsWith('u') && d[k]).map((k) => +k.slice(1)); await api('PUT', TN.base + '/note-takers', { userIds: ids }); closeModal(); toast('Note takers saved.'); route(); };
+ACT.tnHeader = () => {
+  const b = TN.data.board;
+  modal('<h2>Team header</h2><p class="sub" style="margin-bottom:10px">Shown at the top of the notes page. Only managers can change it.</p>' +
+    '<div class="logorow"><div class="logoprev" id="logoPrev">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="">' : '<span class="muted">No logo</span>') + '</div>' +
+    '<div style="display:flex;flex-direction:column;gap:6px"><label class="btn sm" style="display:inline-flex;align-items:center;cursor:pointer">Upload logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-change="tnLogo" hidden></label>' +
+    (b.logo ? '<button class="btn sm danger" data-act="tnLogoDel">Remove logo</button>' : '') + '<span class="muted" style="font-size:12px">PNG, JPEG, WebP or GIF. Large images are shrunk automatically.</span></div></div>' +
+    '<div style="margin-top:12px">' + editorHtml('hdrEd', { label: 'Team blurb', placeholder: 'Welcome message, contact info, break rules…', pills: true, tables: true, upload: TN.base + '/images' }) + '</div>' +
+    '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnHeaderSave">Save header</button></div>', true);
+  mountEditor('hdrEd', { html: b.blurb, tables: true, upload: TN.base + '/images' });
+};
+ACT.tnHeaderSave = async () => { await api('PUT', TN.base + '/board', { blurb: editorValue('hdrEd') }); closeModal(); toast('Header saved.'); route(); };
+ACT.tnLogoDel = async () => { if (!(await ask('Remove the logo?', 'Remove logo', true))) return; await api('PUT', TN.base + '/board', { logo: null }); TN.data.board.logo = null; $('#logoPrev').innerHTML = '<span class="muted">No logo</span>'; toast('Logo removed.'); };
+CHANGE.tnLogo = async (el) => {   // shrink in the browser (max 1200 px wide) before uploading
+  const f = el.files[0]; if (!f) return;
+  try {
+    const src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });   // a data: URL; the page's security rules don't allow blob: images
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+    const scale = Math.min(1, 1200 / img.width), c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const data = c.toDataURL(f.type === 'image/png' || f.type === 'image/gif' ? 'image/png' : 'image/jpeg', 0.88);
+    await api('PUT', TN.base + '/board', { logo: data });
+    $('#logoPrev').innerHTML = '<img src="' + data + '" alt="">'; toast('Logo saved.');
+    const d = await api('GET', TN.base + '/notes'); TN.data.board = d.board;
+  } catch (e) { toast(e.message || 'That image couldn’t be read.'); }
+};
+ACT.tnRemNew = () => {
+  const until = iso(addDays(todayD(), 7));
+  modal('<h2>New reminder</h2><p class="sub" style="margin-bottom:10px">Pinned above the notes until the date you pick, then it disappears on its own.</p>' + editorHtml('remEd', { label: 'Reminder', placeholder: 'e.g. 🕑 Daylight savings this weekend!', members: TN.data.members, help: false, pills: false }) +
+    '<label class="f" style="margin-top:10px">Show until (the last day it appears)<input type="date" id="remUntil" value="' + until + '" min="' + TN.data.today + '"></label>' +
+    '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnRemSave">Pin reminder</button></div>');
+  mountEditor('remEd', { members: TN.data.members });
+};
+ACT.tnRemSave = async () => { await api('POST', TN.base + '/reminders', { html: editorValue('remEd'), until: $('#remUntil').value }); closeModal(); toast('Reminder pinned.'); route(); };
+ACT.tnRemDel = async (b) => { if (!(await ask('Remove this reminder?', 'Remove reminder', true))) return; await api('DELETE', TN.base + '/reminders/' + b.dataset.id); route(); };
+ACT.tnPrint = () => {
+  const ym = prompt('Which month? (YYYY-MM)', TN.data.today.slice(0, 7)); if (!ym) return;
+  if (!/^\d{4}-\d{2}$/.test(ym)) return toast('Use the form 2026-10.');
+  location.hash = (TN.kind === 'dept' ? '#/dept-notes/' + TN.dept : '#/team-notes/' + TN.team) + '/print/' + ym;
+};
+async function printMonth(d, ym) {
+  const m = await api('GET', TN.base + '/notes?month=' + ym), [y, mo] = ym.split('-').map(Number);
+  shell('teamnotes', '<div class="noprint row"><a class="btn" href="#/team-notes/' + d.team.id + '" style="display:inline-flex;align-items:center;text-decoration:none">← Back</a><button class="btn primary" data-act="doPrint">Print</button></div>' +
+    '<h1>' + esc(d.team.name) + ' notes · ' + MONTHS[mo - 1] + ' ' + y + '</h1>' + teamHeader(m) +
+    (m.notes.length ? m.notes.map((n) => { const dt = parse(n.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + '</div><article class="card tn-post"><div class="tn-body rich">' + n.html + '</div></article>'; }).join('') : '<p class="sub">No notes that month.</p>'));
+  setTimeout(() => window.print(), 400);
+}
+ACT.doPrint = () => window.print();
+
+// ---------- 1x1s ----------
+const OO = { list: null, cur: null, q: '' };
+async function viewOneOnes(threadId) {
+  if (isMgr() && !threadId) return viewOneOnesPicker();   // managers and directors start from everyone they hold 1x1s with
+  OO.list = await api('GET', '/api/oneones');
+  const L = OO.list, id = +(threadId || 0) || (OO.cur && L.threads.some((t) => t.id === OO.cur) ? OO.cur : L.threads[0] && L.threads[0].id);
+  OO.cur = id || null;
+  const th = id ? await api('GET', '/api/oneones/' + id + (OO.q ? '?q=' + encodeURIComponent(OO.q) : '')) : null;
+  const t = th && th.thread, other = t ? t.with : null;
+  const solo = isMgr();   // managers and directors: one 1x1 at a time, with the picker one click back
+  if (solo && !t) { location.replace('#/oneones'); return; }
+  shell('oneones', solo ? (t.role === 'director' ? '' : '<a href="#/oneones" class="noprint" style="font-size:13px;text-decoration:none">← All ' + (isDir() ? 'managers' : 'agents') + '</a>') +
+    '<div class="oosolo"><section class="oothread">' + ooThreadHtml(t, th, other) + '</section></div>' : '<header class="between"><div><h1>1x1s' + helpLink(isDir() ? 'oneones-director' : isMgr() ? 'oneones-manager' : 'oneones-agent') + '</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. To read an agent’s 1x1s with their manager, open the agent from their team. Admins can’t see any 1x1s.' : L.canStart.length ? 'Private notes you keep for each of your agents. Only you, that agent and your director can see them (read-only for the agent); admins can’t.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
+    (L.canStart.length ? '<form data-form="ooStart" class="row noprint" style="gap:8px"><label class="sr" for="ooWho">Start a 1x1 with</label><select id="ooWho" name="agentId"><option value="">Start a 1x1 with…</option>' +
+      L.canStart.filter((a) => !L.threads.some((x) => x.role === 'manager' && x.with.id === a.id)).map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.team) + ')</option>').join('') + '</select><button class="btn primary" type="submit">Start</button></form>' : '') + '</header>' +
+    (L.threads.length || t ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + (L.threads.length ? '' : '<p class="sub" style="padding:14px 16px;margin:0">No 1x1s of your own yet.</p>') + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '">' + av(x.with.name, 'lg') + '<span class="ootxt"><b>' + esc(x.with.name) + (x.role === 'director' && x.manager ? '<span class="oomgr">with ' + esc(x.manager.name) + '</span>' : '') + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? (isDir() ? 'Your manager' : 'Your agent') : x.role === 'director' ? 'On your team' : x.with.role === 'director' ? 'Your director' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></span></button>').join('') + '</section>' +
+      '<section class="oothread">' + ooThreadHtml(t, th, other) + '</section></div>'
+      : '<div class="card pad"><p class="sub">' + (L.canStart.length ? 'No 1x1s yet. Pick someone above to start one.' : 'No 1x1s yet. When your manager starts one with you, it shows up here.') + '</p></div>'));
+  paintBadges();
+  if (t && t.role === 'manager') {
+    setComposerScope({ key: 'oo' + t.id, upload: '/api/oneones/' + t.id + '/images', title: (t.role === 'director' ? '1x1: ' : '1x1 with ') + other.name, pill: '1x1 notes', today: th.today, members: [{ id: other.id, name: other.name, username: other.username }],
+      load: (date) => api('GET', '/api/oneones/' + t.id + '/day?date=' + date),
+      save: (date, html, version, force) => api('PUT', '/api/oneones/' + t.id + '/day', { date, html, version, force }), after: () => route() });
+  } else dropComposer();
+  if (t) markSeen('/api/oneones/' + t.id + '/seen', th.entries);
+}
+function ooThreadHtml(t, th, other) {
+  return (t && t.role === 'director' && t.personId ? '<a href="#/person/' + t.personId + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(other.name) + '’s record</a>' : '') + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="🔎 Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">✏️ ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'director' ? '<span class="pill">Director view · read-only</span>' : '<span class="pill">Read-only</span>') + '</span></div>' +
+        (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen ? '<span class="new-flag">New</span>' : '') + '</div>' +
+          '<article class="card tn-post"><div class="tn-meta"><span class="whoav">' + av(e.contributors[0] || '?', 'sm') + '<span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span></span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">✅ Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
+          (t.role === 'manager' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">✕</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>'; }).join('')
+          : '<div class="card pad"><p class="sub">' + (OO.q ? 'Nothing matches.' : (t.role === 'manager' ? 'No notes yet. Use <b>Add today’s notes</b> to start: goals, wins, things to work on, follow-ups. ' + esc(other.name.split(' ')[0]) + ' can read them but not change them.' : 'No notes yet. Your manager\u2019s notes from your 1x1s will show up here.')) + '</p></div>') : '');
+}
+// managers and directors land here: a card for everyone they hold 1x1s with, and how this week is going
+async function viewOneOnesPicker() {
+  const L = OO.list = await api('GET', '/api/oneones'), td = todayD(), mon = iso(addDays(td, -((td.getDay() + 6) % 7)));
+  const mine = (uid) => L.threads.find((x) => x.role === 'manager' && x.with.id === uid);
+  const card = (p, th, sub, up) => {
+    const st = up ? ['muted', 'Your director’s notes, read-only'] : !th ? ['muted', 'No 1x1s yet'] : th.last && th.last >= mon ? ['dok', '✓ 1x1 this week'] : th.skipWeek === mon ? ['muted', 'Skipped this week'] : ['oodue', 'Due this week'];
+    return '<button class="tnpick card oopick" data-act="ooPick"' + (th ? ' data-id="' + th.id + '"' : ' data-uid="' + p.id + '"') + '>' +
+      '<span class="tnpick-top">' + av(p.name, 'lg') + '<span><b>' + esc(p.name) + '</b><span class="muted" style="display:block;font-size:13px">' + esc(sub || '') + '</span></span>' +
+      (th && th.unread ? '<span class="nbadge" title="Unread">' + th.unread + '</span>' : '') + '</span>' +
+      '<span class="tnpick-stats"><span class="' + st[0] + '">' + st[1] + '</span><span class="muted">' + (th && th.last ? 'Last 1x1 ' + (th.last === iso(td) ? 'today' : nice(parse(th.last))) : th ? 'No notes yet' : 'Click to start one') + '</span></span></button>';
+  };
+  // the people I hold 1x1s with, grouped by team (for a director: their managers)
+  const groups = {};
+  for (const a of L.canStart) (groups[isDir() ? '' : a.team || ''] ||= []).push(card(a, mine(a.id), isDir() ? (a.team ? 'Manages ' + a.team : 'No team yet') : null));
+  const gone = L.threads.filter((x) => x.role === 'manager' && !L.canStart.some((a) => a.id === x.with.id));   // e.g. someone who moved off my teams
+  const up = L.threads.filter((x) => x.role === 'agent');   // a manager's own 1x1s with their director
+  const keys = Object.keys(groups).sort(), grid = (h) => '<div class="tnpicks">' + h + '</div>', h2 = (t) => '<h2 style="font-size:16px;margin:8px 0 -4px">' + esc(t) + '</h2>';
+  const due = L.canStart.filter((a) => { const th = mine(a.id); return !(th && ((th.last && th.last >= mon) || th.skipWeek === mon)); }).length;
+  shell('oneones', '<header><h1>1x1s' + helpLink(isDir() ? 'oneones-director' : isMgr() ? 'oneones-manager' : 'oneones-agent') + '</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. Only you and that manager see them. To read an agent’s 1x1s, open the agent from their team.' : 'Private notes you keep for each of your agents. Only you, that agent and your director (read-only) see them; admins can’t.') +
+      (L.canStart.length ? ' <b>' + (due ? due + ' still due this week.' : 'All done this week.') + '</b>' : '') + '</p></header>' +
+    (L.canStart.length ? keys.map((k) => (keys.length > 1 && k ? h2(k) : '') + grid(groups[k].join(''))).join('') : '<div class="card pad"><p class="sub">' + (isDir() ? 'No managers yet. When a team in your department has a manager, they show up here.' : 'No agents yet. When people with a sign-in join your team, they show up here.') + '</p></div>') +
+    (up.length ? h2('With your director') + grid(up.map((x) => card(x.with, x, 'Your director', true)).join('')) : '') +
+    (gone.length ? h2('Earlier 1x1s') + grid(gone.map((x) => card(x.with, x, 'No longer on your teams')).join('')) : ''));
+  paintBadges(); dropComposer();
+}
+ACT.ooPick = async (b) => {
+  OO.q = '';
+  if (b.dataset.id) { location.hash = '#/oneones/' + b.dataset.id; return; }
+  b.disabled = true; try { const r = await api('POST', '/api/oneones', { agentId: +b.dataset.uid }); location.hash = '#/oneones/' + r.id; } catch (e) { b.disabled = false; toast(e.message); }
+};
+ACT.ooOpen = (b) => { OO.q = ''; location.hash = '#/oneones/' + b.dataset.id; };
+FORM.ooStart = async (d) => { if (!d.agentId) throw new Error('Choose someone.'); const r = await api('POST', '/api/oneones', { agentId: +d.agentId }); location.hash = '#/oneones/' + r.id; };
+FORM.ooSearch = (d) => { OO.q = d.q.trim(); route(); };
+ACT.ooDrop = async (b) => { const n = +b.dataset.n; if (!(await ask('Delete your 1x1 with ' + b.dataset.name + '?' + (n ? ' All ' + n + ' day' + (n === 1 ? '' : 's') + ' of notes will be removed for both of you.' : '') + ' This can’t be undone.', 'Delete 1x1', true))) return; try { await api('DELETE', '/api/oneones/' + OO.cur); OO.cur = null; toast('1x1 with ' + b.dataset.name + ' deleted.'); await loadNav(); location.hash = '#/oneones'; route(); } catch (e) { toast(e.message); } };
+ACT.ooDel = async (b) => { if (!(await ask('Delete this day’s 1x1 notes? This can’t be undone.', 'Delete these notes', true))) return; await api('DELETE', '/api/oneones/' + OO.cur + '/entries/' + b.dataset.id); route(); };
+window.addEventListener('hashchange', () => { if (!/^#\/(team-notes|oneones)/.test(location.hash)) { if (CP.dirty) saveDraft(); dropComposer(); } });
+

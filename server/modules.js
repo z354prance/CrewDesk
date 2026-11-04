@@ -212,5 +212,6 @@ module.exports = function setupModules(x) {
     if (data.on && allowed('sharednotes')) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, 'sharednotes', userId, now());
     return res;
   }
-  return { MODULES, isOn, allowed, snTeams, exportShared, importShared };
+  const searchShared = (user, like, take) => snTeams(user).flatMap((t) => q("SELECT id, title, body, created_at FROM snotes WHERE team_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY created_at DESC LIMIT ?").all(t.id, like, like, take).map((n) => ({ team: t.id, id: n.id, where: t.name, title: n.title, text: n.body, at: n.created_at })));
+  return { MODULES, isOn, allowed, snTeams, exportShared, importShared, searchShared };
 };

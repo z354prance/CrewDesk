@@ -87,10 +87,11 @@ test('files storage and scanning', async (t) => {
   await t.test('switching back brings every file home, checked by its SHA-256; a damaged copy is reported, not saved', async () => {
     const bad = [...nc.files.entries()].find(([, b]) => b.toString() === 'PK zip bytes'); nc.files.set(bad[0], Buffer.from('PK zip bytez'));
     await W.admin.post('/api/admin/files/storage/local');
-    const st = await until(async () => { const s = await storage(); return s.local === 2 ? s : null; });
+    // wait for the damaged one to have been tried too: the good ones can land first while it's still waiting its turn
+    const st = await until(async () => { const s = await storage(); return s.local === 2 && s.retrying + s.failed.length > 0 ? s : null; }, 15000);
     assert.strictEqual(st.backend, 'local');
     assert.strictEqual((await W.lani.get('/api/files/node/' + f1 + '/download')).text, 'the first file');
-    assert.ok(st.retrying + st.failed.length > 0, JSON.stringify(st));
+    assert.strictEqual(st.local, 2, 'the damaged copy isn’t saved');
     assert.strictEqual((await W.admin.post('/api/admin/files/storage/forget')).status, 400, 'can’t forget Nextcloud while a file is only there');
   });
 

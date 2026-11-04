@@ -39,7 +39,7 @@ test('personalization', async (t) => {
 test('the theme list is the same in the server, the page and the stylesheet', () => {
   const pub = path.join(__dirname, '..', 'server', 'public');
   const server = fs.readFileSync(path.join(__dirname, '..', 'server', 'server.js'), 'utf8');
-  const app = fs.readFileSync(path.join(pub, 'app.js'), 'utf8'), css = fs.readFileSync(path.join(pub, 'app.css'), 'utf8');
+  const app = fs.readdirSync(pub).filter((f) => /^app(-[a-z]+)?\.js$/.test(f)).map((f) => fs.readFileSync(path.join(pub, f), 'utf8')).join('\n'), css = fs.readFileSync(path.join(pub, 'app.css'), 'utf8');
   const ids = JSON.parse(server.match(/const PALETTES = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
   const appIds = [...app.match(/const PALETTES = \[([\s\S]*?)\];\n/)[1].matchAll(/\['([a-z]+)'/g)].map((m) => m[1]);
   assert.deepStrictEqual(appIds, ids);

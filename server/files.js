@@ -523,7 +523,7 @@ module.exports = function setupFiles(x) {
     const { n } = need(user, params.id, 'see'); if (n.kind !== 'file') bad('Download a folder as a zip.');
     const vid = +url.searchParams.get('version'), v = vid ? q('SELECT * FROM file_versions WHERE id=? AND node_id=?').get(vid, n.id) : null; if (vid && !v) bad('That version isn’t here any more.');
     q('INSERT INTO file_opens(node_id,user_id,first_at,last_at) VALUES(?,?,?,?) ON CONFLICT(node_id,user_id) DO UPDATE SET last_at=excluded.last_at, times=times+1').run(n.id, user.id, now(), now());   // for "Who opened this"
-    await send(req, res, v ? { ...n, sha: v.sha, size: v.size, mime: v.mime } : n, url.searchParams.get('inline') === '1' && !v);
+    await send(req, res, v ? { ...n, sha: v.sha, size: v.size, mime: v.mime } : n, url.searchParams.get('inline') === '1');   // earlier versions too: their type was checked when they were uploaded
   });
   // a folder as a .zip (stored, not compressed: quick on a small server, and most office files are compressed already)
   // a .zip of files and folders (stored, not compressed: quick on a small server, and most office files are compressed already)
@@ -666,5 +666,18 @@ module.exports = function setupFiles(x) {
   const backupInto = (dir) => { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(FILE_DIR)) { if (!/^[0-9a-f]{64}$/.test(f)) continue; const src = path.join(FILE_DIR, f), dst = path.join(dir, f); try { fs.linkSync(src, dst); } catch { try { fs.copyFileSync(src, dst); } catch {} } } };
   const hasMyFiles = (uid) => { const s = spaceFor('user', uid); return s ? q("SELECT COUNT(*) c FROM file_nodes WHERE space_id=? AND kind='file'").get(s.id).c : 0; };
 
-  return { FILE_DIR, FS, nightly, sweepBlobs, teamDeleted, deptDeleted, backupInto, hasMyFiles, _test: { sniff, access, extOf } };
+  // search across everything: file and folder names this person can see (their spaces, and what's shared with them)
+  function searchNames(user, like, take) {
+    const L = levels(user); if (!L.on) return [];
+    const spaces = [].concat(L.me && L.me.id ? [L.me] : [], L.teams, L.depts.filter((d) => d.id)), res = [];
+    for (const x of spaces) {
+      const s = spaceById(x.id);
+      for (const n of q("SELECT * FROM file_nodes WHERE space_id=? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\' ORDER BY updated_at DESC LIMIT ?").all(s.id, like, take * 3))
+        if (access(user, s, n).see) res.push({ id: n.id, kind: n.kind, name: n.name, space: s.id, folder: n.kind === 'folder' ? n.id : n.parent_id, where: (x.kind === 'user' ? 'My files' : x.name) + chain(n).slice(1).reverse().map((p) => ' / ' + p.name).join(''), at: n.updated_at });
+    }
+    for (const n of sharedWithMe(user)) if (likeMatch(n.name, like)) res.push({ id: n.id, kind: n.kind, name: n.name, space: 'shared', folder: n.kind === 'folder' ? n.id : null, where: 'Shared with me', at: n.updated_at });
+    return res.sort((a, b) => b.at - a.at).slice(0, take);
+  }
+  const likeMatch = (name, like) => name.toLowerCase().includes(like.slice(1, -1).replace(/\\(.)/g, '$1').toLowerCase());
+  return { searchNames, FILE_DIR, FS, nightly, sweepBlobs, teamDeleted, deptDeleted, backupInto, hasMyFiles, _test: { sniff, access, extOf } };
 };

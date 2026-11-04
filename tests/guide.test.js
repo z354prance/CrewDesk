@@ -36,7 +36,7 @@ test('admins’ topics never describe team data as theirs', () => {
 });
 
 test('the "?" links on pages point at topics that exist', () => {
-  const app = fs.readFileSync(path.join(pub, 'app.js'), 'utf8');
+  const app = fs.readdirSync(pub).filter((f) => /^app(-[a-z]+)?\.js$/.test(f)).concat('files.js').map((f) => fs.readFileSync(path.join(pub, f), 'utf8')).join('\n');   // the front end's app*.js files
   const used = [...app.matchAll(/helpLink\(((?:[^()]|\([^()]*\))*)\)/g)].flatMap((m) => [...m[1].matchAll(/'([a-z0-9-]+)'/g)].map((x) => x[1]));
   assert.ok(used.length > 15, 'found the links');
   for (const id of used) assert.ok(ids.has(id), id);

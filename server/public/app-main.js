@@ -1,0 +1,272 @@
+'use strict';
+// Routing, team modules, shared notes and the User guide; then start-up. Loaded last.
+// Part of the front end; shares names with the other app*.js files (see app.js).
+// ---------- routing ----------
+async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; applyLook(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
+let routing = 0;
+// soft gray placeholders shown while a page's information loads
+function skeleton(h) {
+  const b = (cls) => '<div class="skel ' + (cls || '') + '"></div>';
+  if (/^#\/home|^$/.test(h)) return '<div class="dhome" aria-busy="true" aria-label="Loading">' + b('sk-hero') + '<div class="dsmall" style="--n:3">' + b('sk-card') + b('sk-card') + b('sk-card') + '</div></div>';
+  return '<div aria-busy="true" aria-label="Loading" style="display:flex;flex-direction:column;gap:20px">' + b('sk-title') + b('sk-line') + b('sk-card') + b('sk-card sk-tall') + '</div>';
+}
+// initials in a colored circle, the same color for the same name everywhere
+const avHue = (nm) => { let h = 0; for (const c of String(nm)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const av = (nm, cls) => '<span class="av' + (cls ? ' ' + cls : '') + '" style="--h:' + avHue(nm) + '" aria-hidden="true">' + esc(String(nm).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?') + '</span>';
+// ---------- team modules: the Modules window on a team's dashboard (its manager or director) ----------
+ACT.teamModules = async (el) => {
+  const tid = +el.dataset.team, r = await api('GET', '/api/teams/' + tid + '/modules');
+  const m = modal('<h2>Modules</h2><p class="sub" style="font-size:13px;margin-top:-4px">Extra features for this team. Turn on only what your team uses. Turning one off hides it and keeps everything in it.</p>' +
+    (r.modules.length ? '<div class="lookrows" style="margin-top:12px">' + r.modules.map((x) => modRow(x, tid, '')).join('') + '</div>'
+      : '<p class="sub">An admin has turned off every module for now.</p>') +
+    '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Done</button></div>');
+  return m;
+};
+// one module's switch for one team; Department files is the director's, so its manager sees it locked
+const modRow = (x, tid, tname) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + (x.locked ? ' Your director turns this on or off.' : '') + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamModule" data-team="' + tid + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + (x.locked ? ' disabled' : '') + ' aria-label="' + esc(x.name) + (tname ? ' for ' + esc(tname) : '') + '"></label></div>';
+CHANGE.teamModule = async (el) => {
+  try { await api('PUT', '/api/teams/' + el.dataset.team + '/modules', { [el.dataset.mod]: el.checked }); await loadNav(); route(); toast(el.checked ? 'Turned on for the team.' : 'Turned off. Everything in it is kept.'); }
+  catch (e) { el.checked = !el.checked; toast(e.message); }
+};
+
+// the sidebar's Modules › Choose modules page: every team this person runs or oversees, with its switches
+async function viewModules() {
+  const r = await api('GET', '/api/modules/teams');
+  shell('modules', '<header><h1>Choose modules' + helpLink('team-modules') + '</h1><p class="sub">Extra features your team' + (r.teams.length > 1 ? 's' : '') + ' can use. Turn on only what a team needs; people on that team see it in the sidebar under Modules. Turning one off hides it and keeps everything in it.</p></header>' +
+    (!r.teams.length ? '<div class="card pad"><p class="sub">You don’t run a team yet, so there’s nothing to turn on.</p></div>'
+      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:10px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => modRow(x, t.id, t.name)).join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('')));
+}
+// ---------- shared notes (team module): saved notes for the team, by month and in folders ----------
+const SN = { team: null, d: null, cur: null, view: 'all', q: '', preview: true, timer: null };
+const snMonth = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const snMonthName = (k) => MONTHS[+k.slice(5) - 1] + ' ' + k.slice(0, 4);
+async function viewSharedNotes(tid, nid) {
+  flushShared();
+  const ts = S.nav.snotes || [];
+  if (!ts.length) return shell('snotes', '<h1>Shared notes</h1><div class="card pad"><p class="sub">None of your teams use Shared notes. A team’s manager can turn them on under <b>Modules › Choose modules</b> in the sidebar.</p></div>');
+  const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === SN.team) || ts[0];
+  if (SN.team !== team.id) Object.assign(SN, { team: team.id, cur: null, view: 'all', q: '' });
+  SN.d = await api('GET', '/api/teams/' + team.id + '/shared-notes');
+  if (nid) SN.cur = +nid;
+  if (SN.cur && !SN.d.notes.some((n) => n.id === SN.cur)) SN.cur = null;
+  const W = SN.d.canWrite;
+  shell('snotes', '<header class="between"><div><h1>Shared notes' + helpLink(W ? 'shared-notes-write' : 'shared-notes-read') + '</h1><p class="sub">Saved notes for <b>' + esc(team.name) + '</b>, kept by month and in folders. ' + (W ? 'Everyone on the team can read them.' : 'Your manager keeps them for the team.') + '</p></div>' +
+    '<div class="row">' + (ts.length > 1 ? '<select data-change="snTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
+      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button><button class="btn" data-act="snFolders">Folders</button><button class="btn primary" data-act="snNew">+ New note</button>' : '') + '</div></header>' +
+    '<div class="notesgrid' + (SN.cur ? ' editing' : '') + '" id="snGrid"><section class="card nlist"><div class="nsearch"><input id="snq" type="search" placeholder="Search shared notes" aria-label="Search shared notes" value="' + esc(SN.q) + '"></div>' +
+      '<div style="padding:0 12px 10px"><select id="snView" data-change="snView" aria-label="Show" style="width:100%;height:36px"></select></div><div id="snItems"></div></section>' +
+    '<section class="card neditor" id="snEditor"></section></div>');
+  let tm; $('#snq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(() => { SN.q = e.target.value.trim(); snList(); }, 150); });
+  snList(); snEditor();
+}
+function snShown() {
+  const q = SN.q.toLowerCase(), v = SN.view;
+  return SN.d.notes.filter((n) => (!q || (n.title + ' ' + n.body).toLowerCase().includes(q)) &&
+    (v === 'all' || (v === 'pinned' && n.pinned) || (v === 'none' && !n.folderId) || (v[0] === 'f' && n.folderId === +v.slice(1)) || (v[0] === 'm' && snMonth(n.createdAt) === v.slice(1))));
+}
+function snList() {
+  const d = SN.d, months = [...new Set(d.notes.map((n) => snMonth(n.createdAt)))].sort().reverse(), count = (f) => d.notes.filter(f).length;
+  if (SN.view[0] === 'f' && !d.folders.some((f) => 'f' + f.id === SN.view)) SN.view = 'all';
+  $('#snView').innerHTML = '<option value="all">All notes (' + d.notes.length + ')</option>' + (count((n) => n.pinned) ? '<option value="pinned">📌 Pinned</option>' : '') +
+    (d.folders.length ? '<optgroup label="Folders">' + d.folders.map((f) => '<option value="f' + f.id + '">' + esc(f.name) + ' (' + count((n) => n.folderId === f.id) + ')</option>').join('') + '<option value="none">No folder (' + count((n) => !n.folderId) + ')</option></optgroup>' : '') +
+    (months.length ? '<optgroup label="By month">' + months.map((k) => '<option value="m' + k + '">' + snMonthName(k) + ' (' + count((n) => snMonth(n.createdAt) === k) + ')</option>').join('') + '</optgroup>' : '');
+  $('#snView').value = SN.view;
+  const list = snShown(), fname = new Map(d.folders.map((f) => [f.id, f.name]));
+  const item = (n) => '<button class="nitem' + (SN.cur === n.id ? ' on' : '') + '" data-act="snOpen" data-id="' + n.id + '"><b>' + (n.pinned ? '📌 ' : '') + esc(noteTitle(n)) + '</b><span class="muted">' + esc(n.body.replace(/- \[[ x]\] |[#*>`]|^\s*\d+\. /gm, '').replace(/\s+/g, ' ').trim().slice(0, 110)) + '</span>' +
+    '<span class="muted" style="font-size:11px">' + (n.folderId ? '📁 ' + esc(fname.get(n.folderId) || '') + ' · ' : '') + 'edited ' + when(n.updatedAt) + '</span></button>';
+  let html = '';
+  if (!list.length) html = '<div class="empty">' + (SN.q ? 'No shared notes match.' : d.notes.length ? 'Nothing here.' : SN.d.canWrite ? 'No shared notes yet. Click <b>+ New note</b> to start one.' : 'No shared notes yet.') + '</div>';
+  else if (SN.view === 'all' && !SN.q) {   // pinned first, then month by month
+    const pins = list.filter((n) => n.pinned), rest = list.filter((n) => !n.pinned);
+    if (pins.length) html += '<p class="snhead">Pinned</p>' + pins.map(item).join('');
+    let last = null; for (const n of rest) { const k = snMonth(n.createdAt); if (k !== last) { html += '<p class="snhead">' + snMonthName(k) + '</p>'; last = k; } html += item(n); }
+  } else html = list.map(item).join('');
+  $('#snItems').innerHTML = html;
+}
+function snEditor() {
+  const box = $('#snEditor'), n = SN.d.notes.find((x) => x.id === SN.cur), W = SN.d.canWrite;
+  if (!n) { box.innerHTML = '<div class="empty" style="padding:48px 20px;text-align:center">' + (SN.d.notes.length ? 'Pick a note to read it.' : W ? 'Start the first note with <b>+ New note</b>.' : 'Nothing here yet.') + '</div>'; return; }
+  const meta = '<p class="muted snmeta">' + (n.by ? 'By ' + esc(n.by) + ' · ' : '') + 'started ' + MON[new Date(n.createdAt).getMonth()] + ' ' + new Date(n.createdAt).getDate() + ', ' + new Date(n.createdAt).getFullYear() + (n.editedBy && n.updatedAt > n.createdAt + 60e3 ? ' · last edited by ' + esc(n.editedBy) + ' ' + when(n.updatedAt) : '') + '</p>';
+  if (!W) { box.innerHTML = '<div class="nbar snro"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button></div><h2 class="snread">' + esc(noteTitle(n)) + '</h2>' + meta + '<div class="nprev">' + md(n.body) + '</div>'; return; }
+  const edit = !SN.preview;
+  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button><button class="btn sm" data-act="snPin">' + (n.pinned ? 'Unpin' : '📌 Pin') + '</button>' +
+    '<button class="btn sm" data-act="snPreview">' + (edit ? 'Done' : 'Edit') + '</button><span class="muted" id="snState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="snDelete">Delete</button></div>' +
+    (edit ? '<input id="snTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '">' : '<h2 class="snread">' + esc(noteTitle(n)) + '</h2>') +
+    '<div class="row" style="padding:0 20px;align-items:center;font-size:13px"><span class="muted">Folder</span><select data-change="snFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + SN.d.folders.map((f) => '<option value="' + f.id + '"' + (f.id === n.folderId ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></div>' + meta +
+    (edit ? '<textarea id="snBody" class="nbody" aria-label="Note" placeholder="Write here… Markdown works: # heading, **bold**, - list, - [ ] checkbox.">' + esc(n.body) + '</textarea>' : '<div class="nprev">' + md(n.body) + '</div>');
+  const sched = () => { $('#snState').textContent = 'Saving…'; clearTimeout(SN.timer); SN.timer = setTimeout(saveShared, 700); };
+  if ($('#snTitle')) { $('#snTitle').addEventListener('input', sched); $('#snBody').addEventListener('input', sched); }
+}
+function flushShared() { if (SN.timer) { clearTimeout(SN.timer); saveShared(); } }
+async function saveShared(extra) {
+  SN.timer = null; const n = SN.d && SN.d.notes.find((x) => x.id === SN.cur); if (!n) return;
+  const body = Object.assign($('#snTitle') ? { title: $('#snTitle').value, body: $('#snBody').value } : {}, extra || {});
+  try {
+    await api('PATCH', '/api/teams/' + SN.team + '/shared-notes/' + n.id, body);
+    Object.assign(n, body.title !== undefined ? { title: body.title, body: body.body } : {}, 'pinned' in body ? { pinned: !!body.pinned } : {}, 'folderId' in body ? { folderId: body.folderId } : {}, { updatedAt: Date.now(), editedBy: S.me.name });
+    const st = $('#snState'); if (st) st.textContent = 'Saved'; snList();
+  } catch (e) { const st = $('#snState'); if (st) st.textContent = e.message; else toast(e.message); }
+}
+ACT.snOpen = (el) => { flushShared(); SN.cur = +el.dataset.id; SN.preview = true; $('#snGrid').classList.add('editing'); snList(); snEditor(); };
+ACT.snBack = () => { flushShared(); SN.cur = null; $('#snGrid').classList.remove('editing'); snList(); snEditor(); };
+ACT.snPreview = () => { flushShared(); SN.preview = !SN.preview; snEditor(); };
+ACT.snPin = async () => { flushShared(); const n = SN.d.notes.find((x) => x.id === SN.cur); await saveShared({ pinned: !n.pinned }); snEditor(); };
+CHANGE.snFolder = async (el) => { flushShared(); await saveShared({ folderId: el.value ? +el.value : null }); };
+CHANGE.snView = (el) => { SN.view = el.value; snList(); };
+CHANGE.snTeam = (el) => { location.hash = '#/shared-notes/' + el.value; };
+ACT.snNew = async () => {
+  flushShared();
+  const fid = SN.view[0] === 'f' ? +SN.view.slice(1) : null, r = await api('POST', '/api/teams/' + SN.team + '/shared-notes', { title: '', body: '', folderId: fid });
+  SN.d = await api('GET', '/api/teams/' + SN.team + '/shared-notes'); SN.cur = r.id; SN.preview = false; if (SN.view[0] === 'm' || SN.view === 'pinned') SN.view = 'all';
+  $('#snGrid').classList.add('editing'); snList(); snEditor(); const t = $('#snTitle'); if (t) t.focus();
+};
+ACT.snDelete = async () => {
+  const n = SN.d.notes.find((x) => x.id === SN.cur); if (!n || !(await ask('Delete “' + noteTitle(n) + '” for the whole team? This can’t be undone.', 'Delete', true))) return;
+  clearTimeout(SN.timer); SN.timer = null;
+  await api('DELETE', '/api/teams/' + SN.team + '/shared-notes/' + n.id); SN.d.notes = SN.d.notes.filter((x) => x !== n); SN.cur = null; $('#snGrid').classList.remove('editing'); snList(); snEditor(); toast('Note deleted.');
+};
+// folders: make, rename and delete (a deleted folder's notes stay, with no folder)
+function snFoldersPaint() {
+  const box = $('#snFolderList'); if (!box) return;
+  box.innerHTML = SN.d.folders.length ? SN.d.folders.map((f) => '<div class="snfolder"><input value="' + esc(f.name) + '" data-fid="' + f.id + '" aria-label="Folder name" maxlength="60"><button class="btn sm" data-act="snFolderRename" data-fid="' + f.id + '">Rename</button><button class="btn sm danger" data-act="snFolderDelete" data-fid="' + f.id + '">Delete</button></div>').join('') : '<p class="sub">No folders yet. Notes are still grouped by month.</p>';
+}
+ACT.snFolders = () => {
+  modal('<h2>Folders</h2><p class="sub" style="font-size:13px;margin-top:-4px">Group notes in folders you name. Notes are also grouped by month on their own. Deleting a folder keeps its notes.</p>' +
+    '<form data-form="snFolderAdd" class="row" style="margin:12px 0"><input name="name" placeholder="New folder name" maxlength="60" required style="flex:1"><button class="btn primary" type="submit">Add folder</button></form><div id="snFolderList"></div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Done</button></div>');
+  snFoldersPaint();
+};
+const snReload = async () => { SN.d = await api('GET', '/api/teams/' + SN.team + '/shared-notes'); snFoldersPaint(); snList(); snEditor(); };
+FORM.snFolderAdd = async (d, f) => { await api('POST', '/api/teams/' + SN.team + '/shared-notes/folders', { name: f.elements.name.value }); f.reset(); await snReload(); };
+ACT.snFolderRename = async (el) => { const v = document.querySelector('#snFolderList input[data-fid="' + el.dataset.fid + '"]').value; try { await api('PATCH', '/api/teams/' + SN.team + '/shared-notes/folders/' + el.dataset.fid, { name: v }); await snReload(); toast('Folder renamed.'); } catch (e) { toast(e.message); } };
+ACT.snFolderDelete = async (el) => { await api('DELETE', '/api/teams/' + SN.team + '/shared-notes/folders/' + el.dataset.fid); await snReload(); toast('Folder deleted. Its notes are kept.'); };
+// the manager chooses which agents can write
+ACT.snWriters = () => {
+  const d = SN.d, on = new Set(d.writers || []);
+  modal('<h2>Who can write</h2><p class="sub" style="font-size:13px;margin-top:-4px">You can always write shared notes. Choose agents who can add and change them too. Everyone on the team can read them.</p>' +
+    '<form data-form="snWritersSave">' + (d.agents.length ? '<div class="checklist">' + d.agents.map((a) => '<label><input type="checkbox" name="u" value="' + a.id + '"' + (on.has(a.id) ? ' checked' : '') + '> ' + esc(a.name) + '</label>').join('') + '</div>' : '<p class="sub">No agents with a sign-in are on this team yet.</p>') +
+    '<div class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
+};
+FORM.snWritersSave = async (d, f) => {
+  const ids = [...f.querySelectorAll('input[name=u]:checked')].map((x) => +x.value);
+  const r = await api('PUT', '/api/teams/' + SN.team + '/shared-notes/writers', { userIds: ids }); SN.d.writers = r.writers; closeModal(); toast(ids.length ? ids.length + (ids.length === 1 ? ' agent can' : ' agents can') + ' write shared notes.' : 'Only you can write shared notes.');
+};
+// pinned files at the top of Team notes and department notes (Files module); filled in once the page is drawn
+function pinsSlot() {
+  if (!S.nav.files) return '';
+  const q = TN.kind === 'dept' ? 'dept=' + TN.dept : 'team=' + TN.team;
+  setTimeout(async () => {
+    const box = $('#tnPins'); if (!box) return;
+    const r = await api('GET', '/api/files/pins?' + q).catch(() => ({ pins: [] })); if (!r.pins.length) { box.remove(); return; }
+    box.innerHTML = '<span class="tnpinsk">📌 Pinned files</span>' + r.pins.map((f) => '<a class="tnpin" href="/api/files/node/' + f.id + '/download' + (f.inline ? '?inline=1" target="_blank" rel="noopener' : '') + '">' + esc(f.name) + '</a>').join('') +
+      (r.can ? '<a class="linkbtn tnpinsedit" href="#/files/' + r.space + '">Change in Files</a>' : '');
+  }, 0);
+  return '<div class="tnpins card noprint" id="tnPins"></div>';
+}
+// Attach from Files (team notes and 1x1 editors): a link that only opens for people who can already see the file
+ACT.edAttach = async (b) => {
+  const id = b.dataset.ed;
+  const pick = async (term) => (await api('GET', '/api/files/pick' + (term ? '?q=' + encodeURIComponent(term) : ''))).items;
+  const list = (items) => items.length ? items.map((f) => '<button type="button" class="nitem" data-act="edAttachPick" data-ed="' + id + '" data-id="' + f.id + '" data-inline="' + (f.inline ? 1 : '') + '" data-name="' + esc(f.name) + '"><b>📎 ' + esc(f.name) + '</b><span class="muted" style="font-size:12px">' + esc(f.from) + (f.where ? ' / ' + esc(f.where) : '') + ' · ' + when(f.updated_at) + '</span></button>').join('') : '<p class="sub" style="padding:8px">No files match.</p>';
+  modal('<h2>Attach from Files</h2><p class="sub">The link only opens for people who can already see the file in Files.</p><input id="edAttQ" type="search" placeholder="Search file names" aria-label="Search file names" style="width:100%;margin:8px 0"><div id="edAttList" class="edattlist">' + list(await pick('')) + '</div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button></div>');
+  let tm; $('#edAttQ').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { $('#edAttList').innerHTML = list(await pick(e.target.value.trim())); }, 250); });
+};
+ACT.edAttachPick = (b) => {
+  const id = b.dataset.ed; closeModal(); restoreRange(id);
+  document.execCommand('insertHTML', false, '<a href="/api/files/node/' + (+b.dataset.id) + '/download' + (b.dataset.inline ? '?inline=1' : '') + '">📎 ' + esc(b.dataset.name) + '</a>&nbsp;');
+  ED[id].body.dispatchEvent(new Event('input'));
+};
+// ---------- user guide (text in guide.js) ----------
+// Shows only the topics for the reader's role and the features in use. Managers and directors can switch to the agent view.
+const GUIDE = () => window.CREWDESK_GUIDE || { areas: [], topics: [], news: [] };
+const helpLink = (id) => '<a class="helpq noprint" href="#/guide/' + id + '" title="Help with this page" aria-label="Help with this page">?</a>';
+const gMd = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((#\/guide\/[a-z0-9-]+)\)/g, '<a href="$2">$1</a>');
+function guideFits(x, role) {
+  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length) };
+  return x.roles.includes(role) && (x.needs || []).every((n) => have[n]);
+}
+const guideRole = () => (S.guideAs && isMgr() ? 'agent' : S.me.role);
+async function viewGuide(id) {
+  if (!S.nav.depts && !isAdmin()) S.nav.depts = (await api('GET', '/api/dept-notes').catch(() => ({ departments: [] }))).departments;
+  const G = GUIDE(), role = guideRole(), q = (S.guideQ || '').trim().toLowerCase();
+  const topics = G.topics.filter((x) => guideFits(x, role)), news = G.news.filter((x) => guideFits(x, role));
+  const text = (x) => [x.title, x.intro].concat(x.steps, x.tips || []).join(' ').toLowerCase();
+  const shown = q ? topics.filter((x) => text(x).includes(q)) : topics;
+  const cur = id === 'whats-new' ? 'whats-new' : topics.find((x) => x.id === id) || null;
+  if (id && !cur) { location.replace('#/guide'); return; }
+  const list = G.areas.filter((a) => a !== 'What’s new').map((a) => { const ts = shown.filter((x) => x.area === a); return ts.length ? '<div class="ggrp"><p>' + esc(a) + '</p>' + ts.map((x) => '<a href="#/guide/' + x.id + '"' + (cur === x ? ' class="on" aria-current="page"' : '') + '>' + esc(x.title) + '</a>').join('') + '</div>' : ''; }).join('') +
+    (!q && news.length ? '<div class="ggrp"><p>What’s new</p><a href="#/guide/whats-new"' + (cur === 'whats-new' ? ' class="on"' : '') + '>Recent changes</a></div>' : '') +
+    (q && !shown.length ? '<p class="sub" style="padding:8px 4px">Nothing matches “' + esc(S.guideQ.trim()) + '”. Try a shorter word.</p>' : '');
+  let art;
+  if (cur === 'whats-new') art = '<h2>What’s new</h2>' + (news.length ? '<ul class="gnews">' + news.map((x) => '<li><span class="sub">' + fmt(x.date) + '</span>' + gMd(x.text) + '</li>').join('') + '</ul>' : '<p class="sub">Nothing new for you lately.</p>');
+  else if (cur) {
+    const near = topics.filter((x) => x.area === cur.area && x !== cur);
+    art = '<p class="garea">' + esc(cur.area) + '</p><h2>' + esc(cur.title) + '</h2><p>' + gMd(cur.intro) + '</p>' +
+      '<ol class="gsteps">' + cur.steps.map((s) => '<li>' + gMd(s) + '</li>').join('') + '</ol>' +
+      (cur.tips && cur.tips.length ? '<div class="gtips"><b>Good to know</b><ul>' + cur.tips.map((s) => '<li>' + gMd(s) + '</li>').join('') + '</ul></div>' : '') +
+      (near.length ? '<p class="sub gnear">Also in ' + esc(cur.area) + ': ' + near.map((x) => '<a href="#/guide/' + x.id + '">' + esc(x.title) + '</a>').join(' · ') + '</p>' : '');
+  } else art = '<h2>Welcome to the guide</h2><p>Choose a topic, or search for what you want to do. You only see what applies to you' + (role !== S.me.role ? ' (right now, what an agent sees)' : '') + '.</p>' +
+      '<div class="gstart">' + topics.filter((x) => x.area === 'Getting started').map((x) => '<a class="card pad" href="#/guide/' + x.id + '"><b>' + esc(x.title) + '</b><span class="sub">' + gMd(x.intro) + '</span></a>').join('') + '</div>' +
+      (news.length ? '<p class="sub" style="margin-top:16px"><a href="#/guide/whats-new">What’s new</a>: ' + gMd(news[0].text) + '</p>' : '');
+  shell('guide', '<header class="between"><div><h1>User guide</h1><p class="sub">How to do things in Crewdesk' + (isMgr() ? ', as ' + (role === 'agent' ? 'an agent sees it' : 'a ' + S.me.role) : '') + '.</p></div>' +
+    (isMgr() ? '<label class="gas"><input type="checkbox" data-change="guideAs"' + (S.guideAs ? ' checked' : '') + '>See what agents see</label>' : '') + '</header>' +
+    '<div class="guide' + (cur ? ' hasart' : '') + '"><aside class="glist card pad"><input type="search" id="gq" placeholder="Search the guide" value="' + esc(S.guideQ || '') + '" autocomplete="off">' + list + '</aside>' +
+    '<article class="gart card pad">' + (cur ? '<a href="#/guide" class="gback">← All topics</a>' : '') + art + '</article></div>');
+  const box = $('#gq'); let tm;
+  box.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(async () => { S.guideQ = box.value; const at = box.selectionStart; await viewGuide(id); const b = $('#gq'); b.focus(); b.setSelectionRange(at, at); }, 200); });
+}
+CHANGE.guideAs = (el) => { S.guideAs = el.checked; const r = location.hash.match(/^#\/guide\/(.+)$/); const id = r && r[1]; viewGuide(id && GUIDE().topics.some((x) => x.id === id && guideFits(x, guideRole())) ? id : null); };
+async function route() {
+  const h = location.hash || '', n = ++routing;
+  if (!S.me) return;
+  if (S.me.mustChange) return viewChangePassword();
+  const m = (re) => h.match(re);
+  if (!$('#main')) shell('', skeleton(h));   // first paint: the layout right away
+  setTimeout(() => { if (n === routing && S.painted !== n && $('#main .page')) $('#main .page').innerHTML = skeleton(h); }, 160);
+  try {
+    let r;
+    if ((r = m(/^#\/person\/(\d+)/))) await viewPerson(r[1]);
+    else if (h === '#/me' && (isMgr() || isAdmin())) { location.replace('#/attendance'); return; }
+    else if (h === '#/me' && S.me.personId) await viewPerson(S.me.personId);
+    else if (h === '#/account') await viewAccount();
+    else if ((r = m(/^#\/guide(?:\/([a-z0-9-]+))?$/))) await viewGuide(r[1]);
+    else if (h === '#/team-notes/others') await viewTeamNotesPicker('others');
+    else if ((r = m(/^#\/dept-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewDeptNotes(r[1], r[2] ? { print: r[2] } : null);
+    else if ((r = m(/^#\/team-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewTeamNotes(r[1], r[2] ? { print: r[2] } : null);
+    else if ((r = m(/^#\/oneones(?:\/(\d+))?$/))) await viewOneOnes(r[1]);
+    else if ((r = m(/^#\/search(?:\/(.*))?$/))) await viewSearch(r[1] ? decodeURIComponent(r[1]) : '');
+    else if (h === '#/calendar') await viewCalendar();
+    else if (h === '#/notes') await viewNotes();
+    else if (isMgr() && h === '#/modules') await viewModules();
+    else if ((r = m(/^#\/files(?:\/(\d+|shared)(?:\/f\/(\d+)|\/(bin))?)?$/))) await window.CDFILES.viewFiles(r[1], r[2], r[3]);
+    else if ((r = m(/^#\/shared-notes(?:\/(\d+))?(?:\/n\/(\d+))?$/))) await viewSharedNotes(r[1], r[2]);
+    else if (isAdmin() && h === '#/admin/users') await viewUsers();
+    else if (isAdmin() && (r = m(/^#\/admin\/teams(?:\/(\d+))?/))) await viewTeams(r[1]);
+    else if (isAdmin() && h === '#/admin/holidays') await viewHolidays();
+    else if (isAdmin() && h === '#/admin/activity') await viewActivity();
+    else if (isAdmin() && h === '#/admin/storage') await viewStorage();
+    else if (isAdmin() && h === '#/admin/health') await viewHealth();
+    else if (isMgr() && (r = m(/^#\/report\/(\d+)(?:\/(\d{4}-\d{2}))?/))) await viewReport(r[1], r[2]);
+    else if (isMgr() && (r = m(/^#\/team\/(\d+)/))) await viewHome(r[1]);
+    else if (isDir() && h === '#/attendance') await viewDirector();
+    else if (isDir() && h === '#/director') await viewDirectorAdmin();
+    else if (isMgr() && h === '#/attendance') await viewHome(S.homeTeam);
+    else if (h === '#/home') await viewDashboard();
+    else { location.replace(homeHash()); return; }
+  } catch (e) { if (n === routing && S.me) shell('', '<div class="banner err">' + esc(e.message) + '</div>'); }
+  if (n === routing) window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', () => { if (location.hash !== '#/login') { flushShared(); S.tab = S.tab || 'entries'; route(); } });
+async function boot() {
+  try {
+    const s = await api('GET', '/api/setup'); S.signup = s.signup; S.sso = s.sso; if (s.needed) return viewSetup();
+    await loadMe();
+    if (location.hash === '#/login' || !location.hash) location.hash = homeHash();
+    route();
+    if (ssoNote) toast(SSO_MSG[ssoNote]);
+  } catch { viewLogin(); const e = ssoNote && document.querySelector('.auth .err'); if (e) e.textContent = SSO_MSG[ssoNote]; }
+}
+window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
+// the few helpers that add-on files (noteimport.js) use
+window.CD = Object.freeze({ smallestPicture, ACT, CHANGE, FORM, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays, shell, ask, S, loadNav, when, helpLink, md });
+boot();

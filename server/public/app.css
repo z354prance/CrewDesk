@@ -992,3 +992,49 @@ a.filelink{font-weight:600}
 :root[data-palette]:not([data-palette=crewdesk])[data-theme=dark]{--bg:color-mix(in srgb,var(--accent) 5%,#0A0C10);--panel:color-mix(in srgb,var(--accent) 7%,#12151B);--panel2:color-mix(in srgb,var(--accent) 9%,#171A21);--line:color-mix(in srgb,var(--accent) 14%,#252A32);--line2:color-mix(in srgb,var(--accent) 10%,#1C1F26);--input:color-mix(in srgb,var(--accent) 18%,#353B45);--ink:#E8EAED;--muted:color-mix(in srgb,var(--accent) 12%,#A4AAB4);--faint:color-mix(in srgb,var(--accent) 12%,#878E99)}
 /* dark mode accents are light, so things filled with them use the deeper --primary to keep white text readable */
 :root[data-theme=dark] .calcell.today .n,:root[data-theme=dark] .wdpick button.on,:root[data-theme=dark] .new-flag{background:var(--primary);border-color:var(--primary)}
+/* admin: Health */
+.hrows{display:flex;flex-direction:column}
+.hrow{display:grid;grid-template-columns:180px 1fr;gap:6px 16px;padding:12px 0;border-top:1px solid var(--line2)}.hrow:first-child{border-top:0}
+.hrow>b{font-size:13.5px}.hrow p.sub{margin:4px 0 0;font-size:13px}
+.hstate{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13.5px}.hstate::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--faint)}
+.hstate.ok::before{background:var(--c0)}.hstate.warn::before{background:var(--c1)}.hstate.bad::before{background:var(--c3)}
+.hbar{display:block;height:6px;border-radius:3px;background:var(--line2);margin-top:8px;overflow:hidden;max-width:420px}.hbar i{display:block;height:100%;background:var(--c0)}.hbar i.warn{background:var(--c1)}.hbar i.bad{background:var(--c3)}
+.admalert{margin-bottom:16px}.admalert a{font-weight:600;margin-left:6px}
+.mever{display:block;margin-top:8px;font-size:11px;color:#94A3B8;text-decoration:none;opacity:.8}.mever:hover{opacity:1;color:#CBD5E1}
+@media (max-width:640px){.hrow{grid-template-columns:1fr}}
+/* Home: last week */
+.dweek .wkteam{display:grid;grid-template-columns:140px 1fr;gap:4px 14px;padding:9px 0;border-top:1px solid var(--line2);font-size:13.5px}.dweek .wkteam:first-of-type{border-top:0}
+.dweek .wkteam a{text-decoration:none;color:var(--ink)}.dweek .wkteam span a{color:var(--accent)}
+@media (max-width:640px){.dweek .wkteam{grid-template-columns:1fr}}
+/* Files: dragging onto folders, comparing versions */
+body.fldragging .fltable tr[data-drop],body.fldragging .fltile[data-drop],body.fldragging .flcrumbs a[data-drop]{outline:1px dashed var(--accent-line);outline-offset:-1px}
+.fldropto{background:var(--accent-soft)!important;outline:2px solid var(--accent)!important;outline-offset:-2px;border-radius:6px}
+.fltable tr[draggable=true],.fltile[draggable=true]{cursor:grab}
+.fldragghost{position:fixed;top:-100px;left:0;padding:6px 12px;border-radius:999px;background:var(--accent);color:#fff;font-weight:600;font-size:13px}
+.flcmp{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);flex:1;min-height:0}
+.flcmpcol{display:flex;flex-direction:column;min-height:0;background:var(--panel2)}.flcmpcol .flvbody{flex:1;min-height:0;overflow:auto}
+.flcmph{padding:8px 14px;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--panel);border-bottom:1px solid var(--line)}
+.fldiff span{display:block}.fldiff span.del{background:color-mix(in srgb,var(--c3) 14%,transparent);color:var(--ink)}.fldiff span.add{background:color-mix(in srgb,var(--c0) 14%,transparent);color:var(--ink)}
+@media (max-width:760px){.flcmp{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+/* Files: dragging onto folders, comparing versions */
+body.fldragging .fltable tr[data-drop],body.fldragging .fltile[data-drop],body.fldragging .flcrumbs a[data-drop]{outline:1px dashed var(--accent-line);outline-offset:-1px}
+.fldropto{background:var(--accent-soft)!important;outline:2px solid var(--accent)!important;outline-offset:-2px;border-radius:6px}
+.fltable tr[draggable=true],.fltile[draggable=true]{cursor:grab}
+.fldragghost{position:fixed;top:-100px;left:0;padding:6px 12px;border-radius:999px;background:var(--accent);color:#fff;font-weight:600;font-size:13px}
+.flcmp{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);flex:1;min-height:0}
+.flcmpcol{display:flex;flex-direction:column;min-height:0;background:var(--panel2)}.flcmpcol .flvbody{flex:1;min-height:0;overflow:auto}
+.flcmph{padding:8px 14px;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--panel);border-bottom:1px solid var(--line)}
+.fldiff span{display:block;min-height:1.4em}.fldiff span.del{background:color-mix(in srgb,var(--c3) 14%,transparent)}.fldiff span.add{background:color-mix(in srgb,var(--c0) 14%,transparent)}
+@media (max-width:760px){.flcmp{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+.fldiff span.gap{background:repeating-linear-gradient(135deg,transparent 0 4px,var(--line2) 4px 8px)}
+/* search */
+.sidesearch{position:relative;margin:4px 8px 10px}.sidesearch input{width:100%;height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#E2E8F0;padding:0 30px 0 11px;font-size:13px}
+.sidesearch input::placeholder{color:#94A3B8}.sidesearch input:focus{outline:2px solid var(--navlink);outline-offset:0;background:rgba(255,255,255,.1)}
+.sidesearch kbd{position:absolute;right:8px;top:8px;font:11px/16px inherit;color:#94A3B8;border:1px solid rgba(255,255,255,.18);border-radius:4px;padding:0 5px;pointer-events:none}
+.srbar{gap:8px;margin-bottom:16px}.srbar input{flex:1;max-width:560px}
+.srgroup h2{margin-bottom:6px}
+.srow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;border:0;border-top:1px solid var(--line2);background:none;color:var(--ink);padding:10px 8px;cursor:pointer;border-radius:8px;font:inherit}
+.srgroup .srow:first-of-type{border-top:0}.srow:hover{background:var(--panel2)}
+.srow b{font-size:14px}.srow .sub{font-size:12.5px}.srsnip{font-size:13px;color:var(--muted)}
+mark{background:color-mix(in srgb,var(--accent) 22%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.flhit{background:var(--accent-soft)}

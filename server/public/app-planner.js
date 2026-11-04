@@ -1,0 +1,482 @@
+'use strict';
+// The planner: personal calendar, personal notes and alerts.
+// Part of the front end; shares names with the other app*.js files (see app.js).
+// ---------- planner: personal calendar, notes and alerts ----------
+// Everything here is private to the signed-in person (the server only ever returns their own rows).
+const EV_COLORS = ['blue', 'green', 'red', 'orange', 'purple', 'gray'];
+const SOUND_NAMES = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
+const soundLabel = (s) => (s === 'none' ? 'Silent' : s[0].toUpperCase() + s.slice(1));
+const ALERT_TIMES = [[0, 'At time of event'], [5, '5 minutes before'], [10, '10 minutes before'], [15, '15 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before'], [2880, '2 days before'], [10080, '1 week before']];
+const UNIT = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
+const tfmt = (t) => { if (!t) return ''; let [h, m] = t.split(':').map(Number); const ap = h < 12 ? 'am' : 'pm'; h = h % 12 || 12; return m ? h + ':' + pad(m) + ap : h + ap; };
+const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const PL = { month: null, sel: null, data: null, ev: null, nq: '', notes: [], folders: [], fview: 'all', cur: null, preview: false, saveTimer: null, dayTimer: null, sound: lsGet('at.sound', 'chime') };
+
+// --- sounds (made in the browser, no audio files) ---
+let actx = null;
+function audio() {
+  if (!actx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; actx = new C(); }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+const soundReady = () => !!actx && actx.state === 'running';
+['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, () => { audio(); setTimeout(() => { const h = $('#soundHint'); if (h) h.hidden = soundReady(); }, 60); }, { passive: true }));
+function tone(c, t, f, dur, o) {
+  o = Object.assign({ type: 'sine', vol: 0.25, attack: 0.01 }, o);
+  const osc = c.createOscillator(), g = c.createGain();
+  osc.type = o.type; osc.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(o.vol, t + o.attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g).connect(c.destination); osc.start(t); osc.stop(t + dur + 0.05);
+}
+function playSound(name) {
+  const c = audio(); if (!c || name === 'none') return 0;
+  const t = c.currentTime + 0.03;
+  switch (name) {
+    case 'chime': tone(c, t, 1046.5, 1.2); tone(c, t + 0.25, 784, 1.6); return 2;
+    case 'bell': [1, 2.76, 5.4, 8.93].forEach((m, i) => tone(c, t, 523 * m, 2.5 / (i + 1), { vol: 0.22 / (i + 1) })); return 2.5;
+    case 'marimba': [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(c, t + i * 0.12, f, 0.45, { type: 'triangle', vol: 0.3 })); return 1;
+    case 'beep': for (let i = 0; i < 3; i++) tone(c, t + i * 0.3, 1000, 0.18, { type: 'square', vol: 0.08, attack: 0.005 }); return 1;
+    case 'digital': for (let r = 0; r < 2; r++) for (let i = 0; i < 4; i++) tone(c, t + r * 0.7 + i * 0.1, 2093, 0.06, { type: 'square', vol: 0.06, attack: 0.002 }); return 1.5;
+    case 'alarm': for (let i = 0; i < 8; i++) tone(c, t + i * 0.25, i % 2 ? 880 : 660, 0.22, { type: 'sawtooth', vol: 0.09, attack: 0.005 }); return 2;
+  }
+  return 0;
+}
+const soundOpts = (sel) => SOUND_NAMES.map((s) => '<option value="' + s + '"' + (s === sel ? ' selected' : '') + '>' + soundLabel(s) + '</option>').join('');
+
+// --- alert engine: runs on every page while signed in ---
+const ALLDAY_AT = '09:00';   // all-day events alert at 9:00 AM
+let alertEvents = [], alertCats = [], alertTimers = null, fired = {};
+try { fired = JSON.parse(lsGet('at.fired', '{}')) || {}; } catch { fired = {}; }
+function saveFired() { const cut = Date.now() - 3 * 86400e3; for (const k in fired) if (fired[k] < cut) delete fired[k]; lsSet('at.fired', JSON.stringify(fired)); }
+async function refreshAlerts() {
+  if (!S.me || S.me.mustChange) return;
+  try { const d = await api('GET', '/api/cal?from=' + iso(addDays(todayD(), -1)) + '&to=' + iso(addDays(todayD(), 29))); alertEvents = d.events; alertCats = d.categories || []; } catch {}
+}
+const evStart = (ev) => { const [h, m] = (ev.start_time || ALLDAY_AT).split(':').map(Number), d = parse(ev.occurs); d.setHours(h, m, 0, 0); return d; };
+function checkAlerts() {
+  if (!S.me) return;
+  const t = Date.now();
+  for (const ev of alertEvents) {
+    if (ev.end_date && ev.occurs !== ev.date) continue;   // several-day events alert on their first day only
+    const st = evStart(ev).getTime();
+    (ev.alerts || []).forEach((a) => {
+      const at = st - a.minutes * 60e3, key = ev.id + '|' + ev.occurs + '|' + a.minutes;
+      if (t >= at && t - at < 15 * 60e3 && !fired[key]) { fired[key] = t; saveFired(); ring(ev, a); }
+    });
+  }
+}
+function startAlerts() {
+  if (alertTimers) return;
+  refreshAlerts().then(checkAlerts);
+  alertTimers = [setInterval(checkAlerts, 15e3), setInterval(refreshAlerts, 5 * 60e3)];
+}
+function whenText(ev) {
+  const st = evStart(ev), mins = Math.round((st - Date.now()) / 60e3), at = ev.start_time ? tfmt(ev.start_time) : 'all day';
+  if (mins <= 0) return ev.start_time ? 'Now · ' + at : 'Today';
+  if (mins < 60) return 'In ' + mins + ' min · ' + at;
+  if (mins < 1440) return 'In ' + Math.round(mins / 60) + ' hr · ' + at;
+  return nice(st) + ' · ' + at;
+}
+function ring(ev, a) {
+  let box = $('#ring'); if (!box) { box = document.createElement('div'); box.id = 'ring'; box.setAttribute('aria-live', 'assertive'); document.body.appendChild(box); }
+  const card = document.createElement('div'); card.className = 'ringcard'; card.style.setProperty('--ev', (alertCats.find((c) => c.id === ev.category_id) || { color: '#2F5BEA' }).color);
+  card.innerHTML = '<div class="muted" style="font-size:12px">🔔 Reminder</div><b>' + esc(ev.title) + '</b><div class="muted">' + esc(whenText(ev)) + '</div>' + (a.sound !== 'none' && !soundReady() ? '<div class="muted" style="font-size:12px">Click anywhere to hear the alert sound.</div>' : '') +
+    '<div class="acts"><button class="btn sm" data-r="snooze">Snooze 5 min</button><button class="btn sm primary" data-r="ok">Dismiss</button></div>';
+  box.appendChild(card);
+  // repeat the sound until answered (alarm: up to 40 times, others: 3); if the browser hasn't allowed sound yet, wait for the first click
+  let plays = 0; const max = a.sound === 'alarm' ? 40 : 3, began = Date.now();
+  const loop = () => {
+    if (!card.isConnected || plays >= max || Date.now() - began > 15 * 60e3) return;
+    let d = 0; if (soundReady()) { plays++; d = playSound(a.sound); }
+    card._t = setTimeout(loop, (d + 1.5) * 1000);
+  };
+  loop();
+  const stop = () => { clearTimeout(card._t); card.remove(); document.title = 'Crewdesk'; };
+  card.addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (!b) return; stop(); if (b.dataset.r === 'snooze') setTimeout(() => ring(ev, a), 5 * 60e3); });
+  if ('Notification' in window && Notification.permission === 'granted' && (document.hidden || !document.hasFocus())) {
+    try { const n = new Notification(ev.title, { body: whenText(ev), tag: ev.id + '|' + ev.occurs + '|' + a.minutes, requireInteraction: true }); n.onclick = () => { window.focus(); n.close(); }; } catch {}
+  }
+  document.title = '🔔 ' + ev.title;
+}
+function alertSettings() {
+  const nt = !('Notification' in window) ? '' : Notification.permission === 'granted' ? '<span class="pill ok">Pop-up notifications on</span>'
+    : Notification.permission === 'denied' ? '<span class="pill warn" title="Allow notifications for this site in your browser settings">Notifications blocked</span>'
+    : '<button class="btn sm" data-act="plNotify">Turn on pop-up notifications</button>';
+  return '<div class="row noprint" style="align-items:center;gap:8px"><label class="sr" for="plSound">Default alert sound</label><span class="muted" style="font-size:13px">Default alert sound</span>' +
+    '<select id="plSound" data-change="plSound" style="height:32px">' + soundOpts(PL.sound) + '</select><button class="btn sm" data-act="plTest" aria-label="Play">▶</button>' + nt + '</div>' +
+    '<div class="banner warn noprint" id="soundHint"' + (soundReady() ? ' hidden' : '') + ' style="padding:8px 12px;font-size:13px">Click anywhere on this page once so your browser lets alert sounds play.</div>';
+}
+CHANGE.plSound = (el) => { PL.sound = el.value; lsSet('at.sound', PL.sound); playSound(PL.sound); };
+ACT.plTest = () => playSound(PL.sound);
+ACT.plNotify = async () => { if ('Notification' in window) await Notification.requestPermission(); route(); };
+
+// --- categories (each one is its own calendar in calendar apps) ---
+PL.cats = [];
+const catOf = (e) => (e.ext ? { id: 'ext', name: e.cal + ' (connected)', color: e.color } : PL.cats.find((c) => c.id === e.category_id) || PL.cats[0] || { name: '', color: '#2F5BEA' });
+const evStyle = (e) => ' style="--ev:' + esc(catOf(e).color) + '"';
+const hiddenKey = () => 'at.hiddenCats.' + (S.me ? S.me.id : '');
+const hiddenCats = () => { try { return JSON.parse(lsGet(hiddenKey(), '[]')) || []; } catch { return []; } };
+const visible = (e) => !hiddenCats().includes(catOf(e).id);
+function catBar() {
+  const h = hiddenCats();
+  return '<div class="catbar noprint" role="group" aria-label="Show categories">' + PL.cats.map((c) => '<label class="catchip' + (h.includes(c.id) ? ' off' : '') + '" style="--ev:' + esc(c.color) + '"><input type="checkbox" data-change="catShow" value="' + c.id + '"' + (h.includes(c.id) ? '' : ' checked') + '><span class="dot"></span>' + esc(c.name) + '</label>').join('') +
+    '<button class="btn sm" data-act="catManage">Categories…</button></div>';
+}
+CHANGE.catShow = (el) => {
+  const h = hiddenCats().filter((x) => x !== +el.value); if (!el.checked) h.push(+el.value);
+  lsSet(hiddenKey(), JSON.stringify(h)); el.closest('.catchip').classList.toggle('off', !el.checked); renderCalGrid(); renderCalDay();
+};
+function catModal() {
+  modal('<h2>Categories</h2><p class="sub" style="margin-bottom:12px">Each category is its own calendar in connected calendar apps. Changes save as you make them.</p>' +
+    '<div class="catlist">' + PL.cats.map((c) => '<div class="catrow"><input type="color" value="' + esc(c.color) + '" data-change="catColor" data-id="' + c.id + '" aria-label="Color for ' + esc(c.name) + '">' +
+      '<input value="' + esc(c.name) + '" data-change="catName" data-id="' + c.id + '" maxlength="60" aria-label="Name">' +
+      (PL.cats.length > 1 ? '<button type="button" class="ibtn del" data-act="catDelete" data-id="' + c.id + '" aria-label="Delete ' + esc(c.name) + '">✕</button>' : '<span style="width:32px"></span>') + '</div>').join('') + '</div>' +
+    '<form data-form="catAdd" class="catrow" style="margin-top:12px"><input type="color" name="color" value="' + (['#15803D', '#B91C1C', '#C2410C', '#7C3AED', '#0E7490', '#BE185D', '#64748B', '#2F5BEA'].find((x) => !PL.cats.some((c) => c.color.toUpperCase() === x)) || '#0E7490') + '" aria-label="Color"><input name="name" placeholder="New category, e.g. Work" maxlength="60" required aria-label="New category name"><button class="btn sm primary" type="submit">Add</button></form><div class="err"></div>' +
+    '<div class="acts"><button type="button" class="btn primary" data-act="catDone">Done</button></div>');
+}
+ACT.catManage = () => catModal();
+ACT.catDone = () => { closeModal(); route(); };
+FORM.catAdd = async (d) => { const r = await api('POST', '/api/cal/categories', { name: d.name, color: d.color }); PL.cats.push(r.category); catModal(); };
+CHANGE.catName = async (el) => { try { const r = await api('PATCH', '/api/cal/categories/' + el.dataset.id, { name: el.value }); Object.assign(PL.cats.find((c) => c.id === r.category.id), r.category); toast('Saved.'); } catch (e) { toast(e.message); el.value = PL.cats.find((c) => c.id === +el.dataset.id).name; } };
+CHANGE.catColor = async (el) => { const r = await api('PATCH', '/api/cal/categories/' + el.dataset.id, { color: el.value }); Object.assign(PL.cats.find((c) => c.id === r.category.id), r.category); };
+ACT.catDelete = (b) => {
+  const c = PL.cats.find((x) => x.id === +b.dataset.id), others = PL.cats.filter((x) => x.id !== c.id);
+  modal('<h2>Delete ' + esc(c.name) + '?</h2><form data-form="catDel"><input type="hidden" name="id" value="' + c.id + '">' +
+    '<p class="sub">Its events move to another category, so nothing is lost. Calendar apps drop this calendar on their next sync.</p>' +
+    '<label class="f">Move its events to<select name="moveTo">' + others.map((o) => '<option value="' + o.id + '">' + esc(o.name) + '</option>').join('') + '</select></label><div class="err"></div>' +
+    '<div class="acts"><button type="button" class="btn" data-act="catManage">Cancel</button><button class="btn danger" type="submit">Delete category</button></div></form>');
+};
+FORM.catDel = async (d) => {
+  const r = await api('DELETE', '/api/cal/categories/' + d.id + '?moveTo=' + d.moveTo); PL.cats = PL.cats.filter((c) => c.id !== +d.id);
+  toast(r.moved ? 'Deleted. ' + r.moved + ' event' + (r.moved === 1 ? '' : 's') + ' moved.' : 'Deleted.'); catModal();
+};
+
+// --- calendar ---
+function calRange() {
+  const first = PL.month, start = addDays(first, -first.getDay());
+  return [start, addDays(start, 41)];
+}
+async function viewCalendar() {
+  flushNote();
+  if (!PL.month) { const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); }
+  const [a, b] = calRange();
+  PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories;
+  shell('calendar', '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.</p></div>' +
+    '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
+    '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">+ Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button></div></header>' +
+    alertSettings() + catBar() +
+    '<div class="calwrap"><section class="card calmain"><div class="caldow">' + WD.map((w) => '<div>' + w.slice(0, 3) + '</div>').join('') + '</div><div class="calgrid" id="calGrid"></div></section>' +
+    '<aside class="card pad calday" id="calDay"></aside></div>');
+  renderCalGrid(); renderCalDay();
+}
+function dayItems(k) {
+  const d = PL.data, [a, b] = calRange();
+  return {
+    hol: holidaysBetween(a, b).filter((h) => iso(h.date) === k),
+    abs: d.absences.filter((x) => x.date === k),
+    evs: d.events.filter((x) => x.occurs === k && visible(x)),
+    note: d.dayNotes.find((n) => n.date === k),
+  };
+}
+function renderCalGrid() {
+  const [s] = calRange(), td = iso(todayD()); let h = '';
+  for (let i = 0; i < 42; i++) {
+    const d = addDays(s, i), k = iso(d), it = dayItems(k);
+    const chips = it.hol.map((x) => '<div class="chip hol">' + esc(x.name) + '</div>')
+      .concat(it.abs.map((x) => '<div class="chip ' + x.cat + '">' + esc(x.type) + ' ' + hrs(x.hours) + 'h</div>'))
+      .concat(it.evs.map((e) => '<div class="chip"' + evStyle(e) + '>' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</div>'));
+    h += '<button class="calcell' + (d.getMonth() !== PL.month.getMonth() ? ' other' : '') + (k === td ? ' today' : '') + (k === PL.sel ? ' sel' : '') + '" data-act="calPick" data-d="' + k + '" aria-label="' + nice(d) + (chips.length ? ', ' + chips.length + ' items' : '') + '">' +
+      '<span class="n">' + d.getDate() + '</span>' + chips.slice(0, 3).join('') + (chips.length > 3 ? '<span class="more">+' + (chips.length - 3) + ' more</span>' : '') +
+      (it.note && it.note.body.trim() ? '<span class="chip note">📝 ' + esc(it.note.title || it.note.body.split('\n')[0]) + '</span>' : '') + '</button>';
+  }
+  $('#calGrid').innerHTML = h;
+}
+const repeatText = (e) => (e.repeat === 'none' ? '' : ' · 🔁 ' + (e.interval > 1 ? 'every ' + e.interval + ' ' + UNIT[e.repeat] + 's' : e.repeat));
+function renderCalDay() {
+  const k = PL.sel, d = parse(k), it = dayItems(k);
+  $('#calDay').innerHTML = '<h2>' + WD[d.getDay()] + '</h2><p class="sub" style="margin-bottom:12px">' + MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + '</p>' +
+    (it.hol.length || it.abs.length ? '<div class="list" style="margin-bottom:8px">' + it.hol.map((x) => '<div><span class="pill">Holiday</span> ' + esc(x.name) + ' <span class="muted">· ' + hrs(x.hours) + ' hrs</span></div>').join('') +
+      it.abs.map((x) => '<div><span class="pill ' + x.cat + '">' + (x.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</span> ' + esc(x.type) + ' <span class="muted">· ' + hrs(x.hours) + ' hrs' + (x.note ? ' · ' + esc(x.note) : '') + '</span></div>').join('') +
+      (it.abs.length ? '<div style="font-size:13px"><a href="#/me">Change these on your Attendance page</a></div>' : '') + '</div>' : '') +
+    '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:8px 0">Events</h2>' +
+    (it.evs.length ? it.evs.map((e) => '<button class="evrow"' + evStyle(e) + ' data-act="calEdit" data-id="' + e.id + '" data-o="' + e.occurs + '"><b>' + esc(e.title) + '</b><span class="muted">' + esc(catOf(e).name) + ' · ' +
+      (e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + repeatText(e) + (e.alerts.length ? ' · 🔔 ' + e.alerts.length : '') + '</span>' +
+      (e.details ? '<span class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</span>' : '') + '</button>').join('') : '<p class="muted" style="margin:0 0 8px">Nothing scheduled.</p>') +
+    '<button class="btn sm" data-act="calNew" style="margin-top:4px">+ Add event on this day</button>' +
+    '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:18px 0 8px">Day note</h2>' +
+    '<textarea id="dayNote" class="ta" rows="5" placeholder="Jot something about this day…">' + esc(it.note ? it.note.body : '') + '</textarea><div class="muted" id="dayNoteState" style="font-size:12px;min-height:16px"></div>';
+  const ta = $('#dayNote'); ta.dataset.d = k;
+  ta.addEventListener('input', () => { $('#dayNoteState').textContent = 'Saving…'; clearTimeout(PL.dayTimer); PL.dayTimer = setTimeout(saveDayNote, 700); });
+  ta.addEventListener('blur', flushDayNote);
+}
+function flushDayNote() { if (PL.dayTimer) { clearTimeout(PL.dayTimer); saveDayNote(); } }
+async function saveDayNote() {
+  PL.dayTimer = null; const ta = $('#dayNote'); if (!ta) return;
+  const k = ta.dataset.d, body = ta.value, list = PL.data.dayNotes, ex = list.find((n) => n.date === k);
+  try {
+    if (ex && !body.trim() && !ex.title) { await api('DELETE', '/api/notes/' + ex.id); list.splice(list.indexOf(ex), 1); }
+    else if (ex) { const r = await api('PATCH', '/api/notes/' + ex.id, { body }); Object.assign(ex, r.note); }
+    else if (body.trim()) { const r = await api('POST', '/api/notes', { title: '', body, date: k }); list.unshift(r.note); }
+    const st = $('#dayNoteState'); if (st && ta.dataset.d === k) st.textContent = 'Saved';
+    renderCalGrid();
+  } catch (e) { const st = $('#dayNoteState'); if (st) st.textContent = 'Not saved: ' + e.message; }
+}
+ACT.calPick = (b) => {
+  flushDayNote(); PL.sel = b.dataset.d; const d = parse(PL.sel);
+  if (d.getMonth() !== PL.month.getMonth()) { PL.month = new Date(d.getFullYear(), d.getMonth(), 1); route(); return; }
+  renderCalGrid(); renderCalDay();
+  if (window.innerWidth < 900) $('#calDay').scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+ACT.calMove = (b) => { flushDayNote(); PL.month = new Date(PL.month.getFullYear(), PL.month.getMonth() + +b.dataset.v, 1); route(); };
+ACT.calToday = () => { flushDayNote(); const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); route(); };
+ACT.calNew = () => eventForm(null, PL.sel);
+ACT.calEdit = (b) => {
+  if (b.dataset.id[0] === 'x') {   // an event from a connected calendar: shown, not edited here
+    const e = PL.data.events.find((x) => x.id === b.dataset.id && x.occurs === b.dataset.o); if (!e) return;
+    const when = e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : nice(parse(e.date)) + (e.start_time ? ', ' + tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : ', all day');
+    return modal('<h2>' + esc(e.title) + '</h2><p class="sub"><span class="extdot" style="--ev:' + esc(e.color) + '"></span>' + esc(e.cal) + ' · from a connected calendar</p><p style="margin:10px 0">' + when + '</p>' + (e.details ? '<p class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</p>' : '') +
+      '<p class="sub" style="font-size:13px">To change it, use the calendar it comes from. Changes show up here within 15 minutes.</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+  }
+  eventForm(PL.data.events.find((e) => e.id === +b.dataset.id && e.occurs === b.dataset.o));
+};
+
+// --- calendar apps (CalDAV) ---
+function davModal(pw) {
+  const url = location.origin + '/dav/', u = S.me.username;
+  const field = (label, v, id) => '<label class="f">' + label + '<span class="copyrow"><input readonly value="' + esc(v) + '" id="' + id + '"><button type="button" class="btn sm" data-act="davCopy" data-id="' + id + '">Copy</button></span></label>';
+  modal('<h2>Connect a calendar app</h2><p class="sub" style="margin-bottom:12px">Your Planner shows up in calendar apps that support CalDAV, like the calendar built into Linux (GNOME or KDE), Thunderbird, Apple Calendar and DAVx5 on Android. ' +
+    'Changes go both ways for <b>Planner</b>; <b>Absences</b> and <b>Company holidays</b> show up read-only.</p>' +
+    '<div style="display:flex;flex-direction:column;gap:10px">' + field('Server address', url, 'davUrl') + field('Username', u, 'davUser') +
+    (pw ? field('App password (shown once: copy it now)', pw, 'davPw') + '<div class="banner warn" style="font-size:13px">This password only works for calendar apps. You can turn it off here at any time.</div>'
+      : S.me.dav ? '<div class="banner ok" style="font-size:13px">A calendar app password is set up' + (S.me.davCreated ? ' (made ' + when(S.me.davCreated) + ')' : '') + '. Lost it? Make a new one; the old one stops working.</div>'
+      : '<div class="banner info" style="font-size:13px">Calendar apps sign in with a separate app password, not your tracker password.</div>') + '</div>' +
+    '<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Steps for the Linux calendar</summary><ol class="steps">' +
+      '<li><b>GNOME</b> (Ubuntu, Fedora): open <b>Settings \u203a Online Accounts</b>, choose <b>Calendar, Contacts and Files</b> (or <b>WebDAV</b>), enter the server address, username and app password, and leave only <b>Calendar</b> turned on. The calendars appear in the Calendar app.</li>' +
+      '<li>If your GNOME has no WebDAV option: open <b>Evolution</b> \u203a <b>File \u203a New \u203a Calendar</b>, type <b>CalDAV</b>, paste the server address, click <b>Find Calendars</b> and sign in. GNOME Calendar shows them too.</li>' +
+      '<li><b>KDE</b>: in <b>Merkuro</b> or <b>KOrganizer</b>, add a calendar source \u203a <b>DAV groupware resource</b> \u203a <b>CalDAV</b>, then enter the same three details.</li></ol></details>' +
+    '<div class="acts" style="justify-content:space-between;margin-top:14px">' + (S.me.dav ? '<button type="button" class="btn danger" data-act="davOff">Turn off</button>' : '<span></span>') +
+    '<span><button type="button" class="btn" data-act="closeModal">Close</button> <button type="button" class="btn primary" data-act="davNew">' + (S.me.dav ? 'Make a new app password' : 'Make an app password') + '</button></span></div>');
+}
+ACT.davSetup = () => davModal();
+ACT.davNew = async () => {
+  if (S.me.dav && !(await ask('Make a new app password? Calendar apps using the old one will need the new one.', 'Make a new password', false))) return;
+  const r = await api('POST', '/api/me/dav'); S.me.dav = true; S.me.davCreated = Date.now(); davModal(r.password);
+};
+ACT.davOff = async () => { if (!(await ask('Turn off calendar app sync? Connected calendar apps will stop updating.', 'Turn off sync', true))) return; await api('DELETE', '/api/me/dav'); S.me.dav = false; davModal(); toast('Calendar app sync is off.'); };
+ACT.davCopy = (b) => { const el = $('#' + b.dataset.id); el.select(); try { navigator.clipboard.writeText(el.value); } catch { document.execCommand('copy'); } b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); };
+
+// --- event form (modal) ---
+function eventForm(ev, date) {
+  const series = !!ev && ev.repeat !== 'none';
+  PL.ev = { ev, alerts: ev ? ev.alerts.map((a) => ({ ...a })) : [{ minutes: 10, sound: PL.sound }], weekdays: ev ? ev.weekdays.slice() : [], category: ev ? ev.category_id : (PL.lastCat && PL.cats.some((c) => c.id === PL.lastCat) ? PL.lastCat : PL.cats[0] && PL.cats[0].id) };
+  const o = (arr, cur) => arr.map(([v, l]) => '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + l + '</option>').join('');
+  modal('<h2>' + (ev ? 'Edit event' : 'New event') + '</h2><form data-form="calEvent" id="evForm">' +
+    (series ? '<div class="banner info" style="font-size:13px">This event repeats. Change:<label class="radio"><input type="radio" name="scope" value="one" data-change="evScope" checked> Only ' + nice(parse(ev.occurs)) + '</label>' +
+      '<label class="radio"><input type="radio" name="scope" value="all" data-change="evScope"> Every event in the series</label></div>' : '') +
+    '<label class="f">Title<input name="title" required maxlength="200" value="' + esc(ev ? ev.title : '') + '"></label>' +
+    '<div class="row"><label class="f">Date<input type="date" name="date" required value="' + (series ? ev.occurs : ev ? ev.date : date || iso(todayD())) + '"></label>' +
+    '<label class="f" id="evEndF">Ends on (optional)<input type="date" name="end_date" value="' + (ev && ev.end_date || '') + '"></label>' +
+    '<label class="f" id="evRepeatF">Repeats<select name="repeat" data-change="evRepeat">' + o([['none', 'Never'], ['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']], ev ? ev.repeat : 'none') + '</select></label></div>' +
+    '<div class="repbox" id="evRep"><div class="row" style="align-items:center">Every<input type="number" name="interval" min="1" max="365" value="' + (ev ? ev.interval : 1) + '" style="width:72px;height:34px"><span id="evUnit"></span></div>' +
+      '<div class="row" id="evWdRow" style="align-items:center">On<span class="wdpick">' + WD.map((w, i) => '<button type="button" data-act="evWd" data-v="' + i + '" title="' + w + '" aria-pressed="false">' + w[0] + '</button>').join('') + '</span></div>' +
+      '<div class="row" style="align-items:center">Ends<select name="ends" data-change="evRepeat" style="height:34px">' + o([['never', 'Never'], ['on', 'On date']], ev && ev.until ? 'on' : 'never') + '</select><input type="date" name="until" value="' + (ev && ev.until || '') + '" style="height:34px"></div>' +
+      '<div class="muted" id="evHint" style="font-size:12px"></div></div>' +
+    '<div class="row"><label class="f">Start time (optional)<input type="time" name="start_time" value="' + (ev && ev.start_time || '') + '"></label><label class="f">End time<input type="time" name="end_time" value="' + (ev && ev.end_time || '') + '"></label></div>' +
+    '<div class="fgrp">Alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">+ Add alert</button>' +
+      '<span class="fhelp">All-day events alert from 9:00 AM. Alerts ring while Crewdesk is open in a browser tab.</span></div>' +
+    '<label class="f">Category<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><span class="dot big" id="evCatDot"></span><select name="category_id" data-change="evCat" style="flex:1">' + PL.cats.map((c) => '<option value="' + c.id + '"' + (c.id === PL.ev.category ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="new">+ New category…</option></select></span></label>' +
+    '<label class="f">Details<textarea name="details" rows="2" class="ta">' + esc(ev ? ev.details : '') + '</textarea></label><div class="err"></div>' +
+    '<div class="acts" style="justify-content:space-between">' + (ev ? '<button type="button" class="btn danger" data-act="evDelete">Delete</button>' : '<span></span>') +
+    '<span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
+  const f = $('#evForm');
+  ['interval', 'until', 'date'].forEach((n) => f.elements[n].addEventListener('input', evRepeatUI));
+  renderEvAlerts(); evCatDot(); evRepeatUI(); f.elements.title.focus();
+}
+function evRepeatUI() {
+  const f = $('#evForm'); if (!f) return;
+  const one = PL.ev.ev && PL.ev.ev.repeat !== 'none' && f.elements.scope && f.elements.scope.value === 'one';
+  const r = f.elements.repeat.value, n = Math.max(1, +f.elements.interval.value || 1);
+  $('#evRepeatF').hidden = one; $('#evRep').hidden = one || r === 'none';
+  $('#evEndF').hidden = r !== 'none' || one; if (r !== 'none') f.elements.end_date.value = '';
+  if (r === 'none') return;
+  $('#evUnit').textContent = UNIT[r] + (n > 1 ? 's' : '');
+  $('#evWdRow').hidden = r !== 'weekly' && r !== 'daily'; f.elements.until.hidden = f.elements.ends.value !== 'on';
+  const allOn = r === 'daily' && !PL.ev.weekdays.length;
+  document.querySelectorAll('[data-act=evWd]').forEach((b) => { const on = allOn || PL.ev.weekdays.includes(+b.dataset.v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  const d = f.elements.date.value ? parse(f.elements.date.value) : todayD();
+  let s = n === 1 ? { daily: 'Every day', weekly: 'Every week', monthly: 'Every month', yearly: 'Every year' }[r] : 'Every ' + n + ' ' + UNIT[r] + 's';
+  if (r === 'daily' && PL.ev.weekdays.length) {
+    const w = PL.ev.weekdays.slice().sort(), off = [0, 1, 2, 3, 4, 5, 6].filter((i) => !w.includes(i));
+    s += w.join() === '1,2,3,4,5' ? ', Monday to Friday' : off.length <= 3 ? ' except ' + off.map((i) => WD[i].slice(0, 3)).join(', ') : ' on ' + w.map((i) => WD[i].slice(0, 3)).join(', ');
+  }
+  if (r === 'weekly') s += ' on ' + (PL.ev.weekdays.length ? PL.ev.weekdays.slice().sort().map((i) => WD[i].slice(0, 3)).join(', ') : WD[d.getDay()]);
+  if (r === 'monthly') s += ' on day ' + d.getDate() + (d.getDate() > 28 ? ' (or the last day of shorter months)' : '');
+  if (r === 'yearly') s += ' on ' + MONTHS[d.getMonth()] + ' ' + d.getDate();
+  if (f.elements.ends.value === 'on' && f.elements.until.value) s += ', until ' + fmt(f.elements.until.value);
+  $('#evHint').textContent = s + '.';
+}
+CHANGE.evRepeat = evRepeatUI;
+CHANGE.evScope = (el) => { const f = $('#evForm'); f.elements.date.value = el.value === 'one' ? PL.ev.ev.occurs : PL.ev.ev.date; evRepeatUI(); };
+ACT.evWd = (b) => {
+  const v = +b.dataset.v, daily = $('#evForm').elements.repeat.value === 'daily';
+  if (daily && !PL.ev.weekdays.length) PL.ev.weekdays = [0, 1, 2, 3, 4, 5, 6];   // daily starts with every day on; tap days to turn them off
+  const w = PL.ev.weekdays, i = w.indexOf(v);
+  if (i >= 0) { if (daily && w.length === 1) { toast('Keep at least one day.'); return; } w.splice(i, 1); } else w.push(v);
+  if (daily && w.length === 7) PL.ev.weekdays = [];
+  evRepeatUI();
+};
+function evCatDot() { const c = PL.cats.find((x) => x.id === PL.ev.category); if (c) $('#evCatDot').style.background = c.color; }
+CHANGE.evCat = async (el) => {
+  if (el.value !== 'new') { PL.ev.category = +el.value; evCatDot(); return; }
+  const name = (prompt('Name for the new category (for example Work, Personal, Medical):') || '').trim();
+  if (!name) { el.value = String(PL.ev.category); return; }
+  try {
+    const r = await api('POST', '/api/cal/categories', { name }); PL.cats.push(r.category); PL.ev.category = r.category.id;
+    const o = document.createElement('option'); o.value = r.category.id; o.textContent = r.category.name; el.insertBefore(o, el.querySelector('option[value=new]')); el.value = String(r.category.id); evCatDot();
+  } catch (e) { toast(e.message); el.value = String(PL.ev.category); }
+};
+function renderEvAlerts() {
+  const al = PL.ev.alerts;
+  $('#evAlerts').innerHTML = al.length ? al.map((a, i) => '<div class="arow"><select data-change="evAlert" data-i="' + i + '" data-k="minutes" aria-label="When">' +
+    ALERT_TIMES.map(([m, l]) => '<option value="' + m + '"' + (m === a.minutes ? ' selected' : '') + '>' + l + '</option>').join('') +
+    (ALERT_TIMES.some(([m]) => m === a.minutes) ? '' : '<option value="' + a.minutes + '" selected>' + a.minutes + ' minutes before</option>') + '</select>' +
+    '<select data-change="evAlert" data-i="' + i + '" data-k="sound" aria-label="Sound">' + soundOpts(a.sound) + '</select>' +
+    '<button type="button" class="ibtn" data-act="evAlertPlay" data-i="' + i + '" aria-label="Play sound">▶</button><button type="button" class="ibtn del" data-act="evAlertDel" data-i="' + i + '" aria-label="Remove alert">✕</button></div>').join('')
+    : '<span style="font-weight:400">No alerts.</span>';
+  $('#evAlertAdd').hidden = al.length >= 5;
+}
+CHANGE.evAlert = (el) => { const a = PL.ev.alerts[+el.dataset.i]; if (el.dataset.k === 'minutes') a.minutes = +el.value; else { a.sound = el.value; playSound(a.sound); } };
+ACT.evAlertAdd = () => { PL.ev.alerts.push({ minutes: PL.ev.alerts.length ? 60 : 10, sound: PL.sound }); renderEvAlerts(); };
+ACT.evAlertDel = (b) => { PL.ev.alerts.splice(+b.dataset.i, 1); renderEvAlerts(); };
+ACT.evAlertPlay = (b) => playSound(PL.ev.alerts[+b.dataset.i].sound);
+FORM.calEvent = async (d) => {
+  const st = PL.ev, ev = st.ev, one = ev && ev.repeat !== 'none' && d.scope === 'one';
+  if (d.end_date && d.end_date < d.date) throw new Error('The event ends before it starts.');
+  const body = { title: d.title, date: d.date, end_date: d.repeat === 'none' && d.end_date && d.end_date !== d.date ? d.end_date : null, start_time: d.start_time || null, end_time: d.end_time || null, repeat: d.repeat, interval: +d.interval || 1, weekdays: st.weekdays,
+    until: d.ends === 'on' && d.until ? d.until : null, details: d.details, category_id: st.category, alerts: st.alerts };
+  PL.lastCat = st.category;
+  if (one) {   // split this one day off the series: skip it there, save it as its own event
+    await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
+    await api('POST', '/api/cal/events', { ...body, repeat: 'none', interval: 1, weekdays: [], until: null, end_date: null });
+  } else if (ev) await api('PATCH', '/api/cal/events/' + ev.id, body);
+  else await api('POST', '/api/cal/events', body);
+  PL.sel = d.date; const dd = parse(d.date); PL.month = new Date(dd.getFullYear(), dd.getMonth(), 1);
+  closeModal(); toast('Saved.'); refreshAlerts(); route();
+};
+ACT.evDelete = async () => {
+  const ev = PL.ev.ev, f = $('#evForm'), one = ev.repeat !== 'none' && f.elements.scope && f.elements.scope.value === 'one';
+  if (!(await ask(one ? 'Skip "' + ev.title + '" on ' + nice(parse(ev.occurs)) + ' only?' : ev.repeat !== 'none' ? 'Delete every "' + ev.title + '" in the series?' : 'Delete "' + ev.title + '"?', one ? 'Skip this day' : 'Delete', true))) return;
+  if (one) await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
+  else await api('DELETE', '/api/cal/events/' + ev.id);
+  closeModal(); toast('Deleted.'); refreshAlerts(); route();
+};
+
+// --- notes ---
+async function viewNotes() {
+  flushDayNote();
+  [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => r.notes), api('GET', '/api/notes/folders').then((r) => r.folders)]);
+  if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null;
+  shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you. Markdown works: # heading, **bold**, - list, - [ ] checkbox.</p></div><button class="btn" data-act="noteFolders">Folders</button></header>' +
+    '<div class="notesgrid' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">+ New</button></div><div style="padding:0 12px 10px" id="nviewBox"></div><div id="nitems"></div></section>' +
+    '<section class="card neditor" id="neditor"></section></div>');
+  let tm; $('#nq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { PL.nq = e.target.value.trim(); PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; renderNoteList(); }, 250); });
+  renderNoteList(); renderEditor();
+}
+const noteTitle = (n) => n.title || (n.body.split('\n').find((l) => l.trim()) || '').replace(/^#+\s*/, '').slice(0, 80) || 'Untitled';
+// folders: a menu above the list shows one folder (or the notes in none)
+function noteViewMenu() {
+  const box = $('#nviewBox'); if (!box) return;
+  if (PL.fview[0] === 'f' && !PL.folders.some((f) => 'f' + f.id === PL.fview)) PL.fview = 'all';
+  if (!PL.folders.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
+  const count = (f) => PL.notes.filter(f).length; box.style.display = '';
+  box.innerHTML = '<select data-change="noteView" aria-label="Show" style="width:100%;height:36px"><option value="all">All notes (' + PL.notes.length + ')</option><optgroup label="Folders">' +
+    PL.folders.map((f) => '<option value="f' + f.id + '"' + (PL.fview === 'f' + f.id ? ' selected' : '') + '>' + esc(f.name) + ' (' + count((n) => n.folder_id === f.id) + ')</option>').join('') +
+    '<option value="none"' + (PL.fview === 'none' ? ' selected' : '') + '>No folder (' + count((n) => !n.folder_id) + ')</option></optgroup></select>';
+}
+CHANGE.noteView = (el) => { PL.fview = el.value; if (PL.cur && !noteShown().includes(PL.cur)) { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderEditor(); } renderNoteList(); };
+const noteShown = () => PL.notes.filter((n) => PL.fview === 'all' || (PL.fview === 'none' ? !n.folder_id : n.folder_id === +PL.fview.slice(1)));
+function renderNoteList() {
+  noteViewMenu(); const fname = new Map(PL.folders.map((f) => [f.id, f.name])), shown = noteShown();
+  $('#nitems').innerHTML = shown.length ? shown.map((n) => '<button class="nitem' + (PL.cur && PL.cur.id === n.id ? ' on' : '') + '" data-act="noteOpen" data-id="' + n.id + '"><b>' + (n.pinned ? '📌 ' : '') + esc(noteTitle(n)) + '</b>' +
+    '<span class="muted">' + esc(n.body.replace(/\s+/g, ' ').slice(0, 110)) + '</span><span class="muted" style="font-size:11px">' + (n.folder_id && PL.fview === 'all' ? '📁 ' + esc(fname.get(n.folder_id) || '') + ' · ' : '') + (n.date ? '📅 ' + fmt(n.date) + ' · ' : '') + 'edited ' + when(n.updated_at) + '</span></button>').join('')
+    : '<div class="empty">' + (PL.nq ? 'No notes match.' : PL.notes.length ? 'No notes in this folder.' : 'No notes yet.') + '</div>';
+}
+function renderEditor() {
+  const n = PL.cur, box = $('#neditor');
+  if (!n) { box.innerHTML = '<div class="empty" style="padding:48px 20px;text-align:center">Pick a note, or make a new one.</div>'; return; }
+  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="noteBack">‹ Notes</button><button class="btn sm" data-act="notePin">' + (n.pinned ? 'Unpin' : '📌 Pin') + '</button>' +
+    '<button class="btn sm" data-act="notePreview">' + (PL.preview ? 'Edit' : 'Preview') + '</button><span class="muted" id="nState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="noteDelete">Delete</button></div>' +
+    '<input id="nTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '"><div class="row" style="padding:0 20px;align-items:center;font-size:13px;flex-wrap:wrap" ><span class="muted">Linked day</span><input type="date" id="nDate" value="' + (n.date || '') + '" style="height:32px">' +
+      '<span class="muted" style="margin-left:8px">Folder</span><select data-change="noteFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + PL.folders.map((f) => '<option value="' + f.id + '"' + (f.id === n.folder_id ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></div>' +
+    (PL.preview ? '<div class="nprev" id="nPrev">' + md(n.body) + '</div>' : '<textarea id="nBody" class="nbody" aria-label="Note" placeholder="Write here…">' + esc(n.body) + '</textarea>');
+  const sched = () => { $('#nState').textContent = 'Saving…'; clearTimeout(PL.saveTimer); PL.saveTimer = setTimeout(saveNote, 700); };
+  $('#nTitle').addEventListener('input', sched); $('#nDate').addEventListener('change', sched); if ($('#nBody')) $('#nBody').addEventListener('input', sched);
+}
+function flushNote() { if (PL.saveTimer) { clearTimeout(PL.saveTimer); saveNote(); } }
+async function saveNote(extra) {
+  PL.saveTimer = null; const n = PL.cur; if (!n || !$('#nTitle')) return;
+  const body = { title: $('#nTitle').value, date: $('#nDate').value || null, body: $('#nBody') ? $('#nBody').value : n.body, ...(extra || {}) };
+  try {
+    const r = await api('PATCH', '/api/notes/' + n.id, body); Object.assign(n, r.note);
+    const i = PL.notes.findIndex((x) => x.id === n.id); if (i >= 0) PL.notes[i] = n;
+    if ($('#nState')) $('#nState').textContent = 'Saved'; if ($('#nitems')) renderNoteList();
+  } catch (e) { if ($('#nState')) $('#nState').textContent = 'Not saved: ' + e.message; }
+}
+CHANGE.noteFolder = async (el) => { flushNote(); await saveNote({ folderId: el.value ? +el.value : null }); };
+ACT.noteNew = async () => { flushNote(); const r = await api('POST', '/api/notes', { title: '', body: '', folderId: PL.fview[0] === 'f' ? +PL.fview.slice(1) : null }); PL.notes.unshift(r.note); PL.cur = r.note; PL.preview = false; $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); $('#nTitle').focus(); };
+ACT.noteOpen = (b) => { flushNote(); PL.cur = PL.notes.find((n) => n.id === +b.dataset.id); PL.preview = false; $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); };
+ACT.noteBack = () => { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderNoteList(); renderEditor(); };
+// the Folders window: make, rename and delete (a deleted folder's notes stay, with no folder)
+function noteFoldersPaint() {
+  const box = $('#nFolderList'); if (!box) return;
+  box.innerHTML = PL.folders.length ? PL.folders.map((f) => '<div class="snfolder"><input value="' + esc(f.name) + '" data-fid="' + f.id + '" aria-label="Folder name" maxlength="60"><button class="btn sm" data-act="noteFolderRename" data-fid="' + f.id + '">Rename</button><button class="btn sm danger" data-act="noteFolderDelete" data-fid="' + f.id + '">Delete</button></div>').join('') : '<p class="sub">No folders yet.</p>';
+}
+ACT.noteFolders = () => {
+  modal('<h2>Folders</h2><p class="sub" style="font-size:13px;margin-top:-4px">Group your personal notes in folders. Only you see them. Deleting a folder keeps its notes.</p>' +
+    '<form data-form="noteFolderAdd" class="row" style="margin:12px 0"><input name="name" placeholder="New folder name" maxlength="60" required style="flex:1"><button class="btn primary" type="submit">Add folder</button></form><div id="nFolderList"></div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Done</button></div>');
+  noteFoldersPaint();
+};
+const noteFoldersReload = async () => { flushNote(); PL.folders = (await api('GET', '/api/notes/folders')).folders; PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null; noteFoldersPaint(); if ($('#nitems')) { renderNoteList(); renderEditor(); } };
+FORM.noteFolderAdd = async (d, f) => { await api('POST', '/api/notes/folders', { name: f.elements.name.value }); f.reset(); await noteFoldersReload(); };
+ACT.noteFolderRename = async (el) => { const v = document.querySelector('#nFolderList input[data-fid="' + el.dataset.fid + '"]').value; try { await api('PATCH', '/api/notes/folders/' + el.dataset.fid, { name: v }); await noteFoldersReload(); toast('Folder renamed.'); } catch (e) { toast(e.message); } };
+ACT.noteFolderDelete = async (el) => { await api('DELETE', '/api/notes/folders/' + el.dataset.fid); await noteFoldersReload(); toast('Folder deleted. Its notes are kept.'); };
+ACT.notePin = async () => { flushNote(); await saveNote({ pinned: !PL.cur.pinned }); PL.notes.sort((a, b) => b.pinned - a.pinned || b.updated_at - a.updated_at); renderNoteList(); renderEditor(); };
+ACT.notePreview = () => { if ($('#nBody')) PL.cur.body = $('#nBody').value; flushNote(); PL.preview = !PL.preview; renderEditor(); };
+ACT.noteDelete = async () => {
+  if (!(await ask('Delete this note?', 'Delete note', true))) return;
+  clearTimeout(PL.saveTimer); PL.saveTimer = null;
+  await api('DELETE', '/api/notes/' + PL.cur.id); PL.notes = PL.notes.filter((n) => n.id !== PL.cur.id); PL.cur = null;
+  $('#notesGrid').classList.remove('editing'); renderNoteList(); renderEditor(); toast('Note deleted.');
+};
+CHANGE.mdTask = (el) => {   // tick a checklist item in preview
+  const lines = PL.cur.body.split('\n'), i = +el.dataset.line;
+  lines[i] = lines[i].replace(/\[( |x|X)\]/, el.checked ? '[x]' : '[ ]'); PL.cur.body = lines.join('\n');
+  saveNote({ body: PL.cur.body });
+};
+// small, safe Markdown renderer (everything is escaped first)
+function md(src) {
+  const inline = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  let out = '', list = null, code = false;
+  const close = () => { if (list) { out += '</' + list + '>'; list = null; } };
+  src.split('\n').forEach((l, i) => {
+    let m;
+    if (l.startsWith('```')) { close(); out += code ? '</pre>' : '<pre>'; code = !code; return; }
+    if (code) { out += esc(l) + '\n'; return; }
+    if ((m = l.match(/^(#{1,3})\s+(.*)/))) { close(); out += '<h' + (m[1].length + 1) + '>' + inline(m[2]) + '</h' + (m[1].length + 1) + '>'; }
+    else if ((m = l.match(/^\s*[-*]\s+\[( |x|X)\]\s*(.*)/))) { if (list !== 'ul') { close(); out += '<ul class="tasks">'; list = 'ul'; } out += '<li><label><input type="checkbox" data-change="mdTask" data-line="' + i + '"' + (m[1] !== ' ' ? ' checked' : '') + '> ' + inline(m[2]) + '</label></li>'; }
+    else if ((m = l.match(/^\s*[-*]\s+(.*)/))) { if (list !== 'ul') { close(); out += '<ul>'; list = 'ul'; } out += '<li>' + inline(m[1]) + '</li>'; }
+    else if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== 'ol') { close(); out += '<ol>'; list = 'ol'; } out += '<li>' + inline(m[1]) + '</li>'; }
+    else if ((m = l.match(/^>\s?(.*)/))) { close(); out += '<blockquote>' + inline(m[1]) + '</blockquote>'; }
+    else if (!l.trim()) close();
+    else { close(); out += '<p>' + inline(l) + '</p>'; }
+  });
+  close(); if (code) out += '</pre>';
+  return out || '<p class="muted">Nothing to preview.</p>';
+}
+window.addEventListener('hashchange', () => { flushNote(); flushDayNote(); });
+{ const signOut = ACT.logout; ACT.logout = async () => { flushNote(); flushDayNote(); alertEvents = []; Object.assign(PL, { month: null, sel: null, data: null, notes: [], cur: null, nq: '' }); S.nav = { teams: [], oneones: false, unread: { team: { count: 0, mention: false }, oneone: 0 } }; dropComposer(); TN.team = null; OO.cur = null; const r = $('#ring'); if (r) r.innerHTML = ''; document.title = 'Crewdesk'; await signOut(); if (window.AT_THEME) AT_THEME.reset(); }; }
+window.addEventListener('beforeunload', () => { flushNote(); flushDayNote(); });
+

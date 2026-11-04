@@ -81,3 +81,15 @@ test('files extras', async (t) => {
     assert.deepStrictEqual((await W.lani.get('/api/files/updates')).json.warnings, [], 'not agents');
   });
 });
+
+test('earlier versions can be previewed (for Compare), still sandboxed', async (t) => {
+  const srv = await startServer(); t.after(() => srv.stop());
+  const W = await seed(srv.url); await W.tay.put('/api/teams/' + W.teams.A + '/modules', { files: true });
+  const S = (await W.tay.get('/api/files')).json.teams[0].id;
+  const up = (d) => W.tay.req('POST', '/api/files/space/' + S + '/upload?name=notes.txt', Buffer.from(d), { 'Content-Type': 'application/octet-stream' });
+  await up('first'); const id = (await up('second')).json.item.id;
+  const v = (await W.tay.get('/api/files/node/' + id + '/versions')).json.versions[0];
+  const r = await W.lani.req('GET', '/api/files/node/' + id + '/download?version=' + v.id + '&inline=1');
+  assert.strictEqual(r.text, 'first'); assert.match(r.headers.get('content-type'), /^text\/plain/); assert.match(r.headers.get('content-security-policy'), /sandbox/);
+  assert.strictEqual((await W.olive.req('GET', '/api/files/node/' + id + '/download?version=' + v.id + '&inline=1')).status, 403, 'still only for people who can see the file');
+});

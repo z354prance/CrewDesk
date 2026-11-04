@@ -15,7 +15,14 @@ server/modules.js      team modules a manager turns on per team (admin switch fo
 server/files.js        Files (a module): team, department and personal spaces, uploads, versions, recycle bin; bytes in data/files/<sha256>
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags
-  app.js               the whole front end (one IIFE): router, every screen, editors, dashboards
+  app.js               front end, part 1: helpers, the attendance math, layout, search, sign-in (loaded first)
+  app-attendance.js    team dashboards, director views, monthly report, a person's record, imports
+  app-account.js       Account: password, two-step, personalization, own backups, SSO link, connected calendars
+  app-admin.js         admin pages: users, sign-in options, teams, holidays, storage & backups, Health, activity
+  app-planner.js       personal calendar, personal notes, alerts
+  app-notes.js         team and department notes, 1x1s, sharing, the rich-text editor and composer
+  app-home.js          Home for every role, and Last week
+  app-main.js          routing, team modules, shared notes, User guide, start-up (loaded last)
   app.css              all styles, light and dark (dark = :root[data-theme=dark])
   theme.js             sets light/dark before first paint
   paycom.js            reads a Paycom timesheet (PDF text or paste) in the browser
@@ -95,7 +102,11 @@ Levels: under 4% green, 4% / 5% warnings, 6% critical.
 - Restore (`/api/admin/restore`) saves `data/restore/pending.db` and restarts the process; the swap happens at
   startup before the database opens (Docker's `restart: unless-stopped` brings it back).
 
-## Front end (`server/public/app.js`)
+## Front end (`server/public/app*.js`)
+
+The front end is plain scripts that share one set of top-level names (no wrapper), loaded in order by `index.html`:
+`app.js` first, `app-main.js` last. A new screen goes in the file for its area. `tests/static.test.js` checks for
+duplicate names across the files and the load order.
 
 - **State:** `S` (signed-in user, teams, nav badges, view state), plus per-feature state objects: `PL` (planner),
   `TN` (team notes), `OO` (1x1s), `ED` (rich-text editors).

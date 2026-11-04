@@ -207,7 +207,7 @@ function visibleTeams(user) {
 const directorTeams = (user) => (user.role === 'director' ? q('SELECT * FROM teams WHERE director_id=? ORDER BY name').all(user.id) : []);
 
 // ---------- validation ----------
-class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; if (extra) this.extra = extra; } }
 const bad = (msg) => { throw new HttpError(400, msg); };
 const deny = () => { throw new HttpError(403, "You don't have access to that."); };
 const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
@@ -258,7 +258,7 @@ function getSession(req) {
 const PALETTES = ['crewdesk', 'ocean', 'lagoon', 'grove', 'ember', 'iris', 'orchid', 'slate'], TEXT_SIZES = [90, 100, 110, 125];
 const companyPalette = () => 'crewdesk';   // everyone starts on Crewdesk Light; people pick their own under Account
 function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
-const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null });
+const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null, ...(u.role === 'admin' && HEALTH ? { admin: HEALTH.adminBits() } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -285,7 +285,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let TNX = null, MODS = null, FILES = null, SNAP = null, SIDE = null;   // team notes module: picture storage and cleanup
+let TNX = null, MODS = null, FILES = null, SNAP = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -299,14 +299,20 @@ const backupDate = (name) => (name.match(/^(?:absence-)?(\d{4}-\d{2}-\d{2})(?:\.
 function listBackups() {
   return fs.readdirSync(BACKUP_DIR).map((name) => ({ name, date: backupDate(name), full: path.join(BACKUP_DIR, name) })).filter((b) => b.date).sort((x, y) => y.date.localeCompare(x.date) || y.name.localeCompare(x.name));
 }
-function pruneBackups() {
-  const all = listBackups(), keep = new Set(), t = new Date(today() + 'T12:00:00');
+// which backups to keep, by the 7 days / 4 weeks / 6 months rule: items are [{ name, date }], newest first
+function keepSet(all) {
+  const keep = new Set(), t = new Date(today() + 'T12:00:00');
   const ago = (d) => Math.round((t - new Date(d + 'T12:00:00')) / 86400e3);
   const monday = (d) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
   for (const b of all) if (ago(b.date) < KEEP.daily) keep.add(b.name);
   const weeks = new Set(), months = new Set();
   for (const b of all) { const w = monday(b.date); if (ago(b.date) < KEEP.weekly * 7 + 7 && !weeks.has(w) && weeks.size < KEEP.weekly + 1) { weeks.add(w); keep.add(b.name); } }
   for (const b of all) { const m = b.date.slice(0, 7); if (!months.has(m) && months.size < KEEP.monthly) { months.add(m); keep.add(b.name); } }
+  return keep;
+}
+function pruneBackups() {
+  const all = listBackups(), keep = keepSet(all), t = new Date(today() + 'T12:00:00');
+  const ago = (d) => Math.round((t - new Date(d + 'T12:00:00')) / 86400e3);
   for (const b of all) if (!keep.has(b.name)) fs.rmSync(b.full, { recursive: true, force: true });
   for (const f of fs.readdirSync(BACKUP_DIR)) if (/^absence-.*-download\.db$/.test(f) || /^\.download-/.test(f)) fs.rmSync(path.join(BACKUP_DIR, f), { recursive: true, force: true });   // leftovers from downloads
   for (const f of fs.readdirSync(BACKUP_DIR)) { const m = f.match(/^before-update-(\d{4}-\d{2}-\d{2})/); if (m && ago(m[1]) > 30) fs.rmSync(path.join(BACKUP_DIR, f), { force: true }); }   // safety copies made by the install script
@@ -317,7 +323,12 @@ function nightly() {
   const pg = (k) => db.prepare('PRAGMA ' + k).get()[k], free = pg('freelist_count'), pages = pg('page_count');
   if (FILES) { try { const r = FILES.nightly(); if (r.bin || r.versions || r.blobs) console.log('Files: removed ' + r.bin + ' from recycle bins, ' + r.versions + ' old versions'); } catch (e) { console.error('files cleanup failed', e); } }
   if (free > 256 && free / pages > 0.1) db.exec('VACUUM');
-  backupNow(); pruneBackups();
+  let dir;
+  try { dir = backupNow(); } catch (e) { if (HEALTH) HEALTH.backupFailed(e); throw e; }
+  if (HEALTH) HEALTH.backupDone(dir);
+  pruneBackups();
+  if (HEALTH) { try { HEALTH.weekly(); } catch (e) { console.error('backup check failed', e); } }   // once a week: does the newest backup restore?
+  if (OFFSITE) OFFSITE.run().catch((e) => console.error('off-site copy failed', e));   // then the off-site copy, in the background
 }
 let lastBackupDay = '';
 setInterval(() => { const d = new Date(); if (d.getHours() === 2 && d.getMinutes() >= 15 && lastBackupDay !== today()) { lastBackupDay = today(); try { nightly(); } catch (e) { console.error('backup failed', e); } } }, 60e3).unref();
@@ -1409,6 +1420,28 @@ FILES = require('./files.js')({ db, q, now, route, bad, deny, HttpError, audit, 
 require('./teamdata.js')({ MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
+// ---------- search across everything: each kind of thing only where this person can already read it ----------
+route('GET', '/api/search', ({ user, url }) => {
+  const term = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+  if (term.length < 2) return { q: term, groups: [] };
+  rateLimit('search:' + user.id, 60, 60e3);
+  const like = '%' + term.replace(/[\\%_]/g, (c) => '\\' + c) + '%', TAKE = 8, low = term.toLowerCase();
+  const snip = (text) => { const t = String(text || '').replace(/\s+/g, ' ').trim(), i = t.toLowerCase().indexOf(low); if (i < 0) return t.slice(0, 140); const a = Math.max(0, i - 60); return (a ? '…' : '') + t.slice(a, i + term.length + 80) + (i + term.length + 80 < t.length ? '…' : ''); };
+  const groups = [];
+  const add = (kind, label, items) => { if (items.length) groups.push({ kind, label, items: items.slice(0, TAKE), more: Math.max(0, items.length - TAKE) }); };
+  const T = TNX.searchIn(user, like, TAKE);
+  add('teamNotes', 'Team notes', T.teamNotes.sort((a, b) => b.date.localeCompare(a.date)).map((x) => ({ team: x.team, date: x.date, where: x.where, snippet: snip(x.text) })));
+  add('deptNotes', 'Department notes', T.deptNotes.sort((a, b) => b.date.localeCompare(a.date)).map((x) => ({ dept: x.dept, date: x.date, where: x.where, snippet: snip(x.text) })));
+  add('oneones', '1x1s', T.oneones.sort((a, b) => b.date.localeCompare(a.date)).map((x) => ({ thread: x.thread, date: x.date, where: x.where, snippet: snip(x.text) })));
+  add('shared', 'Shared notes', MODS.searchShared(user, like, TAKE).sort((a, b) => b.at - a.at).map((x) => ({ team: x.team, id: x.id, where: x.where, title: x.title, snippet: snip(x.title.toLowerCase().includes(low) ? x.body || x.title : x.text) })));
+  add('notes', 'Personal notes', q("SELECT id, title, body, updated_at FROM notes WHERE user_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT ?").all(user.id, like, like, TAKE + 1).map((n) => ({ id: n.id, title: n.title, snippet: snip(n.title.toLowerCase().includes(low) ? n.body || n.title : n.body) })));
+  add('events', 'Calendar', q("SELECT id, title, date FROM cal_events WHERE user_id=? AND title LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(user.id, like, TAKE + 1).map((e) => ({ id: e.id, title: e.title, date: e.date })));
+  add('files', 'Files', FILES.searchNames(user, like, TAKE + 1).map((f) => ({ id: f.id, kind: f.kind, name: f.name, space: f.space, folder: f.folder, where: f.where })));
+  return { q: term, groups };
+});
+const HX = { FILES, SIDE, STARTED: Date.now() };   // the Health page (admins): disk, backups and their restore check, helpers, version
+HEALTH = require('./health.js')(Object.assign(HX, { db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
+OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE });   // the website snapshot helper (Website builds)
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies });
