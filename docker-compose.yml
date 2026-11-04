@@ -20,3 +20,12 @@ services:
       # PUBLIC_URL: "https://absence.junq.cc"   # only if single sign-on shows the wrong return address
       # A connected calendar or Keycloak with an internal certificate: uncomment, and the volume line below
       # NODE_EXTRA_CA_CERTS: "/certs/company-ca.pem"
+
+  # Optional: virus scanning for Files (needs about 1 to 1.5 GB of memory, so the mini PC, not the Pi 3B+).
+  # Uncomment, then in Crewdesk: Storage & backups > Virus scanning > Scanner address: clamav:3310
+  # clamav:
+  #   image: clamav/clamav:stable
+  #   container_name: crewdesk-clamav
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ./clamav:/var/lib/clamav   # its virus definitions, kept between restarts

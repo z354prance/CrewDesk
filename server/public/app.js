@@ -158,6 +158,7 @@ const ICONS = {
   storage: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   activity: 'M3 12h4l3-7 4 14 3-7h4',
   menu: 'M4 6.5h16M4 12h16M4 17.5h16',
+  files: 'M7 3.5h7l4.5 4.5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1zM13.5 3.5V8.5H18.5M9 13h6M9 16.5h4',
   modules: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
   snotes: 'M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5zM8 12.5h8M8 15.5h5',
   close: 'M6 6l12 12M18 6 6 18',
@@ -838,11 +839,21 @@ async function viewAccount() {
       (pw ? '<p class="sub" style="font-size:13px;margin-top:12px">Changing your password signs you out on your other devices.</p>' : '') + '</section>' +
     '<section class="card pad aside" id="tfaBox">' + tfaBox() + '</section></div>' +
     '<section class="card pad" id="lookBox"></section>' +
+    (S.nav.filesOn && !isAdmin() ? '<section class="card pad" id="myModBox"></section>' : '') +
     '<section class="card pad" id="ssoBox" hidden></section>' +
     '<section class="card pad" id="extBox" hidden></section>' +
     '<section class="card pad" id="dataBox"></section>');
-  lookPaint(); ssoPaint(); extPaint(); dataPaint();
+  lookPaint(); ssoPaint(); extPaint(); dataPaint(); myModPaint();
 }
+// Account › Modules: the personal ones (My files)
+async function myModPaint() {
+  const box = $('#myModBox'); if (!box) return;
+  const fl = await api('GET', '/api/files').catch(() => ({ on: false })); if (!fl.on || !fl.me) { box.remove(); return; }
+  const on = !!fl.me.id;
+  box.innerHTML = '<h2>Modules</h2><p class="sub" style="font-size:13px;margin:2px 0 12px">Extra features just for you.</p><div class="lookrows"><div class="lookrow"><div><b>My files</b><p class="sub">Your own private folders and files, ' + (on ? fileSize(fl.me.used) + ' used of ' + fileSize(fl.me.quota) : fileSize(fl.me.quota)) + '. Only you can see them. Turning it off hides them and keeps everything.</p></div><label class="lookcb"><input type="checkbox" data-change="myFiles"' + (on ? ' checked' : '') + ' aria-label="My files"></label></div></div>';
+}
+const fileSize = (n) => (n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(n >= 10 * 1024 ** 3 ? 0 : 1) + ' GB' : n >= 1024 ** 2 ? Math.round(n / 1024 ** 2) + ' MB' : n > 0 ? Math.max(1, Math.round(n / 1024)) + ' KB' : 'nothing');
+CHANGE.myFiles = async (el) => { try { await api('POST', '/api/files/me/enable', { on: el.checked }); await loadNav(); route(); toast(el.checked ? 'My files is on. Find it in the sidebar under Modules.' : 'My files is off. Everything in it is kept.'); } catch (e) { el.checked = !el.checked; toast(e.message); } };
 // ---------- personalization: color scheme, color theme, text size, colorblind-friendly status colors ----------
 // The account keeps the choice; theme.js keeps a copy in the browser so the first paint is right.
 // Theme ids match PALETTES in server.js and the color themes in app.css. sw = [light accent, dark accent, sidebar].
@@ -1150,7 +1161,7 @@ ACT.uDelete = async (b) => {
   const P = await api('GET', '/api/admin/users/' + b.dataset.id + '/delete');
   const li = (t) => '<li>' + t + '</li>';
   modal('<h2>Delete ' + esc(P.name) + '?</h2><p class="sub">This can’t be undone. Their sign-in is removed for good, along with:</p><ul class="ulist">' +
-      li('their personal calendar, notes and connected calendars') + (P.oneones ? li('their 1x1s (' + P.oneones + '), for both people in each') : '') +
+      li('their personal calendar, notes and connected calendars') + (P.oneones ? li('their 1x1s (' + P.oneones + '), for both people in each') : '') + (P.myFiles ? li('their My files (' + P.myFiles + (P.myFiles === 1 ? ' file' : ' files') + ')') : '') +
       (P.teams.length ? li('them as manager of ' + esc(P.teams.join(', ')) + '. The team' + (P.teams.length === 1 ? ' stays' : 's stay') + ', with no manager until you choose one') : '') +
       (P.departments.length ? li('them as director of ' + esc(P.departments.join(', ')) + '. The department' + (P.departments.length === 1 ? ' stays' : 's stay') + ' without a director') : '') + '</ul>' +
     '<form data-form="uDelete" style="display:flex;flex-direction:column;gap:12px"><input type="hidden" name="id" value="' + P.id + '">' +
@@ -1334,8 +1345,59 @@ async function viewStorage() {
         '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
         '<table class="stbl"><tbody>' + bk.slice(0, 20).map((b) => '<tr><td>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</td><td class="num">' + bytesTxt(b.extra) + '</td></tr>').join('') + '</tbody></table>' +
         (bk.some((b) => b.old) ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Older-format backups hold a full copy of everything, pictures included. They age out on the new schedule.</p>' : '') + '</section>' +
-    '</div>');
+    '</div><section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section>');
+  filesAdminPaint(); filesStorePaint(); filesScanPaint();
 }
+// Files: limits, blocked file types and how much each space uses (sizes only, never names or contents)
+async function filesAdminPaint() {
+  const box = $('#filesAdmin'); if (!box) return; const r = await api('GET', '/api/admin/files'), G = 1024 ** 3, M = 1024 ** 2;
+  box.innerHTML = '<h2>Files</h2><p class="sub" style="font-size:13px">' + (r.on ? 'On. Teams turn it on under Modules; people turn on My files under Account.' : 'Off for everyone. Turn it on under Users &amp; roles › Sign-in options › Team modules.') + ' Stored files use ' + fileSize(r.onDisk) + '. You see sizes only, never names or contents.</p>' +
+    '<form data-form="filesAdmin" class="flagrid"><label class="f">Largest file (MB)<input name="maxFile" type="number" min="1" max="10240" value="' + Math.round(r.maxFile / M) + '"></label>' +
+      '<label class="f">My files, each person (GB)<input name="userQuota" type="number" min="0.01" step="0.01" value="' + +(r.userQuota / G).toFixed(2) + '"></label>' +
+      '<label class="f">Each team (GB)<input name="teamQuota" type="number" min="0.1" step="0.1" value="' + +(r.teamQuota / G).toFixed(2) + '"></label>' +
+      '<label class="f">Each department (GB)<input name="deptQuota" type="number" min="0.1" step="0.1" value="' + +(r.deptQuota / G).toFixed(2) + '"></label>' +
+      '<label class="f" style="grid-column:1/-1">Blocked file types (they can run programs)<textarea name="blocked" rows="2">' + esc(r.blocked.join(', ')) + '</textarea><span class="sub" style="font-weight:400">Separate them with commas. Zip files are allowed unless you add zip. <button type="button" class="linkbtn" data-act="filesBlockedReset">Use the standard list</button></span></label>' +
+      '<div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1"><button class="btn primary">Save</button></div></form>' +
+    (r.spaces.length ? '<table class="stbl" style="margin-top:14px"><thead><tr><th>Space</th><th class="num">Used</th><th class="num">Limit</th><th></th></tr></thead><tbody>' + r.spaces.map((x) => '<tr><td>' + esc(x.name) + (x.on ? '' : ' <span class="muted">(off)</span>') + '</td><td class="num">' + fileSize(x.used) + '</td><td class="num">' + fileSize(x.quota) + (x.custom ? ' <span class="muted">(custom)</span>' : '') + '</td><td><button class="btn sm" data-act="filesQuota" data-id="' + x.id + '" data-gb="' + +(x.quota / G).toFixed(2) + '" data-custom="' + (x.custom ? 1 : '') + '">Change limit</button></td></tr>').join('') + '</tbody></table>' : '');
+  S.filesStd = r.blockedDefault;
+}
+// where files are kept: Crewdesk's disk or Nextcloud, with the background move's progress
+let FSTIMER = null;
+async function filesStorePaint() {
+  const box = $('#filesStore'); if (!box) { clearTimeout(FSTIMER); return; }
+  const r = await api('GET', '/api/admin/files/storage'), nc = r.nextcloud, moving = r.waiting > 0;
+  const pct = r.total ? Math.round(((r.backend === 'nc' ? r.onNextcloud : r.local) / r.total) * 100) : 100;
+  box.innerHTML = '<h2>Where files are kept</h2>' +
+    (r.backend === 'nc' ? '<p class="sub" style="font-size:13px">On <b>Nextcloud</b> (' + esc(nc.url) + ', folder <b>' + esc(nc.folder) + '</b>, as ' + esc(nc.username) + '). Nextcloud only holds the bytes; folders, names, access, versions and the recycle bin stay in Crewdesk. Nextcloud’s own backups cover the files; Crewdesk’s backups cover the rest.</p>'
+      : '<p class="sub" style="font-size:13px">On this server’s drive' + (nc ? ', moving back from Nextcloud' : '') + '. Nightly backups include them.</p>') +
+    (r.total ? '<div class="flmeter" style="margin:10px 0"><div class="flbar"><i style="width:' + pct + '%"></i></div><div class="flmeta"><b>' + (moving ? (r.backend === 'nc' ? 'Moving to Nextcloud: ' : 'Bringing files home: ') + r.waiting + ' left (' + fileSize(r.waitingBytes) + ')' : r.backend === 'nc' ? 'All ' + r.total + ' files are on Nextcloud' : 'All ' + r.total + ' files are on this server') + '</b>' +
+      (r.backend === 'nc' && r.local && !moving ? '<span class="sub"> Copies stay on this server until ' + new Date(r.graceUntil).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', just in case.</span>' : '') + '<span class="sub"> Nobody has to wait: people keep using Files while it runs.</span></div></div>' : '') +
+    (r.failed.length || r.retrying ? '<p class="banner warn" style="margin:8px 0">' + (r.failed.length ? r.failed.map((f) => f.c + (f.c === 1 ? ' file' : ' files') + ': ' + esc(f.error)).join('<br>') : r.retrying + ' to try again soon.') + ' <button class="linkbtn" data-act="fsRetry">Try again now</button></p>' : '') +
+    (r.backend === 'nc' ? '<div class="row" style="margin-top:10px"><button class="btn" data-act="fsLocal">Move files back to this server</button></div>'
+      : '<form data-form="fsNc" class="flagrid"><label class="f">Nextcloud address<input name="url" placeholder="https://cloud.example.com" value="' + esc(nc ? nc.url : '') + '" required></label><label class="f">Username (a service account)<input name="username" value="' + esc(nc ? nc.username : '') + '" required autocomplete="off"></label>' +
+        '<label class="f">App password<input name="password" type="password" placeholder="' + (nc ? 'Leave empty to keep the saved one' : 'From Nextcloud › Settings › Security') + '" autocomplete="new-password"></label><label class="f">Folder in Nextcloud<input name="folder" value="' + esc(nc ? nc.folder : 'Crewdesk') + '"></label>' +
+        '<div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1" class="row"><button class="btn primary">Connect and move files to Nextcloud</button>' + (nc && !moving ? '<button type="button" class="btn" data-act="fsForget">Forget this Nextcloud</button>' : '') + '</div>' +
+        '<p class="sub" style="grid-column:1/-1;font-size:12px;margin:0">Crewdesk checks it can sign in and make the folder first. Every file is copied and checked, then this server keeps its copies 30 more days. Use a separate account (or an app password) just for Crewdesk.</p></form>');
+  clearTimeout(FSTIMER); if (moving) FSTIMER = setTimeout(filesStorePaint, 3000);
+}
+FORM.fsNc = async (v) => { await api('POST', '/api/admin/files/storage/nextcloud', v); toast('Connected. Files are moving to Nextcloud in the background.'); filesStorePaint(); };
+ACT.fsLocal = async () => { if (!(await ask('Move every file back to this server? It runs in the background; Nextcloud’s copies stay until you forget Nextcloud.', 'Move files back'))) return; await api('POST', '/api/admin/files/storage/local'); filesStorePaint(); };
+ACT.fsForget = async () => { if (!(await ask('Forget this Nextcloud? Crewdesk stops using it. Its copies of the files stay on Nextcloud for you to delete there.', 'Forget it', true))) return; await api('POST', '/api/admin/files/storage/forget'); filesStorePaint(); };
+ACT.fsRetry = async () => { await api('POST', '/api/admin/files/storage/retry'); filesStorePaint(); };
+// virus scanning (optional): a ClamAV scanner next to Crewdesk
+async function filesScanPaint() {
+  const box = $('#filesScan'); if (!box) return; const r = await api('GET', '/api/admin/files/scan');
+  box.innerHTML = '<h2>Virus scanning</h2><p class="sub" style="font-size:13px">' + (r.on ? (r.ok ? '✓ The scanner at <b>' + esc(r.address) + '</b> is answering. Every upload waits for it; anything it flags is set aside and never saved.' : '⚠️ The scanner at <b>' + esc(r.address) + '</b> isn’t answering: ' + esc(r.msg)) : 'Off. Turn it on with a ClamAV scanner running next to Crewdesk (see DEPLOY.md). It needs about 1 to 1.5 GB of memory, so it suits the mini PC, not the Pi.') + '</p>' +
+    '<form data-form="fsScan" class="flagrid"><label class="f">Scanner address<input name="address" placeholder="clamav:3310" value="' + esc(r.on && !r.fromEnv ? r.address : '') + '"></label><label class="f">If it can’t be reached<select name="onDown"><option value="allow">Let uploads through</option><option value="refuse"' + (r.onDown === 'refuse' ? ' selected' : '') + '>Pause uploads</option></select></label>' +
+    '<div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1"><button class="btn primary">Save</button></div></form>' +
+    (r.quarantine.length ? '<h3 class="lookh">Set aside (' + r.quarantine.length + ')</h3><table class="stbl"><tbody>' + r.quarantine.map((x) => '<tr><td>' + when(x.at) + '</td><td>' + esc(x.finding) + '</td><td class="muted">' + esc(x.where) + '</td><td class="num">' + fileSize(x.size) + '</td><td><button class="btn sm danger" data-act="fsQDrop" data-id="' + x.id + '">Delete</button></td></tr>').join('') + '</tbody></table>' : '');
+}
+FORM.fsScan = async (v) => { await api('PUT', '/api/admin/files/scan', v); toast(v.address ? 'Saved.' : 'Virus scanning is off.'); filesScanPaint(); };
+ACT.fsQDrop = async (el) => { if (!(await ask('Delete this flagged file for good?', 'Delete', true))) return; await api('DELETE', '/api/admin/files/scan/quarantine/' + el.dataset.id); filesScanPaint(); };
+FORM.filesAdmin = async (v) => { const G = 1024 ** 3; await api('PATCH', '/api/admin/files', { maxFile: Math.round(+v.maxFile * 1024 ** 2), userQuota: Math.round(+v.userQuota * G), teamQuota: Math.round(+v.teamQuota * G), deptQuota: Math.round(+v.deptQuota * G), blocked: v.blocked }); toast('Files settings saved.'); filesAdminPaint(); };
+ACT.filesBlockedReset = () => { const t = document.querySelector('#filesAdmin textarea[name=blocked]'); if (t && S.filesStd) t.value = S.filesStd.join(', '); };
+ACT.filesQuota = (el) => modal('<h2>Change this limit</h2><form data-form="filesQuota" data-id="' + el.dataset.id + '"><label class="f">Limit (GB)<input name="gb" type="number" min="0.01" step="0.01" value="' + el.dataset.gb + '"></label><label class="nicb"><input type="checkbox" name="std"' + (el.dataset.custom ? '' : ' checked') + '> Use the standard limit</label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Save</button></div></form>');
+FORM.filesQuota = async (v, f) => { await api('PATCH', '/api/admin/files/space/' + f.dataset.id, { quota: v.std ? null : Math.round(+v.gb * 1024 ** 3) }); closeModal(); filesAdminPaint(); };
 ACT.stClean = async (b) => {
   b.disabled = true; b.textContent = 'Cleaning up…';
   try { const r = await api('POST', '/api/admin/storage/cleanup'); toast('Removed ' + r.pictures + ' unused picture' + (r.pictures === 1 ? '' : 's') + ', freeing ' + bytesTxt(r.bytes) + '.'); } catch (e) { toast(e.message); }
@@ -1881,7 +1943,7 @@ function editorHtml(id, opts) {
     '<div class="rtb" role="toolbar" aria-label="Formatting">' + b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + b('strikeThrough', '<s>S</s>', 'Strikethrough') + '<span class="tsep"></span>' +
       menu('color', '<span class="tcolor">A</span>', 'Text color', TXT_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="foreColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' text"></button>').join('')) +
       menu('hl', '<span class="thl">▮</span>', 'Highlight', HL_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' highlight"></button>').join('') + '<button type="button" class="tbtn sm2" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="transparent">None</button>') +
-      '<span class="tsep"></span>' + b('insertUnorderedList', '• List', 'Bulleted list') + b('insertOrderedList', '1. List', 'Numbered list') + b('h3', 'H', 'Heading') + b('blockquote', '❝', 'Quote') + b('link', '🔗', 'Link') + (opts.tables ? menu('table', '▦ Table', 'Table or chart', '<span class="tpoptitle">Add a table or chart</span>' + CH_KINDS.map(([v, l]) => '<button type="button" class="mlist" data-act="edTable" data-ed="' + id + '" data-v="' + v + '">' + ({ '': '▦', bar: '📊', line: '📈', pie: '🥧' })[v] + ' ' + (v ? l : 'Table') + '</button>').join('') + '<span class="tpophint">Charts start with sample numbers to type over. You can also copy cells from Excel or Google Sheets and paste them in.</span>') : '') + (opts.upload ? '<label class="tbtn tpic" title="Add a picture (or paste or drop one in)" aria-label="Add a picture">🖼️<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="edImg" data-ed="' + id + '" hidden></label>' : '') + '<span class="tsep"></span>' +
+      '<span class="tsep"></span>' + b('insertUnorderedList', '• List', 'Bulleted list') + b('insertOrderedList', '1. List', 'Numbered list') + b('h3', 'H', 'Heading') + b('blockquote', '❝', 'Quote') + b('link', '🔗', 'Link') + (S.nav.files ? '<button type="button" class="tbtn" data-act="edAttach" data-ed="' + id + '" title="Attach from Files" aria-label="Attach from Files">📎</button>' : '') + (opts.tables ? menu('table', '▦ Table', 'Table or chart', '<span class="tpoptitle">Add a table or chart</span>' + CH_KINDS.map(([v, l]) => '<button type="button" class="mlist" data-act="edTable" data-ed="' + id + '" data-v="' + v + '">' + ({ '': '▦', bar: '📊', line: '📈', pie: '🥧' })[v] + ' ' + (v ? l : 'Table') + '</button>').join('') + '<span class="tpophint">Charts start with sample numbers to type over. You can also copy cells from Excel or Google Sheets and paste them in.</span>') : '') + (opts.upload ? '<label class="tbtn tpic" title="Add a picture (or paste or drop one in)" aria-label="Add a picture">🖼️<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="edImg" data-ed="' + id + '" hidden></label>' : '') + '<span class="tsep"></span>' +
       (opts.pills === false ? '' : menu('pill', '📊 Stat', 'Stat pill', '<span class="tpoptitle">Stat pill color</span>' + PILL_COLORS.map(([c, n]) => '<button type="button" class="pillbtn stat' + (c ? ' stat-' + c : '') + '" data-act="edPill" data-ed="' + id + '" data-v="' + c + '">' + n + '</button>').join(''))) +
       menu('emoji', '😀', 'Emoji', '<span class="emgrid">' + EMOJI.map((e) => '<button type="button" data-act="edEmoji" data-ed="' + id + '" data-v="' + e + '">' + e + '</button>').join('') + '</span>') +
       (opts.members && opts.members.length ? menu('mention', '@', 'Mention someone', opts.members.map((m) => '<button type="button" class="mlist" data-act="edMention" data-ed="' + id + '" data-id="' + m.id + '" data-u="' + esc(m.username) + '">' + esc(m.name) + ' <span class="muted">@' + esc(m.username) + '</span></button>').join('')) : '') +
@@ -2240,6 +2302,9 @@ async function loadNav() {
     S.nav.teams = t.teams; S.nav.oneones = !isAdmin(); S.nav.unread.team = t.unread;   // 1x1s are always in the sidebar, like Team notes; empty until a manager starts one
     S.nav.depts = (await api('GET', '/api/dept-notes').catch(() => ({ departments: [] }))).departments;
     S.nav.snotes = (await api('GET', '/api/shared-notes').catch(() => ({ teams: [] }))).teams;
+    const fl = await api('GET', '/api/files').catch(() => ({ on: false }));   // the Files link shows once any level is on for this person
+    S.nav.files = !!(fl.on && ((fl.me && fl.me.id) || fl.teams.length || fl.depts.some((d) => d.id) || fl.shared));
+    S.nav.filesOn = !!fl.on;
     S.nav.unread.oneone = o.threads.reduce((n, x) => n + x.unread, 0);
   } catch {}
 }
@@ -2254,7 +2319,7 @@ const navNotesLinks = (a) => { const inner =
   (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
   (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
   (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '');
-  const mods = (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +
+  const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'files') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +
     (isMgr() ? a('#/modules', 'Choose modules', 'modules', 'modules') : '');   // managers and directors turn modules on for their teams
   return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Modules</p>' + mods + '</div>' : ''); };
 
@@ -2283,7 +2348,7 @@ async function viewTeamNotes(teamId, extra) {
     (sh ? '<p class="banner info noprint" style="margin:0">' + (sh.readOnly ? 'Shared with your manager' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + '. You can read these notes.' : 'Shared with you' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[sh.level]) + (sh.until ? ' until ' + nice(parse(sh.until)) : ', ongoing') + '. You can read and write the notes.') + '</p>' : '') +
     (own.length > 1 && !isDir() && !team.shared ? '<div class="teamtabs noprint">' + own.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
     teamHeader(d) + remindersBox(d) +
-    '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="🔎 Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
+    pinsSlot() + '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="🔎 Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
     '<label class="sr" for="tnJump">Jump to date</label><input type="date" id="tnJump" data-change="tnJump" value="' + (TN.around || '') + '" title="Jump to a date">' +
     '<button class="btn" data-act="tnPrint">Print a month</button></div>' +
     (TN.q ? '<p class="sub">' + d.notes.length + ' day' + (d.notes.length === 1 ? '' : 's') + ' matching “' + esc(TN.q) + '”</p>' : '') +
@@ -2320,7 +2385,7 @@ async function viewDeptNotes(deptId, extra) {
     (A.write ? '<button class="btn primary" data-act="cpOpen">✏️ Add meeting notes</button>' : '') + '</div></header>' +
     (ds.length > 1 ? '<div class="teamtabs noprint">' + ds.map((x) => '<button data-act="dnDept" data-id="' + x.id + '"' + (x.id === dept.id ? ' class="on"' : '') + '>' + esc(x.name) + (x.unread.count && x.id !== dept.id ? ' <span class="nbadge">' + x.unread.count + '</span>' : '') + '</button>').join('') + '</div>' : '') +
     teamHeader(d) +
-    '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="🔎 Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
+    pinsSlot() + '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="🔎 Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
     '<label class="sr" for="tnJump">Jump to date</label><input type="date" id="tnJump" data-change="tnJump" value="' + (TN.around || '') + '" title="Jump to a date">' +
     '<button class="btn" data-act="tnPrint">Print a month</button></div>' +
     (TN.q ? '<p class="sub">' + d.notes.length + ' meeting' + (d.notes.length === 1 ? '' : 's') + ' matching “' + esc(TN.q) + '”</p>' : '') +
@@ -2700,6 +2765,7 @@ async function viewDashboard() {
     dst: isDir() ? api('GET', '/api/director/status').catch(() => null) : null,
     nav: api('GET', '/api/team-notes').catch(() => null),
     extra: api('GET', '/api/home-extra').catch(() => null),
+    files: S.nav.files ? api('GET', '/api/files/updates').catch(() => null) : null,
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
     admin: isAdmin() ? api('GET', '/api/admin/overview').catch(() => null) : null,
   };
@@ -2753,6 +2819,10 @@ async function viewDashboard() {
     if (A.unassigned) arow(aic('🙋'), '<b>' + A.unassigned + ' ' + (A.unassigned === 1 ? 'person isn’t' : 'people aren’t') + ' on a team</b>', '<a class="btn sm" href="#/admin/teams">Teams &amp; access</a>');
     if (!A.backups.last || A.backups.last < iso(addDays(t, -2))) arow(aic('💾'), A.backups.last ? 'The last nightly backup was on <b>' + nice(parse(A.backups.last)) + '</b>' : '<b>No backups yet</b>', '<a class="btn sm" href="#/admin/storage">Storage</a>');
     if (A.storage.disk && A.storage.disk.free < A.storage.disk.total * 0.1) arow(aic('⚠️'), 'The drive is almost full: <b>' + bytesTxt(A.storage.disk.free) + '</b> free', '<a class="btn sm" href="#/admin/storage">Storage</a>');
+  }
+  if (R.files) {
+    R.files.warnings.forEach((w) => arow(aic(w.pct >= 95 ? '🛑' : '📦'), '<b>' + esc(w.name) + '</b> ' + (w.pct >= 95 ? 'is almost full' : 'is getting full') + ': ' + w.pct + '% used', '<a class="btn sm" href="#/files/' + w.space + '">Free up space</a>'));
+    R.files.followed.forEach((f) => arow(aic('📁'), '<b>' + f.count + ' new or changed file' + (f.count === 1 ? '' : 's') + '</b> in ' + esc(f.name), '<a class="btn sm" href="#/files/' + f.space + '/f/' + f.folder + '">Open</a>'));
   }
   const waiting = R.un && R.un.people ? R.un.people.length : 0;
   if (waiting) arow(aic('🙋'), '<b>' + waiting + ' ' + (waiting === 1 ? 'person signed up and is' : 'people signed up and are') + ' waiting for a team</b>', '<a class="btn sm" href="#/attendance">Add to a team</a>');
@@ -2869,7 +2939,7 @@ async function viewDashboard() {
   if (mm.length) me.push(card('Shout-outs this week', '', '<p class="dshout">You were mentioned <b>' + mm.length + ' time' + (mm.length === 1 ? '' : 's') + '</b> in team notes this week 🎉</p>' + mm.slice(0, 5).map((m) => '<a class="dpinn" href="#/team-notes/' + m.team_id + '"><b>' + dayName(m.date, t) + '</b><span>' + esc(m.team) + ' team notes</span></a>').join('')));
   if (R.pins.length) me.push(card('Pinned notes', link('#/notes', 'Open notes'), R.pins.slice(0, 3).map((n) => { const lines = n.body.split('\n').filter((l) => l.trim()); const title = n.title || plain(lines[0] || 'Untitled');
     return '<a class="dpinn" href="#/notes" data-act="dOpenNote" data-id="' + n.id + '"><b>' + esc(title.slice(0, 60)) + '</b><span>' + esc((n.title ? lines : lines.slice(1)).map(plain).filter(Boolean).join(' · ').slice(0, 140)) + '</span></a>'; }).join('')));
-  else meCalm.push('No pinned notes. Pin one in <a href="#/notes">Notes</a> to keep it here');
+  else meCalm.push('No pinned notes. Pin one in <a href="#/notes">Personal notes</a> to keep it here');
   sections.push('<h2 class="dsec">Me</h2>' + row(me) + quiet(meCalm));
   // quick actions: what people most often open the app to do
   const writable = isDir() ? [] : (S.nav.teams || []).filter((n) => n.write);
@@ -2955,6 +3025,7 @@ ACT.teamModules = async (el) => {
     '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Done</button></div>');
   return m;
 };
+CHANGE.deptFiles = async (el) => { try { await api('POST', '/api/files/departments/' + el.dataset.dept + '/enable', { on: el.checked }); await loadNav(); route(); toast(el.checked ? 'Department files are on.' : 'Department files are off. Everything in them is kept.'); } catch (e) { el.checked = !el.checked; toast(e.message); } };
 CHANGE.teamModule = async (el) => {
   try { await api('PUT', '/api/teams/' + el.dataset.team + '/modules', { [el.dataset.mod]: el.checked }); await loadNav(); route(); toast(el.checked ? 'Turned on for the team.' : 'Turned off. Everything in it is kept.'); }
   catch (e) { el.checked = !el.checked; toast(e.message); }
@@ -2962,10 +3033,12 @@ CHANGE.teamModule = async (el) => {
 
 // the sidebar's Modules › Choose modules page: every team this person runs or oversees, with its switches
 async function viewModules() {
-  const r = await api('GET', '/api/modules/teams');
+  const r = await api('GET', '/api/modules/teams'), fl = isDir() ? await api('GET', '/api/files').catch(() => ({ on: false })) : { on: false };
+  const deps = fl.on ? fl.depts.filter((d) => d.canToggle) : [];
   shell('modules', '<header><h1>Choose modules' + helpLink('team-modules') + '</h1><p class="sub">Extra features your team' + (r.teams.length > 1 ? 's' : '') + ' can use. Turn on only what a team needs; people on that team see it in the sidebar under Modules. Turning one off hides it and keeps everything in it.</p></header>' +
     (!r.teams.length ? '<div class="card pad"><p class="sub">You don’t run a team yet, so there’s nothing to turn on.</p></div>'
-      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:10px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamModule" data-team="' + t.id + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + ' aria-label="' + esc(x.name) + ' for ' + esc(t.name) + '"></label></div>').join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('')));
+      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:10px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamModule" data-team="' + t.id + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + ' aria-label="' + esc(x.name) + ' for ' + esc(t.name) + '"></label></div>').join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('')) +
+    deps.map((d) => '<section class="card pad"><h2 style="margin-bottom:10px">' + esc(d.name) + ' department</h2><div class="lookrows"><div class="lookrow"><div><b>Department files</b><p class="sub">Files every team in the department can read. You add and change them. 20 GB to start.</p></div><label class="lookcb"><input type="checkbox" data-change="deptFiles" data-dept="' + d.department + '"' + (d.id ? ' checked' : '') + ' aria-label="Department files for ' + esc(d.name) + '"></label></div></div></section>').join(''));
 }
 // ---------- shared notes (team module): saved notes for the team, by month and in folders ----------
 const SN = { team: null, d: null, cur: null, view: 'all', q: '', preview: true, timer: null };
@@ -3082,6 +3155,31 @@ FORM.snWritersSave = async (d, f) => {
   const ids = [...f.querySelectorAll('input[name=u]:checked')].map((x) => +x.value);
   const r = await api('PUT', '/api/teams/' + SN.team + '/shared-notes/writers', { userIds: ids }); SN.d.writers = r.writers; closeModal(); toast(ids.length ? ids.length + (ids.length === 1 ? ' agent can' : ' agents can') + ' write shared notes.' : 'Only you can write shared notes.');
 };
+// pinned files at the top of Team notes and department notes (Files module); filled in once the page is drawn
+function pinsSlot() {
+  if (!S.nav.files) return '';
+  const q = TN.kind === 'dept' ? 'dept=' + TN.dept : 'team=' + TN.team;
+  setTimeout(async () => {
+    const box = $('#tnPins'); if (!box) return;
+    const r = await api('GET', '/api/files/pins?' + q).catch(() => ({ pins: [] })); if (!r.pins.length) { box.remove(); return; }
+    box.innerHTML = '<span class="tnpinsk">📌 Pinned files</span>' + r.pins.map((f) => '<a class="tnpin" href="/api/files/node/' + f.id + '/download' + (f.inline ? '?inline=1" target="_blank" rel="noopener' : '') + '">' + esc(f.name) + '</a>').join('') +
+      (r.can ? '<a class="linkbtn tnpinsedit" href="#/files/' + r.space + '">Change in Files</a>' : '');
+  }, 0);
+  return '<div class="tnpins card noprint" id="tnPins"></div>';
+}
+// Attach from Files (team notes and 1x1 editors): a link that only opens for people who can already see the file
+ACT.edAttach = async (b) => {
+  const id = b.dataset.ed;
+  const pick = async (term) => (await api('GET', '/api/files/pick' + (term ? '?q=' + encodeURIComponent(term) : ''))).items;
+  const list = (items) => items.length ? items.map((f) => '<button type="button" class="nitem" data-act="edAttachPick" data-ed="' + id + '" data-id="' + f.id + '" data-inline="' + (f.inline ? 1 : '') + '" data-name="' + esc(f.name) + '"><b>📎 ' + esc(f.name) + '</b><span class="muted" style="font-size:12px">' + esc(f.from) + (f.where ? ' / ' + esc(f.where) : '') + ' · ' + when(f.updated_at) + '</span></button>').join('') : '<p class="sub" style="padding:8px">No files match.</p>';
+  modal('<h2>Attach from Files</h2><p class="sub">The link only opens for people who can already see the file in Files.</p><input id="edAttQ" type="search" placeholder="Search file names" aria-label="Search file names" style="width:100%;margin:8px 0"><div id="edAttList" class="edattlist">' + list(await pick('')) + '</div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button></div>');
+  let tm; $('#edAttQ').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { $('#edAttList').innerHTML = list(await pick(e.target.value.trim())); }, 250); });
+};
+ACT.edAttachPick = (b) => {
+  const id = b.dataset.ed; closeModal(); restoreRange(id);
+  document.execCommand('insertHTML', false, '<a href="/api/files/node/' + (+b.dataset.id) + '/download' + (b.dataset.inline ? '?inline=1' : '') + '">📎 ' + esc(b.dataset.name) + '</a>&nbsp;');
+  ED[id].body.dispatchEvent(new Event('input'));
+};
 // ---------- user guide (text in guide.js) ----------
 // Shows only the topics for the reader's role and the features in use. Managers and directors can switch to the agent view.
 const GUIDE = () => window.CREWDESK_GUIDE || { areas: [], topics: [], news: [] };
@@ -3143,6 +3241,7 @@ async function route() {
     else if (h === '#/calendar') await viewCalendar();
     else if (h === '#/notes') await viewNotes();
     else if (isMgr() && h === '#/modules') await viewModules();
+    else if ((r = m(/^#\/files(?:\/(\d+|shared)(?:\/f\/(\d+)|\/(bin))?)?$/))) await window.CDFILES.viewFiles(r[1], r[2], r[3]);
     else if ((r = m(/^#\/shared-notes(?:\/(\d+))?(?:\/n\/(\d+))?$/))) await viewSharedNotes(r[1], r[2]);
     else if (isAdmin() && h === '#/admin/users') await viewUsers();
     else if (isAdmin() && (r = m(/^#\/admin\/teams(?:\/(\d+))?/))) await viewTeams(r[1]);
@@ -3171,6 +3270,6 @@ async function boot() {
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use
-window.CD = Object.freeze({ smallestPicture, ACT, CHANGE, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays });
+window.CD = Object.freeze({ smallestPicture, ACT, CHANGE, FORM, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays, shell, ask, S, loadNav, when, helpLink });
 boot();
 })();

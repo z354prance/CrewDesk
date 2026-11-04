@@ -910,3 +910,30 @@ button.oopick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .snfolder{display:flex;gap:8px;align-items:center;margin-top:8px}.snfolder input{flex:1;min-width:0;height:34px}
 .checklist{display:flex;flex-direction:column;gap:8px;max-height:320px;overflow:auto;margin-top:12px}.checklist label{display:flex;gap:10px;align-items:center}
 @media (min-width:761px){.nbar.snro{display:none}}
+/* Files (module) */
+.flmeter{display:flex;flex-direction:column;gap:6px}
+.flbar{display:block;height:8px;border-radius:99px;background:var(--line2);overflow:hidden;border:1px solid var(--line)}.flbar i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.flmeter.amber .flbar i{background:var(--c1)}.flmeter.red .flbar i{background:var(--c3)}
+.flmeta{font-size:13px}.flmeta .sub{font-size:12px;display:block}
+.fltool{padding:12px 16px;display:flex;flex-direction:column;gap:10px}.fltool label.btn{display:inline-flex;align-items:center}
+.flcrumbs{font-size:14px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.flcrumbs a{text-decoration:none}.flcrumbs span{color:var(--faint)}
+.fldrop{position:relative;min-height:120px}.fldrop.over{outline:2px dashed var(--accent);outline-offset:-6px;background:var(--accent-soft)}
+.fldroptip{margin:0;padding:8px 16px 12px;font-size:12px}
+.fltable{width:100%;border-collapse:collapse}.fltable td{padding:10px 12px;border-top:1px solid var(--line2);vertical-align:middle}
+.flname{min-width:0;word-break:break-word}.flname a{color:var(--ink);font-weight:500;text-decoration:none}.flname a:hover{color:var(--accent);text-decoration:underline}
+.flico{margin-right:8px}.flwhere{display:block;font-size:12px;margin-left:28px}
+.flwhen{font-size:12.5px}.flacts{white-space:nowrap;text-align:right}.flacts .btn{margin-left:4px}.flacts a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+.flqueue{display:flex;flex-direction:column;gap:8px}.flq{display:flex;gap:10px;align-items:center;font-size:13px}.flq span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.flq .flbar{width:160px}
+.flq.error em{color:var(--red);font-style:normal}
+.flintro{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}.flintro p{margin:4px 0 10px}
+.flagrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:10px}
+@media (max-width:760px){.fltable thead,.fltable td.flwhen{display:none}.fltable td{padding:8px}.flacts{white-space:normal}.flacts .btn{margin:2px}}
+.fltool a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+.flbadge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent-deep);font-size:11.5px;font-weight:600;vertical-align:middle}
+.flfs{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 12px}.flfs legend{font-weight:600;font-size:13px;padding:0 4px}
+.flppl label{gap:10px}.flppl{margin:8px 0 0 24px}
+.tnpins{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px}.tnpinsk{font-size:12px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-right:4px}
+.tnpin{display:inline-flex;align-items:center;padding:4px 10px;border:1px solid var(--line);border-radius:99px;background:var(--panel2);font-size:13px;text-decoration:none;color:var(--ink)}.tnpin:hover{border-color:var(--accent);color:var(--accent)}
+.tnpinsedit{margin-left:auto;font-size:12px}
+.edattlist{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+a.filelink{font-weight:600}

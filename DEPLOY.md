@@ -91,6 +91,7 @@ Your data in `data/` is never touched by an update.
 
 - Every night at **2:15 AM** (container time) the app saves a backup folder, `data/backups/YYYY-MM-DD/`, holding `crewdesk.db` (the database) and `images/` (the pictures used in team notes and 1x1s).
 - Pictures in backups are hard links to the files in `data/images/`, so each picture is stored on disk only once, however many backups include it.
+- **Files** (the module) are in each backup too, under `files/`, as hard links to `data/files/`: an unchanged file costs no extra room, however many backups hold it. A deleted file stays in the backups until the oldest one holding it is pruned (up to 6 months). While files are kept on Nextcloud, only the copies still on this server are in the backups; Nextcloud's own backups cover the rest.
 - Kept: the last **7** days, the newest backup of each of the last **4** weeks, and of each of the last **6** months. Older backups from before this layout (`absence-YYYY-MM-DD.db`) age out on the same schedule.
 - Before each backup, pictures that haven't been in any post for 7 days are cleaned up, and the database is compacted.
 - Admins can see sizes, clean up, optimize pictures and download a backup (a `.tar` with the database and pictures) under *Admin* → **Storage & backups**.
@@ -105,8 +106,9 @@ sudo docker compose down
 sudo cp data/absence.db data/absence-replaced-$(date +%F).db
 sudo cp data/backups/2026-10-20/crewdesk.db data/absence.db
 sudo cp -n data/backups/2026-10-20/images/* data/images/ 2>/dev/null   # puts back any pictures removed since
+sudo cp -n data/backups/2026-10-20/files/* data/files/ 2>/dev/null     # and any Files contents
 sudo rm -f data/absence.db-wal data/absence.db-shm
-sudo chown -R 1000:1000 data/absence.db data/images
+sudo chown -R 1000:1000 data/absence.db data/images data/files
 sudo docker compose up -d
 ```
 
@@ -115,6 +117,13 @@ From a downloaded `.tar`: unpack it (`tar xf crewdesk-2026-10-20.tar`), then use
 ## How big it gets
 
 A crew of 2,000 people with two years of history comes to roughly 300 MB of database plus pictures. The nightly backups keep up to 17 copies (7 daily, 4 weekly, 6 monthly); pictures are shared between copies, so plan on a few GB for `data/` at that size. Crewdesk is light on the disk otherwise: it writes in small pieces and doesn't rewrite anything that hasn't changed.
+
+## Files
+
+Files (a module: team, department and personal folders) keeps each file's contents once in `data/files/`, named by its SHA-256. Limits, blocked file types and per-space sizes are under *Admin* → **Storage & backups** → **Files**.
+
+- **Nextcloud:** under **Where files are kept**, enter the Nextcloud address, a service account's username, an app password (Nextcloud → Settings → Security) and a folder name (default `Crewdesk`). Crewdesk checks it can sign in and make the folder, then moves every file there in the background, checking each copy's size, and keeps its own copies 30 more days. Nextcloud only holds the bytes; folders, names, access, versions and the recycle bin stay in Crewdesk, and nobody should change that folder in Nextcloud. **Move files back to this server** brings everything home, each copy checked by its SHA-256. A Nextcloud on the same machine as Crewdesk needs `FILES_ALLOW_LOCAL: "true"` in `docker-compose.yml`.
+- **Virus scanning (optional):** uncomment the `clamav` service in `docker-compose.yml`, run `sudo docker compose up -d`, wait a few minutes for it to load its definitions, then set **Virus scanning** → **Scanner address** to `clamav:3310`. Uploads wait for the scan; anything flagged is set aside in `data/files-quarantine/` and listed for admins (date, finding and size only). It needs about 1 to 1.5 GB of memory: fine on the mini PC, not on the Pi 3B+.
 
 ## Moving to a new machine (or handing the data to someone else)
 

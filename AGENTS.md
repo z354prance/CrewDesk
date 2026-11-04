@@ -60,6 +60,22 @@ anything structural; this file is the short list of rules.
   notes are read by the team's agents, its manager, its director (read-only) and managers it's shared with; written by
   the manager, agents they choose and full-cover shares. Off means hidden, never deleted. Audit entries `snotes.*`
   hold no titles or text and are hidden from the admin's log. Route parameters are numbers only (`route()`), so module ids go in the body.
+- **Files** (`server/files.js`, a module; front end `public/files.js`): Team files are on while the team's `files` module is;
+  Department files are turned on by the director; My files by each person (never admins). Team: its manager does
+  everything, agents see, add and change their own uploads, the director reads and empties the bin. Department: the
+  director runs it, its teams read. My files: owner only, plus people they share with (coworkers only, never admins;
+  look or change). Folder settings (`view`: team/managers/people, `adds`: team/lead) follow down to inner folders;
+  directors and whoever runs a space always see everything. Lists, search, zips and Move only show what someone can see. Admins see sizes only, never names or contents; `files.*`
+  audit entries hold no names and are hidden from the admin's log. Every stored file is served with its own sandbox
+  CSP and `nosniff`, and only sniffed types are shown inline. Blocked extensions are checked on upload (admin list).
+  A deleted team's files move into its department's files (or a 30-day bin); never cascade-delete them.
+  "Who opened this" (`file_opens`) is shown only to a team's managers, a department's director and a My files owner, never
+  admins or agents. Links to files in team notes and 1x1s (`/api/files/node/N/download`, kept by the sanitizer) still
+  check access on every open. Pins, follows and Recently changed only ever list files the viewer can see.
+  Bytes go through `server/filestore.js` only (local disk or Nextcloud as plain storage, by SHA-256). Moves both ways are
+  verified (size on the way out, SHA-256 on the way back) and never delete the only copy; local copies stay 30 days after
+  a move. Nextcloud addresses pointing at the server itself are refused unless `FILES_ALLOW_LOCAL=true`. With a ClamAV
+  scanner set, uploads wait for it and anything flagged goes to `data/files-quarantine`, never into Files.
 - **Sharing a team** (`/api/teams/:id/shares`): granted by the team's manager or its director, never admins, only to
   managers in the same department (any manager if the team has none). Levels `notes` / `attview` / `full`; never 1x1s
   at any level (`myAgents()` only counts teams someone owns). A share ends on its date, when it's stopped, or when the

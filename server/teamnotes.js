@@ -105,7 +105,11 @@ module.exports = function setupTeamNotes(x) {
       }
       if (a.style) { const st = cleanStyle(a.style); if (st) keep += ' style="' + escAttr(st) + '"'; }
       if (tag === 'font' && a.color && COLOR_VALUE.test(a.color)) keep += ' style="color:' + escAttr(a.color) + '"';
-      if (tag === 'a') { const h = (a.href || '').trim(); if (/^(https?:|mailto:)/i.test(h)) keep += ' href="' + escAttr(h) + '" target="_blank" rel="noopener noreferrer"'; }
+      if (tag === 'a') {
+        const h = (a.href || '').trim();
+        if (/^(https?:|mailto:)/i.test(h)) keep += ' href="' + escAttr(h) + '" target="_blank" rel="noopener noreferrer"';
+        else if (/^\/api\/files\/node\/\d+\/download(\?inline=1)?$/.test(h)) keep += ' href="' + h + '" class="filelink"' + (h.endsWith('inline=1') ? ' target="_blank" rel="noopener"' : '');   // Attach from Files: opens only for people who can already see the file
+      }
       if (tag === 'span' && a.class) {
         const cls = a.class.split(/\s+/).filter((c) => ['stat', 'mention'].includes(c) || /^stat-(green|red|orange|blue|purple|gray)$/.test(c));
         if (cls.includes('mention')) { const uid = +a['data-user']; if (memberIds && memberIds.has(uid)) { keep += ' data-user="' + uid + '"'; mentions.add(uid); } else cls.splice(cls.indexOf('mention'), 1); }

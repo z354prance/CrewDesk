@@ -21,7 +21,8 @@ module.exports = function setupModules(x) {
     granted_by INTEGER, granted_at INTEGER NOT NULL, PRIMARY KEY(team_id, user_id));
   `);
   // the list of modules; Website builds and Files will join it
-  const MODULES = [{ id: 'sharednotes', name: 'Shared notes', about: 'Saved notes you keep for your team, in folders and by month. Separate from the daily team notes.' }];
+  const MODULES = [{ id: 'sharednotes', name: 'Shared notes', about: 'Saved notes you keep for your team, in folders and by month. Separate from the daily team notes.' },
+    { id: 'files', name: 'Files', about: 'Folders and files for your team: documents, spreadsheets, pictures, recordings and zips. 10 GB per team to start.' }];
   const KNOWN = new Set(MODULES.map((m) => m.id));
   const allowed = (id) => getSetting('module.' + id, '1') === '1';   // the admin's switch for everyone
   const isOn = (teamId, id) => allowed(id) && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, id);
@@ -202,5 +203,5 @@ module.exports = function setupModules(x) {
     if (data.on && allowed('sharednotes')) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, 'sharednotes', userId, now());
     return res;
   }
-  return { MODULES, isOn, snTeams, exportShared, importShared };
+  return { MODULES, isOn, allowed, snTeams, exportShared, importShared };
 };

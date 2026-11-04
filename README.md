@@ -43,6 +43,7 @@ server/extcal.js        connected calendars (read-only CalDAV client)
 server/sso.js           single sign-on (Keycloak / OpenID Connect)
 server/teamdata.js      team backup & restore (roster, attendance, team notes, shared notes, 1x1s, pictures)
 server/modules.js       team modules (turned on per team) and Shared notes
+server/files.js         Files: team, department and personal folders (bytes in data/files, included in backups)
 server/public/          app.js, app.css, index.html, logos
 Dockerfile, docker-compose.yml
 branding/               logo SVGs

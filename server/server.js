@@ -285,13 +285,14 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let TNX = null, MODS = null;   // team notes module: picture storage and cleanup
+let TNX = null, MODS = null, FILES = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(path.join(dir, 'images'), { recursive: true });
   db.exec("VACUUM INTO '" + path.join(dir, 'crewdesk.db').replace(/'/g, "''") + "'");
   if (TNX) for (const f of fs.readdirSync(TNX.IMG_DIR)) if (!f.endsWith('.tmp')) linkOrCopy(path.join(TNX.IMG_DIR, f), path.join(dir, 'images', f));
+  if (FILES) FILES.backupInto(path.join(dir, 'files'));   // Files: hard links, so an unchanged file costs no extra space
   return dir;
 }
 const backupDate = (name) => (name.match(/^(?:absence-)?(\d{4}-\d{2}-\d{2})(?:\.db)?$/) || [])[1];   // dated folders, plus the older absence-YYYY-MM-DD.db files
@@ -314,6 +315,7 @@ function nightly() {
   if (TNX) { const r = TNX.cleanupImages(7); if (r.pictures || r.files) console.log('cleaned up ' + r.pictures + ' unused pictures, ' + r.files + ' files'); }
   // compact only when there's real space to win back (a whole rewrite of the database otherwise); the backup itself is always compact
   const pg = (k) => db.prepare('PRAGMA ' + k).get()[k], free = pg('freelist_count'), pages = pg('page_count');
+  if (FILES) { try { const r = FILES.nightly(); if (r.bin || r.versions || r.blobs) console.log('Files: removed ' + r.bin + ' from recycle bins, ' + r.versions + ' old versions'); } catch (e) { console.error('files cleanup failed', e); } }
   if (free > 256 && free / pages > 0.1) db.exec('VACUUM');
   backupNow(); pruneBackups();
 }
@@ -722,6 +724,7 @@ function deletePlan(u) {
     teams: q('SELECT name FROM teams WHERE owner_id=? ORDER BY name').all(u.id).map((t) => t.name),
     departments: q('SELECT name FROM departments WHERE director_id=? ORDER BY name').all(u.id).map((d) => d.name),
     oneones: q('SELECT COUNT(*) c FROM oneone_threads WHERE manager_id=? OR agent_id=?').get(u.id, u.id).c,
+    myFiles: FILES ? FILES.hasMyFiles(u.id) : 0,   // a count, never names
   };
 }
 route('GET', '/api/admin/users/:id/delete', ({ user, params }) => {
@@ -783,6 +786,7 @@ route('DELETE', '/api/admin/teams/:id', ({ user, params }) => {
   requireAdmin(user);
   const t = q('SELECT * FROM teams WHERE id=?').get(+params.id); if (!t) deny();
   const n = tx(() => {
+    const files = FILES.teamDeleted(t.id);   // its files go to the department's files, or a 30-day bin
     const moved = q('SELECT COUNT(*) c FROM people WHERE team_id=? AND deleted=0').get(t.id).c;
     q('UPDATE people SET team_id=NULL WHERE team_id=?').run(t.id);
     q('DELETE FROM team_access WHERE team_id=?').run(t.id);
@@ -891,6 +895,7 @@ route('DELETE', '/api/admin/departments/:id', ({ user, params }) => {
   requireAdmin(user);
   const d = q('SELECT * FROM departments WHERE id=?').get(+params.id); if (!d) deny();
   const n = q('SELECT COUNT(*) c FROM teams WHERE department_id=?').get(d.id).c;
+  FILES.deptDeleted(d.id);   // its files wait 30 days in a recycle bin, then go
   q('UPDATE teams SET department_id=NULL WHERE department_id=?').run(d.id); q('DELETE FROM departments WHERE id=?').run(d.id); syncDirectors();
   audit(user.id, 'department.deleted', { detail: { name: d.name, teams: n } }); return { teams: n };
 });
@@ -970,7 +975,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -999,7 +1004,7 @@ route('GET', '/api/admin/backup', { raw: true }, async ({ user, res }) => {
   audit(user.id, 'admin.backup_downloaded');
   try {
     res.writeHead(200, { 'Content-Type': 'application/x-tar', 'Content-Disposition': 'attachment; filename="crewdesk-' + today() + '.tar"', 'Cache-Control': 'no-store' });
-    await sendTar(res, dir, ['crewdesk.db'].concat(fs.readdirSync(path.join(dir, 'images')).map((f) => 'images/' + f)));
+    await sendTar(res, dir, ['crewdesk.db'].concat(fs.readdirSync(path.join(dir, 'images')).map((f) => 'images/' + f), fs.existsSync(path.join(dir, 'files')) ? fs.readdirSync(path.join(dir, 'files')).map((f) => 'files/' + f) : []));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 route('GET', '/api/admin/storage', ({ user }) => {
@@ -1403,6 +1408,7 @@ route('DELETE', '/api/me/dav', ({ user }) => {
 });
 TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
 MODS = require('./modules.js')({ db, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin });
+FILES = require('./files.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
 require('./teamdata.js')({ MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
@@ -1531,7 +1537,7 @@ async function restoreUpload(req, who, keep) {
   fs.rmSync(RESTORE_DIR, { recursive: true, force: true }); fs.mkdirSync(RESTORE_DIR, { recursive: true });
   const up = path.join(RESTORE_DIR, 'upload'), pending = path.join(RESTORE_DIR, 'pending.db'), IMG = path.join(DATA_DIR, 'images');
   try {
-    await saveUpload(req, up, 8 * 1024 ** 3);
+    await saveUpload(req, up, 64 * 1024 ** 3);   // room for Files too
     const head = Buffer.alloc(16), fd = fs.openSync(up, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
     let pics = 0;
     if (head.toString('latin1') === 'SQLite format 3\0') fs.renameSync(up, pending);   // a bare database file
@@ -1541,6 +1547,8 @@ async function restoreUpload(req, who, keep) {
       copyOut(up, dbe.offset, dbe.size, pending);
       fs.mkdirSync(IMG, { recursive: true });
       for (const e of ents) {
+        const fm = e.name.match(/(?:^|\/)files\/([0-9a-f]{64})$/);   // Files' contents, named by their SHA-256
+        if (fm) { const FD = path.join(DATA_DIR, 'files'); fs.mkdirSync(FD, { recursive: true }); const dest = path.join(FD, fm[1]); if (!fs.existsSync(dest)) copyOut(up, e.offset, e.size, dest); continue; }
         const m = e.name.match(/(?:^|\/)images\/([A-Za-z0-9][A-Za-z0-9._-]{0,150})$/); if (!m) continue;
         const dest = path.join(IMG, m[1]); if (!fs.existsSync(dest)) copyOut(up, e.offset, e.size, dest); pics++;
       }

@@ -63,7 +63,7 @@ test('team modules and shared notes', async (t) => {
     assert.strictEqual((await W.tay.get('/api/admin/modules')).status, 403);
     await W.admin.put('/api/admin/modules', { module: 'sharednotes', allowed: false });
     assert.strictEqual((await W.lani.get(base)).status, 403);
-    assert.deepStrictEqual((await W.tay.get('/api/teams/' + A + '/modules')).json.modules, []);
+    assert.ok(!(await W.tay.get('/api/teams/' + A + '/modules')).json.modules.some((m) => m.id === 'sharednotes'), 'no longer offered');
     await W.admin.put('/api/admin/modules', { module: 'sharednotes', allowed: true });
     assert.strictEqual((await W.lani.get(base)).status, 200);
     const acts = (await W.admin.get('/api/admin/audit')).json.history.map((h) => h.action);

@@ -5,7 +5,7 @@
 // Formatting inside strings: **bold**, and [words](#/guide/topic-id) for a link to another topic.
 'use strict';
 window.CREWDESK_GUIDE = {
-  areas: ['Getting started', 'Attendance', 'Team notes', 'Department notes', '1x1s', 'Shared notes', 'Planner', 'Account', 'Running Crewdesk', 'What’s new'],
+  areas: ['Getting started', 'Attendance', 'Team notes', 'Department notes', '1x1s', 'Modules', 'Planner', 'Account', 'Running Crewdesk', 'What’s new'],
   topics: [
     // ---------- getting started ----------
     { id: 'signing-in', area: 'Getting started', title: 'Signing in', roles: ['agent', 'manager', 'director', 'admin'],
@@ -97,17 +97,25 @@ window.CREWDESK_GUIDE = {
       tips: ['Agents’ 1x1s are read-only for you.'] },
 
     // ---------- team modules and shared notes ----------
-    { id: 'team-modules', area: 'Shared notes', title: 'Turning on modules for your team', roles: ['manager', 'director'],
+    { id: 'team-modules', area: 'Modules', title: 'Turning on modules for your team', roles: ['manager', 'director'],
       intro: 'Modules are extra features a team can use if it needs them, such as Shared notes.',
       steps: ['In the sidebar, under **Modules**, click **Choose modules**.', 'Each team you run or oversee has its own list. Turn on the modules that team uses.', 'The modules that are on show up in the sidebar under **Modules** for everyone on that team.'],
       tips: ['The **Modules** button on Team attendance opens the same switches for that team.', 'A module only shows up for people on teams that have it on.', 'Turning a module off hides it and keeps everything in it, ready for when you turn it back on.'] },
-    { id: 'shared-notes-read', area: 'Shared notes', title: 'Reading shared notes', roles: ['agent', 'director'], needs: ['module:sharednotes'],
+    { id: 'shared-notes-read', area: 'Modules', title: 'Reading shared notes', roles: ['agent', 'director'], needs: ['module:sharednotes'],
       intro: 'Shared notes are saved notes your manager keeps for the team, separate from the daily team notes.',
       steps: ['Open **Shared notes** in the sidebar, under **Modules**.', 'Pinned notes come first, then the rest month by month. Use the menu above the list to show one folder or one month.', 'Search finds words in titles and text.'] },
-    { id: 'shared-notes-write', area: 'Shared notes', title: 'Writing shared notes', roles: ['manager', 'agent'], needs: ['module:sharednotes'],
+    { id: 'shared-notes-write', area: 'Modules', title: 'Writing shared notes', roles: ['manager', 'agent'], needs: ['module:sharednotes'],
       intro: 'The team’s manager writes shared notes, along with any agents the manager chooses.',
       steps: ['Open **Shared notes** and click **+ New note**. Give it a title and write; it saves as you type. To change a note later, open it and click **Edit**.', 'Choose a **Folder** for the note, or leave it in **No folder**. Every note is also listed under the month it was started.', 'Click **📌 Pin** to keep a note at the top, and **Done** to see it the way your team does.'],
       tips: ['**Import notes** brings in a Word document (or .htm or .txt) split by date: each date becomes its own note, titled with the date and filed under its month. Pictures aren’t brought in.', '**Folders** makes, renames and deletes folders. Deleting a folder keeps its notes.', 'Managers: **Who can write** chooses agents who can add and change notes.', 'Markdown works: # heading, **bold**, - list, - [ ] checkbox.', 'Shared notes are part of your team’s backup under Account › Backup & restore.'] },
+    { id: 'files', area: 'Modules', title: 'Files', roles: ['agent', 'manager', 'director'],
+      intro: 'Files keeps folders and files at three levels: My files (just you), your team’s files and your department’s files.',
+      steps: ['Open **Files** in the sidebar, under **Modules**. Switch between **Personal**, **Team** and **Department** at the top.', 'Click **Upload files** or **Upload a folder**, or drop files and whole folders onto the list. Folders keep their shape.', 'Click a folder to open it, and a file’s name to open it (pictures, PDFs, text, audio and video open in the browser). Use **Download**, **Zip**, **Rename**, **Move** and **Delete** beside each one.'],
+      tips: ['Turn on **My files** under Account › Modules. Managers turn on team files under **Choose modules**; directors turn on department files there too.', 'Everyone on a team can see its files and add to them; agents can change what they uploaded. Directors read team files. Department files are read by every team in the department; the director adds them.', 'Managers (and directors, for department files): click **Access** on a folder to choose who sees it (everyone, managers only, or chosen people) and who can add files. Folders inside follow it.', 'In My files, click **Share** to share a file or folder with people you work with, so they can look or change it. They find it under **Shared with me**.', 'Uploading a file with the same name keeps the old one as an earlier version you can restore.', 'Deleted things wait 30 days in the **Recycle bin**. The bar at the top shows how much space is used, including the bin and earlier versions.', 'Program and script files (like .exe) can’t be uploaded. Up to 200 MB a file to start.', '**Recently changed** lists what was added or updated in the last week. Inside a folder, **Follow this folder** puts a note on Home when someone adds or changes a file there.', 'Managers: **Pin** a file to show it at the top of Team notes (directors pin department files to department notes). **Opened by** shows who opened or downloaded a file; only the manager (or the director, or the owner of My files) sees it.', 'In team notes and 1x1s, the 📎 button links a file from Files. The link only opens for people who can already see the file.'] },
+    { id: 'admin-files', area: 'Running Crewdesk', title: 'Files settings', roles: ['admin'],
+      intro: 'Set the limits and blocked file types for Files. You see how much each space uses, never names or contents.',
+      steps: ['Open **Storage & backups** and scroll to **Files**.', 'Change the largest file, the space for each person, team and department, or the blocked file types, then click **Save**.', 'Use **Change limit** to give one space more or less room.'],
+      tips: ['Files is a team module: turn it off for everyone under **Users & roles › Sign-in options › Team modules**.', 'Nightly backups include files. An unchanged file costs no extra room in later backups.', 'A deleted team’s files move to its department’s files, in a folder named after the team. Without a department they wait 30 days in a recycle bin.', 'Under **Where files are kept**, connect Nextcloud to keep the files’ contents there instead. Every file moves in the background and is checked; this server keeps its copies 30 more days. **Move files back to this server** brings them home the same way.', 'Under **Virus scanning**, enter the address of a ClamAV scanner. Uploads wait for it, and anything it flags is set aside (you see when, what was found and the size, never the name).'] },
     { id: 'admin-modules', area: 'Running Crewdesk', title: 'Team modules', roles: ['admin'],
       intro: 'Modules are extra features each team’s manager can turn on. You decide which ones are offered at all.',
       steps: ['Open **Users & roles**, then **Sign-in options**.', 'Under **Team modules**, untick a module to turn it off for every team.'],
@@ -192,6 +200,10 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-03', roles: ['admin'], text: '**Files** can keep their contents on Nextcloud, and scan uploads with ClamAV (Storage & backups).' },
+    { date: '2026-11-03', roles: ['agent', 'manager', 'director'], text: '**Files**: pinned files on Team notes, 📎 Attach from Files, Recently changed, following folders, and Opened by.' },
+    { date: '2026-11-03', roles: ['agent', 'manager', 'director'], text: '**Files**: choose who sees each folder with **Access**, and share from My files with **Share**.' },
+    { date: '2026-11-03', roles: ['agent', 'manager', 'director'], text: '**Files**: folders and files for you, your team and your department. Turn on My files under Account › Modules.' },
     { date: '2026-11-03', roles: ['agent', 'manager', 'director', 'admin'], text: '**Folders** in Personal notes: group your notes, then show one folder at a time.' },
     { date: '2026-11-03', roles: ['manager', 'director'], text: '**Modules** in the sidebar: extra features your team can turn on under Choose modules, starting with Shared notes.' },
     { date: '2026-11-03', roles: ['agent', 'manager', 'director'], needs: ['module:sharednotes'], text: '**Shared notes**: saved notes for your team, in folders and by month.' },
