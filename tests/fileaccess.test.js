@@ -38,7 +38,8 @@ test('file access', async (t) => {
   });
 
   await t.test('department folders: everyone reads by default, the director chooses more', async () => {
-    const D = (await W.dina.post('/api/files/departments/' + W.dept + '/enable', { on: true })).json.depts.find((d) => d.department === W.dept).id;
+    await W.dina.put('/api/teams/' + W.teams.A + '/modules', { deptfiles: true });
+    const D = (await W.dina.get('/api/files')).json.depts.find((d) => d.department === W.dept).id;
     const open = await mk(W.dina, D, 'Open'), mgr = await mk(W.dina, D, 'Managers');
     await set(W.dina, open, { adds: 'team' }); await set(W.dina, mgr, { view: 'managers' });
     assert.strictEqual((await up(W.lani, D, 'a.txt', 'x', '&parent=' + open)).status, 200, 'an opened folder takes uploads');

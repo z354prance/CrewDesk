@@ -3044,12 +3044,13 @@ const av = (nm, cls) => '<span class="av' + (cls ? ' ' + cls : '') + '" style="-
 ACT.teamModules = async (el) => {
   const tid = +el.dataset.team, r = await api('GET', '/api/teams/' + tid + '/modules');
   const m = modal('<h2>Modules</h2><p class="sub" style="font-size:13px;margin-top:-4px">Extra features for this team. Turn on only what your team uses. Turning one off hides it and keeps everything in it.</p>' +
-    (r.modules.length ? '<div class="lookrows" style="margin-top:12px">' + r.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamModule" data-team="' + tid + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + ' aria-label="' + esc(x.name) + '"></label></div>').join('') + '</div>'
+    (r.modules.length ? '<div class="lookrows" style="margin-top:12px">' + r.modules.map((x) => modRow(x, tid, '')).join('') + '</div>'
       : '<p class="sub">An admin has turned off every module for now.</p>') +
     '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Done</button></div>');
   return m;
 };
-CHANGE.deptFiles = async (el) => { try { await api('POST', '/api/files/departments/' + el.dataset.dept + '/enable', { on: el.checked }); await loadNav(); route(); toast(el.checked ? 'Department files are on.' : 'Department files are off. Everything in them is kept.'); } catch (e) { el.checked = !el.checked; toast(e.message); } };
+// one module's switch for one team; Department files is the director's, so its manager sees it locked
+const modRow = (x, tid, tname) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + (x.locked ? ' Your director turns this on or off.' : '') + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamModule" data-team="' + tid + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + (x.locked ? ' disabled' : '') + ' aria-label="' + esc(x.name) + (tname ? ' for ' + esc(tname) : '') + '"></label></div>';
 CHANGE.teamModule = async (el) => {
   try { await api('PUT', '/api/teams/' + el.dataset.team + '/modules', { [el.dataset.mod]: el.checked }); await loadNav(); route(); toast(el.checked ? 'Turned on for the team.' : 'Turned off. Everything in it is kept.'); }
   catch (e) { el.checked = !el.checked; toast(e.message); }
@@ -3057,12 +3058,10 @@ CHANGE.teamModule = async (el) => {
 
 // the sidebar's Modules › Choose modules page: every team this person runs or oversees, with its switches
 async function viewModules() {
-  const r = await api('GET', '/api/modules/teams'), fl = isDir() ? await api('GET', '/api/files').catch(() => ({ on: false })) : { on: false };
-  const deps = fl.on ? fl.depts.filter((d) => d.canToggle) : [];
+  const r = await api('GET', '/api/modules/teams');
   shell('modules', '<header><h1>Choose modules' + helpLink('team-modules') + '</h1><p class="sub">Extra features your team' + (r.teams.length > 1 ? 's' : '') + ' can use. Turn on only what a team needs; people on that team see it in the sidebar under Modules. Turning one off hides it and keeps everything in it.</p></header>' +
     (!r.teams.length ? '<div class="card pad"><p class="sub">You don’t run a team yet, so there’s nothing to turn on.</p></div>'
-      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:10px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamModule" data-team="' + t.id + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + ' aria-label="' + esc(x.name) + ' for ' + esc(t.name) + '"></label></div>').join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('')) +
-    deps.map((d) => '<section class="card pad"><h2 style="margin-bottom:10px">' + esc(d.name) + ' department</h2><div class="lookrows"><div class="lookrow"><div><b>Department files</b><p class="sub">Files every team in the department can read. You add and change them. 20 GB to start.</p></div><label class="lookcb"><input type="checkbox" data-change="deptFiles" data-dept="' + d.department + '"' + (d.id ? ' checked' : '') + ' aria-label="Department files for ' + esc(d.name) + '"></label></div></div></section>').join(''));
+      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:10px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => modRow(x, t.id, t.name)).join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('')));
 }
 // ---------- shared notes (team module): saved notes for the team, by month and in folders ----------
 const SN = { team: null, d: null, cur: null, view: 'all', q: '', preview: true, timer: null };

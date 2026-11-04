@@ -102,15 +102,17 @@ module.exports = function setupFiles(x) {
     }
     return s;
   }
-  // a team's space is on while its Files module is; the others have their own switch
-  const isEnabled = (s) => !!s && cfg().on && (s.kind === 'team' ? !!s.team_id && MODS.isOn(s.team_id, 'files') : !!s.enabled && (s.kind !== 'dept' || !!s.department_id));
+  // a team's space is on while its Files module is; a department's always exists for its director, and each of its teams
+  // sees it while the director has that team's Department files module on; My files has its owner's switch
+  const isEnabled = (s) => !!s && cfg().on && (s.kind === 'team' ? !!s.team_id && MODS.isOn(s.team_id, 'files') : s.kind === 'dept' ? !!s.department_id : !!s.enabled);
   const quotaOf = (s) => (s.quota != null ? s.quota : s.kind === 'team' ? cfg().teamQuota : s.kind === 'dept' ? cfg().deptQuota : cfg().userQuota);
   // everything that takes space: files (in the bin too) and their old versions
   const usageOf = (spaceId) => q("SELECT COALESCE(SUM(size),0) n FROM file_nodes WHERE space_id=? AND kind='file'").get(spaceId).n + q('SELECT COALESCE(SUM(v.size),0) n FROM file_versions v JOIN file_nodes f ON f.id=v.node_id WHERE f.space_id=?').get(spaceId).n;
   const binBytes = (spaceId) => q("SELECT COALESCE(SUM(size),0) n FROM file_nodes WHERE space_id=? AND kind='file' AND deleted_at IS NOT NULL").get(spaceId).n;
   const onTeam = (user, teamId) => !!user.person_id && !!q('SELECT 1 FROM people WHERE id=? AND team_id=? AND deleted=0').get(user.person_id, teamId);
-  const inDept = (user, deptId) => !!q('SELECT 1 FROM teams WHERE department_id=? AND owner_id=?').get(deptId, user.id) ||
-    (!!user.person_id && !!q('SELECT 1 FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0 AND t.department_id=?').get(user.person_id, deptId));
+  // on a team in the department (its manager or an agent) whose Department files module the director turned on
+  const inDept = (user, deptId) => MODS.allowed('deptfiles') && (!!q("SELECT 1 FROM teams t JOIN team_modules m ON m.team_id=t.id AND m.module='deptfiles' WHERE t.department_id=? AND t.owner_id=?").get(deptId, user.id) ||
+    (!!user.person_id && !!q("SELECT 1 FROM people p JOIN teams t ON t.id=p.team_id JOIN team_modules m ON m.team_id=t.id AND m.module='deptfiles' WHERE p.id=? AND p.deleted=0 AND t.department_id=?").get(user.person_id, deptId)));
   // a person's standing in a space: 'owner', 'manage', 'director' (reads everything, and empties a team's bin),
   // 'read' (a share with notes and attendance: reads everything), 'member' (an agent on the team, or anyone in the
   // department for department files: what they see and add follows the folder settings), or null
@@ -135,7 +137,7 @@ module.exports = function setupFiles(x) {
     const v = nodes.find((n) => n.kind === 'folder' && n.view), a = nodes.find((n) => n.kind === 'folder' && n.adds);
     return { view: v ? v.view : 'team', viewAt: v || null, adds: a ? a.adds : DEFAULT_ADDS[s.kind] };
   }
-  const isDeptManager = (user, s) => s.kind === 'dept' && user.role === 'manager' && !!q('SELECT 1 FROM teams WHERE department_id=? AND owner_id=?').get(s.department_id, user.id);
+  const isDeptManager = (user, s) => s.kind === 'dept' && user.role === 'manager' && !!q("SELECT 1 FROM teams t JOIN team_modules m ON m.team_id=t.id AND m.module='deptfiles' WHERE t.department_id=? AND t.owner_id=?").get(s.department_id, user.id);
   // what this person can do with a node (or with the top of a space, when node is null): { see, add, change, manage }
   function access(user, s, node) {
     const r = role(user, s), nodes = node ? chain(node) : [], folderish = !node || node.kind === 'folder';
@@ -186,6 +188,14 @@ module.exports = function setupFiles(x) {
   const spaceOut = (user, s) => { const a = access(user, s, null); return { id: s.id, kind: s.kind, team: s.team_id, department: s.department_id, name: label(s), quota: quotaOf(s), used: usageOf(s.id), bin: binBytes(s.id), can: { add: !!a.add, manage: !!a.manage, bin: binCan(user, s) }, role: a.role || null }; };
   const audTeam = (s) => (s.kind === 'team' ? s.team_id : null);
 
+  // once: department files used to be one switch for the whole department; carry it over as each of its teams' module
+  if (getSetting('files_deptfiles_moved', '0') !== '1') {
+    tx(() => {
+      for (const sp of q("SELECT department_id d FROM file_spaces WHERE kind='dept' AND enabled=1 AND department_id IS NOT NULL").all())
+        for (const t of q('SELECT id FROM teams WHERE department_id=?').all(sp.d)) q("INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,'deptfiles',NULL,?)").run(t.id, now());
+      setSetting('files_deptfiles_moved', '1');
+    });
+  }
   // ---------- the levels this person has, and turning them on ----------
   const myTeamIds = (user) => { const ids = new Set(visibleTeams(user).map((t) => t.id)); if (user.person_id) { const p = q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id); if (p && p.team_id) ids.add(p.team_id); } return [...ids]; };
   function levels(user) {
@@ -196,9 +206,8 @@ module.exports = function setupFiles(x) {
     for (const t of q('SELECT DISTINCT department_id d FROM teams WHERE department_id IS NOT NULL').all()) if (inDept(user, t.d)) dids.add(t.d);
     for (const did of dids) {
       const d = q('SELECT id, name, director_id FROM departments WHERE id=?').get(did); if (!d) continue;
-      const s = spaceFor('dept', did), mine = d.director_id === user.id;
-      if (s && isEnabled(s) && role(user, s)) depts.push({ ...spaceOut(user, s), canToggle: mine });
-      else if (mine) depts.push({ department: did, name: d.name, enabled: false, canToggle: true });
+      const s = spaceFor('dept', did, d.director_id === user.id);
+      if (s && isEnabled(s) && role(user, s)) depts.push(spaceOut(user, s));
     }
     return { on: true, shared: user.role === 'admin' ? 0 : sharedWithMe(user).length, me: user.role === 'admin' ? null : me && isEnabled(me) ? spaceOut(user, me) : { enabled: false, quota: c.userQuota }, teams: teams.sort((a, b) => a.name.localeCompare(b.name)), depts, maxFile: c.maxFile, blocked: c.blocked };
   }
@@ -207,12 +216,6 @@ module.exports = function setupFiles(x) {
     if (!cfg().on) bad('Files are turned off on this Crewdesk.'); if (user.role === 'admin') deny();
     const s = spaceFor('user', user.id, true); q('UPDATE file_spaces SET enabled=? WHERE id=?').run(body && body.on ? 1 : 0, s.id);
     audit(user.id, body && body.on ? 'files.my_on' : 'files.my_off'); return levels(user);
-  });
-  route('POST', '/api/files/departments/:id/enable', ({ user, params, body }) => {
-    if (!cfg().on) bad('Files are turned off on this Crewdesk.');
-    const d = q('SELECT id, director_id FROM departments WHERE id=?').get(+params.id); if (!d || d.director_id !== user.id) deny();
-    const s = spaceFor('dept', d.id, true); q('UPDATE file_spaces SET enabled=? WHERE id=?').run(body && body.on ? 1 : 0, s.id);
-    audit(user.id, body && body.on ? 'files.dept_on' : 'files.dept_off'); return levels(user);
   });
 
   // ---------- browsing ----------

@@ -92,9 +92,15 @@ test('files', async (t) => {
   });
 
   let D;
-  await t.test('department files: the director runs them; its teams read; others don’t', async () => {
-    assert.strictEqual((await W.tay.post('/api/files/departments/' + W.dept + '/enable', { on: true })).status, 403);
-    D = (await W.dina.post('/api/files/departments/' + W.dept + '/enable', { on: true })).json.depts.find((d) => d.department === W.dept).id;
+  await t.test('department files: the director runs them and picks which teams read them', async () => {
+    D = (await W.dina.get('/api/files')).json.depts.find((d) => d.department === W.dept).id;
+    assert.ok(D, 'the director always has the department’s files');
+    assert.strictEqual((await W.tay.get('/api/files/space/' + D)).status, 403, 'teams don’t see them until the director turns them on for the team');
+    const r = await W.tay.put('/api/teams/' + W.teams.A + '/modules', { deptfiles: true });
+    assert.strictEqual(r.status, 403, 'a manager can’t'); assert.match(r.json.error, /director/);
+    assert.strictEqual((await W.tay.get('/api/teams/' + W.teams.A + '/modules')).json.modules.find((m) => m.id === 'deptfiles').locked, true);
+    assert.ok(!(await W.max.get('/api/teams/' + W.teams.B + '/modules')).json.modules.some((m) => m.id === 'deptfiles'), 'only teams in a department have it');
+    assert.strictEqual((await W.dina.put('/api/teams/' + W.teams.A + '/modules', { deptfiles: true })).status, 200);
     assert.strictEqual((await W.dina.get('/api/files/space/' + D)).json.space.quota, 20 * 1024 ** 3);
     await up(W.dina, D, 'Handbook.txt', 'hello');
     for (const c of [W.tay, W.lani]) { assert.strictEqual((await c.get('/api/files/space/' + D)).json.items.length, 1); assert.strictEqual((await up(c, D, 'x.txt', 'x')).status, 403); }
@@ -137,4 +143,19 @@ test('files', async (t) => {
     assert.strictEqual(n, 1, 'kept in the bin for now');
   });
   void Client; void ids;
+});
+
+test('a director turns modules on and off one team at a time', async (t) => {
+  const srv = await startServer(); t.after(() => srv.stop());
+  const W = await seed(srv.url), { A, B } = W.teams;
+  await W.admin.patch('/api/teams/' + B, { departmentId: W.dept });
+  for (const id of [A, B]) assert.strictEqual((await W.dina.put('/api/teams/' + id + '/modules', { files: true, sharednotes: true, deptfiles: true })).status, 200);
+  const D = (await W.dina.get('/api/files')).json.depts.find((d) => d.department === W.dept).id;
+  await W.dina.put('/api/teams/' + A + '/modules', { files: false, sharednotes: false, deptfiles: false });
+  const on = async (id) => Object.fromEntries((await W.dina.get('/api/teams/' + id + '/modules')).json.modules.map((m) => [m.id, m.on]));
+  assert.deepStrictEqual(await on(A), { sharednotes: false, files: false, deptfiles: false });
+  assert.deepStrictEqual(await on(B), { sharednotes: true, files: true, deptfiles: true }, 'the other team is untouched');
+  assert.strictEqual((await W.lani.get('/api/files/space/' + D)).status, 403, 'team A no longer sees department files');
+  assert.strictEqual((await W.olive.get('/api/files/space/' + D)).status, 200, 'team B still does');
+  assert.strictEqual((await W.dina.get('/api/files/space/' + D)).status, 200, 'the director always does');
 });

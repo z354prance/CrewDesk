@@ -32,14 +32,13 @@ async function viewFiles(sp, folder, bin) {
 }
 // nothing to show yet: say how each level gets turned on
 function paintOff() {
-  const L = FL.lv, dOff = (L.depts || []).filter((d) => !d.id && d.canToggle);
+  const L = FL.lv;
   shell('files', '<header><h1>Files' + helpLink('files') + '</h1><p class="sub">Folders and files at three levels: your own, your team’s and your department’s.</p></header>' +
     '<div class="card pad flintro">' + (L.me ? '<div><b>My files</b><p class="sub">Private to you, ' + size(L.me.quota) + '. Turn it on here or under Account.</p><button class="btn primary" data-act="flMyOn">Turn on My files</button></div>' : '') +
       '<div><b>Team files</b><p class="sub">' + (S.me.role === 'manager' || S.me.role === 'director' ? 'Turn on the Files module for your team under <a href="#/modules">Modules › Choose modules</a>.' : 'Your manager turns these on for your team.') + '</p></div>' +
-      dOff.map((d) => '<div><b>' + esc(d.name) + ' department files</b><p class="sub">Shared with every team in your department. You run them.</p><button class="btn" data-act="flDeptOn" data-id="' + d.department + '">Turn on department files</button></div>').join('') + '</div>');
+      '<div><b>Department files</b><p class="sub">Your department’s director turns these on for each team, on the team’s <b>Modules</b>.</p></div></div>');
 }
 ACT.flMyOn = async () => { FL.lv = await api('POST', '/api/files/me/enable', { on: true }); await loadNav(); toast('My files is on.'); location.hash = hashFor(FL.lv.me.id); };
-ACT.flDeptOn = async (el) => { FL.lv = await api('POST', '/api/files/departments/' + el.dataset.id + '/enable', { on: true }); await loadNav(); const d = FL.lv.depts.find((x) => x.department === +el.dataset.id); toast('Department files are on.'); location.hash = hashFor(d.id); };
 
 function meter(s) {
   const pct = s.quota ? Math.min(100, (s.used / s.quota) * 100) : 0, cls = pct >= 95 ? 'red' : pct >= 80 ? 'amber' : '';

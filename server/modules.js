@@ -22,7 +22,9 @@ module.exports = function setupModules(x) {
   `);
   // the list of modules; Website builds and Files will join it
   const MODULES = [{ id: 'sharednotes', name: 'Shared notes', about: 'Saved notes you keep for your team, in folders and by month. Separate from the daily team notes.' },
-    { id: 'files', name: 'Files', about: 'Folders and files for your team: documents, spreadsheets, pictures, recordings and zips. 10 GB per team to start.' }];
+    { id: 'files', name: 'Files', about: 'Folders and files for your team: documents, spreadsheets, pictures, recordings and zips. 10 GB per team to start.' },
+    // a department's files, shown to the teams its director picks (only on teams that have a department; only the director switches it)
+    { id: 'deptfiles', name: 'Department files', about: 'Lets this team read the files its director keeps for the department.', dept: true }];
   const KNOWN = new Set(MODULES.map((m) => m.id));
   const allowed = (id) => getSetting('module.' + id, '1') === '1';   // the admin's switch for everyone
   const isOn = (teamId, id) => allowed(id) && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, id);
@@ -34,24 +36,31 @@ module.exports = function setupModules(x) {
     const lvl = teamLevel(user, t.id); if (lvl !== 'owner' && lvl !== 'director') deny();
     return t;
   }
-  const listFor = (teamId) => MODULES.filter((m) => allowed(m.id)).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id) }));
+  const inDeptTeam = (teamId) => !!(q('SELECT department_id d FROM teams WHERE id=?').get(teamId) || {}).d;
+  // the switches a team has; a director-only one is shown to its manager locked
+  const listFor = (teamId, user) => { const dir = user && teamLevel(user, teamId) === 'director';
+    return MODULES.filter((m) => allowed(m.id) && (!m.dept || inDeptTeam(teamId))).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id), ...(m.dept ? { director: true, locked: !dir } : {}) })); };
   // every team this person runs (manager) or oversees (director), with its modules: the sidebar's Modules page
   route('GET', '/api/modules/teams', ({ user }) => {
     if (!['manager', 'director'].includes(user.role)) return { teams: [] };
     const ts = q('SELECT id, name, owner_id FROM teams ORDER BY name COLLATE NOCASE').all().filter((t) => ['owner', 'director'].includes(teamLevel(user, t.id)));
-    return { teams: ts.map((t) => ({ id: t.id, name: t.name, modules: listFor(t.id) })) };
+    return { teams: ts.map((t) => ({ id: t.id, name: t.name, modules: listFor(t.id, user) })) };
   });
-  route('GET', '/api/teams/:id/modules', ({ user, params }) => ({ modules: listFor(teamFor(user, params.id).id) }));
+  route('GET', '/api/teams/:id/modules', ({ user, params }) => ({ modules: listFor(teamFor(user, params.id).id, user) }));
   route('PUT', '/api/teams/:id/modules', ({ user, params, body }) => {
     const t = teamFor(user, params.id);
     for (const [id, on] of Object.entries(body || {})) {
       if (!KNOWN.has(id)) bad('That module doesn’t exist.');
       if (!allowed(id)) bad('An admin has turned that module off for everyone.');
+      if (MODULES.find((m) => m.id === id).dept) {   // one team at a time, by the department's director
+        if (!inDeptTeam(t.id)) bad('This team isn’t in a department.');
+        if (teamLevel(user, t.id) !== 'director') throw new HttpError(403, 'Only the department’s director turns department files on or off for a team.');
+      }
       if (on) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(t.id, id, user.id, now());
       else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, id);
       audit(user.id, on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: id } });
     }
-    return { modules: listFor(t.id) };
+    return { modules: listFor(t.id, user) };
   });
   // admins: which modules exist and whether teams may use them (how many teams use each, nothing more)
   route('GET', '/api/admin/modules', ({ user }) => { requireAdmin(user); return { modules: MODULES.map((m) => ({ id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), teams: q('SELECT COUNT(*) c FROM team_modules WHERE module=?').get(m.id).c })) }; });

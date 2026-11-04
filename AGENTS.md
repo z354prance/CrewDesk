@@ -61,9 +61,10 @@ anything structural; this file is the short list of rules.
   the manager, agents they choose and full-cover shares. Off means hidden, never deleted. Audit entries `snotes.*`
   hold no titles or text and are hidden from the admin's log. Route parameters are numbers only (`route()`), so module ids go in the body.
 - **Files** (`server/files.js`, a module; front end `public/files.js`): Team files are on while the team's `files` module is;
-  Department files are turned on by the director; My files by each person (never admins). Team: its manager does
+  Department files always exist for the director, and each of the department's teams sees them while the director has
+  that team's `deptfiles` module on (director only, one team at a time; the manager sees it locked); My files by each person (never admins). Team: its manager does
   everything, agents see, add and change their own uploads, the director reads and empties the bin. Department: the
-  director runs it, its teams read. My files: owner only, plus people they share with (coworkers only, never admins;
+  director runs it, the teams it's on for read. My files: owner only, plus people they share with (coworkers only, never admins;
   look or change). Folder settings (`view`: team/managers/people, `adds`: team/lead) follow down to inner folders;
   directors and whoever runs a space always see everything. Lists, search, zips and Move only show what someone can see. Admins see sizes only, never names or contents; `files.*`
   audit entries hold no names and are hidden from the admin's log. Every stored file is served with its own sandbox
