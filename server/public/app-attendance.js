@@ -435,7 +435,10 @@ ACT.paycomAdd = async () => {
 // The file can hold the whole team; only the rows for the agent being looked at are used. Read here, sent as entries.
 const CO = { file: null, name: '', rows: [] };
 ACT.coImport = () => {
-  modal('<h2>Import company data</h2><p class="sub" style="font-size:13px">Choose the <b>Time Off Requests</b> CSV from the company’s system. It can have your whole team in it: only the rows for <b>' + esc(S.person.person.name) + '</b> are used. Absent rows come in as Absent, Scheduled rows as Pre-planned. You see everything before it’s added, and rows already here are left out.</p>' +
+  modal('<h2>Import company data</h2><p class="sub" style="font-size:13px;margin-bottom:6px">Where to get the file:</p><ol class="sub" style="font-size:13px;margin:0 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:4px">' +
+    '<li>In the company’s reports, open the <b>Absent Rate</b> report.</li><li>Open the <b>Employee</b> menu and search for <b>' + esc(S.person.person.name) + '</b>.</li>' +
+    '<li>When their data loads, choose <b>Time Off Requests</b> at the bottom.</li><li>Click <b>Export</b>, then <b>CSV</b>, and choose that file below.</li></ol>' +
+    '<p class="sub" style="font-size:13px">Only the rows for <b>' + esc(S.person.person.name) + '</b> are used, even if the file has more people. Absent rows come in as Absent, Scheduled rows as Pre-planned. You see everything before it’s added, and rows already here are left out.</p>' +
     '<label class="f" style="margin-top:12px">File<input type="file" accept=".csv,text/csv" data-change="coFile" style="height:auto;padding:8px"></label><div class="err"></div><div id="coBox"></div>');
 };
 CHANGE.coFile = async (el) => {
