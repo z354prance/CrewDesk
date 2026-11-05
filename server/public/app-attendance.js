@@ -436,8 +436,9 @@ ACT.paycomAdd = async () => {
 const CO = { file: null, name: '', rows: [] };
 ACT.coImport = () => {
   modal('<h2>Import company data</h2><p class="sub" style="font-size:13px;margin-bottom:6px">Where to get the file:</p><ol class="sub" style="font-size:13px;margin:0 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:4px">' +
-    '<li>In the company’s reports, open the <b>Absent Rate</b> report.</li><li>Open the <b>Employee</b> menu and search for <b>' + esc(S.person.person.name) + '</b>.</li>' +
-    '<li>When their data loads, choose <b>Time Off Requests</b> at the bottom.</li><li>Click <b>Export</b>, then <b>CSV</b>, and choose that file below.</li></ol>' +
+    '<li>In the company’s reports, open the <b>Absence Rate</b> report.</li><li>Under <b>Employee</b>, choose <b>' + esc(S.person.person.name) + '</b> and click <b>Run</b>.</li>' +
+    '<li>At the bottom of the page, switch to the <b>Time Off Requests</b> tab.</li><li>Click <b>Export ▾</b> at the top right of the table, choose <b>CSV</b>, and choose that file below.</li></ol>' +
+    '<p class="sub" style="font-size:12.5px">The report runs a few weeks behind: <b>Time Off Requests Week Available</b> on its first tab shows the newest week it has.</p>' +
     '<p class="sub" style="font-size:13px">Only the rows for <b>' + esc(S.person.person.name) + '</b> are used, even if the file has more people. Absent rows come in as Absent, Scheduled rows as Pre-planned. You see everything before it’s added, and rows already here are left out.</p>' +
     '<label class="f" style="margin-top:12px">File<input type="file" accept=".csv,text/csv" data-change="coFile" style="height:auto;padding:8px"></label><div class="err"></div><div id="coBox"></div>');
 };
