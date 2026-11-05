@@ -418,9 +418,11 @@ async function refreshBadges() { try { const r = await api('GET', '/api/notes-un
 setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
 const navNotesLinks = (a) => { const inner =
   (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
+  // Today: a lead's daily page built on Team status (and Schedules when it's on), so it sits with the team, not the switchable modules
+  (S.nav.status && S.nav.status.some((t) => t.role !== 'agent') ? a('#/today', 'Today', 'today', 'activity') : '') +
   (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
   (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '');
-  const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'files') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') + (S.nav.status && S.nav.status.some((t) => t.role !== 'agent') ? a('#/today', 'Today', 'today', 'activity') : '') + (S.nav.status && S.nav.status.length ? a('#/status', 'Team status', 'status', 'status') : '') + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') +
+  const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'files') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +  (S.nav.status && S.nav.status.length ? a('#/status', 'Team status', 'status', 'status') : '') + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') +
     (isMgr() ? a('#/modules', 'Choose modules', 'modules', 'modules') : '');   // managers and directors turn modules on for their teams
   return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Modules</p>' + mods + '</div>' : ''); };
 
