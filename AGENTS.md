@@ -128,6 +128,18 @@ anything structural; this file is the short list of rules.
   person's zone is `userTz()` (Account choice, else what their device last reported, else the server's). Anything shown to
   someone is converted to their zone; Website builds' hours stay in the server's zone (`atZ`/`wallZ`). Shifts go into the agent's
   Calendar in their own zone (`SCHED.resync` when it changes).
+- **Messages** (`server/messages.js`, front end `public/messages.js`): always on, not a module and not switchable. People talk with
+  anyone in the same department (its director, the managers of its teams, their agents); a team without a department is its own
+  circle. Only a chat's members read it: never directors who aren't in it, never admins (`circles()` is empty for admins).
+  The name picker needs two letters and only returns people you can reach; there's no list of everyone. New group members see only
+  messages after `since_id`; a removed member gets 403 on everything, the stream included. Only the group's starter (`owner_id`)
+  removes people; it passes to the longest-standing member. Unpinned messages go after 30 days. A Team status dot is shown only to
+  people who can see that team's board. Each team has a team channel (`kind='team'`) for its agents, manager and director only;
+  `syncTeam()` adds and removes people as the team changes (on open, on the list, and every minute), nobody adds, removes, leaves or
+  renames it, and only the manager and director pin there. @mentions only count people in the chat, never the writer.
+  Attached files are Files node ids: you can only attach what you can open, and each viewer sees a file's name only if `FILES.canOpen()`
+  says they can (the download checks again). Muting keeps a chat out of the unread total but mentions still count. Search
+  (`MSG.search`) only covers chats you're in, from your `since_id`. `msg.*` audit entries hold no text, titles or names and are hidden from the admin's log.
 - **Search** (`/api/search` in `server.js`, with `searchIn` in `teamnotes.js`, `searchShared` in `modules.js`, `searchNames` in
   `files.js`): each kind of result comes only from what the page itself would show that person (the same team, department,
   1x1 and Files rules); planner results are the person's own. Admins get no team data. Add new content types here too.

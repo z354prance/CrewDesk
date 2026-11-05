@@ -230,6 +230,11 @@ const ICONS = {
   music: 'M9 18V5.5l11-2V16M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM20 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z',
   table: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
   list: 'M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5v.1M4.5 12v.1M4.5 17.5v.1',
+  thumb: 'M7.5 10.5V20H4.5v-9.5zM7.5 10.5 11 3.5c1.4 0 2.4 1 2.2 2.4L12.6 9.5h5.9a2 2 0 0 1 2 2.3l-1.1 6.4a2 2 0 0 1-2 1.8H7.5',
+  heart: 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z',
+  eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  belloff: 'M8.6 4.9A6 6 0 0 1 18 11v4M6 11v5l-1.5 2H17M10 20.5a2 2 0 0 0 4 0M3.5 3.5l17 17',
+  chat: 'M4.5 5h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4.5 3.5V17h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 9.5h8M8 12.5h5',
 };
 // an icon that sits in a line of text, a button or a Home row (sized to the text)
 const ic = (n, cls) => '<svg class="ico ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + (ICONS[n] || '') + '"/></svg>';
@@ -243,7 +248,7 @@ function shell(active, inner) {
   const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + ' title="' + esc(String(label).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim()) + '">' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
   const roleName = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' }[S.me.role];
   $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><div class="sidetop">' + logo(true) + '<button type="button" class="railbtn" data-act="navRail" title="' + (railOn() ? 'Show the full sidebar' : 'Fold the sidebar to icons') + '" aria-label="' + (railOn() ? 'Show the full sidebar' : 'Fold the sidebar to icons') + '" aria-pressed="' + railOn() + '"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (railOn() ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6') + '"/></svg></button></div>' + (window.CDSTATUS ? window.CDSTATUS.pill() : '') +
-    '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + '</div>' + navNotesLinks(a) +
+    '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + (S.nav && S.nav.msg ? a('#/messages', 'Messages <span class="nbadge at" id="bMsgAt" hidden title="You’re mentioned"></span><span class="nbadge" id="bMsg" hidden></span>', 'messages', 'chat') : '') + '</div>' + navNotesLinks(a) +
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Personal notes', 'notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/health', 'Health', 'health', 'health') + a('#/admin/activity', 'Activity', 'activity', 'activity') + '</div>' : '') +
     '<form class="sidesearch bottom" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' +
@@ -266,6 +271,7 @@ function searchActs() {
   if (isMgr()) L.push(go('Team attendance', '#/attendance', 'roster agents', 'attendance'));
   if ((N.teams || []).length) L.push(go('Team notes', '#/team-notes', 'daily', 'teamnotes'));
   if (N.oneones) L.push(go('1x1s', '#/oneones', 'one on one', 'oneones'));
+  if (N.msg) L.push(go('Messages', '#/messages', 'chat dm direct group talk', 'chat'), { label: 'New message', kw: 'chat dm send write someone', ico: 'chat', run: () => { location.hash = '#/messages'; setTimeout(() => ACT.mgNew && ACT.mgNew(), 300); } });
   if (N.files) L.push(go('Files', '#/files', 'documents', 'files'));
   if ((N.snotes || []).length) L.push(go('Shared notes', '#/shared-notes', '', 'snotes'));
   if ((N.status || []).length) L.push(go('Team status', '#/status', 'who is on', 'status'));
@@ -300,7 +306,7 @@ document.addEventListener('keydown', (e) => {   // "/" jumps to the search box
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || $('.overlay:not([hidden])') || $('#flViewer')) return;
   const i = document.querySelector('.sidesearch input'); if (i && i.offsetParent) { e.preventDefault(); i.focus(); i.select(); } else if (S.me) { e.preventDefault(); location.hash = '#/search'; }
 });
-const SR_ICON = { teamNotes: 'teamnotes', deptNotes: 'building', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds' };
+const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds' };
 const mark = (text, term) => { const t = esc(text || ''), q = esc(term); if (!q) return t; const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + q.length) + '</mark>' + t.slice(i + q.length); };
 async function viewSearch(term) {
   S.searchQ = term;
@@ -309,12 +315,13 @@ async function viewSearch(term) {
   const body = (g, x) => {
     if (g.kind === 'files') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + (x.kind === 'folder' ? 'Folder in ' : 'In ') + esc(x.where.replace(/ \/ [^/]*$/, '') || x.where) + '</span>';
     if (g.kind === 'builds') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + esc(x.type) + ' · ' + (x.status === 'done' ? 'Completed' : 'In progress') + ' · ' + esc(x.where) + '</span>' + (x.snippet ? '<span class="srsnip">' + mark(x.snippet, term) + '</span>' : '');
+    if (g.kind === 'messages') return '<b>' + esc(x.where) + ' · ' + esc(x.by) + '</b><span class="srsnip">' + mark(x.snippet, term) + '</span><span class="sub">' + when(x.at) + '</span>';
     if (g.kind === 'events') return '<b>' + mark(x.title, term) + '</b><span class="sub">' + nice(parse(x.date)) + '</span>';
     const title = g.kind === 'shared' || g.kind === 'notes' ? '<b>' + mark(x.title || 'Untitled', term) + '</b>' : '<b>' + esc(x.where) + ' · ' + nice(parse(x.date)) + '</b>';
     return title + '<span class="srsnip">' + mark(x.snippet, term) + '</span>' + (g.kind === 'shared' ? '<span class="sub">' + esc(x.where) + '</span>' : '');
   };
   S.searchR = r;
-  shell('search', '<header><h1>Search' + helpLink('search') + '</h1><p class="sub">Notes, 1x1s, shared notes, website builds, your planner and file names. You only see what you can already open.</p></header>' +
+  shell('search', '<header><h1>Search' + helpLink('search') + '</h1><p class="sub">Notes, 1x1s, shared notes, your messages, website builds, your planner and file names. You only see what you can already open.</p></header>' +
     '<form data-form="goSearch" class="row srbar" role="search"><input name="q" type="search" value="' + esc(term) + '" placeholder="Search for a word or name" aria-label="Search everything" autofocus><button class="btn primary">Search</button></form>' +
     (!term ? '' : term.length < 2 ? '<p class="sub">Type at least two letters.</p>' : !r.groups.length ? '<div class="card pad emptyc"><span class="emptyart">' + ic('search') + '</span><p class="sub">Nothing matches “' + esc(term) + '”.</p></div>' :
       r.groups.map((g) => '<section class="card pad srgroup"><h2>' + ic(SR_ICON[g.kind] || 'search') + ' ' + esc(g.label) + '</h2>' + g.items.map((x, i) => go(g, x, i) + body(g, x) + '</button>').join('') +
@@ -323,7 +330,8 @@ async function viewSearch(term) {
 }
 ACT.srGo = (b) => {
   const g = S.searchR.groups.find((x) => x.kind === b.dataset.g), x = g && g.items[+b.dataset.i], term = S.searchQ; if (!x) return;
-  if (g.kind === 'teamNotes') { Object.assign(TN, { kind: 'team', team: x.team, q: term, around: null }); location.hash = '#/team-notes/' + x.team; }
+  if (g.kind === 'messages') { if (window.CDMSG) window.CDMSG.jump(x.id); const h = '#/messages/' + x.conv; if (location.hash === h) route(); else location.hash = h; }
+  else if (g.kind === 'teamNotes') { Object.assign(TN, { kind: 'team', team: x.team, q: term, around: null }); location.hash = '#/team-notes/' + x.team; }
   else if (g.kind === 'deptNotes') { Object.assign(TN, { kind: 'dept', dept: x.dept, q: term, around: null }); location.hash = '#/dept-notes/' + x.dept; }
   else if (g.kind === 'oneones') { OO.q = term; location.hash = '#/oneones/' + x.thread; }
   else if (g.kind === 'shared') location.hash = '#/shared-notes/' + x.team + '/n/' + x.id;

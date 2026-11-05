@@ -16,6 +16,7 @@ server/files.js        Files (a module): team, department and personal spaces, u
 server/builds.js       Website builds (a team module an admin or the director turns on): builds, timeline, working hours, library, dashboard; zips via files.js
 server/status.js       Team status (a team module): statuses, the board, history (st_log), automatic Offline, pauses/resumes builds
 server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub, publish → notices + Work schedule calendar events, adherence
+server/messages.js     Messages (always on, no module switch): chats, members, pins, 30-day sweep, server-sent event stream (/api/messages/stream)
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags
   app.js               front end, part 1: helpers, the attendance math, layout, search, sign-in (loaded first)
@@ -30,6 +31,7 @@ server/public/
   theme.js             sets light/dark before first paint
   paycom.js            reads a Paycom timesheet (PDF text or paste) in the browser
   noteimport.js        reads .docx/.doc/.htm/.txt notes for the team-notes and 1x1 importers
+  messages.js          Messages page, sidebar badge, Home card and the live stream (wrapped, window.CDMSG)
 Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production
 tests/                 node --test suite (no dependencies)
 ```
@@ -90,6 +92,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `oneone_threads`, `oneone_entries`, `oneone_seen`, `oneone_followups` | 1x1s (a thread is one manager + one agent, or a director + one of their managers); follow-ups are the thread's to-dos (soft-removed for Undo) |
 | `note_images` | pictures in team notes and 1x1s (files in `data/images/`, named by SHA-256, stored once) |
 | `cal_events`, `cal_categories`, `notes` | the personal planner |
+| `msg_convs`, `msg_members`, `msg_msgs`, `msg_rev`, `msg_mentions` | Messages: a chat (`direct` with a unique `pair`, `group` with an `owner_id` who removes people, or `team` with a unique `team_id`, its members kept in step with the team by `syncTeam()`); `msg_mentions` holds who a message @mentions (and the text matched); `msg_reacts` the icon reactions; `msg_msgs.files` the Files node ids attached (shown by name only through `FILES.canOpen()`); `msg_members.muted`; members with `since_id` (what they can see), `read_id`, `hidden` and a soft `left_at` for Undo; messages with a `rev` from the one counter in `msg_rev`, so `/changes?since=` catches a tab up |
 | `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |
 
 Attendance math (`calc()` in `app.js`, mirrored where the server needs it): absent % = missed hours ÷ (scheduled −
@@ -102,6 +105,9 @@ Levels: under 4% green, 4% / 5% warnings, 6% critical.
   hard-linked), prune to 7 daily / 4 weekly / 6 monthly.
 - Every 5 minutes: refresh connected calendars that are due (each every 15 minutes).
 - Every 10 minutes: drop expired sessions and old rate-limit entries.
+- Every minute (and at start): Messages' sweep. Deleted messages and people who left go for good after the 10-minute Undo, a chat
+  nobody is in goes, and unpinned messages older than 30 days go. Every 25 seconds the live streams get a keep-alive and any whose
+  sign-in ended are closed.
 - Restore (`/api/admin/restore`) saves `data/restore/pending.db` and restarts the process; the swap happens at
   startup before the database opens (Docker's `restart: unless-stopped` brings it back).
 

@@ -29,6 +29,7 @@ Attendance math:
 - Connected calendars: anyone can show their own calendars from another CalDAV server (work, Nextcloud, iCloud, Fastmail...) in Crewdesk, read-only and visible only to them.
 - Pictures in team notes and 1x1s: added in the editor (button, paste or drag) or brought in by the importer; saved small (WebP, up to 1600 px) and stored once in `data/images/`.
 - Tables and charts in team notes and 1x1s: insert a table, or paste cells from Excel or Google Sheets, then show it as a bar, line or pie chart (optionally hiding the numbers). The note importer keeps tables from Word and web pages.
+- **Messages** (always on): live chat with anyone in your department, one on one or in groups of up to 12. Every team also has a team channel whose people follow the team. Start a chat by typing a name; @mention people; react with icons; attach files from Files (named only for people who can open them); mute busy chats; edit, delete (with Undo) and pin messages; find messages in Search. Messages are kept 30 days unless pinned. Only the people in a chat can read it: never directors who aren't in it, never admins. There's no switch: everyone on a team has it.
 - Nightly backup at 2:15 AM: database plus pictures (hard-linked, so pictures take no extra space). Kept: 7 daily, 4 weekly, 6 monthly. Admin > Storage & backups shows sizes and has cleanup, optimize and download.
 
 ## Tech
@@ -47,6 +48,7 @@ server/files.js         Files: team, department and personal folders (bytes in d
 server/builds.js        Website builds (a team module): timed builds, the Completed builds library, the dashboard
 server/status.js        Team status (a team module): who is on what right now, history, automatic Offline, the Website builds link
 server/schedules.js     Schedules (a team module): each agent's week, draft and publish, coverage, scheduled vs actual
+server/messages.js      Messages (department-wide): direct and group chats, pins, 30-day removal, the live event stream
 server/public/          app*.js (the front end, by area), app.css, index.html, logos
 Dockerfile, docker-compose.yml
 branding/               logo SVGs

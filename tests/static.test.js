@@ -8,7 +8,7 @@ const { spawnSync } = require('node:child_process');
 const { ROOT } = require('./helpers');
 
 const APP = fs.readdirSync(path.join(ROOT, 'server/public')).filter((f) => /^app(-[a-z]+)?\.js$/.test(f)).map((f) => 'server/public/' + f);   // the front end, split by area
-const files = ['server/server.js', 'server/teamnotes.js', 'server/dav.js', 'server/extcal.js', 'server/sso.js', 'server/teamdata.js', 'server/modules.js', 'server/files.js', 'server/filestore.js', 'server/sidecars.js', 'server/snapshot.js', 'helper/snapshot/server.js', 'server/public/noteimport.js', 'server/public/paycom.js', 'server/public/companyimport.js', 'server/public/theme.js', 'server/public/guide.js', 'server/public/files.js', 'server/public/builds.js', 'server/builds.js', 'server/recover-admin.js', 'server/status.js', 'server/public/status.js', 'server/schedules.js', 'server/public/schedules.js', 'server/health.js', 'server/offsite.js'].concat(APP);
+const files = ['server/server.js', 'server/teamnotes.js', 'server/dav.js', 'server/extcal.js', 'server/sso.js', 'server/teamdata.js', 'server/modules.js', 'server/files.js', 'server/filestore.js', 'server/sidecars.js', 'server/snapshot.js', 'helper/snapshot/server.js', 'server/public/noteimport.js', 'server/public/paycom.js', 'server/public/companyimport.js', 'server/public/theme.js', 'server/public/guide.js', 'server/public/files.js', 'server/public/builds.js', 'server/builds.js', 'server/recover-admin.js', 'server/status.js', 'server/public/status.js', 'server/schedules.js', 'server/public/schedules.js', 'server/health.js', 'server/offsite.js', 'server/messages.js', 'server/public/messages.js'].concat(APP);
 
 test('every JavaScript file parses', () => {
   for (const f of files) {

@@ -709,5 +709,7 @@ module.exports = function setupFiles(x) {
     res.writeHead(200, { 'Content-Type': mime || 'image/jpeg', 'Content-Length': FS.sizeOf(sha), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=86400', 'Content-Security-Policy': "default-src 'none'; sandbox" });
     src.on('error', () => res.destroy()); src.pipe(res);
   }
-  return { searchNames, FILE_DIR, FS, nightly, sweepBlobs, teamDeleted, deptDeleted, backupInto, hasMyFiles, KEEP, teamOn, saveForBuild, saveBytes, readBytes, receivePicture, nodeInfo, sendNode, sendBlob, _test: { sniff, access, extOf } };
+  // a file someone can open right now (for links in Messages): its name, or null when they can't see it
+  const canOpen = (user, id) => { try { const n = nodeById(id); if (!user || !n || n.deleted_at || n.kind !== 'file') return null; const s = spaceById(n.space_id); if (!s || !isEnabled(s) || !access(user, s, n).see) return null; return { id: n.id, name: n.name, inline: INLINE.has(n.mime), size: n.size }; } catch { return null; } };
+  return { canOpen, searchNames, FILE_DIR, FS, nightly, sweepBlobs, teamDeleted, deptDeleted, backupInto, hasMyFiles, KEEP, teamOn, saveForBuild, saveBytes, readBytes, receivePicture, nodeInfo, sendNode, sendBlob, _test: { sniff, access, extOf } };
 };

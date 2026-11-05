@@ -1521,3 +1521,132 @@ body.wall .content{padding:28px 36px}body.wall .page{max-width:none}
 .oofu .ibtn{opacity:0}.oofu:hover .ibtn,.oofu .ibtn:focus{opacity:1}
 .oofuadd{gap:8px;margin-top:10px}.oofuadd input{flex:1;height:36px}
 .oofudone{margin-top:10px;font-size:13.5px}.oofudone summary{cursor:pointer;color:var(--muted);font-weight:600}
+
+/* ---------- Messages (public/messages.js): chats on the left, the open chat on the right ---------- */
+.mgwrap{display:grid;grid-template-columns:300px 1fr;height:calc(100vh - 88px);min-height:480px;overflow:hidden;padding:0}
+.mglist{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel2)}
+.mglhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 14px 10px}
+.mglhead h1{font-size:20px;margin:0}
+.mglhead .btn .ic{margin-right:2px}
+.mgfind{margin:0 14px 10px;height:36px}
+.mgconvs{flex:1;overflow-y:auto;padding:0 8px 12px}
+.mgnone{padding:12px 8px;font-size:13px}
+.mgrow,.mghome{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;color:var(--ink);text-decoration:none}
+.mgrow:hover,.mghome:hover{background:var(--accent-soft)}
+.mgrow.on{background:var(--accent-soft2)}
+.mgrow .av.mgav{width:36px;height:36px;font-size:13px}
+.mgrtext{display:flex;flex-direction:column;min-width:0;flex:1}
+.mgrtop{display:flex;align-items:baseline;gap:8px}
+.mgrtop b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.mgrtop time{font-size:11.5px;color:var(--faint);flex:none}
+.mgrlast{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mgrow.unread .mgrtop b,.mgrow.unread .mgrlast{font-weight:700;color:var(--ink)}
+.mgrow .nbadge,.mghome .nbadge{margin-left:0}
+.av.mggrp{background:var(--accent-soft2);color:var(--accent-deep)}
+.av.mggrp .ic{width:58%;height:58%}
+.mgchat{display:flex;flex-direction:column;min-width:0;min-height:0}
+.mgempty{margin:auto;padding:24px}
+.mghead{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.mghead .av.mgav{width:38px;height:38px;font-size:13px}
+.mghname{min-width:0}.mghname h2{margin:0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mghname .sub{font-size:12.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mghead .btn.on{background:var(--accent-soft2);border-color:var(--accent-line);color:var(--accent-deep)}
+.mgcount{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:var(--accent-soft2);color:var(--accent-deep);font-size:11px;font-weight:700;line-height:17px;text-align:center}
+.mgbodywrap{flex:1;display:flex;min-height:0}
+.mgmain{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+.mgscroll{flex:1;overflow-y:auto;padding:8px 0 10px;overscroll-behavior:contain}
+.mglistm{display:flex;flex-direction:column}
+.mgstart,.mgolder{text-align:center;font-size:12.5px;padding:18px 24px 6px;margin:0}
+.mgday,.mgnew{display:flex;align-items:center;gap:10px;margin:14px 20px 6px;font-size:11.5px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.04em}
+.mgday::before,.mgday::after,.mgnew::before,.mgnew::after{content:"";flex:1;height:1px;background:var(--line)}
+.mgnew{color:var(--red)}.mgnew::before,.mgnew::after{background:color-mix(in srgb,var(--red) 45%,transparent)}
+.mgsys{text-align:center;font-size:12.5px;color:var(--faint);padding:6px 20px}
+.mgmsg{position:relative;display:flex;gap:10px;padding:6px 20px 2px}
+.mgmsg.cont{padding-top:1px}
+.mgmsg:hover{background:var(--panel2)}
+.mgside{width:28px;flex:none;display:flex;justify-content:center}
+.mgside time{font-size:10.5px;color:var(--faint);visibility:hidden;padding-top:3px;white-space:nowrap}
+.mgmsg.cont:hover .mgside time{visibility:visible}
+.mgc{flex:1;min-width:0}
+.mgwho{display:flex;align-items:baseline;gap:8px}
+.mgwho b{font-size:13.5px}.mgwho time{font-size:11.5px;color:var(--faint)}
+.mgtext{font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.mgtext a{color:var(--accent);text-decoration:underline}
+.mgedited{font-size:11.5px;color:var(--faint)}
+.mgpinned{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--accent-deep)}
+.mgmsg.pinned{box-shadow:inset 3px 0 0 var(--accent-line)}
+.mgmsg.pending .mgtext{opacity:.55}
+.mgmsg.failed .mgtext{color:var(--red)}
+.mgfail{margin:2px 0 0;font-size:12.5px;color:var(--red)}
+.mgmsg.flash{animation:mgflash 1.6s ease}
+@keyframes mgflash{0%,40%{background:var(--accent-soft2)}100%{background:transparent}}
+.mgacts{position:absolute;right:16px;top:-12px;display:none;gap:2px;padding:2px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 12px -6px rgba(15,23,42,.3)}
+.mgmsg:hover .mgacts,.mgacts:focus-within{display:flex}
+.mgacts button{display:grid;place-items:center;width:28px;height:26px;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer}
+.mgacts button:hover{background:var(--accent-soft);color:var(--accent-deep)}
+.mgedit{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.mgedit textarea{min-height:60px;font:inherit;font-size:14px;resize:vertical}
+.mgjump{position:absolute;left:50%;transform:translateX(-50%);bottom:96px;border:0;border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:600;background:var(--accent);color:var(--accent-ink);box-shadow:0 6px 16px -6px rgba(15,23,42,.45);cursor:pointer}
+.mgjump[hidden]{display:none}
+.mgcompose{display:flex;gap:8px;align-items:flex-end;padding:10px 16px 4px;border-top:1px solid var(--line)}
+.mgcompose textarea{flex:1;resize:none;min-height:40px;max-height:200px;padding:9px 12px;font:inherit;font-size:14px;line-height:1.45;border-radius:10px}
+.mgcompose .btn{height:40px}
+.mghint{margin:0;padding:0 16px 10px;font-size:11.5px;color:var(--faint)}
+.mgpins{width:300px;flex:none;border-left:1px solid var(--line);overflow-y:auto;padding:14px;background:var(--panel2)}
+.mgpins h3{margin:0;font-size:14px;display:flex;align-items:center;gap:6px}
+.mgpin{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px}
+.mgpin .sub{margin:6px 0 0;font-size:12px}
+.mgpick{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.mgchips{display:flex;flex-wrap:wrap;gap:6px}.mgchips:empty{display:none}
+.mgchip{display:inline-flex;align-items:center;gap:6px;padding:3px 4px 3px 4px;border-radius:999px;background:var(--accent-soft2);font-size:13px;font-weight:600}
+.mgchip .av{width:22px;height:22px;font-size:9px}
+.mgchip button{display:grid;place-items:center;width:22px;height:22px;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer}
+.mgchip button:hover{background:var(--panel);color:var(--ink)}
+.mgfound{display:flex;flex-direction:column;max-height:260px;overflow-y:auto}
+.mgfound>.sub{font-size:13px;margin:4px 2px}
+.mgfoundrow,.mgperson{display:flex;align-items:center;gap:10px;padding:8px;border-radius:8px;text-align:left}
+.mgfoundrow{border:0;background:none;color:var(--ink);cursor:pointer;font:inherit}
+.mgfoundrow:hover{background:var(--accent-soft)}
+.mgpn{display:flex;flex-direction:column;flex:1;min-width:0}
+.mgfoundrow small,.mgperson small{font-size:12px;color:var(--faint)}
+.mgpeople{display:flex;flex-direction:column;margin-top:10px;max-height:320px;overflow-y:auto}
+.mghome{padding:8px 6px;margin:0 -6px}
+.mghome .av{width:30px;height:30px}
+@media (max-width:1000px){.mgwrap{grid-template-columns:240px 1fr}.mgpins{width:240px}}
+@media (max-width:760px){.mgwrap{grid-template-columns:1fr;height:auto}.mglist{max-height:40vh}}
+.mgrename{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-top:14px}.mgrename .btn{height:40px}
+/* Messages, phase 2: team channels and @mentions */
+.mgsec{margin:10px 10px 4px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--faint)}
+.mgsec:first-child{margin-top:2px}
+.av.mggrp.mgteam{background:color-mix(in srgb,var(--brand2) 22%,var(--panel));color:var(--ink)}
+.nbadge.at{background:var(--accent);box-shadow:none;margin-left:0;margin-right:4px}
+.mgat{font-weight:600;color:var(--accent-deep);background:var(--accent-soft);border-radius:4px;padding:0 2px}
+.mgat.me{background:color-mix(in srgb,var(--c1) 22%,var(--panel));color:var(--ink)}
+.mgmsg.atme{background:color-mix(in srgb,var(--c1) 8%,transparent);box-shadow:inset 3px 0 0 color-mix(in srgb,var(--c1) 60%,transparent)}
+.mgmsg.atme:hover{background:color-mix(in srgb,var(--c1) 12%,transparent)}
+.mgatpop{position:absolute;left:16px;bottom:78px;z-index:5;min-width:240px;max-width:340px;display:flex;flex-direction:column;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px -12px rgba(15,23,42,.45)}
+.mgatpop[hidden]{display:none}
+.mgatpop button{display:flex;align-items:center;gap:8px;padding:6px 8px;border:0;border-radius:7px;background:none;color:var(--ink);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
+.mgatpop button.on,.mgatpop button:hover{background:var(--accent-soft2)}
+.mgatpop .av{width:22px;height:22px;font-size:9px}
+/* Messages, phase 3: files, reactions, muting */
+.mgfiles{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px}
+.mgfile{display:inline-flex;align-items:center;gap:6px;max-width:320px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font-size:13px;font-weight:600;color:var(--ink);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+a.mgfile:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+.mgfile.off{color:var(--faint);font-weight:500;font-style:italic}
+.mgreacts{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px}
+.mgreact{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
+.mgreact b{font-weight:700}
+.mgreact:hover{border-color:var(--accent-line)}
+.mgreact.on{background:var(--accent-soft2);border-color:var(--accent-line);color:var(--accent-deep)}
+.mgreactpop{position:fixed;z-index:60;display:flex;gap:2px;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px -12px rgba(15,23,42,.45)}
+.mgreactpop button{display:grid;place-items:center;width:34px;height:32px;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer}
+.mgreactpop button:hover{background:var(--accent-soft2);color:var(--accent-deep)}
+.mgreactpop .ic{width:18px;height:18px}
+.mgattach{display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px 0}.mgattach:empty{display:none}
+.mgfilechip{padding:3px 4px 3px 10px}
+.mgclip{width:40px;height:40px;padding:0;display:grid;place-items:center}
+.mgmuted{display:inline-flex;vertical-align:-2px;color:var(--faint)}
+.mgmuted .ic{width:14px;height:14px}
+.nbadge.mute{background:var(--line);color:var(--muted);box-shadow:none}
+.mgrow.muted .mgrlast{color:var(--faint)}

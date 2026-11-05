@@ -423,6 +423,7 @@ async function loadNav() {
     S.nav.builds = (await api('GET', '/api/builds').catch(() => ({ teams: [] }))).teams;   // Website builds: only the teams it's on for
     S.nav.status = (await api('GET', '/api/status/teams').catch(() => ({ teams: [] }))).teams;   // Team status
     S.nav.schedules = (await api('GET', '/api/schedules').catch(() => ({ teams: [] }))).teams;   // Schedules
+    S.nav.msg = window.CDMSG ? await window.CDMSG.load() : false;   // Messages: on for my department, and the unread count
     if (window.CDSTATUS) await window.CDSTATUS.load();   // my own status, for the pill at the top of the sidebar
     const fl = await api('GET', '/api/files').catch(() => ({ on: false }));   // the Files link shows once any level is on for this person
     S.nav.files = !!(fl.on && ((fl.me && fl.me.id) || fl.teams.length || fl.depts.some((d) => d.id) || fl.shared));
@@ -434,17 +435,19 @@ function paintBadges() {
   const u = S.nav.unread;
   for (const t of [$('#bTeam'), $('#bTeamM')]) if (t) { t.textContent = u.team.count ? (u.team.mention ? '@ ' : '') + u.team.count : ''; t.hidden = !u.team.count; }
   for (const o of [$('#bOne'), $('#bOneM')]) if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
+  const mb = $('#bMsg'); if (mb) { mb.textContent = u.msg || ''; mb.hidden = !u.msg; }
+  const ma = $('#bMsgAt'); if (ma) { ma.textContent = '@' + (u.msgAt > 1 ? u.msgAt : ''); ma.hidden = !u.msgAt; }   // Messages: you're @mentioned
   tabTitle();
 }
 // the browser tab: your status and how many unread notes and 1x1s you have, like "(2) Break · Crewdesk" (not while an alert is ringing)
 function tabTitle() {
   const r = $('#ring'); if (r && r.children.length) return;
   if (!S.me) { document.title = 'Crewdesk'; return; }
-  const u = (S.nav && S.nav.unread) || { team: { count: 0 }, oneone: 0 }, n = ((u.team && u.team.count) || 0) + (u.oneone || 0);
+  const u = (S.nav && S.nav.unread) || { team: { count: 0 }, oneone: 0 }, n = ((u.team && u.team.count) || 0) + (u.oneone || 0) + (u.msg || 0);
   const st = window.CDSTATUS && window.CDSTATUS.me && window.CDSTATUS.me(), name = st && st.on && st.current ? st.current.name : '';
   document.title = (n ? '(' + n + ') ' : '') + (name ? name + ' · ' : '') + 'Crewdesk';
 }
-async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = r; paintBadges(); } catch {} }
+async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = Object.assign(r, { msg: S.nav.unread.msg || 0, msgAt: S.nav.unread.msgAt || 0 }); paintBadges(); } catch {} }
 setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
 const navNotesLinks = (a) => { const inner =
   (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
