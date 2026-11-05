@@ -171,6 +171,7 @@ const ICONS = {
   files: 'M7 3.5h7l4.5 4.5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1zM13.5 3.5V8.5H18.5M9 13h6M9 16.5h4',
   modules: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
   snotes: 'M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5zM8 12.5h8M8 15.5h5',
+  status: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   builds: 'M3.5 5.5h17a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM2.5 9h19M5.5 7.25h.01M8 7.25h.01M9 13.5l-2 1.5 2 1.5M15 13.5l2 1.5-2 1.5M13 12.5l-2 5',
   close: 'M6 6l12 12M18 6 6 18',
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20',
@@ -180,7 +181,7 @@ const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox
 function shell(active, inner) {
   const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + '>' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
   const roleName = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' }[S.me.role];
-  $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main">' + logo(true) + '<form class="sidesearch" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' +
+  $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main">' + logo(true) + '<form class="sidesearch" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' + (window.CDSTATUS ? window.CDSTATUS.pill() : '') +
     '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + '</div>' + navNotesLinks(a) +
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Personal notes', 'notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/health', 'Health', 'health', 'health') + a('#/admin/activity', 'Activity', 'activity', 'activity') + '</div>' : '') +

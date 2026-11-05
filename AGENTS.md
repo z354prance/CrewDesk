@@ -100,6 +100,13 @@ anything structural; this file is the short list of rules.
   team's Files under "Website builds / <site>" (that folder starts as managers only) and are downloaded through the build, which
   checks access. Snapshots are kept by SHA-256 through `FILES.saveBytes` and listed in `FILES.KEEP` so the nightly sweep keeps
   them. `builds.*` audit entries hold no sites and are hidden from the admin's log.
+- **Team status** (`server/status.js`, front end `public/status.js`; team module `status`): only agents on the team set their
+  own status; the board (who's on what now) is for the team's agents, manager and director; history is the team's for the manager
+  and director and only their own for an agent; never other teams, shares or admins. Base statuses (`available`, `away`, `break`,
+  `lunch`, `offline`) always exist and can't be renamed or removed. Offline happens on sign-out or after 10 minutes without a
+  check-in (`/api/status/ping`); signing in or checking in after an automatic Offline sets Available. With Website builds on,
+  every status change goes through `set()`, which pauses running builds on Away/Break/Lunch/Offline (reason `status:<name>`) and
+  resumes only those on the way back (`BUILDS.statusPause/statusResume`). `status.*` audit entries are hidden from the admin's log.
 - **Search** (`/api/search` in `server.js`, with `searchIn` in `teamnotes.js`, `searchShared` in `modules.js`, `searchNames` in
   `files.js`): each kind of result comes only from what the page itself would show that person (the same team, department,
   1x1 and Files rules); planner results are the person's own. Admins get no team data. Add new content types here too.

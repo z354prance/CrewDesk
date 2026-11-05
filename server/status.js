@@ -1,0 +1,233 @@
+'use strict';
+// Team status (team module "status"): each agent's status right now (Available, Away, Break, Lunch, Offline, plus the team's
+// own like Builds, Email, Callbacks), seen by everyone on the team, and a history of time in each status.
+// Who: only agents on the team set their own status. Everyone on the team (its agents, its manager, its director) sees the
+// board. History: managers and directors see the team's, each agent sees their own. Never other teams, managers it's shared
+// with, or admins.
+// Offline happens by itself on sign-out, or when no Crewdesk page has checked in for 10 minutes; coming back sets Available.
+// With Website builds on: Away, Break, Lunch and Offline pause the agent's running builds, coming back resumes the ones the
+// status paused, and starting or resuming a build sets the team's build status.
+module.exports = function setupStatus(x) {
+  const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS } = x;
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS st_types(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, name TEXT NOT NULL,
+    color TEXT NOT NULL, base TEXT, sort INTEGER NOT NULL DEFAULT 0, retired INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS st_settings(team_id INTEGER PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE, build_type INTEGER, set_by INTEGER, set_at INTEGER);
+  CREATE TABLE IF NOT EXISTS st_current(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, team_id INTEGER NOT NULL, type_id INTEGER NOT NULL,
+    since INTEGER NOT NULL, auto INTEGER NOT NULL DEFAULT 0, last_seen INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS st_log(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, team_id INTEGER NOT NULL,
+    type_id INTEGER NOT NULL, from_at INTEGER NOT NULL, to_at INTEGER);
+  CREATE INDEX IF NOT EXISTS st_log_team ON st_log(team_id, from_at);
+  CREATE INDEX IF NOT EXISTS st_log_user ON st_log(user_id, from_at);
+  `);
+  const BASE = [['available', 'Available', '#16A34A'], ['away', 'Away', '#D97706'], ['break', 'Break', '#0891B2'], ['lunch', 'Lunch', '#7C3AED'], ['offline', 'Offline', '#64748B']];
+  const PAUSES = new Set(['away', 'break', 'lunch', 'offline']);   // these stop the clock on Website builds
+  const IDLE = +process.env.STATUS_IDLE_MS || 10 * 60e3, KEEP_DAYS = 400;   // STATUS_IDLE_MS is for tests
+  const HEX = /^#[0-9a-f]{6}$/i;
+
+  // ---------- who ----------
+  const teamOf = (user) => (user.role === 'agent' && user.person_id ? (q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id) || {}).team_id || null : null);
+  const agentsOf = (teamId) => q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(teamId);
+  function roleOn(user, teamId) {   // 'manager', 'director', 'agent' or null (never shares, never admins)
+    if (!user || user.role === 'admin' || !teamId) return null;
+    const lvl = teamLevel(user, teamId); if (lvl === 'owner') return 'manager'; if (lvl === 'director') return 'director';
+    return teamOf(user) === teamId ? 'agent' : null;
+  }
+  function need(user, teamId) {
+    const team = q('SELECT id, name FROM teams WHERE id=?').get(+teamId); if (!team) deny();
+    const role = roleOn(user, team.id); if (!role) deny();
+    if (!MODS.isOn(team.id, 'status')) throw new HttpError(403, 'Team status is turned off for this team.');
+    return { team, role };
+  }
+  // ---------- statuses ----------
+  function types(teamId) {
+    const have = new Set(q('SELECT base FROM st_types WHERE team_id=? AND base IS NOT NULL').all(teamId).map((r) => r.base));
+    BASE.forEach(([b, n, c], i) => { if (!have.has(b)) q('INSERT INTO st_types(team_id,name,color,base,sort,created_at) VALUES(?,?,?,?,?,?)').run(teamId, n, c, b, i - 100, now()); });
+    return q('SELECT * FROM st_types WHERE team_id=? ORDER BY sort, id').all(teamId);
+  }
+  const typeOut = (t) => ({ id: t.id, name: t.name, color: t.color, base: t.base || null, retired: !!t.retired, pauses: PAUSES.has(t.base) });
+  const baseType = (teamId, b) => types(teamId).find((t) => t.base === b);
+  const buildType = (teamId) => {
+    const s = q('SELECT build_type FROM st_settings WHERE team_id=?').get(teamId), ts = types(teamId);
+    return (s && s.build_type && ts.find((t) => t.id === s.build_type && !t.retired)) || ts.find((t) => !t.base && !t.retired && /^builds?$/i.test(t.name.trim())) || null;
+  };
+
+  // ---------- changing a status (every change goes through here) ----------
+  // how: 'agent' (they picked it), 'auto' (sign-out, idle, sign-in), 'build' (they started or resumed a build)
+  function set(userId, teamId, typeId, how) {
+    const t = q('SELECT * FROM st_types WHERE id=? AND team_id=?').get(typeId, teamId); if (!t) return null;
+    const cur = q('SELECT * FROM st_current WHERE user_id=?').get(userId);
+    if (cur && cur.team_id === teamId && cur.type_id === t.id) { q('UPDATE st_current SET auto=?, last_seen=? WHERE user_id=?').run(how === 'agent' ? 0 : cur.auto, now(), userId); return t; }
+    const prev = cur ? q('SELECT * FROM st_types WHERE id=?').get(cur.type_id) : null;
+    tx(() => {
+      q('UPDATE st_log SET to_at=? WHERE user_id=? AND to_at IS NULL').run(now(), userId);
+      q('INSERT INTO st_log(user_id,team_id,type_id,from_at) VALUES(?,?,?,?)').run(userId, teamId, t.id, now());
+      q('INSERT INTO st_current(user_id,team_id,type_id,since,auto,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET team_id=excluded.team_id, type_id=excluded.type_id, since=excluded.since, auto=excluded.auto, last_seen=excluded.last_seen')
+        .run(userId, teamId, t.id, now(), how === 'agent' ? 0 : 1, now());
+    });
+    // Website builds: stepping away pauses their running builds; coming back resumes the ones that were paused for it
+    const B = BUILDS(); if (B && how !== 'build') {
+      if (PAUSES.has(t.base)) B.statusPause(userId, teamId, t.name);
+      else if (!prev || PAUSES.has(prev.base) || prev.team_id !== teamId) B.statusResume(userId, teamId);
+    }
+    return t;
+  }
+  const curOf = (userId) => q('SELECT c.*, t.name, t.color, t.base FROM st_current c JOIN st_types t ON t.id=c.type_id WHERE c.user_id=?').get(userId);
+  // an agent who's in Crewdesk: their status, starting at Available (and back to Available after an automatic Offline)
+  function present(user, teamId) {
+    types(teamId);
+    const c = curOf(user.id);
+    if (!c || c.team_id !== teamId || (c.base === 'offline' && c.auto)) return set(user.id, teamId, baseType(teamId, 'available').id, 'auto') && curOf(user.id);
+    q('UPDATE st_current SET last_seen=? WHERE user_id=?').run(now(), user.id);
+    return c;
+  }
+  const goOffline = (userId) => { const c = curOf(userId); if (c && c.base !== 'offline' && MODS.isOn(c.team_id, 'status')) set(userId, c.team_id, baseType(c.team_id, 'offline').id, 'auto'); };
+  // no page has checked in for 10 minutes: Offline (the page checks in every 2 minutes while it's open)
+  function sweep() {
+    for (const c of q("SELECT c.user_id FROM st_current c JOIN st_types t ON t.id=c.type_id WHERE t.base IS NOT 'offline' AND c.last_seen<?").all(now() - IDLE)) goOffline(c.user_id);
+    // someone who left the team, or whose account was turned off: their status ends
+    for (const c of q('SELECT c.user_id, c.team_id FROM st_current c').all()) { const u = q('SELECT * FROM users WHERE id=?').get(c.user_id); if (!u || u.disabled || teamOf(u) !== c.team_id) { q('UPDATE st_log SET to_at=? WHERE user_id=? AND to_at IS NULL').run(now(), c.user_id); q('DELETE FROM st_current WHERE user_id=?').run(c.user_id); } }
+    q('DELETE FROM st_log WHERE to_at IS NOT NULL AND to_at<?').run(now() - KEEP_DAYS * 864e5);
+  }
+  setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, Math.min(60e3, IDLE / 3)).unref();
+
+  // ---------- the agent's own status (the sidebar pill) ----------
+  const meOut = (user) => {
+    const teamId = teamOf(user); if (!teamId || !MODS.isOn(teamId, 'status')) return { on: false };
+    const c = present(user, teamId);
+    return { on: true, team: teamId, current: { id: c.type_id, name: c.name, color: c.color, base: c.base, since: c.since }, types: types(teamId).filter((t) => !t.retired).map(typeOut), builds: !!BUILDS() && MODS.isOn(teamId, 'builds') };
+  };
+  route('GET', '/api/status/me', ({ user }) => meOut(user));
+  route('POST', '/api/status/ping', ({ user }) => meOut(user));   // the open page checks in every 2 minutes
+  route('PUT', '/api/status/me', ({ user, body }) => {
+    const teamId = teamOf(user); if (!teamId || !MODS.isOn(teamId, 'status')) throw new HttpError(403, 'Team status isn’t on for your team.');
+    const t = q('SELECT * FROM st_types WHERE id=? AND team_id=? AND retired=0').get(+(body && body.typeId), teamId); if (!t) bad('Choose a status from the list.');
+    present(user, teamId); set(user.id, teamId, t.id, 'agent');
+    return meOut(user);
+  });
+
+  // ---------- the board: everyone on the team, right now ----------
+  route('GET', '/api/teams/:id/status', ({ user, params }) => {
+    const a = need(user, params.id), ts = types(a.team.id), byId = new Map(ts.map((t) => [t.id, t]));
+    const people = agentsOf(a.team.id).map((p) => {
+      const c = q('SELECT * FROM st_current WHERE user_id=? AND team_id=?').get(p.id, a.team.id), t = c && byId.get(c.type_id);
+      const off = !t || t.base === 'offline';
+      return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off };
+    }).sort((x, y) => (x.off - y.off) || x.name.localeCompare(y.name));
+    const counts = ts.filter((t) => !t.retired).map((t) => ({ ...typeOut(t), count: people.filter((p) => p.status.id === t.id).length }));
+    return { team: a.team, role: a.role, people, counts, canHistory: a.role !== 'agent' };
+  });
+
+  // ---------- history: time in each status ----------
+  const RANGES = () => { const d = new Date(); d.setHours(0, 0, 0, 0); const day = d.getTime(), w = new Date(d); w.setDate(w.getDate() - ((w.getDay() + 6) % 7)); return { day, week: w.getTime(), month: new Date(d.getFullYear(), d.getMonth(), 1).getTime(), last30: day - 29 * 864e5 }; };
+  function totals(where, args, from, to) {
+    const rows = q('SELECT user_id, type_id, from_at, to_at FROM st_log WHERE ' + where + ' AND from_at<? AND COALESCE(to_at, ?)>?').all(...args, to, now(), from), out = new Map();
+    for (const r of rows) { const ms = Math.min(r.to_at || now(), to) - Math.max(r.from_at, from); if (ms <= 0) continue; const k = r.user_id + ':' + r.type_id; out.set(k, (out.get(k) || 0) + ms); }
+    return out;
+  }
+  route('GET', '/api/teams/:id/status/history', ({ user, params, url }) => {
+    const a = need(user, params.id), R = RANGES(), range = Object.prototype.hasOwnProperty.call(R, url.searchParams.get('range')) ? url.searchParams.get('range') : 'week', from = R[range], to = now();
+    const mine = a.role === 'agent', who = mine ? [{ id: user.id, name: user.name }] : agentsOf(a.team.id);
+    // people who were on the team in this period but aren't any more still count, for managers
+    if (!mine) for (const r of q('SELECT DISTINCT l.user_id id, u.name FROM st_log l JOIN users u ON u.id=l.user_id WHERE l.team_id=? AND COALESCE(l.to_at, ?)>?').all(a.team.id, now(), from)) if (!who.some((w) => w.id === r.id)) who.push({ id: r.id, name: r.name, left: true });
+    const tt = totals('team_id=?' + (mine ? ' AND user_id=?' : ''), mine ? [a.team.id, user.id] : [a.team.id], from, to);
+    const ts = types(a.team.id).map(typeOut);
+    const people = who.map((p) => { const by = ts.map((t) => ({ id: t.id, ms: tt.get(p.id + ':' + t.id) || 0 })).filter((x) => x.ms); return { id: p.id, name: p.name, left: !!p.left, by, total: by.filter((x) => ts.find((t) => t.id === x.id).base !== 'offline').reduce((s, x) => s + x.ms, 0) }; });
+    // a day-by-day line for one person (theirs, or a manager picking someone)
+    let days = null; const pid = mine ? user.id : +url.searchParams.get('person');
+    if (pid && who.some((w) => w.id === pid)) {
+      days = []; for (let d = new Date(from); d.getTime() < to && days.length < 62; d.setDate(d.getDate() + 1)) {
+        const a0 = d.getTime(), e = new Date(d); e.setDate(e.getDate() + 1); const m = totals('team_id=? AND user_id=?', [a.team.id, pid], a0, Math.min(e.getTime(), to));
+        const by = ts.map((t) => ({ id: t.id, ms: m.get(pid + ':' + t.id) || 0 })).filter((x) => x.ms && ts.find((t) => t.id === x.id).base !== 'offline');
+        days.push({ day: a0, by });
+      }
+    }
+    return { range, from, types: ts, people: people.filter((p) => p.by.length || !p.left), days, person: pid || null, mine };
+  });
+
+  // ---------- settings (the manager): the team's own statuses, colors, order, and which one means "on a build" ----------
+  route('GET', '/api/teams/:id/status/settings', ({ user, params }) => {
+    const a = need(user, params.id); if (a.role === 'agent') deny();
+    const bt = buildType(a.team.id);
+    return { types: types(a.team.id).map((t) => ({ ...typeOut(t), used: q('SELECT COUNT(*) c FROM st_log WHERE type_id=?').get(t.id).c })), buildType: bt ? bt.id : null, builds: !!BUILDS() && MODS.isOn(a.team.id, 'builds'), canEdit: a.role === 'manager' };
+  });
+  const mgr = (user, id) => { const a = need(user, id); if (a.role !== 'manager') throw new HttpError(403, 'Only the team’s manager changes the statuses.'); return a; };
+  const cleanName = (teamId, v, except) => { const n = String(v || '').trim().slice(0, 30); if (!n) bad('Give the status a name.'); if (q('SELECT 1 FROM st_types WHERE team_id=? AND name=? COLLATE NOCASE AND id<>? AND retired=0').get(teamId, n, except || 0)) bad('There’s already a status called “' + n + '”.'); return n; };
+  const cleanColor = (v, d) => (v === undefined ? d : HEX.test(String(v)) ? String(v) : bad('Choose a color.'));
+  route('POST', '/api/teams/:id/status/types', ({ user, params, body }) => {
+    const a = mgr(user, params.id); types(a.team.id);
+    if (q('SELECT COUNT(*) c FROM st_types WHERE team_id=? AND retired=0').get(a.team.id).c >= 20) bad('A team can have up to 20 statuses.');
+    const sort = (q('SELECT MAX(sort) m FROM st_types WHERE team_id=?').get(a.team.id).m ?? 0) + 1;
+    const id = q('INSERT INTO st_types(team_id,name,color,sort,created_at) VALUES(?,?,?,?,?)').run(a.team.id, cleanName(a.team.id, body && body.name), cleanColor(body && body.color, '#2F5BEA'), Math.max(sort, 0), now()).lastInsertRowid;
+    audit(user.id, 'status.settings', { team: a.team.id });
+    return { id };
+  });
+  route('PATCH', '/api/teams/:id/status/types/:tid', ({ user, params, body }) => {
+    const a = mgr(user, params.id), t = q('SELECT * FROM st_types WHERE id=? AND team_id=?').get(+params.tid, a.team.id); if (!t) deny();
+    const B = body || {};
+    if (t.base && (B.name !== undefined || B.retired)) bad('The five built-in statuses stay as they are. You can change their color.');
+    q('UPDATE st_types SET name=?, color=?, retired=? WHERE id=?').run(B.name !== undefined ? cleanName(a.team.id, B.name, t.id) : t.name, cleanColor(B.color, t.color), B.retired !== undefined ? (B.retired ? 1 : 0) : t.retired, t.id);
+    if (B.retired) {   // anyone on it now goes to Available; their history keeps it
+      for (const c of q('SELECT user_id FROM st_current WHERE type_id=?').all(t.id)) set(c.user_id, a.team.id, baseType(a.team.id, 'available').id, 'auto');
+    }
+    return { ok: true };
+  });
+  route('PUT', '/api/teams/:id/status/types/order', ({ user, params, body }) => {
+    const a = mgr(user, params.id), have = new Set(q('SELECT id FROM st_types WHERE team_id=? AND base IS NULL AND retired=0').all(a.team.id).map((r) => r.id));
+    const ids = (Array.isArray(body && body.ids) ? body.ids : []).map(Number); if (ids.length !== have.size || ids.some((i) => !have.has(i))) bad('Give every added status, in order.');
+    tx(() => ids.forEach((id, i) => q('UPDATE st_types SET sort=? WHERE id=?').run(i + 1, id)));
+    return { ok: true };
+  });
+  route('PUT', '/api/teams/:id/status/options', ({ user, params, body }) => {   // { buildType }
+    const a = mgr(user, params.id), v = body && body.buildType ? +body.buildType : null;
+    if (v && !q('SELECT 1 FROM st_types WHERE id=? AND team_id=? AND base IS NULL AND retired=0').get(v, a.team.id)) bad('Choose one of the statuses you added.');
+    q('INSERT INTO st_settings(team_id,build_type,set_by,set_at) VALUES(?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET build_type=excluded.build_type, set_by=excluded.set_by, set_at=excluded.set_at').run(a.team.id, v, user.id, now());
+    return { ok: true };
+  });
+
+  // ---------- hooks ----------
+  // Website builds: an agent starts or resumes a build, so they're on the team's build status (when there is one)
+  function onBuildWork(user, teamId) {
+    if (!MODS.isOn(teamId, 'status') || teamOf(user) !== teamId) return;
+    const bt = buildType(teamId); if (!bt) return;
+    present(user, teamId); set(user.id, teamId, bt.id, 'build');
+  }
+  // signing in: Available; signing out: Offline
+  function signedIn(user) { const t = teamOf(user); if (t && MODS.isOn(t, 'status')) { types(t); set(user.id, t, baseType(t, 'available').id, 'auto'); } }
+  const signedOut = (user) => { if (user) goOffline(user.id); };
+  const teams = (user) => { if (user.role === 'admin' || !MODS.allowed('status')) return [];
+    return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='status' ORDER BY t.name COLLATE NOCASE").all().map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role); };
+  route('GET', '/api/status/teams', ({ user }) => ({ teams: teams(user) }));
+
+  // ---------- team backups: the statuses and the history (people by username) ----------
+  function exportStatus(user, t) {
+    if (!(t.owner_id === user.id || (user.role === 'director' && t.director_id === user.id))) return null;
+    const ts = q('SELECT * FROM st_types WHERE team_id=? ORDER BY sort, id').all(t.id); if (!ts.length) return null;
+    const un = new Map(); const uname = (id) => { if (!un.has(id)) un.set(id, (q('SELECT username FROM users WHERE id=?').get(id) || {}).username || null); return un.get(id); };
+    const bt = q('SELECT build_type FROM st_settings WHERE team_id=?').get(t.id);
+    return { on: MODS.isOn(t.id, 'status'), types: ts.map((x) => ({ key: x.id, name: x.name, color: x.color, base: x.base, sort: x.sort, retired: !!x.retired })), buildType: bt ? bt.build_type : null,
+      log: q('SELECT * FROM st_log WHERE team_id=? AND to_at IS NOT NULL ORDER BY from_at').all(t.id).map((r) => ({ user: uname(r.user_id), type: r.type_id, from: r.from_at, to: r.to_at })).filter((r) => r.user) };
+  }
+  function importStatus(user, t, data, apply) {
+    const res = { add: 0, skip: 0, bad: 0 }; if (!data || !Array.isArray(data.types)) return res;
+    const log = Array.isArray(data.log) ? data.log : [];
+    const have = new Set(t.id > 0 ? q('SELECT user_id, from_at FROM st_log WHERE team_id=?').all(t.id).map((r) => r.user_id + ':' + r.from_at) : []);
+    const ids = new Map(); const uid = (n) => { if (!n) return null; const k = String(n).toLowerCase(); if (!ids.has(k)) ids.set(k, (q('SELECT id FROM users WHERE lower(username)=?').get(k) || {}).id || null); return ids.get(k); };
+    const plan = [];
+    for (const r of log) { const u = r && uid(r.user); if (!u || !(+r.from > 0) || !(+r.to >= +r.from)) { res.bad++; continue; } if (have.has(u + ':' + +r.from)) { res.skip++; continue; } have.add(u + ':' + +r.from); plan.push({ ...r, u }); res.add++; }
+    if (!apply || t.id <= 0) return res;
+    types(t.id);
+    const map = new Map(), cur = q('SELECT * FROM st_types WHERE team_id=?').all(t.id);
+    let sort = (q('SELECT MAX(sort) m FROM st_types WHERE team_id=?').get(t.id).m ?? 0) + 1;
+    for (const x of data.types) {
+      if (!x || typeof x.name !== 'string') continue;
+      const m = x.base ? cur.find((c) => c.base === x.base) : cur.find((c) => !c.base && c.name.toLowerCase() === x.name.trim().toLowerCase());
+      map.set(x.key, m ? m.id : q('INSERT INTO st_types(team_id,name,color,sort,retired,created_at) VALUES(?,?,?,?,?,?)').run(t.id, x.name.trim().slice(0, 30), HEX.test(x.color) ? x.color : '#2F5BEA', sort++, x.retired ? 1 : 0, now()).lastInsertRowid);
+    }
+    for (const r of plan) { const ty = map.get(r.type); if (ty) q('INSERT INTO st_log(user_id,team_id,type_id,from_at,to_at) VALUES(?,?,?,?,?)').run(r.u, t.id, ty, +r.from, +r.to); }
+    if (data.buildType && map.get(data.buildType) && !q('SELECT 1 FROM st_settings WHERE team_id=?').get(t.id)) q('INSERT INTO st_settings(team_id,build_type,set_by,set_at) VALUES(?,?,?,?)').run(t.id, map.get(data.buildType), user.id, now());
+    if (data.on && MODS.allowed('status')) MODS.turnOn(t.id, 'status', user.id);
+    return res;
+  }
+  return { onBuildWork, signedIn, signedOut, teams, exportStatus, importStatus, sweep, _test: { set, curOf } };
+};

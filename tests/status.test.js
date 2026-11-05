@@ -1,0 +1,84 @@
+'use strict';
+// Team status: agents set their own; the team sees everyone's; history for managers (agents see their own); automatic
+// Offline; Website builds paused and resumed by the status.
+const test = require('node:test');
+const assert = require('node:assert');
+const { startServer, seed, Client } = require('./helpers');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('team status', async (t) => {
+  const srv = await startServer({ STATUS_IDLE_MS: '1500' }); t.after(() => srv.stop());
+  const W = await seed(srv.url), A = W.teams.A, base = '/api/teams/' + A + '/status';
+  const me = async (c) => (await c.get('/api/status/me')).json;
+  const pick = async (c, name) => { const m = await me(c); const ty = m.types.find((x) => x.name === name); assert.ok(ty, name); return (await c.put('/api/status/me', { typeId: ty.id })).json; };
+
+  await t.test('a team module the manager turns on', async () => {
+    assert.strictEqual((await me(W.lani)).on, false);
+    assert.strictEqual((await W.tay.put('/api/teams/' + A + '/modules', { status: true })).status, 200);
+    const m = await me(W.lani); assert.strictEqual(m.on, true); assert.strictEqual(m.current.name, 'Available');
+    assert.deepStrictEqual(m.types.map((x) => x.name), ['Available', 'Away', 'Break', 'Lunch', 'Offline']);
+    assert.strictEqual((await me(W.olive)).on, false, 'team B doesn’t have it');
+  });
+
+  await t.test('agents set their own; everyone on the team sees everyone', async () => {
+    assert.strictEqual((await pick(W.jake, 'Lunch')).current.name, 'Lunch');
+    assert.strictEqual((await W.tay.put('/api/status/me', { typeId: 1 })).status, 403, 'managers don’t have a status');
+    const b = (await W.lani.get(base)).json; assert.strictEqual(b.people.find((p) => p.name === 'Jake P').status.name, 'Lunch');
+    assert.strictEqual(b.counts.find((c) => c.name === 'Lunch').count, 1);
+    assert.strictEqual((await W.tay.get(base)).status, 200); assert.strictEqual((await W.dina.get(base)).status, 200);
+    for (const c of [W.olive, W.max, W.admin]) assert.strictEqual((await c.get(base)).status, 403);
+  });
+
+  await t.test('the manager adds the team’s own statuses; the five built-in ones stay', async () => {
+    assert.strictEqual((await W.lani.post(base + '/types', { name: 'Builds' })).status, 403);
+    for (const [n, c] of [['Builds', '#2F5BEA'], ['Email', '#0EA5E9'], ['Callbacks', '#F97316']]) assert.strictEqual((await W.tay.post(base + '/types', { name: n, color: c })).status, 200);
+    assert.match((await W.tay.post(base + '/types', { name: 'email' })).json.error, /already/);
+    const st = (await W.tay.get(base + '/settings')).json, avail = st.types.find((x) => x.base === 'available');
+    assert.match((await W.tay.patch(base + '/types/' + avail.id, { name: 'Here' })).json.error, /built-in/);
+    assert.strictEqual(st.buildType, st.types.find((x) => x.name === 'Builds').id, 'the one named Builds by default');
+    assert.deepStrictEqual((await me(W.lani)).types.map((x) => x.name).slice(5), ['Builds', 'Email', 'Callbacks']);
+    await pick(W.lani, 'Callbacks');
+    await W.tay.patch(base + '/types/' + st.types.find((x) => x.name === 'Callbacks').id, { retired: true });
+    assert.strictEqual((await me(W.lani)).current.name, 'Available', 'anyone on a removed status goes to Available');
+  });
+
+  await t.test('history: the team for managers, your own for agents', async () => {
+    await wait(50); await pick(W.lani, 'Email'); await wait(50); await pick(W.lani, 'Break');
+    const h = (await W.tay.get(base + '/history?range=day')).json; assert.ok(h.people.length >= 2);
+    assert.ok(h.people.find((p) => p.name === 'Lani K').by.length >= 2);
+    const mine = (await W.lani.get(base + '/history?range=day')).json; assert.strictEqual(mine.mine, true);
+    assert.deepStrictEqual(mine.people.map((p) => p.name), ['Lani K']); assert.ok(mine.days && mine.days.length === 1);
+    assert.strictEqual((await W.lani.get(base + '/history?range=day&person=' + W.ids.jake)).json.people.length, 1, 'never someone else’s');
+  });
+
+  await t.test('with Website builds: building sets Builds, stepping away pauses, coming back resumes', async () => {
+    await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'builds', on: true });
+    const bb = '/api/teams/' + A + '/builds', ty = (await W.lani.get(bb)).json.types[0].id;
+    const id = (await W.lani.post(bb, { site: 'status-site.com', typeId: ty })).json.id;
+    assert.strictEqual((await me(W.lani)).current.name, 'Builds');
+    await pick(W.lani, 'Lunch');
+    let d = (await W.lani.get(bb + '/' + id)).json; assert.strictEqual(d.running, false); assert.strictEqual(d.timeline.at(-1).reason, 'status:Lunch');
+    await pick(W.lani, 'Available');
+    d = (await W.lani.get(bb + '/' + id)).json; assert.strictEqual(d.running, true, 'running again');
+    // a build they paused themselves stays paused
+    await W.lani.post(bb + '/' + id + '/pause'); await pick(W.lani, 'Break'); await pick(W.lani, 'Available');
+    assert.strictEqual((await W.lani.get(bb + '/' + id)).json.running, false);
+    await W.lani.post(bb + '/' + id + '/resume'); assert.strictEqual((await me(W.lani)).current.name, 'Builds', 'resuming puts them on Builds');
+  });
+
+  await t.test('Offline by itself: signing out, or no page for a while; back to Available on return', async () => {
+    const bb = '/api/teams/' + A + '/builds', id = (await W.lani.get(bb)).json.builds[0].id;
+    await wait(4000);   // no check-ins: the idle limit is 1.5 seconds here
+    let b = (await W.tay.get(base)).json; assert.strictEqual(b.people.find((p) => p.name === 'Lani K').status.name, 'Offline');
+    assert.strictEqual((await W.lani.get(bb + '/' + id)).json.running, false, 'Offline paused the build');
+    const m = (await W.lani.post('/api/status/ping')).json; assert.strictEqual(m.current.name, 'Available');
+    assert.strictEqual((await W.lani.get(bb + '/' + id)).json.running, true, 'and coming back resumed it');
+    await W.jake.post('/api/logout');
+    b = (await W.tay.get(base)).json; assert.strictEqual(b.people.find((p) => p.name === 'Jake P').status.name, 'Offline');
+    const j = await new Client(srv.url).login('jake', W.PW); assert.strictEqual((await me(j)).current.name, 'Available');
+  });
+
+  await t.test('the admin’s log never shows team status', async () => {
+    assert.ok(!JSON.stringify((await W.admin.get('/api/admin/audit')).json.history).includes('status.'));
+  });
+});

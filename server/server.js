@@ -241,6 +241,7 @@ function newSession(res, userId, stage, remember) {
   const life = stage === 'totp' ? 5 * 60e3 : remember ? SESSION_REMEMBER_MS : SESSION_IDLE_MS;
   q('INSERT INTO sessions(token_hash,user_id,stage,remember,created,last_seen,expires) VALUES(?,?,?,?,?,?,?)').run(sha256(token), userId, stage, remember ? 1 : 0, now(), now(), now() + life);
   setCookie(res, token, life);
+  if (stage === 'full' && STATUS) { try { const u = q('SELECT * FROM users WHERE id=?').get(userId); if (u) STATUS.signedIn(u); } catch (e) { console.error(e); } }   // Team status: Available
   return sha256(token);
 }
 function getSession(req, res) {
@@ -287,7 +288,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
+let TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -453,6 +454,7 @@ route('POST', '/api/login/totp', { auth: 'totp' }, ({ body, sess, req, res }) =>
 route('POST', '/api/logout', { auth: 'any' }, async ({ sess, req, res }) => {
   const redirect = await SSO.logoutUrl(req, sess);   // signed in through Keycloak: sign out there too
   if (sess) q('DELETE FROM sessions WHERE token_hash=?').run(sess.s.token_hash); setCookie(res, '', 0);
+  if (sess && STATUS && !q('SELECT 1 FROM sessions WHERE user_id=? AND stage=?').get(sess.u.id, 'full')) STATUS.signedOut(sess.u);   // Team status: Offline (unless still signed in somewhere else)
   return { ok: true, redirect };
 });
 
@@ -1040,7 +1042,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1475,7 +1477,7 @@ TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, v
 MODS = require('./modules.js')({ db, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });   // helpers that run inside Crewdesk's Docker image (snapshots, virus scanning)
 FILES = require('./files.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
-require('./teamdata.js')({ BUILDS: () => BUILDS, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
+require('./teamdata.js')({ BUILDS: () => BUILDS, STATUS: () => STATUS, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 // ---------- search across everything: each kind of thing only where this person can already read it ----------
@@ -1502,7 +1504,8 @@ const HX = { FILES, SIDE, STARTED: Date.now() };   // the Health page (admins): 
 HEALTH = require('./health.js')(Object.assign(HX, { db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
 OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE });   // the website snapshot helper (Website builds)
-BUILDS = require('./builds.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit });   // Website builds (a team module)
+BUILDS = require('./builds.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS });   // Website builds (a team module)
+STATUS = require('./status.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS });   // Team status (a team module)
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies });
 

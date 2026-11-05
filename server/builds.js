@@ -12,6 +12,7 @@
 // SHA-256 like a file (server/files.js saveBytes), outside the folders.
 module.exports = function setupBuilds(x) {
   const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit } = x;
+  const working = (user, teamId) => { try { const S = x.STATUS && x.STATUS(); if (S) S.onBuildWork(user, teamId); } catch (e) { console.error(e); } };   // Team status: starting or resuming a build sets their status
   db.exec(`
   CREATE TABLE IF NOT EXISTS wb_types(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, name TEXT NOT NULL,
     sort INTEGER NOT NULL DEFAULT 0, retired INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
@@ -223,6 +224,7 @@ module.exports = function setupBuilds(x) {
       addEvent(id, 'start', { by: user.id, to: user.id }); return id;
     });
     audit(user.id, 'builds.started', { team: t.team.id });   // never the site
+    working(user, t.team.id);
     return { id };
   });
   route('GET', '/api/teams/:id/builds/:bid', ({ user, params }) => {
@@ -270,6 +272,7 @@ module.exports = function setupBuilds(x) {
     if (kind === 'pause' && !w.running) bad('It’s already paused.');
     if (kind === 'resume' && w.running) bad('It’s already running.');
     addEvent(t.b.id, kind, { by: user.id }); touch(t.b.id);
+    if (kind === 'resume') working(user, t.team.id);
     return { ok: true };
   };
   route('POST', '/api/teams/:id/builds/:bid/pause', clock('pause'));
@@ -576,5 +579,24 @@ module.exports = function setupBuilds(x) {
     if (data.on && MODS.allowed('builds') && user.role === 'director' && t.director_id === user.id) MODS.turnOn(t.id, 'builds', user.id);   // only a director may turn it on (Files comes with it)
     return res;
   }
-  return { myTeams, searchBuilds, exportBuilds, importBuilds, _test: { walk, workMs, siteOf } };
+  // ---------- Team status (server/status.js): Away, Break, Lunch and Offline pause an agent's running builds; coming back resumes them ----------
+  // Only builds the status change paused come back; a build the agent paused themselves stays paused.
+  function statusPause(userId, teamId, label) {
+    if (!MODS.isOn(teamId, 'builds')) return 0; let n = 0;
+    for (const b of q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=?").all(teamId, userId)) {
+      const w = walk(events(b.id)); if (w.problem || !w.running) continue;
+      addEvent(b.id, 'pause', { by: userId, reason: 'status:' + String(label).slice(0, 40) }); touch(b.id); n++;
+    }
+    return n;
+  }
+  function statusResume(userId, teamId) {
+    if (!MODS.isOn(teamId, 'builds')) return 0; let n = 0;
+    for (const b of q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=?").all(teamId, userId)) {
+      const list = events(b.id), last = list[list.length - 1], w = walk(list);
+      if (w.problem || w.running || !last || last.kind !== 'pause' || !String(last.reason || '').startsWith('status:')) continue;
+      addEvent(b.id, 'resume', { by: userId, reason: 'status' }); touch(b.id); n++;
+    }
+    return n;
+  }
+  return { myTeams, searchBuilds, exportBuilds, importBuilds, statusPause, statusResume, _test: { walk, workMs, siteOf } };
 };

@@ -26,6 +26,7 @@ module.exports = function setupModules(x) {
     // a department's files, shown to the teams its director picks (only on teams that have a department; only the director switches it)
     { id: 'deptfiles', name: 'Department files', about: 'Lets this team read the files its director keeps for the department.', dept: true },
     // only for the teams that need it: an admin or the team's director turns it on; the manager runs it once it's on
+    { id: 'status', name: 'Team status', about: 'Everyone on the team picks a status (Available, Away, Break, Lunch, Offline, plus your own like Builds or Email) and sees each other’s. Time in each status is kept for the manager.' },
     { id: 'builds', name: 'Website builds', about: 'Track the websites the team builds: timed builds, a library of finished ones, and a dashboard.', gate: true }];
   const KNOWN = new Set(MODULES.map((m) => m.id));
   // Website builds keeps its zips in the team's Files, so a team with builds on has Files on too, and Files stays on while builds is

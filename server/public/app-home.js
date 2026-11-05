@@ -164,6 +164,7 @@ async function viewDashboard() {
     extra: api('GET', '/api/home-extra').catch(() => null),
     files: S.nav.files ? api('GET', '/api/files/updates').catch(() => null) : null,
     builds: window.CDBUILDS ? window.CDBUILDS.homeRows().catch(() => []) : null,
+    status: window.CDSTATUS ? window.CDSTATUS.homeCard().catch(() => '') : null,
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
     admin: isAdmin() ? api('GET', '/api/admin/overview').catch(() => null) : null,
@@ -359,7 +360,7 @@ async function viewDashboard() {
     back = '<section class="card pad dback"><span class="aic" aria-hidden="true">👋</span><div><b>Welcome back!</b><p>While you were out (' + rangeTxt(streak.from, streak.to) + ')' + (bits.length ? ': ' + bits.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : ', nothing new was posted.') + '</p></div><button class="linkbtn" data-act="backDone" data-k="' + streak.to + '">Dismiss</button></section>';
   }
   shell('home', '<div class="dhome"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><span class="dhr"><span class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</span>' + (R.cal ? link('#/calendar', 'Open calendar') : '') + '</span></div>' +
-    coverNotice(R.nav) + '<div class="qacts">' + qa + '</div>' + hero + '</section>' + back + rem + attention + weekSummary(R) + sections.join('') + '</div>');
+    coverNotice(R.nav) + '<div class="qacts">' + qa + '</div>' + hero + '</section>' + back + rem + attention + (R.status || '') + weekSummary(R) + sections.join('') + '</div>');
   layoutTimeline();
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);
