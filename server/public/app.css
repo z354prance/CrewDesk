@@ -1127,4 +1127,8 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .stbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line2);min-width:80px}.stbar span{background:var(--st)}.stbar.empty{opacity:.5}
 .sttr{cursor:pointer}.sttr:hover td{background:var(--panel2)}
 .stdays{display:flex;flex-direction:column;gap:6px;padding:12px 20px}.stday{display:grid;grid-template-columns:110px 1fr 60px;gap:12px;align-items:center;font-size:13px}.stday .num{text-align:right}
+.strow{display:grid;grid-template-columns:38px minmax(0,1fr) auto auto auto auto;gap:8px;align-items:center}
+.strow>input:not(.stcolor){min-width:0}.stslot{display:flex;min-width:78px}.stslot .btn{width:100%}
+.stbasename{display:flex;align-items:baseline;gap:10px;padding:0 11px;min-width:0}.stbasename .muted{font-size:12px;white-space:nowrap}
+@media (max-width:640px){.strow{display:flex;flex-wrap:wrap}.strow>input:not(.stcolor),.strow .stbasename{flex:1 1 150px}.stslot{min-width:0}.stslot:empty{display:none}}
 .stcolor,.wbtype input.stcolor{width:38px;height:34px;padding:2px;border-radius:8px;flex:none;cursor:pointer}

@@ -36,7 +36,14 @@ test('team status', async (t) => {
     const st = (await W.tay.get(base + '/settings')).json, avail = st.types.find((x) => x.base === 'available');
     assert.match((await W.tay.patch(base + '/types/' + avail.id, { name: 'Here' })).json.error, /built-in/);
     assert.strictEqual(st.buildType, st.types.find((x) => x.name === 'Builds').id, 'the one named Builds by default');
-    assert.deepStrictEqual((await me(W.lani)).types.map((x) => x.name).slice(5), ['Builds', 'Email', 'Callbacks']);
+    assert.deepStrictEqual((await me(W.lani)).types.map((x) => x.name), ['Available', 'Away', 'Break', 'Lunch', 'Builds', 'Email', 'Callbacks', 'Offline'], 'new ones go above Offline');
+    // the manager puts them in any order, built-in ones too
+    const all = (await W.tay.get(base + '/settings')).json.types.filter((x) => !x.retired), by = (n) => all.find((x) => x.name === n).id;
+    const want = ['Available', 'Builds', 'Email', 'Callbacks', 'Away', 'Break', 'Lunch', 'Offline'];
+    assert.match((await W.tay.put(base + '/types/order', { ids: want.slice(1).map(by) })).json.error, /every status/);
+    assert.strictEqual((await W.lani.put(base + '/types/order', { ids: want.map(by) })).status, 403);
+    assert.strictEqual((await W.tay.put(base + '/types/order', { ids: want.map(by) })).status, 200);
+    assert.deepStrictEqual((await me(W.lani)).types.map((x) => x.name), want);
     await pick(W.lani, 'Callbacks');
     await W.tay.patch(base + '/types/' + st.types.find((x) => x.name === 'Callbacks').id, { retired: true });
     assert.strictEqual((await me(W.lani)).current.name, 'Available', 'anyone on a removed status goes to Available');

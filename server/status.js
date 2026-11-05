@@ -166,8 +166,14 @@ module.exports = function setupStatus(x) {
   route('POST', '/api/teams/:id/status/types', ({ user, params, body }) => {
     const a = mgr(user, params.id); types(a.team.id);
     if (q('SELECT COUNT(*) c FROM st_types WHERE team_id=? AND retired=0').get(a.team.id).c >= 20) bad('A team can have up to 20 statuses.');
-    const sort = (q('SELECT MAX(sort) m FROM st_types WHERE team_id=?').get(a.team.id).m ?? 0) + 1;
-    const id = q('INSERT INTO st_types(team_id,name,color,sort,created_at) VALUES(?,?,?,?,?)').run(a.team.id, cleanName(a.team.id, body && body.name), cleanColor(body && body.color, '#2F5BEA'), Math.max(sort, 0), now()).lastInsertRowid;
+    // a new status goes just above Offline (the manager can move it anywhere after)
+    const list = types(a.team.id).filter((t) => !t.retired), at = list.findIndex((t) => t.base === 'offline');
+    const id = tx(() => {
+      const id = q('INSERT INTO st_types(team_id,name,color,sort,created_at) VALUES(?,?,?,?,?)').run(a.team.id, cleanName(a.team.id, body && body.name), cleanColor(body && body.color, '#2F5BEA'), 0, now()).lastInsertRowid;
+      const order = list.map((t) => t.id); order.splice(at < 0 ? order.length : at, 0, id);
+      order.forEach((tid, i) => q('UPDATE st_types SET sort=? WHERE id=?').run(i, tid));
+      return id;
+    });
     audit(user.id, 'status.settings', { team: a.team.id });
     return { id };
   });
@@ -182,9 +188,9 @@ module.exports = function setupStatus(x) {
     return { ok: true };
   });
   route('PUT', '/api/teams/:id/status/types/order', ({ user, params, body }) => {
-    const a = mgr(user, params.id), have = new Set(q('SELECT id FROM st_types WHERE team_id=? AND base IS NULL AND retired=0').all(a.team.id).map((r) => r.id));
-    const ids = (Array.isArray(body && body.ids) ? body.ids : []).map(Number); if (ids.length !== have.size || ids.some((i) => !have.has(i))) bad('Give every added status, in order.');
-    tx(() => ids.forEach((id, i) => q('UPDATE st_types SET sort=? WHERE id=?').run(i + 1, id)));
+    const a = mgr(user, params.id), have = new Set(q('SELECT id FROM st_types WHERE team_id=? AND retired=0').all(a.team.id).map((r) => r.id));   // every status, the built-in ones too
+    const ids = (Array.isArray(body && body.ids) ? body.ids : []).map(Number); if (ids.length !== have.size || new Set(ids).size !== ids.length || ids.some((i) => !have.has(i))) bad('Give every status, in order.');
+    tx(() => ids.forEach((id, i) => q('UPDATE st_types SET sort=? WHERE id=?').run(i, id)));
     return { ok: true };
   });
   route('PUT', '/api/teams/:id/status/options', ({ user, params, body }) => {   // { buildType } and/or { deptBreaks }
