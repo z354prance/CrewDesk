@@ -78,6 +78,19 @@ test('team status', async (t) => {
     const j = await new Client(srv.url).login('jake', W.PW); assert.strictEqual((await me(j)).current.name, 'Available');
   });
 
+  await t.test('Home can count Break and Lunch across the whole department (counts only)', async () => {
+    const B = W.teams.B; await W.max.put('/api/teams/' + B + '/modules', { status: true });
+    assert.match((await W.max.put('/api/teams/' + B + '/status/options', { deptBreaks: true })).json.error, /department/, 'team B has no department yet');
+    await W.admin.patch('/api/teams/' + B, { departmentId: W.dept });
+    await pick(W.olive, 'Lunch'); await pick(W.lani, 'Lunch');
+    assert.strictEqual((await W.lani.get(base)).json.dept, null, 'off to start');
+    assert.strictEqual((await W.lani.put(base + '/options', { deptBreaks: true })).status, 403);
+    assert.strictEqual((await W.tay.put(base + '/options', { deptBreaks: true })).status, 200);
+    const d = (await W.lani.get(base)).json; assert.strictEqual(d.dept.lunch, 2, 'Lani and Olive'); assert.strictEqual(d.dept.name, 'Support');
+    assert.ok(!d.people.some((p) => p.name === 'Olive O'), 'the board is still just the team');
+    assert.ok((await W.tay.get(base + '/settings')).json.buildType, 'the build status is kept');
+  });
+
   await t.test('the admin’s log never shows team status', async () => {
     assert.ok(!JSON.stringify((await W.admin.get('/api/admin/audit')).json.history).includes('status.'));
   });

@@ -20,6 +20,7 @@ module.exports = function setupStatus(x) {
   CREATE INDEX IF NOT EXISTS st_log_team ON st_log(team_id, from_at);
   CREATE INDEX IF NOT EXISTS st_log_user ON st_log(user_id, from_at);
   `);
+  if (!q('PRAGMA table_info(st_settings)').all().some((c) => c.name === 'dept_breaks')) db.exec('ALTER TABLE st_settings ADD COLUMN dept_breaks INTEGER NOT NULL DEFAULT 0');   // Home: Break and Lunch for the whole department
   const BASE = [['available', 'Available', '#16A34A'], ['away', 'Away', '#D97706'], ['break', 'Break', '#0891B2'], ['lunch', 'Lunch', '#7C3AED'], ['offline', 'Offline', '#64748B']];
   const PAUSES = new Set(['away', 'break', 'lunch', 'offline']);   // these stop the clock on Website builds
   const IDLE = +process.env.STATUS_IDLE_MS || 10 * 60e3, KEEP_DAYS = 400;   // STATUS_IDLE_MS is for tests
@@ -115,8 +116,15 @@ module.exports = function setupStatus(x) {
       return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off };
     }).sort((x, y) => (x.off - y.off) || x.name.localeCompare(y.name));
     const counts = ts.filter((t) => !t.retired).map((t) => ({ ...typeOut(t), count: people.filter((p) => p.status.id === t.id).length }));
-    return { team: a.team, role: a.role, people, counts, canHistory: a.role !== 'agent' };
+    return { team: a.team, role: a.role, people, counts, canHistory: a.role !== 'agent', dept: deptBreaks(a.team.id) };
   });
+  // the manager's choice: Home shows how many are on Break and Lunch across the whole department (counts only, no names)
+  function deptBreaks(teamId) {
+    const on = (q('SELECT dept_breaks FROM st_settings WHERE team_id=?').get(teamId) || {}).dept_breaks;
+    const d = on && q('SELECT d.id, d.name FROM teams t JOIN departments d ON d.id=t.department_id WHERE t.id=?').get(teamId); if (!d) return null;
+    const n = (base) => q("SELECT COUNT(*) c FROM st_current c JOIN st_types t ON t.id=c.type_id JOIN teams tm ON tm.id=c.team_id JOIN team_modules m ON m.team_id=tm.id AND m.module='status' WHERE tm.department_id=? AND t.base=?").get(d.id, base).c;
+    return { name: d.name, break: n('break'), lunch: n('lunch') };
+  }
 
   // ---------- history: time in each status ----------
   const RANGES = () => { const d = new Date(); d.setHours(0, 0, 0, 0); const day = d.getTime(), w = new Date(d); w.setDate(w.getDate() - ((w.getDay() + 6) % 7)); return { day, week: w.getTime(), month: new Date(d.getFullYear(), d.getMonth(), 1).getTime(), last30: day - 29 * 864e5 }; };
@@ -149,7 +157,8 @@ module.exports = function setupStatus(x) {
   route('GET', '/api/teams/:id/status/settings', ({ user, params }) => {
     const a = need(user, params.id); if (a.role === 'agent') deny();
     const bt = buildType(a.team.id);
-    return { types: types(a.team.id).map((t) => ({ ...typeOut(t), used: q('SELECT COUNT(*) c FROM st_log WHERE type_id=?').get(t.id).c })), buildType: bt ? bt.id : null, builds: !!BUILDS() && MODS.isOn(a.team.id, 'builds'), canEdit: a.role === 'manager' };
+    const set_ = q('SELECT dept_breaks FROM st_settings WHERE team_id=?').get(a.team.id), dept = q('SELECT d.name FROM teams t JOIN departments d ON d.id=t.department_id WHERE t.id=?').get(a.team.id);
+    return { deptBreaks: !!(set_ && set_.dept_breaks), department: dept ? dept.name : null, types: types(a.team.id).map((t) => ({ ...typeOut(t), used: q('SELECT COUNT(*) c FROM st_log WHERE type_id=?').get(t.id).c })), buildType: bt ? bt.id : null, builds: !!BUILDS() && MODS.isOn(a.team.id, 'builds'), canEdit: a.role === 'manager' };
   });
   const mgr = (user, id) => { const a = need(user, id); if (a.role !== 'manager') throw new HttpError(403, 'Only the team’s manager changes the statuses.'); return a; };
   const cleanName = (teamId, v, except) => { const n = String(v || '').trim().slice(0, 30); if (!n) bad('Give the status a name.'); if (q('SELECT 1 FROM st_types WHERE team_id=? AND name=? COLLATE NOCASE AND id<>? AND retired=0').get(teamId, n, except || 0)) bad('There’s already a status called “' + n + '”.'); return n; };
@@ -178,10 +187,13 @@ module.exports = function setupStatus(x) {
     tx(() => ids.forEach((id, i) => q('UPDATE st_types SET sort=? WHERE id=?').run(i + 1, id)));
     return { ok: true };
   });
-  route('PUT', '/api/teams/:id/status/options', ({ user, params, body }) => {   // { buildType }
-    const a = mgr(user, params.id), v = body && body.buildType ? +body.buildType : null;
-    if (v && !q('SELECT 1 FROM st_types WHERE id=? AND team_id=? AND base IS NULL AND retired=0').get(v, a.team.id)) bad('Choose one of the statuses you added.');
-    q('INSERT INTO st_settings(team_id,build_type,set_by,set_at) VALUES(?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET build_type=excluded.build_type, set_by=excluded.set_by, set_at=excluded.set_at').run(a.team.id, v, user.id, now());
+  route('PUT', '/api/teams/:id/status/options', ({ user, params, body }) => {   // { buildType } and/or { deptBreaks }
+    const a = mgr(user, params.id), B = body || {}, cur = q('SELECT * FROM st_settings WHERE team_id=?').get(a.team.id) || {};
+    const v = B.buildType !== undefined ? (B.buildType ? +B.buildType : null) : cur.build_type || null;
+    if (B.buildType !== undefined && v && !q('SELECT 1 FROM st_types WHERE id=? AND team_id=? AND base IS NULL AND retired=0').get(v, a.team.id)) bad('Choose one of the statuses you added.');
+    const db_ = B.deptBreaks !== undefined ? (B.deptBreaks ? 1 : 0) : cur.dept_breaks || 0;
+    if (db_ && !q('SELECT department_id d FROM teams WHERE id=?').get(a.team.id).d) bad('This team isn’t in a department.');
+    q('INSERT INTO st_settings(team_id,build_type,dept_breaks,set_by,set_at) VALUES(?,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET build_type=excluded.build_type, dept_breaks=excluded.dept_breaks, set_by=excluded.set_by, set_at=excluded.set_at').run(a.team.id, v, db_, user.id, now());
     return { ok: true };
   });
 

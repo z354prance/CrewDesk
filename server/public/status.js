@@ -13,8 +13,9 @@ const dot = (c) => '<span class="stdot" style="--st:' + esc(c) + '" aria-hidden=
 async function load() { try { ST.me = await api('GET', '/api/status/me'); } catch { ST.me = { on: false }; } return ST.me; }
 function pill() {
   const m = ST.me; if (!m || !m.on) return '';
-  return '<div class="stpill noprint"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" aria-label="Your status: ' + esc(m.current.name) + '">' + dot(m.current.color) + '<b>' + esc(m.current.name) + '</b><span>' + since(m.current.since) + '</span><span class="stcaret" aria-hidden="true">▾</span></button>' +
-    '<div class="stmenu" id="stMenu" hidden role="menu">' + m.types.map((t) => '<button type="button" role="menuitem" class="' + (t.id === m.current.id ? 'on' : '') + '" data-act="stSet" data-id="' + t.id + '">' + dot(t.color) + esc(t.name) + (t.pauses && m.builds ? '<small>pauses builds</small>' : '') + '</button>').join('') + '</div></div>';
+  return '<div class="stpill noprint" style="--st:' + esc(m.current.color) + '"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" aria-label="Your status: ' + esc(m.current.name) + '. Change it">' +
+      '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + esc(m.current.name) + '</b><small>' + since(m.current.since) + '</small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
+    '<div class="stmenu" id="stMenu" hidden role="menu"><p class="stmhead">Set your status</p>' + m.types.map((t) => '<button type="button" role="menuitemradio" aria-checked="' + (t.id === m.current.id) + '" class="' + (t.id === m.current.id ? 'on' : '') + '" data-act="stSet" data-id="' + t.id + '">' + dot(t.color) + '<span>' + esc(t.name) + '</span>' + (t.id === m.current.id ? '<span class="stcheck" aria-hidden="true">✓</span>' : t.pauses && m.builds ? '<small>pauses builds</small>' : '') + '</button>').join('') + '</div></div>';
 }
 const repaint = () => { document.querySelectorAll('.stpill').forEach((el) => { el.outerHTML = pill(); }); };
 ACT.stMenu = (b) => { const menu = b.parentNode.querySelector('.stmenu'); const open = menu.hidden; document.querySelectorAll('.stmenu').forEach((x) => { x.hidden = true; }); menu.hidden = !open; };
@@ -83,6 +84,8 @@ async function paintSettings() {
       '<div class="wbtypes">' + base.map(row).join('') + own.map(row).join('') + '</div>' +
       (E ? '<form class="row" data-form="stAdd" style="margin-top:12px"><input type="color" name="color" value="#2F5BEA" class="stcolor" aria-label="Color"><input name="name" placeholder="New status, like Builds" maxlength="30" required style="flex:1 1 200px"><button class="btn primary">Add status</button></form>' : '') +
       (gone.length ? '<p class="sub" style="font-size:12.5px;margin-top:10px">Removed (kept in history): ' + gone.map((t) => esc(t.name)).join(', ') + '</p>' : '') + '</section>' +
+    '<section class="card pad"><h2>On Home</h2><label class="wbopt"><input type="checkbox" data-change="stDeptBreaks"' + (st.deptBreaks ? ' checked' : '') + (E && st.department ? '' : ' disabled') + '><span><b>Count Break and Lunch across the whole department</b><br><span class="sub" style="font-size:13px">' +
+      (st.department ? 'Everyone on the team sees, on Home, how many people in ' + esc(st.department) + ' are on Break and on Lunch (counts only, no names), so they can plan theirs. The other statuses, and the Team status page, stay just your team.' : 'This team isn’t in a department.') + '</span></span></label></section>' +
     (st.builds ? '<section class="card pad"><h2>Website builds</h2><p class="sub" style="font-size:13px;margin:4px 0 12px">Starting or resuming a build puts the agent on this status. Away, Break, Lunch and Offline pause their running builds, and coming back starts them again.</p>' +
       '<label class="f" style="max-width:320px">Status while building<select data-change="stBuildType"' + (E ? '' : ' disabled') + '><option value="">None (don’t change their status)</option>' + own.map((t) => '<option value="' + t.id + '"' + (t.id === st.buildType ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select></label>' +
       (own.length ? '' : '<p class="sub" style="font-size:12.5px;margin-top:6px">Add a status like Builds above first.</p>') + '</section>' : '');
@@ -92,12 +95,22 @@ ACT.stRename = async (el) => { try { await api('PATCH', '/api/teams/' + ST.team 
 CHANGE.stColor = async (el) => { try { await api('PATCH', '/api/teams/' + ST.team + '/status/types/' + el.dataset.tid, { color: el.value }); await load(); repaint(); } catch (e) { toast(e.message); } };
 ACT.stRemove = async (el) => { const t = ST.st.types.find((x) => x.id === +el.dataset.tid); if (!(await ask('Remove ' + t.name + '? Anyone on it now goes to Available. Time spent on it stays in the history.', 'Remove', true))) return; await api('PATCH', '/api/teams/' + ST.team + '/status/types/' + t.id, { retired: true }); await paintSettings(); toast(t.name + ' removed.'); };
 ACT.stMove = async (el) => { const ids = ST.st.types.filter((t) => !t.base && !t.retired).map((t) => t.id), i = +el.dataset.i, j = i + +el.dataset.d; [ids[i], ids[j]] = [ids[j], ids[i]]; await api('PUT', '/api/teams/' + ST.team + '/status/types/order', { ids }); await paintSettings(); };
+CHANGE.stDeptBreaks = async (el) => { try { await api('PUT', '/api/teams/' + ST.team + '/status/options', { deptBreaks: el.checked }); toast(el.checked ? 'Home now counts Break and Lunch for the whole department.' : 'Home counts just your team again.'); } catch (e) { el.checked = !el.checked; toast(e.message); } };
 CHANGE.stBuildType = async (el) => { try { await api('PUT', '/api/teams/' + ST.team + '/status/options', { buildType: el.value ? +el.value : null }); toast(el.value ? 'Building now sets that status.' : 'Building no longer changes anyone’s status.'); } catch (e) { toast(e.message); } };
 
 // ---------- Home: the team board, small ----------
+// on Home: just how many are on each status; the people are on the Team status page
 async function homeCard() {
   const ts = S.nav.status || []; if (!ts.length) return '';
-  const parts = await Promise.all(ts.slice(0, 3).map(async (t) => { const d = await api('GET', '/api/teams/' + t.id + '/status').catch(() => null); return d ? '<section class="card pad dash"><div class="between"><h2>Team status' + (ts.length > 1 ? ' · ' + esc(t.name) : '') + '</h2><a href="#/status/' + t.id + '" class="dashlink">Open</a></div>' + board(d, true) + '</section>' : ''; }));
+  const parts = await Promise.all(ts.slice(0, 3).map(async (t) => {
+    const d = await api('GET', '/api/teams/' + t.id + '/status').catch(() => null); if (!d) return '';
+    // with the manager's setting on, Break and Lunch count the whole department (always shown); the rest is the team
+    const D = d.dept, wide = (c) => D && (c.base === 'break' || c.base === 'lunch');
+    const on = d.counts.map((c) => (wide(c) ? { ...c, count: D[c.base], dept: true } : c)).filter((c) => c.count || c.dept);
+    return '<section class="card pad dash sthome"><div class="between"><h2>Team status' + (ts.length > 1 ? ' · ' + esc(t.name) : '') + '</h2><a href="#/status/' + t.id + '" class="dashlink">See everyone</a></div>' +
+      (on.length ? '<div class="sttiles">' + on.map((c) => '<a class="sttile' + (c.dept ? ' dept' : '') + '" href="#/status/' + t.id + '" style="--st:' + esc(c.color) + '"><b>' + c.count + '</b><span>' + dot(c.color) + esc(c.name) + '</span>' + (c.dept ? '<small>' + esc(D.name) + ' department</small>' : '') + '</a>').join('') + '</div>' : '<p class="sub">Nobody has a status yet.</p>') +
+      (D ? '<p class="sub stdeptnote">Break and Lunch count everyone in ' + esc(D.name) + '. The rest is your team.</p>' : '') + '</section>';
+  }));
   return parts.join('');
 }
 window.CDSTATUS = { viewStatus, pill, load, homeCard };
