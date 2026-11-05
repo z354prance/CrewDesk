@@ -57,15 +57,16 @@ module.exports = function setupTeamData(x) {
     if (want.has('notes')) out.notes = q('SELECT date, html, created_at, updated_at FROM team_notes WHERE team_id=? ORDER BY date').all(t.id).map((n) => ({ ...n, html: pack(n.html, pics) }));
     if (want.has('notes')) out.sharedNotes = MODS.exportShared(t.id);
     if (want.has('builds')) { const b = BUILDS().exportBuilds(user, t); if (b) out.builds = b; const st = STATUS().exportStatus(user, t); if (st) out.teamStatus = st; const sc = SCHED().exportSchedules(user, t); if (sc) out.schedules = sc; }   // Website builds and Team status ride together   // the team's own manager and its director only
+    const oneFollow = (thId) => q('SELECT text, created_at, done_at FROM oneone_followups WHERE thread_id=? AND deleted_at IS NULL ORDER BY created_at, id').all(thId);   // 1x1 follow-ups ride with the 1x1
     const oneEntries = (thId) => q('SELECT date, html, created_at, updated_at FROM oneone_entries WHERE thread_id=? ORDER BY date').all(thId).map((e) => ({ ...e, html: pack(e.html, pics) }));
     if (want.has('oneones') && user.role === 'director' && t.director_id === user.id) {   // a director's own 1x1s with this team's manager
       const th = lead && q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, lead.id);
-      out.oneones = th ? [{ person: 'manager', entries: oneEntries(th.id) }] : [];
+      out.oneones = th ? [{ person: 'manager', entries: oneEntries(th.id), followups: oneFollow(th.id) }] : [];
     }
     if (want.has('oneones') && user.role === 'manager') {   // a manager's own 1x1s with the team's agents
       const byUid = new Map(people.filter((p) => p.uid).map((p) => [p.uid, 'p' + p.id]));
       out.oneones = q('SELECT * FROM oneone_threads WHERE manager_id=? ORDER BY id').all(user.id).filter((th) => byUid.has(th.agent_id))
-        .map((th) => ({ person: byUid.get(th.agent_id), entries: oneEntries(th.id) }));
+        .map((th) => ({ person: byUid.get(th.agent_id), entries: oneEntries(th.id), followups: oneFollow(th.id) }));
     }
     audit(user.id, 'team.data_exported', { team: t.id, detail: { parts: [...want], people: out.people.length, notes: (out.notes || []).length, oneones: (out.oneones || []).length, builds: out.builds ? out.builds.builds.length : 0 } });   // counts only
     return out;
@@ -133,7 +134,7 @@ module.exports = function setupTeamData(x) {
     }
     // 1x1s: a manager's become the importing manager's threads with the matching agents (who need a sign-in on this
     // team); a director's (person "manager") become the importing director's thread with this team's manager
-    const ooPlan = [];
+    const ooPlan = [], fuPlan = [];
     const lead = user.role === 'director' && t.director_id === user.id && t.owner_id && t.owner_id !== user.id ? q("SELECT id, name, username FROM users WHERE id=? AND role IN ('manager','director')").get(t.owner_id) : null;
     const fm = data.manager && typeof data.manager === 'object' ? data.manager : null;
     const leadMatch = !!(lead && fm && ((fm.username && lead.username.toLowerCase() === String(fm.username).toLowerCase()) || (!fm.username && String(fm.name || '').trim().toLowerCase() === lead.name.toLowerCase())));
@@ -150,6 +151,7 @@ module.exports = function setupTeamData(x) {
         if (have.has(e.date)) { res.oneones.skip++; continue; }
         have.add(e.date); ooPlan.push({ uid: m.uid, e }); res.oneones.add++; any = true;
       }
+      for (const f of Array.isArray(th.followups) ? th.followups : []) if (f && typeof f.text === 'string' && f.text.trim()) fuPlan.push({ uid: m.uid, f });
       if (any) res.oneones.people++;
     }
     res.sharedNotes = want.has('notes') ? MODS.importShared(t.id, data.sharedNotes, user.id, false) : { add: 0, skip: 0, bad: 0 };
@@ -163,7 +165,7 @@ module.exports = function setupTeamData(x) {
     const saved = new Map();
     tx(() => {
       for (const [key, m] of plan) {   // people first: claim unassigned agents, create new records
-        if (m.how === 'unassigned' && (entPlan.some((x) => x.key === key) || ooPlan.some((x) => x.uid === m.uid) || want.has('attendance'))) {
+        if (m.how === 'unassigned' && (entPlan.some((x) => x.key === key) || ooPlan.some((x) => x.uid === m.uid) || fuPlan.some((x) => x.uid === m.uid) || want.has('attendance'))) {
           q('UPDATE people SET team_id=? WHERE id=? AND team_id IS NULL').run(t.id, m.personId);
           audit(user.id, 'person.assigned', { person: m.personId, team: t.id, detail: { team: t.name, imported: true } });
         }
@@ -191,6 +193,13 @@ module.exports = function setupTeamData(x) {
       if (want.has('builds') && data.builds) BUILDS().importBuilds(user, t, data.builds, true);
       if (want.has('builds') && data.teamStatus && stOk) STATUS().importStatus(user, t, data.teamStatus, true);
       if (want.has('builds') && data.schedules && stOk) SCHED().importSchedules(user, t, data.schedules, true);   // after Team status, so activities match by name
+      for (const { uid, f } of fuPlan) {   // follow-ups: added unless the same one is already there
+        let th = q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, uid);
+        if (!th) th = { id: q('INSERT INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(user.id, uid, now()).lastInsertRowid };
+        const text = f.text.replace(/\s+/g, ' ').trim().slice(0, 300), at = +f.created_at > 0 ? +f.created_at : now();
+        if (q('SELECT 1 FROM oneone_followups WHERE thread_id=? AND text=? AND created_at=? AND deleted_at IS NULL').get(th.id, text, at)) continue;
+        q('INSERT INTO oneone_followups(thread_id,text,created_by,created_at,done_at,done_by) VALUES(?,?,?,?,?,?)').run(th.id, text, user.id, at, +f.done_at > 0 ? +f.done_at : null, +f.done_at > 0 ? user.id : null);
+      }
       for (const { uid, e } of ooPlan) {
         let th = q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, uid);
         if (!th) th = { id: q('INSERT INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(user.id, uid, now()).lastInsertRowid };

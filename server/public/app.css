@@ -1511,3 +1511,13 @@ body.wall .content{padding:28px 36px}body.wall .page{max-width:none}
 .dsteps li.done .dsck{border-color:var(--green);background:color-mix(in srgb,var(--green) 12%,transparent);color:var(--green)}.dsck .ic{width:16px;height:16px}
 .dsteps a{color:var(--ink);text-decoration:none}.dsteps a:hover b{color:var(--accent)}.dsteps li.done b{color:var(--muted);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--muted) 50%,transparent)}
 .dsteps p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+/* 1x1 follow-ups */
+.oofus h3{font-size:15px;margin:0;display:flex;align-items:center;gap:6px}.oofus h3 .ico{width:16px;height:16px;color:var(--accent)}
+.oofulist{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
+.oofu{display:flex;align-items:flex-start;gap:10px;padding:6px 4px;border-radius:8px}.oofu:hover{background:var(--line2)}
+.oofu input[type=checkbox]{margin-top:3px;width:16px;height:16px;accent-color:var(--accent)}
+.oofuc{width:16px;height:16px;margin-top:2px;border:1.5px solid var(--input);border-radius:4px;display:inline-flex;color:var(--accent)}.oofu.done .oofuc{border-color:transparent}.oofuc .ico{width:16px;height:16px}
+.oofut{flex:1;min-width:0;line-height:1.45}.oofu.done .oofut{color:var(--faint);text-decoration:line-through}.oofu.done .oofut small{text-decoration:none}
+.oofu .ibtn{opacity:0}.oofu:hover .ibtn,.oofu .ibtn:focus{opacity:1}
+.oofuadd{gap:8px;margin-top:10px}.oofuadd input{flex:1;height:36px}
+.oofudone{margin-top:10px;font-size:13.5px}.oofudone summary{cursor:pointer;color:var(--muted);font-weight:600}

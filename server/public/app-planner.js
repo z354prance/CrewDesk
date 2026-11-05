@@ -92,7 +92,7 @@ function ring(ev, a) {
     card._t = setTimeout(loop, (d + 1.5) * 1000);
   };
   loop();
-  const stop = () => { clearTimeout(card._t); card.remove(); document.title = 'Crewdesk'; };
+  const stop = () => { clearTimeout(card._t); card.remove(); tabTitle(); };
   card.addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (!b) return; stop(); if (b.dataset.r === 'snooze') setTimeout(() => ring(ev, a), 5 * 60e3); });
   if ('Notification' in window && Notification.permission === 'granted' && (document.hidden || !document.hasFocus())) {
     try { const n = new Notification(ev.title, { body: whenText(ev), tag: ev.id + '|' + ev.occurs + '|' + a.minutes, requireInteraction: true }); n.onclick = () => { window.focus(); n.close(); }; } catch {}

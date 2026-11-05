@@ -87,7 +87,7 @@ function paintGrid() {
     ? '<div class="scpickbar"><b>' + (n ? n + ' day' + (n === 1 ? '' : 's') + ' picked' : 'Click days to pick them') + '</b>' +
       (n ? '<label class="row" style="gap:6px;align-items:center">Put in<select id="scPickT"><option value="">a template…</option>' + T.map((t) => '<option value="' + t.id + '">' + esc(t.name) + ' (' + hm(t.start) + '–' + hm(t.end) + ')</option>').join('') + '</select></label><button class="btn sm" data-act="scPickApply">Apply</button><button class="btn sm" data-act="scPickOff">Day off</button><button class="btn sm" data-act="scPickClear">Clear</button>' : '') +
       '<span style="margin-left:auto" class="row"><button class="linkbtn" data-act="scPickAll">Pick all weekdays</button><button class="btn sm primary" data-act="scPickDone">Done</button></span></div>'
-    : '<div class="scgridtools"><button class="btn sm" data-act="scPickStart">' + ic('checkc') + ' Pick several days</button><button class="btn sm" data-act="scTemplates">' + ic('list') + ' Shift templates' + (T.length ? ' (' + T.length + ')' : '') + '</button></div>';
+    : '<div class="scgridtools"><button class="btn sm" data-act="scPickStart">' + ic('checkc') + ' Pick several days</button><button class="btn sm" data-act="scTemplates">' + ic('list') + ' Shift templates' + (T.length ? ' (' + T.length + ')' : '') + '</button><button class="btn sm" data-act="scSpread">' + ic('hourglass') + ' Spread breaks</button></div>';
   $('#scBody').innerHTML = tools + (d.agents.length ? '<section class="card scgridcard' + (SC.picking ? ' picking' : '') + '"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
     d.agents.map((g) => '<tr><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + '</span></span>' + (g.tz && g.tz !== d.tz ? '<span class="sctzn" title="' + esc(g.name) + ' sees their shifts in ' + esc(tzName(g.tz)) + '">' + esc(String(g.tz).split('/').pop().replace(/_/g, ' ')) + ' time' + '</span>' : '') + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button><button class="linkbtn scdef" data-act="scCopyWeek" data-u="' + g.id + '">Copy week to…</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
     '<p class="sub" style="font-size:12.5px">' + (E ? 'Click a day to plan it. ' : '') + 'Time off already in Crewdesk shows on each day. ' + (d.published ? 'A dot means a change you haven’t published yet.' : 'Nothing here is seen by agents until you publish.') + '</p>'
@@ -112,6 +112,30 @@ ACT.scTemplates = () => {
     '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
 };
 ACT.scTplDel = async (el) => { const t = SC.d.templates.find((x) => x.id === +el.dataset.id); try { const r = await api('DELETE', base() + '/templates/' + el.dataset.id); SC.d.templates = r.templates; ACT.scTemplates(); paintGrid(); toast('Template removed.', { label: 'Undo', fn: async () => { const x = await api('POST', base() + '/templates', { name: t.name, start: t.start, end: t.end, blocks: t.blocks }); SC.d.templates = x.templates; paintGrid(); toast('Put back.'); } }); } catch (e) { toast(e.message); } };
+// spread lunches and breaks across the team, so not everyone is off at once (in the draft; Undo puts it back)
+ACT.scSpread = () => {
+  const d = SC.d, L = d.breakLengths || { break: 15, lunch: 60 }, has = (day) => d.agents.some((g) => { const x = (d.draft[g.id] || {})[day]; return x && !x.off; });
+  const days = d.days.filter(has); if (!days.length) return toast('Plan some shifts this week first, then spread their breaks.');
+  const opt = (vals, sel, unit) => vals.map((v) => '<option value="' + v + '"' + (v === sel ? ' selected' : '') + '>' + (unit ? v + ' min' : v) + '</option>').join('');
+  const near = (v, list) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a), list[0]);
+  modal('<h2>Spread breaks</h2><p class="sub" style="font-size:13px;margin:-4px 0 12px">Puts a lunch and breaks in each shift, at times when the fewest other people are off. Lunch is for shifts of 6 hours or more; a shift under 6 hours gets one break. It changes your draft only: look it over, then publish.</p>' +
+    '<div class="row" style="gap:12px;flex-wrap:wrap"><label class="f">Lunch<select id="spL"><option value="0">No lunch</option>' + opt([30, 45, 60], near(L.lunch || 30, [30, 45, 60]), true) + '</select></label>' +
+    '<label class="f">Breaks per shift<select id="spN">' + opt([0, 1, 2], 2) + '</select></label><label class="f">Each break<select id="spB">' + opt([10, 15, 20, 30], near(L.break || 15, [10, 15, 20, 30]), true) + '</select></label></div>' +
+    '<p class="sub" style="font-size:13px;margin:14px 0 0">Days</p><div class="checklist" style="margin-top:6px">' + days.map((x) => '<label><input type="checkbox" name="spDay" value="' + x + '" checked> ' + nice(x) + '</label>').join('') + '</div>' +
+    '<div class="checklist"><label><input type="radio" name="spHow" value="keep" checked> Keep lunches and breaks already planned, and add what’s missing</label><label><input type="radio" name="spHow" value="replace"> Plan every lunch and break again</label></div>' +
+    '<div class="err" id="spErr"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="scSpreadGo">Spread breaks</button></div>');
+};
+ACT.scSpreadGo = async () => {
+  const pick = [...document.querySelectorAll('input[name=spDay]:checked')].map((x) => x.value), how = (document.querySelector('input[name=spHow]:checked') || {}).value;
+  try {
+    const r = await api('POST', base() + '/spread', { week: SC.week, days: pick, lunch: +$('#spL').value, breaks: +$('#spN').value, brk: +$('#spB').value, replace: how === 'replace' });
+    closeModal();
+    if (!r.changed) return toast('Nothing to change: every shift already has its lunch and breaks.');
+    const before = r.before, team = SC.team;
+    toast('Spread lunches and breaks in ' + r.changed + ' shift' + (r.changed === 1 ? '' : 's') + ' for ' + r.people + (r.people === 1 ? ' person' : ' people') + '. Publish when it’s ready.', { label: 'Undo', fn: async () => { await api('POST', '/api/teams/' + team + '/schedule/restore', { rows: before }); toast('Put back as it was.'); window.CD.route(); } });
+    window.CD.route();
+  } catch (e) { const x = $('#spErr'); if (x) x.textContent = e.message; else toast(e.message); }
+};
 // copy someone's week to other agents
 ACT.scCopyWeek = (el) => {
   const g = SC.d.agents.find((a) => a.id === +el.dataset.u), others = SC.d.agents.filter((a) => a.id !== g.id);

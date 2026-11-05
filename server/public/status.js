@@ -3,7 +3,7 @@
 // settings) and the card on Home. The server (server/status.js) decides who sees what; this page shows what it's given.
 (() => {
 const { ACT, CHANGE, FORM, $, modal, closeModal, toast, api, esc, shell, ask, S, helpLink } = window.CD;
-const ST = { me: null, team: null, tab: 'board', range: 'week', person: null, timer: null };
+const ST = { me: null, team: null, tab: 'board', range: 'week', back: 0, person: null, timer: null };
 const tm = (t) => { const d = zd(t), h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? 'am' : 'pm'); };
 const since = (t) => { if (!t) return ''; const d = zd(t), today = todayD(); return 'since ' + (d >= today ? tm(t) : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + tm(t)); };
 const dur = (ms) => { const m = Math.round((ms || 0) / 60e3); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : ''); };
@@ -17,7 +17,7 @@ function pill() {
       '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + esc(m.current.name) + '</b><small>' + since(m.current.since) + '</small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
     '<div class="stmenu" id="stMenu" hidden role="menu"><p class="stmhead">Set your status</p>' + m.types.map((t) => '<button type="button" role="menuitemradio" aria-checked="' + (t.id === m.current.id) + '" class="' + (t.id === m.current.id ? 'on' : '') + '" data-act="stSet" data-id="' + t.id + '">' + dot(t.color) + '<span>' + esc(t.name) + '</span>' + (t.id === m.current.id ? '<span class="stcheck" aria-hidden="true">✓</span>' : t.pauses && m.builds ? '<small>pauses builds</small>' : '') + '</button>').join('') + '</div></div>';
 }
-const repaint = () => { document.querySelectorAll('.stpill').forEach((el) => { el.outerHTML = pill(); }); };
+const repaint = () => { document.querySelectorAll('.stpill').forEach((el) => { el.outerHTML = pill(); }); tabTitle(); };
 ACT.stMenu = (b) => { const menu = b.parentNode.querySelector('.stmenu'); const open = menu.hidden; document.querySelectorAll('.stmenu').forEach((x) => { x.hidden = true; }); menu.hidden = !open; };
 document.addEventListener('click', (e) => { if (!e.target.closest('.stpill')) document.querySelectorAll('.stmenu').forEach((x) => { x.hidden = true; }); });
 ACT.stSet = async (b) => {
@@ -59,7 +59,7 @@ const board = (d, small) => {
 };
 async function paintBoard() { const d = await api('GET', '/api/teams/' + ST.team + '/status'); const box = $('#stBody'); if (box) box.innerHTML = '<section class="card pad">' + board(d) + '</section>'; }
 async function paintHistory() {
-  const d = await api('GET', '/api/teams/' + ST.team + '/status/history?range=' + ST.range + (ST.person ? '&person=' + ST.person : '')), T = new Map(d.types.map((t) => [t.id, t]));
+  const d = ST.hist = await api('GET', '/api/teams/' + ST.team + '/status/history?range=' + ST.range + (ST.range === 'week' && ST.back ? '&back=' + ST.back : '') + (ST.person ? '&person=' + ST.person : '')), T = new Map(d.types.map((t) => [t.id, t]));
   const RANGE = { day: 'Today', week: 'This week', month: 'This month', last30: 'Last 30 days' };
   const bar = (by, total) => '<div class="stbar">' + by.filter((x) => T.get(x.id).base !== 'offline').map((x) => '<span style="--st:' + esc(T.get(x.id).color) + ';flex:' + x.ms + '" title="' + esc(T.get(x.id).name) + ': ' + dur(x.ms) + '"></span>').join('') + '</div>';
   const used = d.types.filter((t) => t.base !== 'offline' && d.people.some((p) => p.by.some((x) => x.id === t.id)));
@@ -69,10 +69,28 @@ async function paintHistory() {
   const daysBox = d.days && d.days.length ? '<section class="card"><div class="cardhead"><h2>' + (d.mine ? 'Day by day' : esc(who ? who.name : '') + ', day by day') + '</h2>' + (d.mine ? '' : '<button class="linkbtn" data-act="stPerson" data-id="">Close</button>') + '</div><div class="stdays">' +
     d.days.filter((x) => x.by.length || new Date(x.day).getDay() % 6).map((x) => { const tot = x.by.reduce((s, y) => s + y.ms, 0), dd = new Date(x.day); return '<div class="stday"><span class="sub">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dd.getDay()] + ', ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][dd.getMonth()] + ' ' + dd.getDate() + '</span>' + (tot ? bar(x.by, tot) : '<div class="stbar empty"></div>') + '<span class="num">' + (tot ? dur(tot) : '–') + '</span></div>'; }).join('') + '</div>' +
     '<p class="sub" style="font-size:12px;padding:0 20px 14px">' + used.map((t) => dot(t.color) + esc(t.name)).join(' &nbsp; ') + '</p></section>' : '';
-  $('#stBody').innerHTML = '<section class="card"><div class="cardhead"><h2>' + (d.mine ? 'Your time' : 'Time in each status') + '</h2><select data-change="stRange" aria-label="Period" style="height:34px">' + Object.entries(RANGE).map(([k, l]) => '<option value="' + k + '"' + (k === d.range ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' + table +
+  // a week: this one, last week, or any week before (‹ ›)
+  const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], md = (t) => { const x = new Date(t); return M[x.getMonth()] + ' ' + x.getDate(); };
+  const wkEnd = new Date(d.from); wkEnd.setDate(wkEnd.getDate() + 6);
+  const wkLabel = d.back === 0 ? 'This week' : d.back === 1 ? 'Last week' : 'Week of ' + md(d.from);
+  const weekNav = d.range === 'week' ? '<span class="row sthweek" style="gap:6px;align-items:center"><button class="btn sm" data-act="stBack" data-d="1" aria-label="The week before"' + (d.back >= 56 ? ' disabled' : '') + '>‹</button><b>' + wkLabel + '</b><span class="muted" style="font-size:12.5px">' + md(d.from) + ' – ' + md(wkEnd) + '</span><button class="btn sm" data-act="stBack" data-d="-1" aria-label="The week after"' + (d.back ? '' : ' disabled') + '>›</button></span>' : '';
+  $('#stBody').innerHTML = '<section class="card"><div class="cardhead"><h2>' + (d.mine ? 'Your time' : 'Time in each status') + '</h2><span class="row" style="gap:10px;align-items:center">' + weekNav + '<select data-change="stRange" aria-label="Period" style="height:34px">' + Object.entries(RANGE).map(([k, l]) => '<option value="' + k + '"' + (k === d.range ? ' selected' : '') + '>' + (k === 'week' ? 'By week' : l) + '</option>').join('') + '</select>' +
+    (d.people.length ? '<button class="btn sm" data-act="stCsv">Download CSV</button>' : '') + '</span></div>' + table +
     (d.mine ? '' : '<p class="sub" style="font-size:12.5px;padding:0 20px 14px">Offline isn’t counted. Click someone to see their days.</p>') + '</section>' + daysBox;
 }
-CHANGE.stRange = (el) => { ST.range = el.value; paintHistory(); };
+CHANGE.stRange = (el) => { ST.range = el.value; ST.back = 0; paintHistory(); };
+ACT.stBack = (el) => { ST.back = Math.max(0, Math.min(56, ST.back + +el.dataset.d)); paintHistory(); };
+// the table as a spreadsheet: hours in each status (decimal), one row per person, the same rows the page shows
+ACT.stCsv = () => {
+  const d = ST.hist; if (!d) return;
+  const used = d.types.filter((t) => t.base !== 'offline' && d.people.some((p) => p.by.some((x) => x.id === t.id)));
+  const h = (ms) => (Math.round(ms / 36e3) / 100).toFixed(2), cell = (v) => { const x = String(v == null ? '' : v); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  const lines = [['Agent'].concat(used.map((t) => t.name + ' (hrs)'), ['Total (hrs)'])].concat(d.people.map((p) => [p.name + (p.left ? ' (left the team)' : '')].concat(used.map((t) => { const x = p.by.find((y) => y.id === t.id); return x ? h(x.ms) : '0.00'; }), [h(p.total)])));
+  const day = (t) => { const x = new Date(t); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+  const team = ((S.nav.status || []).find((t) => t.id === ST.team) || { name: 'team' }).name.replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'team';
+  download('status-' + team + '-' + day(d.from) + '.csv', lines.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n', 'text/csv');
+  toast('Downloaded. Times are in hours; Offline isn’t counted.');
+};
 ACT.stPerson = (el) => { ST.person = el.dataset.id ? +el.dataset.id : null; paintHistory(); };
 
 // ---------- settings (the manager) ----------

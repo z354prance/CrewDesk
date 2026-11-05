@@ -295,7 +295,7 @@ async function viewPerson(id) {
       : '<section class="card pad"><div class="list">' + (hist.history.length ? hist.history.map((h) => '<div class="between" style="align-items:center"><div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<div class="muted" style="font-size:12px">' + when(h.at) + '</div></div>' +
         (h.action === 'entry.removed' && h.entry_deleted && person.canEdit ? '<button class="btn sm" data-act="restore" data-id="' + h.entry_id + '">Restore</button>' : '') + '</div>').join('') : '<div class="muted">No history yet.</div>') + '</div></section>'));
   S.person = { person, entries, c };
-  if (person.canEdit) whatIf();
+  if (person.canEdit) { SHIFTS.key = ''; whatIf(); const f = entryForm(); if (f) loadShifts(f); }
   if ($('#p1x1')) personOneOnes(person);
 }
 // a manager's or director's view of an agent: their 1x1s, right on the agent's page
@@ -316,18 +316,51 @@ function outlook(settings, entries, own) {
   else body = 'If no more time is missed, ' + you + ' ' + p.out.filter((o) => o.th !== 0.05).map((o) => chip(o.th, o.date)).join(' then ') + '.';
   return '<p class="outlook">' + body + '</p>';
 }
+// time off on a day with a published shift starts at that shift's hours (lunch isn't counted); hours someone types stay as typed
+const SHIFTS = { key: '', days: {} };
+const entryForm = () => document.querySelector('form[data-form=addEntry], form[data-form=qeAdd]');
+async function loadShifts(f) {
+  const d = formData(f); if (!d.date || !d.pid) return;
+  const to = d.through && d.through > d.date ? d.through : d.date, key = d.pid + '|' + d.date + '|' + to; if (SHIFTS.key === key) return;
+  SHIFTS.key = key; SHIFTS.days = {};
+  let days = {}; try { days = (await api('GET', '/api/people/' + d.pid + '/shifts?from=' + d.date + '&to=' + to)).days || {}; } catch {}
+  if (SHIFTS.key !== key) return;
+  SHIFTS.days = days;
+  const h = f.querySelector('[name=hours]'); if (h && !f.dataset.ownHours) { if (f.dataset.baseHours == null) f.dataset.baseHours = h.value; h.value = days[d.date] > 0 ? String(days[d.date]) : f.dataset.baseHours; }
+  whatIf();
+}
+// the days (and hours on each) an entry would add
+function entryDays(d, f) {
+  const own = !!(f && f.dataset.ownHours), h = +d.hours, sd = SHIFTS.days, st = S.person.person.settings;
+  if (!(d.through && d.through > d.date)) return [{ date: d.date, hours: own || !(sd[d.date] > 0) ? h : sd[d.date] }];
+  const work = new Set(workdays(d.date, d.through, st)), out = [];
+  for (let x = parse(d.date); iso(x) <= d.through; x = addDays(x, 1)) {
+    const k = iso(x), v = sd[k];
+    if (v === 0) continue;                       // a day off on the schedule
+    if (v > 0) out.push({ date: k, hours: own ? h : v });   // a shift on the schedule, even on a weekend
+    else if (work.has(k)) out.push({ date: k, hours: h });
+  }
+  return out;
+}
 function whatIf() {
-  const f = document.querySelector('form[data-form=addEntry], form[data-form=qeAdd]'), box = $('#whatif'); if (!f || !box || !S.person) return;
+  const f = entryForm(), box = $('#whatif'); if (!f || !box || !S.person) return;
   const d = formData(f), h = +d.hours, key = S.showTrue ? 'tv' : 'rv';
   if (!d.date || !(h > 0)) { box.innerHTML = ''; return; }
-  const days = d.through && d.through > d.date ? workdays(d.date, d.through, S.person.person.settings) : [d.date];
-  const extra = days.map((x) => ({ date: x, hours: h, cat: S.cat, type: d.type }));
+  const list = entryDays(d, f), days = list.map((x) => x.date), range = d.through && d.through > d.date, sd = SHIFTS.days;
+  const fromSched = range ? Object.keys(sd).some((k) => k >= d.date && k <= d.through) : sd[d.date] != null;
+  const extra = list.map((x) => ({ date: x.date, hours: x.hours, cat: S.cat, type: d.type })), total = list.reduce((n, x) => n + x.hours, 0);
   const before = S.person.c[key], after = calc(S.person.person.settings, S.person.entries.concat(extra))[key];
   const counted = days.filter((x) => x >= iso(S.person.c.start) && (x <= iso(todayD()) || S.person.c.s.includeFuture)).length;
-  box.innerHTML = (days.length > 1 ? '<b>' + days.length + ' workdays</b> (' + hrs(days.length * h) + ' hrs, weekends and holidays skipped) · ' : days.length === 0 ? '<b>No workdays in that range.</b> · ' : '') +
-    (counted ? 'Absent would go from <span class="badge lv' + lv(before) + '">' + pct(before) + '</span> to <span class="badge lv' + lv(after) + '">' + pct(after) + '</span>' + (band(after) > band(before) ? ' <b style="color:var(--red)">· moves into ' + BAND[band(after)] + '</b>' : '') : 'This date is outside the current window, so it won\u2019t change the %.');
+  const sched = !range && sd[d.date] === 0 ? '<b>The schedule has ' + nice(parse(d.date)) + ' as a day off.</b> · ' : !range && sd[d.date] > 0 && !f.dataset.ownHours ? 'Hours from the published schedule (lunch not counted) · ' : '';
+  box.innerHTML = sched + (range && days.length ? '<b>' + days.length + ' workdays</b> (' + hrs(total) + ' hrs, ' + (fromSched ? 'hours and days off from the schedule' : 'weekends and holidays skipped') + ') · ' : range ? '<b>No workdays in that range.</b> · ' : '') +
+    (counted ? 'Absent would go from <span class="badge lv' + lv(before) + '">' + pct(before) + '</span> to <span class="badge lv' + lv(after) + '">' + pct(after) + '</span>' + (band(after) > band(before) ? ' <b style="color:var(--red)">· moves into ' + BAND[band(after)] + '</b>' : '') : 'This date is outside the current window, so it won’t change the %.');
 }
-document.addEventListener('input', (e) => { if (e.target.closest('form[data-form=addEntry], form[data-form=qeAdd]')) whatIf(); });
+document.addEventListener('input', (e) => {
+  const f = e.target.closest('form[data-form=addEntry], form[data-form=qeAdd]'); if (!f) return;
+  if (e.target.name === 'hours') f.dataset.ownHours = '1';
+  if (e.target.name === 'date' || e.target.name === 'through') loadShifts(f);
+  whatIf();
+});
 const ICON = {
   edit: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
   del: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>'
@@ -341,13 +374,15 @@ function entryRow(e, person, c) {
 ACT.cat = (b) => { S.cat = b.dataset.v; route(); };
 ACT.tab = (b) => { S.tab = b.dataset.v; route(); };
 ACT.print = () => window.print();
-FORM.addEntry = async (d) => {
+FORM.addEntry = async (d, f) => {
   if (d.through && d.through < d.date) throw new Error('The \u201cThrough\u201d date is before the start date.');
+  const list = entryDays(d, f || entryForm());
   if (d.through && d.through > d.date) {
-    const days = workdays(d.date, d.through, S.person.person.settings); if (!days.length) throw new Error('There are no workdays in that range.');
-    await api('POST', '/api/people/' + d.pid + '/entries/bulk', { entries: days.map((x) => ({ date: x, hours: +d.hours, cat: S.cat, type: d.type, note: d.note })) });
-    toast('Added ' + days.length + ' days (' + hrs(days.length * +d.hours) + ' hrs), ' + fmt(days[0]) + ' – ' + fmt(days[days.length - 1]) + '.');
+    if (!list.length) throw new Error('There are no workdays in that range.');
+    await api('POST', '/api/people/' + d.pid + '/entries/bulk', { entries: list.map((x) => ({ date: x.date, hours: x.hours, cat: S.cat, type: d.type, note: d.note })) });
+    toast('Added ' + list.length + ' days (' + hrs(list.reduce((n, x) => n + x.hours, 0)) + ' hrs), ' + fmt(list[0].date) + ' – ' + fmt(list[list.length - 1].date) + '.');
   } else { await api('POST', '/api/people/' + d.pid + '/entries', { date: d.date, hours: +d.hours, cat: S.cat, type: d.type, note: d.note }); toast('Added ' + hrs(+d.hours) + ' hrs on ' + fmt(d.date) + '.'); }
+  SHIFTS.key = '';
   route();
 };
 ACT.removeEntry = async (b) => { const id = b.dataset.id; await api('DELETE', '/api/entries/' + id); toast('Entry removed.', { label: 'Undo', fn: async () => { await api('POST', '/api/entries/' + id + '/restore'); route(); } }); route(); };

@@ -86,8 +86,8 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `holidays` | company holidays (fixed date, nth weekday, or one-off), with hours |
 | `audit` | activity log (actions and small details; never 1x1 or planner contents) |
 | `app_settings` | key/value settings (`signup`; single sign-on: `sso_on`, `sso_issuer`, `sso_client_id`, `sso_secret` (encrypted), `sso_label`) |
-| `team_board`, `team_notes`, `team_note_takers`, `team_note_seen`, `team_note_reacts`, `team_note_mentions`, `team_reminders` | team notes |
-| `oneone_threads`, `oneone_entries`, `oneone_seen` | 1x1s (a thread is one manager + one agent, or a director + one of their managers) |
+| `team_board` (header, logo and the daily `template`), `team_notes`, `team_note_takers`, `team_note_seen`, `team_note_reacts`, `team_note_mentions`, `team_reminders` | team notes |
+| `oneone_threads`, `oneone_entries`, `oneone_seen`, `oneone_followups` | 1x1s (a thread is one manager + one agent, or a director + one of their managers); follow-ups are the thread's to-dos (soft-removed for Undo) |
 | `note_images` | pictures in team notes and 1x1s (files in `data/images/`, named by SHA-256, stored once) |
 | `cal_events`, `cal_categories`, `notes` | the personal planner |
 | `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |

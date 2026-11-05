@@ -47,8 +47,8 @@ anything structural; this file is the short list of rules.
   and who is on them, departments, holidays, storage, backups and the activity log. `teamLevel()` returns null for
   admins; keep it that way.
 - **1x1s** are visible only to the manager and agent in the thread, plus the director of the agent's department
-  (read-only). Only the thread's manager writes. Admins never see 1x1s. 1x1 contents never go into the audit log
-  (log the action only, with no names or text).
+  (read-only). Only the thread's manager writes (entries and follow-ups). Admins never see 1x1s. 1x1 contents, follow-ups included, never go into the
+  audit log (log the action only, with no names or text).
 - **Planner data** (personal calendar, notes, connected calendars) is visible only to its owner.
 - **Planner time zones:** each event's clock times are in its own zone (`cal_events.tz`; null is the server's `TZ`, as before zones).
   `/api/cal` moves every event into the viewer's zone (`zoneView`/`viewOccurrences` in `server.js`; repeating events one occurrence at
@@ -118,9 +118,11 @@ anything structural; this file is the short list of rules.
   resumes only those on the way back (`BUILDS.statusPause/statusResume`). `status.*` audit entries are hidden from the admin's log.
 - **Schedules** (`server/schedules.js`, front end `public/schedules.js`; team module `schedules`, which keeps `status` on): the team's
   manager edits a draft (`sc_days` layer `draft`) and publishes it (layer `pub`); the director reads everything; an agent only ever
-  gets their own published days (never the team's plan or a draft). Blocks use the team's Team status types. Publishing notes the
+  gets their own published days (never the team's plan or a draft). Blocks use the team's Team status types. Spread breaks
+  (`/schedule/spread`) changes the draft only and returns the days as they were, for Undo (`/schedule/restore`). Publishing notes the
   changed days per agent (`sc_notices`) and rewrites their "Work schedule" Calendar events (`cal_events.source = schedule:<team>`).
-  Published shifts are Website builds' working hours (`SCHED.shift` in `hoursFor`). On the Team status board, `scheduled` is sent
+  Published shifts are Website builds' working hours (`SCHED.shift` in `hoursFor`). `/api/people/:id/shifts` gives a shift's hours (lunch
+  not counted) for logging time off, to the agent, the team's manager and its director only (never a share). On the Team status board, `scheduled` is sent
   only to the manager, the director and the person themselves. `schedule.*` audit entries are hidden from the admin's log.
   Times: a team plans in its own zone (`sc_settings.tz`, default the server's `TZ`); stored minutes are clock times there. Each
   person's zone is `userTz()` (Account choice, else what their device last reported, else the server's). Anything shown to

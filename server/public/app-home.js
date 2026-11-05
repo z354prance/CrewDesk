@@ -211,6 +211,8 @@ async function viewDashboard() {
     const due = mine.filter((x) => !(x.last && x.last >= wk) && x.skipWeek !== wk), skipped = mine.filter((x) => x.skipWeek === wk && !(x.last && x.last >= wk)), done = mine.filter((x) => x.last && x.last >= wk);
     due.sort((x, y) => x.with.name.localeCompare(y.with.name)).forEach((x) => arow(av(x.with.name, 'sm'), '1x1 with <b>' + esc(x.with.name) + '</b> is due this week' + (x.lastText ? '<span class="aprep">Last time (' + nice(parse(x.last)) + '): ' + esc(x.lastText) + '</span>' : ''), '<a class="btn sm" href="#/oneones/' + x.id + '">Open</a><button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="1">Skip this week</button>'));
     R.oo.canStart.filter((a) => !started.has(a.id)).forEach((a) => arow(av(a.name, 'sm'), '<b>' + esc(a.name) + '</b> doesn’t have a 1x1 yet', '<button class="btn sm" data-act="ooStartQ" data-agent="' + a.id + '">Start one</button>'));
+    const fu = mine.filter((x) => x.followups).sort((x, y) => y.followups - x.followups), fuN = fu.reduce((n, x) => n + x.followups, 0);
+    if (fuN) arow(aic('checkc'), '<b>' + fuN + ' open 1x1 follow-up' + (fuN === 1 ? '' : 's') + '</b>: ' + fu.slice(0, 4).map((x) => '<a href="#/oneones/' + x.id + '">' + esc(x.with.name.split(' ')[0]) + '</a> (' + x.followups + ')').join(', ') + (fu.length > 4 ? ' and ' + (fu.length - 4) + ' more' : ''), '');
     if (mine.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
   }
   if (isAdmin() && S.me.admin && S.me.admin.recoveryLeft <= 2) arow(aic('key'), S.me.admin.recoveryLeft ? 'Only <b>' + S.me.admin.recoveryLeft + ' recovery code' + (S.me.admin.recoveryLeft === 1 ? '' : 's') + '</b> left for your admin account' : '<b>Make recovery codes</b> for your admin account, so you can get back in if you forget your password', '<a class="btn sm" href="#/account">Account</a>');
@@ -458,10 +460,10 @@ function qPaint() {
     '<label class="f">Hours<input name="hours" type="number" step="0.01" min="0.01" max="24" value="8" required></label><label class="f">Date<input name="date" type="date" value="' + iso(todayD()) + '" required></label>' +
     '<label class="f">Through (optional)<input name="through" type="date"></label><label class="f">Type<select name="type">' + opts + '</select></label><label class="f note">Note (optional)<input name="note" maxlength="200"></label>' +
     '<div class="whatif" id="whatif" aria-live="polite"></div><p class="err"></p><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Add</button></div></form>');
-  whatIf();
+  SHIFTS.key = ''; whatIf(); const f = entryForm(); if (f) loadShifts(f);
 }
 ACT.qeCat = (b) => { S.cat = b.dataset.v; qPaint(); };
-FORM.qeAdd = async (d) => { await FORM.addEntry(d); closeModal(); };
+FORM.qeAdd = async (d, f) => { await FORM.addEntry(d, f); closeModal(); };
 ACT.dfWrite = async (b) => {
   const id = +b.dataset.team; location.hash = '#/team-notes/' + id;
   for (let i = 0; i < 40 && !(TN.team === id && TN.data); i++) await new Promise((r) => setTimeout(r, 75));

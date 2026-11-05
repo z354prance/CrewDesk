@@ -107,6 +107,7 @@ module.exports = function setupSchedules(x) {
     const off = {}; for (const g of ags) { if (!g.person_id) continue; for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ?').all(g.person_id, days[0], days[6])) ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e); }
     const defaults = new Set(q('SELECT DISTINCT user_id FROM sc_defaults WHERE team_id=?').all(a.team.id).map((r) => r.user_id));
     return { role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g) })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
+      breakLengths: STATUS() && STATUS().limits ? STATUS().limits(a.team.id) : { break: 15, lunch: 60 },
       published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
   });
   route('PUT', '/api/teams/:id/schedule/day', ({ user, params, body }) => {   // { userId, day, start, end, blocks, off } in the draft
@@ -237,6 +238,106 @@ module.exports = function setupSchedules(x) {
     } catch (e) { console.error('schedule calendar', e); }
   }
 
+  // ---------- spreading lunches and breaks across the team, so not everyone is off at once (the draft only) ----------
+  const STEP = 15, at5 = (m) => Math.floor(m / 5);
+  // a block put in a day, replacing whatever was in its time (a block it lands inside is split around it), then side-by-side blocks of a kind joined
+  function placeIn(blocks, nk) {
+    const out = [];
+    for (const k of blocks) { if (k.end <= nk.start || k.start >= nk.end) { out.push(k); continue; } if (k.start < nk.start) out.push({ ...k, end: nk.start }); if (k.end > nk.end) out.push({ ...k, start: nk.end }); }
+    out.push(nk); out.sort((a, b) => a.start - b.start);
+    const m = []; for (const k of out) { const p = m[m.length - 1]; if (p && p.type === k.type && p.end === k.start) p.end = k.end; else m.push({ ...k }); } return m;
+  }
+  // takes a lunch or break block out: the block before it (or after it) covers its time
+  function takeOut(blocks, i) {
+    const k = blocks[i], out = blocks.filter((_, j) => j !== i).map((b) => ({ ...b })), prev = out.find((b) => b.end === k.start), next = out.find((b) => b.start === k.end);
+    if (prev) prev.end = k.end; else if (next) next.start = k.start;
+    out.sort((a, b) => a.start - b.start);
+    const m = []; for (const b of out) { const p = m[m.length - 1]; if (p && p.type === b.type && p.end === b.start) p.end = b.end; else m.push(b); } return m;
+  }
+  // rows: [{ uid, start, end, blocks }] for one day. Returns the new blocks for each uid.
+  function spreadDay(rows, o) {
+    const occ = new Array(300).fill(0), isOff = (k) => k.type === o.lunchT || k.type === o.breakT;
+    const mark = (s, e) => { for (let i = at5(s); i < at5(e); i++) occ[i]++; };
+    const score = (s, e, ideal) => { let mx = 0, sum = 0; for (let i = at5(s); i < at5(e); i++) { mx = Math.max(mx, occ[i]); sum += occ[i]; } return mx * 1000 + sum * 10 + Math.abs(s - ideal) / STEP; };
+    const plan = rows.map((r) => {
+      let blocks = r.blocks.map((k) => ({ ...k }));
+      if (o.replace) { for (let i = blocks.length - 1; i >= 0; i--) if (isOff(blocks[i])) blocks = takeOut(blocks, i); }
+      for (const k of blocks) if (isOff(k)) mark(k.start, k.end);
+      return { ...r, blocks };
+    }).sort((a, b) => a.start - b.start || a.uid - b.uid);
+    const best = (r, lo, hi, len, ideal) => {   // the start, from lo to hi, that overlaps the fewest people already off, nearest the ideal
+      let pick = null, ps = Infinity;
+      for (let s = Math.ceil(lo / STEP) * STEP; s + len <= hi; s += STEP) {
+        if (r.blocks.some((k) => isOff(k) && k.start < s + len && k.end > s)) continue;
+        const sc = score(s, s + len, ideal); if (sc < ps) { ps = sc; pick = s; }
+      }
+      return pick;
+    };
+    const put = (r, type, s, len) => { r.blocks = placeIn(r.blocks, { type, start: s, end: s + len }); mark(s, s + len); r.changed = true; };
+    for (const r of plan) {   // lunches first, for everyone with a shift of 6 hours or more
+      const len = r.end - r.start; if (!o.lunch || len < 360 || r.blocks.some((k) => k.type === o.lunchT)) continue;
+      const ideal = Math.round((r.start + (len - o.lunch) / 2) / STEP) * STEP, s = best(r, r.start + 120, r.end - 120, o.lunch, ideal);
+      if (s != null) put(r, o.lunchT, s, o.lunch);
+    }
+    for (const r of plan) {   // then breaks: one in each part of the day around lunch (one only on a shift under 6 hours)
+      const len = r.end - r.start; if (!o.brk || !o.breaks || len < 180) continue;
+      const want = Math.min(o.breaks, len < 360 ? 1 : 2) - r.blocks.filter((k) => k.type === o.breakT).length; if (want <= 0) continue;
+      const l = r.blocks.find((k) => k.type === o.lunchT);
+      let parts = l ? [[r.start, l.start], [l.end, r.end]] : [[r.start, r.end]];
+      if (!l && want === 2) parts = [[r.start, r.start + Math.round(len / 2)], [r.start + Math.round(len / 2), r.end]];
+      parts = parts.filter(([a, b]) => b - a >= o.brk + 60).sort((p1, p2) => (p2[1] - p2[0]) - (p1[1] - p1[0])).slice(0, want);
+      for (const [a, b] of parts) {
+        const pad = b - a >= o.brk + 120 ? 60 : 30, ideal = Math.round((a + (b - a - o.brk) / 2) / STEP) * STEP, s = best(r, a + pad, b - pad, o.brk, ideal);
+        if (s != null) put(r, o.breakT, s, o.brk);
+      }
+    }
+    return plan;
+  }
+  route('POST', '/api/teams/:id/schedule/spread', ({ user, params, body }) => {   // { week, days: [...], lunch, brk, breaks, replace }
+    const a = need(user, params.id, 'edit'), B = body || {}, days = weekDays(mondayOf(B.week)), pick = (Array.isArray(B.days) ? B.days : days).filter((d) => days.includes(d));
+    if (!pick.length) bad('Choose at least one day.');
+    const len = (v, n, max) => { const m = Math.round(+v); if (!(m >= 0 && m <= max) || m % 5) bad(n + ' has to be in minutes, like 30.'); return m; };
+    const o = { lunch: len(B.lunch, 'Lunch', 120), brk: len(B.brk, 'A break', 60), breaks: Math.max(0, Math.min(2, Math.round(+B.breaks) || 0)), replace: !!B.replace };
+    if (!o.lunch && !(o.brk && o.breaks)) bad('Choose a lunch or breaks to spread.');
+    const T = activities(a.team.id), lt = T.find((t) => t.base === 'lunch'), bt = T.find((t) => t.base === 'break'); if (!lt || !bt) bad('Team status needs its Lunch and Break statuses for this.');
+    o.lunchT = lt.id; o.breakT = bt.id;
+    const ags = agentsOf(a.team.id), draft = layerOf(a.team.id, 'draft', days, ags.map((g) => g.id)), before = [], changes = [];
+    for (const day of pick) {
+      const rows = ags.map((g) => ({ uid: g.id, d: (draft[g.id] || {})[day] })).filter((x) => x.d && !x.d.off).map((x) => ({ uid: x.uid, start: x.d.start, end: x.d.end, blocks: x.d.blocks }));
+      for (const r of spreadDay(rows, o)) {
+        const cur = draft[r.uid][day]; if (!r.changed && JSON.stringify(r.blocks) === JSON.stringify(cur.blocks)) continue;
+        before.push({ userId: r.uid, day, start: cur.start, end: cur.end, blocks: cur.blocks }); changes.push({ uid: r.uid, day, d: cleanDay(a.team.id, { start: r.start, end: r.end, blocks: r.blocks }) });
+      }
+    }
+    tx(() => { for (const c of changes) putRow(a.team.id, c.uid, c.day, 'draft', c.d, user.id); });
+    return { changed: changes.length, people: new Set(changes.map((c) => c.uid)).size, before };
+  });
+  // puts draft days back as they were (Undo): [{ userId, day, start, end, blocks }]
+  route('POST', '/api/teams/:id/schedule/restore', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), ags = new Set(agentsOf(a.team.id).map((g) => g.id)), rows = Array.isArray(body && body.rows) ? body.rows.slice(0, 400) : [];
+    const plan = rows.filter((r) => r && ags.has(+r.userId) && isDay(r.day)).map((r) => ({ uid: +r.userId, day: r.day, d: cleanDay(a.team.id, r) }));
+    tx(() => { for (const r of plan) putRow(a.team.id, r.uid, r.day, 'draft', r.d, user.id); });
+    return { restored: plan.length };
+  });
+
+  // ---------- attendance: the hours of someone's published shifts, so time off starts at the right length ----------
+  // Lunch isn't counted. 0 means a day off. For the agent themselves, their manager and their director only (never a share or an admin).
+  route('GET', '/api/people/:id/shifts', ({ user, params, url }) => {
+    const p = q('SELECT id, team_id FROM people WHERE id=? AND deleted=0').get(+params.id); if (!p) deny();
+    const own = user.person_id === p.id; if (!own && (!p.team_id || !teamLevel(user, p.team_id))) deny();
+    const from = url.searchParams.get('from'), to = url.searchParams.get('to') || from;
+    if (!isDay(from) || !isDay(to) || to < from || to > addDays(from, 62)) bad('Choose the days.');
+    const u = q("SELECT id FROM users WHERE person_id=? AND role='agent' AND disabled=0").get(p.id), role = p.team_id ? roleOn(user, p.team_id) : null;
+    if (!u || !p.team_id || !MODS.isOn(p.team_id, 'schedules') || !(own || role === 'manager' || role === 'director')) return { days: {} };
+    const lunch = new Set(q("SELECT id FROM st_types WHERE team_id=? AND base='lunch'").all(p.team_id).map((t) => t.id)), days = {};
+    for (const r of q("SELECT day, start, end, blocks FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day BETWEEN ? AND ?").all(p.team_id, u.id, from, to)) {
+      if (r.start == null) { days[r.day] = 0; continue; }
+      const off = JSON.parse(r.blocks || '[]').filter((k) => lunch.has(k.type)).reduce((n, k) => n + (k.end - k.start), 0);
+      days[r.day] = Math.max(0, Math.round((Math.min(r.end, 1440) - r.start - off) / 60 * 100) / 100);
+    }
+    return { days };
+  });
+
   // ---------- for Team status and Website builds ----------
   // the published shift for a day: [start, end] minutes, null for a day off, undefined when there's no published schedule
   // `day` is a day in Crewdesk's own time zone (the server's), so a team planning in another zone is converted. When a day holds
@@ -356,5 +457,5 @@ module.exports = function setupSchedules(x) {
     try { for (const r of q("SELECT DISTINCT d.team_id, w.week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.user_id=? AND d.layer='pub' AND d.day>=?").all(uid, addDays(dayOf(new Date(now())), -7))) calendarSync(r.team_id, uid, weekDays(r.week)); }
     catch (e) { console.error('schedule resync', e); }
   }
-  return { teams, shift, nowFor, resync, exportSchedules, importSchedules, _test: { cleanDay, mondayOf, atZ, wallZ } };
+  return { teams, shift, nowFor, resync, exportSchedules, importSchedules, _test: { cleanDay, mondayOf, atZ, wallZ, spreadDay } };
 };

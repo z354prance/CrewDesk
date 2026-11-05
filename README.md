@@ -22,8 +22,8 @@ Attendance math:
 - Manager dashboard: At risk / Critical counts, needs-attention list, monthly report (print + CSV), bulk settings editor.
 - Admin: users & roles, teams and departments, delete teams, merge duplicate records, company holidays, activity log, database download.
 - **Home dashboard**: today's events, your attendance, unread team notes and 1x1s, upcoming holidays; managers also see their teams at a glance.
-- **Team notes**: one shared page per team with a static header (logo + blurb) and one rich entry per day (colors, emoji, stat pills, @mentions). Managers write and pick agents as note takers; everyone on the team reads. Seen-by, reactions, "new" badges, expiring reminders, search, jump to date, and a printable month.
-- **1x1s**: notes between a manager and one agent, in the same editor. Only those two can see them; the agent's view is read-only.
+- **Team notes**: one shared page per team with a static header (logo + blurb) and one rich entry per day (colors, emoji, stat pills, @mentions). Managers write and pick agents as note takers; everyone on the team reads. Seen-by, reactions, "new" badges, expiring reminders, search, jump to date, a printable month, and a daily template new days start from.
+- **1x1s**: notes between a manager and one agent, in the same editor. Only those two can see them; the agent's view is read-only. **Follow-ups** stay at the top of a 1x1 until the manager ticks them off, and Home counts the open ones.
 - **Planner** (private to each person): calendar with recurring events (including daily on chosen weekdays), multi-day events, categories, and alerts with selectable sounds; plus notes. Absences and company holidays show read-only.
 - **Calendar sync (CalDAV)**: two-way with GNOME Calendar/Evolution, Thunderbird, DAVx5 and others, using a separate app password. Each category is its own calendar; Absences and Company holidays are read-only calendars.
 - Connected calendars: anyone can show their own calendars from another CalDAV server (work, Nextcloud, iCloud, Fastmail...) in Crewdesk, read-only and visible only to them.

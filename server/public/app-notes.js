@@ -334,16 +334,16 @@ async function openComposer(date) {
   const sc = CP.scope; if (!sc) return;
   date = date || CP.date || sc.today;
   const el = composerShell(), r = await sc.load(date);
-  CP.date = date; CP.version = r.note ? r.note.version : null; CP.dirty = false; CP.previous = r.previous;
+  CP.date = date; CP.version = r.note ? r.note.version : null; CP.dirty = false; CP.previous = r.previous; CP.template = r.template || null; CP.canTemplate = !!r.canTemplate;
   let draft = null; try { draft = JSON.parse(lsGet(draftKey(date), 'null')); } catch {}
   el.innerHTML = '<header class="cph" data-drag="1">' + ic('pencil') + '<label class="sr" for="cpDate">Date</label><input type="date" id="cpDate" value="' + date + '" data-change="cpDate">' +
-    '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + fmt(r.previous.date) + ' notes">Start from last notes</button>' : '') +
+    '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.template ? '<button class="btn sm" data-act="cpTemplate" title="Start from the team’s daily template">Use template</button>' : '') + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + fmt(r.previous.date) + ' notes">Start from last notes</button>' : '') +
     '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
     '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, tables: true, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) +
-    '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + fmt(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + fmt(date)) + '</span>' +
-    '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>';
-  mountEditor('cpEd', { html: r.note ? r.note.html : '', members: sc.members, upload: sc.upload, tables: true, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
-  if (draft && draft.html && draft.html !== (r.note ? r.note.html : '')) {
+    '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + fmt(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + fmt(date) + (r.template ? ', started from the team’s template' : '')) + '</span>' +
+    (r.canTemplate && sc.tplBase ? '<button class="linkbtn" data-act="cpSaveTpl" title="New days start from what’s in the box">Save as template</button>' : '') + '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>';
+  mountEditor('cpEd', { html: r.note ? r.note.html : r.template ? r.template.html : '', members: sc.members, upload: sc.upload, tables: true, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
+  if (draft && draft.html && draft.html !== (r.note ? r.note.html : r.template ? r.template.html : '')) {
     const warn = $('#cpWarn'); warn.hidden = false;
     warn.innerHTML = 'You have an unsaved draft for this day from ' + when(draft.at) + '. <button class="linkbtn" data-act="cpDraft">Restore it</button> · <button class="linkbtn" data-act="cpDraftDrop">Discard</button>';
     CP.draft = draft;
@@ -365,6 +365,27 @@ ACT.cpYesterday = async () => {
   tmp.querySelectorAll('.stat b, .stat strong').forEach((n) => { n.textContent = '__'; });   // numbers in stat pills are blanked so they're easy to fill in
   setEditorHtml('cpEd', tmp.innerHTML); CP.dirty = true; toast('Copied the layout. Stat numbers are blank (__) and ready to fill in.');
 };
+ACT.cpTemplate = async () => {
+  if (!CP.template) return;
+  if (editorValue('cpEd') && !(await ask('Replace what’s in the box with the team’s template?', 'Replace', false))) return;
+  setEditorHtml('cpEd', CP.template.html); CP.dirty = true;
+};
+// the team's daily template: what new days start with. Saving over one can be undone.
+async function saveTemplate(base, html, was) {
+  const r = await api('PUT', base + '/notes/template', { html });
+  CP.template = r.template; TN.tpl = r.template;
+  toast((r.template ? 'Saved as the daily template. New days start from it.' : 'Template removed. New days start empty.'), { label: 'Undo', fn: async () => { const x = await api('PUT', base + '/notes/template', { html: was ? was.html : '' }); CP.template = x.template; TN.tpl = x.template; toast('Put back.'); } });
+}
+ACT.cpSaveTpl = async () => { const html = editorValue('cpEd'); if (!html.replace(/<[^>]*>|&nbsp;|\s/g, '') && !/<(img|table)/.test(html)) return toast('Write the layout first, then save it as the template.'); try { await saveTemplate(CP.scope.tplBase, html, CP.template); } catch (e) { toast(e.message); } };
+ACT.tnTemplate = async () => {
+  const r = await api('GET', TN.base + '/notes/day?date=' + TN.data.today), t = TN.tpl = r.template;
+  modal('<h2>Daily template</h2><p class="sub" style="margin-bottom:10px">New days start from this layout: headings, stat pills, a table to fill in. Whoever writes the notes can still change anything.' + (t && t.by ? ' Last saved by ' + esc(t.by) + ' ' + when(t.at) + '.' : '') + '</p>' +
+    editorHtml('tplEd', { label: 'Daily template', placeholder: 'For example: Wins, Numbers (stat pills), Reminders, Coverage…', pills: true, tables: true, members: TN.data.members, upload: TN.base + '/images' }) +
+    '<div class="acts" style="justify-content:space-between"><span>' + (t ? '<button class="btn danger" data-act="tnTemplateDel">Remove template</button>' : '') + '</span><span class="row" style="gap:8px"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnTemplateSave">Save template</button></span></div>', true);
+  mountEditor('tplEd', { html: t ? t.html : '', tables: true, members: TN.data.members, upload: TN.base + '/images' });
+};
+ACT.tnTemplateSave = async () => { const html = editorValue('tplEd'); try { await saveTemplate(TN.base, html, TN.tpl); closeModal(); } catch (e) { toast(e.message); } };
+ACT.tnTemplateDel = async () => { try { await saveTemplate(TN.base, '', TN.tpl); closeModal(); } catch (e) { toast(e.message); } };
 ACT.cpSave = async (force) => {
   const html = editorValue('cpEd');
   try {
@@ -413,6 +434,15 @@ function paintBadges() {
   const u = S.nav.unread;
   for (const t of [$('#bTeam'), $('#bTeamM')]) if (t) { t.textContent = u.team.count ? (u.team.mention ? '@ ' : '') + u.team.count : ''; t.hidden = !u.team.count; }
   for (const o of [$('#bOne'), $('#bOneM')]) if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
+  tabTitle();
+}
+// the browser tab: your status and how many unread notes and 1x1s you have, like "(2) Break · Crewdesk" (not while an alert is ringing)
+function tabTitle() {
+  const r = $('#ring'); if (r && r.children.length) return;
+  if (!S.me) { document.title = 'Crewdesk'; return; }
+  const u = (S.nav && S.nav.unread) || { team: { count: 0 }, oneone: 0 }, n = ((u.team && u.team.count) || 0) + (u.oneone || 0);
+  const st = window.CDSTATUS && window.CDSTATUS.me && window.CDSTATUS.me(), name = st && st.on && st.current ? st.current.name : '';
+  document.title = (n ? '(' + n + ') ' : '') + (name ? name + ' · ' : '') + 'Crewdesk';
 }
 async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = r; paintBadges(); } catch {} }
 setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
@@ -446,7 +476,7 @@ async function viewTeamNotes(teamId, extra) {
   const A = d.access, today = d.today;
   const sh = A.shared;
   shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : team.shared ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← ' + (own.length ? 'Your team’s notes' : 'Team notes') + '</a>' : notesSwitch('team')) + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + helpLink(isDir() ? 'team-notes-director' : team.shared ? 'covering' : isMgr() ? 'writing-team-notes' : 'reading-team-notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>.' + (team.shared ? '' : ' Only people on this team' + (A.shareAdmin ? ' and anyone you share it with' : '') + ' can see them.') + '</p></div>' +
-    '<div class="row noprint">' + (!isDir() && others.length && !team.shared ? '<button class="btn" data-act="tnOthers">Other teams <span class="muted">' + others.length + '</span></button>' : '') + (A.shareAdmin ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Sharing</button>' : '') + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
+    '<div class="row noprint">' + (!isDir() && others.length && !team.shared ? '<button class="btn" data-act="tnOthers">Other teams <span class="muted">' + others.length + '</span></button>' : '') + (A.shareAdmin ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Sharing</button>' : '') + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button><button class="btn" data-act="tnTemplate">Daily template</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
     (sh ? '<p class="banner info noprint" style="margin:0">' + (sh.readOnly ? 'Shared with your manager' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + '. You can read these notes.' : 'Shared with you' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[sh.level]) + (sh.until ? ' until ' + nice(parse(sh.until)) : ', ongoing') + '. You can read and write the notes.') + '</p>' : '') +
     (own.length > 1 && !isDir() && !team.shared ? '<div class="teamtabs noprint">' + own.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
@@ -458,7 +488,7 @@ async function viewTeamNotes(teamId, extra) {
     '<div id="tnList">' + (d.notes.length ? d.notes.map((n) => noteCard(n, d)).join('') : '<div class="card pad emptyc"><span class="emptyart">' + ic('teamnotes') + '</span><p class="sub">' + (TN.q ? 'Nothing matches.' : 'No notes yet.' + (A.write ? ' Click <b>Add today’s notes</b> to post the first one.' : '')) + '</p></div>') + '</div>' +
     (d.older && !TN.q ? '<button class="btn noprint" data-act="tnOlder" style="align-self:flex-start">Load older notes</button>' : ''));
   paintBadges();
-  if (A.write) setComposerScope({ key: 'team' + team.id, upload: '/api/teams/' + team.id + '/images', title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
+  if (A.write) setComposerScope({ key: 'team' + team.id, tplBase: '/api/teams/' + team.id, upload: '/api/teams/' + team.id + '/images', title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
     load: (date) => api('GET', '/api/teams/' + team.id + '/notes/day?date=' + date),
     save: (date, html, version, force) => api('PUT', '/api/teams/' + team.id + '/notes/day', { date, html, version, force }),
     after: () => route() });
@@ -695,8 +725,31 @@ async function viewOneOnes(threadId) {
   } else dropComposer();
   if (t) markSeen('/api/oneones/' + t.id + '/seen', th.entries);
 }
+// follow-ups: things to come back to, at the top of the 1x1 until the manager ticks them off
+function ooFollowHtml(t, list) {
+  const W = t.role === 'manager', open = list.filter((f) => !f.done), done = list.filter((f) => f.done);
+  if (!W && !list.length) return '';
+  const row = (f) => '<li class="oofu' + (f.done ? ' done' : '') + '">' + (W ? '<input type="checkbox" data-change="ooFuDone" data-id="' + f.id + '"' + (f.done ? ' checked' : '') + ' aria-label="' + (f.done ? 'Not done yet: ' : 'Done: ') + esc(f.text) + '">' : '<span class="oofuc" aria-hidden="true">' + (f.done ? ic('checkc') : '') + '</span>') +
+    '<span class="oofut">' + esc(f.text) + '<small class="muted"> · ' + (f.done ? 'done ' + when(f.done) : 'since ' + nice(new Date(f.at))) + '</small></span>' + (W ? '<button class="ibtn del noprint" data-act="ooFuDel" data-id="' + f.id + '" aria-label="Remove ' + esc(f.text) + '" title="Remove">✕</button>' : '') + '</li>';
+  return '<section class="card pad oofus" id="ooFu"><div class="between" style="align-items:baseline"><h3>' + ic('checkc') + ' Follow-ups' + (open.length ? ' <span class="muted">' + open.length + ' open</span>' : '') + '</h3><span class="muted" style="font-size:12px">' + (W ? 'They stay here until you tick them off' : 'From your manager, read-only') + '</span></div>' +
+    (open.length ? '<ul class="oofulist">' + open.map(row).join('') + '</ul>' : '<p class="sub" style="margin:6px 0 0;font-size:13px">' + (W ? 'Nothing open. Add things to come back to next time.' : 'Nothing open.') + '</p>') +
+    (W ? '<form data-form="ooFuAdd" class="row noprint oofuadd"><label class="sr" for="ooFuNew">New follow-up</label><input id="ooFuNew" name="text" maxlength="300" placeholder="Something to follow up on…" autocomplete="off"><button class="btn sm" type="submit">Add</button></form>' : '') +
+    (done.length ? '<details class="oofudone"><summary>Done in the last 30 days (' + done.length + ')</summary><ul class="oofulist">' + done.map(row).join('') + '</ul></details>' : '') + '</section>';
+}
+function ooFuPaint(list) { if (OO.th) OO.th.followups = list; const el = $('#ooFu'); if (el && OO.th) { const open = el.querySelector('details[open]'); el.outerHTML = ooFollowHtml(OO.th.thread, list); if (open) { const d = $('#ooFu details'); if (d) d.open = true; } } }
+FORM.ooFuAdd = async (d) => { const r = await api('POST', '/api/oneones/' + OO.th.thread.id + '/followups', { text: d.text }); ooFuPaint(r.followups); const i = $('#ooFuNew'); if (i) i.focus(); };
+CHANGE.ooFuDone = async (el) => {
+  const id = el.dataset.id, tid = OO.th.thread.id, done = el.checked;
+  try { const r = await api('PATCH', '/api/oneones/' + tid + '/followups/' + id, { done }); ooFuPaint(r.followups); if (done) toast('Ticked off.', { label: 'Undo', fn: async () => { const x = await api('PATCH', '/api/oneones/' + tid + '/followups/' + id, { done: false }); ooFuPaint(x.followups); } }); } catch (e) { el.checked = !done; toast(e.message); }
+};
+ACT.ooFuDel = async (b) => {
+  const id = b.dataset.id, tid = OO.th.thread.id;
+  try { const r = await api('PATCH', '/api/oneones/' + tid + '/followups/' + id, { removed: true }); ooFuPaint(r.followups); toast('Follow-up removed.', { label: 'Undo', fn: async () => { const x = await api('PATCH', '/api/oneones/' + tid + '/followups/' + id, { removed: false }); ooFuPaint(x.followups); } }); } catch (e) { toast(e.message); }
+};
 function ooThreadHtml(t, th, other) {
+  if (th) OO.th = th;
   return (t && t.role === 'director' && t.personId ? '<a href="#/person/' + t.personId + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(other.name) + '’s record</a>' : '') + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'director' ? '<span class="pill">Director view · read-only</span>' : '<span class="pill">Read-only</span>') + '</span></div>' +
+        (OO.q ? '' : ooFollowHtml(t, th.followups || [])) +
         (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen ? '<span class="new-flag">New</span>' : '') + '</div>' +
           '<article class="card tn-post"><div class="tn-meta"><span class="whoav">' + av(e.contributors[0] || '?', 'sm') + '<span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span></span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">' + ic('checkc') + ' Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
           (t.role === 'manager' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">✕</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>'; }).join('')
@@ -711,7 +764,7 @@ async function viewOneOnesPicker() {
     return '<button class="tnpick card oopick" data-act="ooPick"' + (th ? ' data-id="' + th.id + '"' : ' data-uid="' + p.id + '"') + '>' +
       '<span class="tnpick-top">' + av(p.name, 'lg') + '<span><b>' + esc(p.name) + '</b><span class="muted" style="display:block;font-size:13px">' + esc(sub || '') + '</span></span>' +
       (th && th.unread ? '<span class="nbadge" title="Unread">' + th.unread + '</span>' : '') + '</span>' +
-      '<span class="tnpick-stats"><span class="' + st[0] + '">' + st[1] + '</span><span class="muted">' + (th && th.last ? 'Last 1x1 ' + (th.last === iso(td) ? 'today' : nice(parse(th.last))) : th ? 'No notes yet' : 'Click to start one') + '</span></span></button>';
+      '<span class="tnpick-stats"><span class="' + st[0] + '">' + st[1] + '</span>' + (th && th.followups ? '<span class="muted">' + th.followups + ' follow-up' + (th.followups === 1 ? '' : 's') + ' open</span>' : '') + '<span class="muted">' + (th && th.last ? 'Last 1x1 ' + (th.last === iso(td) ? 'today' : nice(parse(th.last))) : th ? 'No notes yet' : 'Click to start one') + '</span></span></button>';
   };
   // the people I hold 1x1s with, grouped by team (for a director: their managers)
   const groups = {};

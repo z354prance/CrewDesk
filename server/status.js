@@ -146,7 +146,11 @@ module.exports = function setupStatus(x) {
     return out;
   }
   route('GET', '/api/teams/:id/status/history', ({ user, params, url }) => {
-    const a = need(user, params.id), R = RANGES(), range = Object.prototype.hasOwnProperty.call(R, url.searchParams.get('range')) ? url.searchParams.get('range') : 'week', from = R[range], to = now();
+    const a = need(user, params.id), R = RANGES(), range = Object.prototype.hasOwnProperty.call(R, url.searchParams.get('range')) ? url.searchParams.get('range') : 'week';
+    // a week: this one, or one before it (back=1 is last week), Monday to Sunday
+    const back = range === 'week' ? Math.max(0, Math.min(56, Math.round(+url.searchParams.get('back') || 0))) : 0, wk = new Date(R.week); wk.setDate(wk.getDate() - 7 * back);
+    const from = range === 'week' ? wk.getTime() : R[range], wkEnd = new Date(wk); wkEnd.setDate(wkEnd.getDate() + 7);
+    const to = range === 'week' ? Math.min(wkEnd.getTime(), now()) : now();
     const mine = a.role === 'agent', who = mine ? [{ id: user.id, name: user.name }] : agentsOf(a.team.id);
     // people who were on the team in this period but aren't any more still count, for managers
     if (!mine) for (const r of q('SELECT DISTINCT l.user_id id, u.name FROM st_log l JOIN users u ON u.id=l.user_id WHERE l.team_id=? AND COALESCE(l.to_at, ?)>?').all(a.team.id, now(), from)) if (!who.some((w) => w.id === r.id)) who.push({ id: r.id, name: r.name, left: true });
@@ -162,7 +166,7 @@ module.exports = function setupStatus(x) {
         days.push({ day: a0, by });
       }
     }
-    return { range, from, types: ts, people: people.filter((p) => p.by.length || !p.left), days, person: pid || null, mine };
+    return { range, from, to, back, types: ts, people: people.filter((p) => p.by.length || !p.left), days, person: pid || null, mine };
   });
 
   // ---------- settings (the manager): the team's own statuses, colors, order, and which one means "on a build" ----------
