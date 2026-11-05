@@ -10,7 +10,7 @@
 // Live: a server-sent event stream per open tab (/api/messages/stream); every change has a rev number so a tab that was
 // away catches up with /changes?since=.
 module.exports = function setupMessages(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit } = x;
+  const { db, q, now, route, personTeams, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit } = x;
   db.exec(`
   CREATE TABLE IF NOT EXISTS msg_convs(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, pair TEXT UNIQUE, title TEXT NOT NULL DEFAULT '',
     owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at INTEGER NOT NULL, last_at INTEGER NOT NULL);
@@ -49,7 +49,7 @@ module.exports = function setupMessages(x) {
   function circles(user) {
     if (!user || user.role === 'admin' || user.disabled) return [];
     const teams = new Set(), out = new Set();
-    if (user.role === 'agent' && user.person_id) { const p = q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id); if (p && p.team_id) teams.add(p.team_id); }
+    if (user.role === 'agent') for (const id of personTeams(user.person_id)) teams.add(id);   // extra teams are in the same department
     if (user.role === 'manager' || user.role === 'director') for (const t of q('SELECT id FROM teams WHERE owner_id=?').all(user.id)) teams.add(t.id);
     for (const id of teams) { const t = q('SELECT id, department_id FROM teams WHERE id=?').get(id); if (t) out.add(t.department_id ? 'd' + t.department_id : 't' + t.id); }
     if (user.role === 'director') for (const d of q('SELECT id FROM departments WHERE director_id=?').all(user.id)) out.add('d' + d.id);
@@ -72,12 +72,12 @@ module.exports = function setupMessages(x) {
     }
     const t = +c.slice(1);
     return q(`SELECT u.id, u.name, u.role FROM users u WHERE u.disabled=0 AND u.role<>'admin' AND (u.id IN (SELECT owner_id FROM teams WHERE id=?) OR
-      (u.role='agent' AND u.person_id IN (SELECT id FROM people WHERE team_id=? AND deleted=0)))`).all(t, t);
+      (u.role='agent' AND u.person_id IN (SELECT person_id FROM team_people WHERE team_id=?)))`).all(t, t);
   }
   // ---------- team channels ----------
   // a team's channel is for its agents, its manager and its director; people join and leave it with the team
   const teamPeople = (teamId) => q(`SELECT u.id FROM users u WHERE u.disabled=0 AND (
-      (u.role='agent' AND u.person_id IN (SELECT id FROM people WHERE team_id=? AND deleted=0)) OR
+      (u.role='agent' AND u.person_id IN (SELECT person_id FROM team_people WHERE team_id=?)) OR   -- home and extra teams
       (u.role IN ('manager','director') AND u.id=(SELECT owner_id FROM teams WHERE id=?)) OR
       (u.role='director' AND u.id=(SELECT director_id FROM teams WHERE id=?)))`).all(teamId, teamId, teamId).map((r) => r.id);
   function syncTeam(teamId) {
@@ -99,7 +99,7 @@ module.exports = function setupMessages(x) {
   // the teams someone belongs to, plus the team channels they're still in (so leaving a team takes them out right away)
   function syncUser(user) {
     const ids = new Set();
-    if (user.role === 'agent' && user.person_id) { const p = q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id); if (p && p.team_id) ids.add(p.team_id); }
+    if (user.role === 'agent') for (const id of personTeams(user.person_id)) ids.add(id);
     if (user.role === 'manager' || user.role === 'director') for (const t of q('SELECT id FROM teams WHERE owner_id=? OR (director_id=? AND ?=\'director\')').all(user.id, user.id, user.role)) ids.add(t.id);
     for (const r of q("SELECT c.team_id FROM msg_members m JOIN msg_convs c ON c.id=m.conv_id WHERE m.user_id=? AND c.kind='team'").all(user.id)) ids.add(r.team_id);
     for (const id of ids) syncTeam(id);
@@ -478,5 +478,5 @@ module.exports = function setupMessages(x) {
   }
   try { sweep(); } catch (e) { console.error(e); }
   setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, Math.max(500, Math.min(60e3, Math.min(KEEP, UNDO) / 4))).unref();
-  return { enabled, circles, reachable, sweep, search };
+  return { enabled, circles, reachable, sweep, search, syncTeam };
 };

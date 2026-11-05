@@ -8,7 +8,7 @@
 // With Website builds on: Away, Break, Lunch and Offline pause the agent's running builds, coming back resumes the ones the
 // status paused, and starting or resuming a build sets the team's build status.
 module.exports = function setupStatus(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS } = x;
+  const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS, personTeams } = x;
   const SCHED = () => (x.SCHED ? x.SCHED() : null);   // Schedules: what someone is scheduled for now
   db.exec(`
   CREATE TABLE IF NOT EXISTS st_types(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, name TEXT NOT NULL,
@@ -37,10 +37,14 @@ module.exports = function setupStatus(x) {
   // ---------- who ----------
   const teamOf = (user) => (user.role === 'agent' && user.person_id ? (q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id) || {}).team_id || null : null);
   const agentsOf = (teamId) => q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(teamId);
+  // the board: the team's own agents plus agents on it as an extra team (cross-trained). Each has one status, from their home team.
+  const boardOf = (teamId) => q(`SELECT u.id, u.name, p.team_id AS home, h.name AS homeName FROM team_people tp JOIN people p ON p.id=tp.person_id JOIN teams h ON h.id=p.team_id
+    JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE tp.team_id=? ORDER BY u.name COLLATE NOCASE`).all(teamId);
+  const onTeam = (user, teamId) => user.role === 'agent' && !!user.person_id && personTeams(user.person_id).includes(teamId);   // home or extra team
   function roleOn(user, teamId) {   // 'manager', 'director', 'agent' or null (never shares, never admins)
     if (!user || user.role === 'admin' || !teamId) return null;
     const lvl = teamLevel(user, teamId); if (lvl === 'owner') return 'manager'; if (lvl === 'director') return 'director';
-    return teamOf(user) === teamId ? 'agent' : null;
+    return onTeam(user, teamId) ? 'agent' : null;
   }
   function need(user, teamId) {
     const team = q('SELECT id, name FROM teams WHERE id=?').get(+teamId); if (!team) deny();
@@ -121,16 +125,22 @@ module.exports = function setupStatus(x) {
   // ---------- the board: everyone on the team, right now ----------
   route('GET', '/api/teams/:id/status', ({ user, params }) => {
     const a = need(user, params.id), ts = types(a.team.id), byId = new Map(ts.map((t) => [t.id, t]));
-    const people = agentsOf(a.team.id).map((p) => {
-      const c = q('SELECT * FROM st_current WHERE user_id=? AND team_id=?').get(p.id, a.team.id), t = c && byId.get(c.type_id);
+    // a status from someone's home team shows as this team's status of the same kind (built-in) or name (one the manager added)
+    const same = (s, t) => s.id === t.id || (s.base ? s.base === t.base : !t.base && s.name.trim().toLowerCase() === t.name.trim().toLowerCase());
+    const people = boardOf(a.team.id).map((p) => {
+      // an agent on this team as an extra team keeps their home team's status, schedule, limits and breaks
+      const home = p.home, extra = home !== a.team.id;
+      const c = q('SELECT * FROM st_current WHERE user_id=? AND team_id=?').get(p.id, home), own = c && (byId.get(c.type_id) || q('SELECT * FROM st_types WHERE id=?').get(c.type_id));
+      const t = own && (byId.get(own.id) || ts.find((x) => !x.retired && same(own, x)) || own);
       const off = !t || t.base === 'offline';
       // their schedule right now: only for the manager, the director and themselves
-      const sc = SCHED() && (a.role !== 'agent' || p.id === user.id) ? SCHED().nowFor(a.team.id, p.id, user) : null;
+      const sc = SCHED() && (a.role !== 'agent' || p.id === user.id) ? SCHED().nowFor(home, p.id, user) : null;
       // floating breaks: how many breaks and whether lunch is taken today, to the same people as `scheduled`
-      const br = SCHED() && SCHED().breaksToday && (a.role !== 'agent' || p.id === user.id) ? SCHED().breaksToday(a.team.id, p.id, user) : null;
-      return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off, scheduled: sc, breaks: br };
+      const br = SCHED() && SCHED().breaksToday && (a.role !== 'agent' || p.id === user.id) ? SCHED().breaksToday(home, p.id, user) : null;
+      return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off, scheduled: sc, breaks: br,
+        ...(extra ? { home: p.homeName, limits: limits(home) } : {}) };
     }).sort((x, y) => (x.off - y.off) || x.name.localeCompare(y.name));
-    const counts = ts.filter((t) => !t.retired).map((t) => ({ ...typeOut(t), count: people.filter((p) => p.status.id === t.id).length }));
+    const counts = ts.filter((t) => !t.retired).map((t) => ({ ...typeOut(t), count: people.filter((p) => same(p.status, t)).length }));
     return { team: a.team, role: a.role, people, counts, canHistory: a.role !== 'agent', dept: deptBreaks(a.team.id), limits: limits(a.team.id), now: now() };
   });
   // how long Break and Lunch should last (minutes; 0 = no limit): the board marks anyone who's over
@@ -243,10 +253,11 @@ module.exports = function setupStatus(x) {
 
   // ---------- hooks ----------
   // Website builds: an agent starts or resumes a build, so they're on the team's build status (when there is one)
+  // (a build on an extra team uses the home team's build status, since their status always comes from their home team)
   function onBuildWork(user, teamId) {
-    if (!MODS.isOn(teamId, 'status') || teamOf(user) !== teamId) return;
-    const bt = buildType(teamId); if (!bt) return;
-    present(user, teamId); set(user.id, teamId, bt.id, 'build');
+    const home = teamOf(user); if (!home || !onTeam(user, teamId) || !MODS.isOn(home, 'status')) return;
+    const bt = buildType(home); if (!bt) return;
+    present(user, home); set(user.id, home, bt.id, 'build');
   }
   // signing in and signing out: Offline. Everyone starts the day by picking their status.
   function signedIn(user) { const t = teamOf(user); if (t && MODS.isOn(t, 'status')) { types(t); set(user.id, t, baseType(t, 'offline').id, 'auto'); } }

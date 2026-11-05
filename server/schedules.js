@@ -83,7 +83,9 @@ module.exports = function setupSchedules(x) {
   function roleOn(user, teamId) {
     if (!user || user.role === 'admin' || !teamId) return null;
     const lvl = teamLevel(user, teamId); if (lvl === 'owner') return 'manager'; if (lvl === 'director') return 'director';
-    return teamOf(user) === teamId ? 'agent' : null;
+    if (teamOf(user) === teamId) return 'agent';
+    // an agent on it as an extra team: only when the team can see the schedule (their own shifts are planned by their home team)
+    return user.role === 'agent' && !!user.person_id && x.personTeams(user.person_id).includes(teamId) && teamView(teamId) ? 'agent' : null;
   }
   function need(user, teamId, what) {
     const team = q('SELECT id, name FROM teams WHERE id=?').get(+teamId); if (!team) deny();
@@ -123,6 +125,31 @@ module.exports = function setupSchedules(x) {
     return out; };
   const isAgent = (teamId, uid) => agentsOf(teamId).some((a) => a.id === +uid);
 
+  // ---------- cross-trained agents: on this team as an extra team, planned by their home team ----------
+  const extrasOf = (teamId) => q(`SELECT u.id, u.name, u.person_id, u.prefs, p.team_id AS home, h.name AS homeName FROM team_people tp JOIN people p ON p.id=tp.person_id JOIN teams h ON h.id=p.team_id
+    JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE tp.team_id=? AND tp.home=0 ORDER BY u.name COLLATE NOCASE`).all(teamId);
+  // their published shifts from the home team, moved into this team's time zone. Shift times only: blocks use the home team's
+  // activities, so they stay there. Never the draft.
+  function extraPub(teamId, days, list) {
+    const tz = tzOf(teamId), out = {}, want = new Set(days);
+    for (const g of list) {
+      if (!MODS.isOn(g.home, 'schedules')) continue;
+      const htz = tzOf(g.home), rows = layerOf(g.home, 'pub', [addDays(days[0], -1), addDays(days[days.length - 1], 1)], [g.id])[g.id] || {};
+      for (const [d, r] of Object.entries(rows)) {
+        let day = d, start = r.start, end = r.end;
+        if (!r.off && htz !== tz) { const w = wallZ(tz, atZ(htz, d, r.start)); day = w.day; start = w.min; end = w.min + (r.end - r.start); }
+        if (want.has(day)) (out[g.id] = out[g.id] || {})[day] = r.off ? { start: null, end: null, off: true, blocks: [] } : { start, end, off: false, blocks: [] };
+      }
+    }
+    return out;
+  }
+  // their time off, for this team: just "Off" on the day, never the type, hours or notes
+  function extraOff(days, list) {
+    const out = {};
+    for (const g of list) for (const e of q('SELECT DISTINCT date FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ?').all(g.person_id, days[0], days[days.length - 1])) ((out[g.id] = out[g.id] || {})[e.date] = [{ off: true }]);
+    return out;
+  }
+
   // ---------- the team can see the schedule (the manager's choice): agents get everyone's published week ----------
   const teamView = (teamId) => !!(q('SELECT team_view FROM sc_settings WHERE team_id=?').get(teamId) || {}).team_view;
   // the published days of everyone on the team, and their time off: pre-planned with its type and hours, anything
@@ -134,7 +161,8 @@ module.exports = function setupSchedules(x) {
       for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date, id').all(g.person_id, days[0], days[days.length - 1]))
         ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e.cat === 'planned' ? { planned: true, type: e.type, hours: e.hours } : { off: true });
     }
-    return { agents: ags.map((g) => ({ id: g.id, name: g.name })), pub, timeoff: off };
+    const ex = extrasOf(teamId); Object.assign(pub, extraPub(teamId, days, ex)); Object.assign(off, extraOff(days, ex));   // cross-trained agents, read-only from their home team
+    return { agents: ags.map((g) => ({ id: g.id, name: g.name })).concat(ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName }))), pub, timeoff: off };
   }
 
   // ---------- the week ----------
@@ -142,7 +170,9 @@ module.exports = function setupSchedules(x) {
     const a = need(user, params.id), wk = mondayOf(url.searchParams.get('week')), days = weekDays(wk), types = activities(a.team.id);
     const w = q('SELECT * FROM sc_weeks WHERE team_id=? AND week=?').get(a.team.id, wk), published = !!(w && w.published_at), tz = tzOf(a.team.id);
     if (a.role === 'agent') {   // their own published days, nothing else; a day either side too, since in their own time zone the week can start or end a day off
-      const mine = layerOf(a.team.id, 'pub', [addDays(days[0], -1), addDays(days[6], 1)], [user.id])[user.id] || {};
+      const extra = teamOf(user) !== a.team.id, around = [addDays(days[0], -1), addDays(days[6], 1)];   // on it as an extra team: their shifts come from their home team
+      const mine = (extra ? extraPub(a.team.id, Array.from({ length: 9 }, (_, i) => addDays(around[0], i)), extrasOf(a.team.id).filter((g) => g.id === user.id))
+        : layerOf(a.team.id, 'pub', around, [user.id]))[user.id] || {};
       const n = q("SELECT days FROM sc_notices WHERE user_id=? AND team_id=? AND week=? AND kind='changed' ORDER BY at DESC LIMIT 1").get(user.id, a.team.id, wk);
       return { role: 'agent', team: a.team, week: wk, days, types, published, mine, tz, myTz: userTz(user), changed: n ? JSON.parse(n.days) : [], publishedAt: w ? w.published_at : null,
         floating: floatOf(a.team.id), breakLengths: lengths(a.team.id), breaks: breaksToday(a.team.id, user.id, user), whole: teamView(a.team.id) ? wholeTeam(a.team.id, days) : null };
@@ -152,7 +182,8 @@ module.exports = function setupSchedules(x) {
     // time off already in Crewdesk, on each agent's days
     const off = {}; for (const g of ags) { if (!g.person_id) continue; for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ?').all(g.person_id, days[0], days[6])) ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e); }
     const defaults = new Set(q('SELECT DISTINCT user_id FROM sc_defaults WHERE team_id=?').all(a.team.id).map((r) => r.user_id));
-    return { role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g) })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
+    const ex = extrasOf(a.team.id);   // cross-trained agents: read-only rows, planned by their home team; time off is just "Off"
+    return { extras: ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName })), extraPub: extraPub(a.team.id, days, ex), extraOff: extraOff(days, ex), role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g) })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
       breakLengths: lengths(a.team.id), floating: floatOf(a.team.id),
       teamView: teamViewOn, published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
   });
@@ -489,6 +520,17 @@ module.exports = function setupSchedules(x) {
         const off = (q("SELECT id FROM st_types WHERE team_id=? AND base='offline'").get(tm.id) || {}).id;
         if (STATUS().segments(tm.id, g.id, s, t).some((sg) => sg.type !== off)) continue;
         out.push({ team: tm.id, teamName: tm.name, userId: g.id, name: g.name, startAt: s, personId: g.person_id || null });
+      }
+      for (const g of extrasOf(tm.id)) {   // cross-trained agents: by their home team's published shift and their one status
+        if (!MODS.isOn(g.home, 'schedules') || !MODS.isOn(g.home, 'status')) continue;
+        const htz = tzOf(g.home), hday = wallZ(htz, t).day, r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(g.home, g.id, hday);
+        if (!r || r.start == null) continue;
+        const s = atZ(htz, hday, r.start), e = atZ(htz, hday, Math.min(r.end, 1440));
+        if (t < s + LATE_MS || t >= e || q('SELECT 1 FROM entries WHERE person_id=? AND deleted=0 AND date=?').get(g.person_id, hday)) continue;
+        const c = STATUS().current(g.id); if (c && c.base !== 'offline') continue;
+        const off = (q("SELECT id FROM st_types WHERE team_id=? AND base='offline'").get(g.home) || {}).id;
+        if (STATUS().segments(g.home, g.id, s, t).some((sg) => sg.type !== off)) continue;
+        out.push({ team: tm.id, teamName: tm.name, userId: g.id, name: g.name, startAt: s, personId: null });   // their record stays with their home team
       }
     }
     return { late: out };

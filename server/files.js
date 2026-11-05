@@ -13,7 +13,7 @@
 // Storage: each file's bytes are kept once, by their SHA-256, through `store` (the local disk: data/files/<sha>); a
 // Nextcloud store can replace it behind the same calls later.
 module.exports = function setupFiles(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS } = x;
+  const { db, q, now, route, personTeams, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS } = x;
   const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), zlib = require('node:zlib');
 
   db.exec(`
@@ -109,10 +109,10 @@ module.exports = function setupFiles(x) {
   // everything that takes space: files (in the bin too) and their old versions
   const usageOf = (spaceId) => q("SELECT COALESCE(SUM(size),0) n FROM file_nodes WHERE space_id=? AND kind='file'").get(spaceId).n + q('SELECT COALESCE(SUM(v.size),0) n FROM file_versions v JOIN file_nodes f ON f.id=v.node_id WHERE f.space_id=?').get(spaceId).n;
   const binBytes = (spaceId) => q("SELECT COALESCE(SUM(size),0) n FROM file_nodes WHERE space_id=? AND kind='file' AND deleted_at IS NOT NULL").get(spaceId).n;
-  const onTeam = (user, teamId) => !!user.person_id && !!q('SELECT 1 FROM people WHERE id=? AND team_id=? AND deleted=0').get(user.person_id, teamId);
+  const onTeam = (user, teamId) => !!user.person_id && personTeams(user.person_id).includes(teamId);   // home or extra team
   // on a team in the department (its manager or an agent) whose Department files module the director turned on
   const inDept = (user, deptId) => MODS.allowed('deptfiles') && (!!q("SELECT 1 FROM teams t JOIN team_modules m ON m.team_id=t.id AND m.module='deptfiles' WHERE t.department_id=? AND t.owner_id=?").get(deptId, user.id) ||
-    (!!user.person_id && !!q("SELECT 1 FROM people p JOIN teams t ON t.id=p.team_id JOIN team_modules m ON m.team_id=t.id AND m.module='deptfiles' WHERE p.id=? AND p.deleted=0 AND t.department_id=?").get(user.person_id, deptId)));
+    (!!user.person_id && !!q("SELECT 1 FROM team_people tp JOIN teams t ON t.id=tp.team_id JOIN team_modules m ON m.team_id=t.id AND m.module='deptfiles' WHERE tp.person_id=? AND t.department_id=?").get(user.person_id, deptId)));
   // a person's standing in a space: 'owner', 'manage', 'director' (reads everything, and empties a team's bin),
   // 'read' (a share with notes and attendance: reads everything), 'member' (an agent on the team, or anyone in the
   // department for department files: what they see and add follows the folder settings), or null
@@ -189,7 +189,7 @@ module.exports = function setupFiles(x) {
   const audTeam = (s) => (s.kind === 'team' ? s.team_id : null);
 
   // ---------- the levels this person has, and turning them on ----------
-  const myTeamIds = (user) => { const ids = new Set(visibleTeams(user).map((t) => t.id)); if (user.person_id) { const p = q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id); if (p && p.team_id) ids.add(p.team_id); } return [...ids]; };
+  const myTeamIds = (user) => { const ids = new Set(visibleTeams(user).map((t) => t.id)); for (const id of personTeams(user.person_id)) ids.add(id); return [...ids]; };
   function levels(user) {
     const c = cfg(); if (!c.on) return { on: false };
     const me = user.role === 'admin' ? null : spaceFor('user', user.id), teams = [], depts = [];
@@ -302,18 +302,18 @@ module.exports = function setupFiles(x) {
 
   // ---------- who can see a folder (team and department files), and sharing (My files) ----------
   const candidates = (s) => (s.kind === 'team'
-    ? q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name").all(s.team_id)
+    ? q("SELECT u.id, u.name FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.disabled=0 AND u.role='agent' WHERE tp.team_id=? ORDER BY u.name").all(s.team_id)
     : q(`SELECT DISTINCT u.id, u.name FROM users u WHERE u.disabled=0 AND u.role IN ('agent','manager') AND (u.id IN (SELECT owner_id FROM teams WHERE department_id=?) OR u.person_id IN (SELECT p.id FROM people p JOIN teams t ON t.id=p.team_id WHERE t.department_id=? AND p.deleted=0)) ORDER BY u.name`).all(s.department_id, s.department_id));
   // the people someone may share their My files with: anyone they work with (never admins)
   function colleagues(user) {
     const teams = new Set(myTeamIds(user)), ids = new Map();
     for (const t of teams) {
-      for (const r of q('SELECT u.id, u.name, u.role FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 WHERE p.team_id=? AND p.deleted=0').all(t)) ids.set(r.id, r);
+      for (const r of q('SELECT u.id, u.name, u.role FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.disabled=0 WHERE tp.team_id=?').all(t)) ids.set(r.id, r);
       const tm = q('SELECT owner_id, director_id FROM teams WHERE id=?').get(t);
       for (const uid of [tm && tm.owner_id, tm && tm.director_id]) if (uid) { const r = q('SELECT id, name, role FROM users WHERE id=? AND disabled=0').get(uid); if (r) ids.set(r.id, r); }
     }
     for (const t of q('SELECT id FROM teams WHERE owner_id=? OR director_id=?').all(user.id, user.id)) {   // the people on teams they run
-      for (const r of q('SELECT u.id, u.name, u.role FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 WHERE p.team_id=? AND p.deleted=0').all(t.id)) ids.set(r.id, r);
+      for (const r of q('SELECT u.id, u.name, u.role FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.disabled=0 WHERE tp.team_id=?').all(t.id)) ids.set(r.id, r);
     }
     ids.delete(user.id); for (const [k, v] of ids) if (v.role === 'admin') ids.delete(k);
     return [...ids.values()].map((v) => ({ id: v.id, name: v.name })).sort((a, b) => a.name.localeCompare(b.name));

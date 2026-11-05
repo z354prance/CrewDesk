@@ -115,6 +115,30 @@ if (!/'notes'/.test((db.prepare("SELECT sql FROM sqlite_master WHERE name='team_
 }
 const syncDirectors = () => db.prepare('UPDATE teams SET director_id=(SELECT director_id FROM departments d WHERE d.id=teams.department_id)').run();
 syncDirectors();
+// cross-trained agents: besides their home team (people.team_id, which keeps their attendance, 1x1s and schedule) an agent
+// can be on up to two extra teams in the same department. team_people is everyone on a team: home rows plus extra rows that
+// still qualify (the view itself drops an extra team that's the home team or outside the home team's department).
+db.exec(`CREATE TABLE IF NOT EXISTS team_members(person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  added_by INTEGER, added_at INTEGER NOT NULL, PRIMARY KEY(person_id, team_id));
+CREATE INDEX IF NOT EXISTS team_members_team ON team_members(team_id);
+DROP VIEW IF EXISTS team_people;
+CREATE VIEW team_people AS
+  SELECT p.id AS person_id, p.team_id AS team_id, 1 AS home FROM people p WHERE p.team_id IS NOT NULL AND p.deleted=0
+  UNION ALL
+  SELECT m.person_id, m.team_id, 0 FROM team_members m JOIN people p ON p.id=m.person_id AND p.deleted=0 JOIN teams h ON h.id=p.team_id JOIN teams t ON t.id=m.team_id
+    WHERE t.id<>h.id AND h.department_id IS NOT NULL AND t.department_id=h.department_id;`);
+const MAX_EXTRA = 2;
+// a person's teams, home first (for their own access: team notes, Messages, Files, Shared notes ...)
+const personTeams = (personId) => (personId ? db.prepare('SELECT team_id FROM team_people WHERE person_id=? ORDER BY home DESC, team_id').all(personId).map((r) => r.team_id) : []);
+const extraTeamsOf = (personId) => db.prepare('SELECT t.id, t.name FROM team_members m JOIN teams t ON t.id=m.team_id WHERE m.person_id=? ORDER BY t.name COLLATE NOCASE').all(personId);
+// drop extra teams that no longer qualify (after a move, a team changing department, a record leaving its team); returns how many
+function pruneExtras() {
+  const gone = db.prepare(`SELECT m.person_id, m.team_id FROM team_members m JOIN people p ON p.id=m.person_id LEFT JOIN teams h ON h.id=p.team_id JOIN teams t ON t.id=m.team_id
+    WHERE p.deleted=1 OR h.id IS NULL OR h.id=t.id OR h.department_id IS NULL OR t.department_id IS NOT h.department_id`).all();
+  for (const g of gone) db.prepare('DELETE FROM team_members WHERE person_id=? AND team_id=?').run(g.person_id, g.team_id);
+  if (gone.length && MSG) for (const id of new Set(gone.map((g) => g.team_id))) MSG.syncTeam(id);
+  return gone.length;
+}
 if (!db.prepare('SELECT COUNT(*) c FROM holidays').get().c) {
   const ins = db.prepare('INSERT INTO holidays(name,kind,month,day,nth,weekday,hours,shift) VALUES(?,?,?,?,?,?,?,?)');
   ins.run("New Year's Day", 'fixed', 1, 1, null, null, 8, 1);
@@ -646,7 +670,12 @@ route('GET', '/api/teams/:id', ({ user, params }) => {
   const t = q('SELECT * FROM teams WHERE id=?').get(+params.id);
   const people = q(`SELECT p.id, p.name, p.settings, u.username, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name`).all(t.id);   // managers' own records aren't tracked
   const ents = entriesFor(people.map((p) => p.id), sinceDate(38));
-  return { team: { id: t.id, name: t.name, level: lvl, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null, ownerId: t.owner_id || null, canResetOwner: !!t.owner_id && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(t.owner_id)) }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: ents.filter((e) => e.person_id === p.id) })) };
+  const extras = q(`SELECT p.id, p.name, h.name AS home FROM team_members m JOIN team_people tp ON tp.person_id=m.person_id AND tp.team_id=m.team_id AND tp.home=0 JOIN people p ON p.id=m.person_id JOIN teams h ON h.id=p.team_id
+    LEFT JOIN users u ON u.person_id=p.id WHERE m.team_id=? AND (u.id IS NULL OR u.role='agent') ORDER BY p.name COLLATE NOCASE`).all(t.id);
+  const extraCands = lvl === 'director' && t.department_id ? q(`SELECT p.id, p.name, h.name AS home FROM people p JOIN teams h ON h.id=p.team_id LEFT JOIN users u ON u.person_id=p.id
+    WHERE p.deleted=0 AND h.department_id=? AND h.id<>? AND (u.id IS NULL OR u.role='agent') AND p.id NOT IN (SELECT person_id FROM team_members WHERE team_id=?)
+      AND (SELECT COUNT(*) FROM team_members x WHERE x.person_id=p.id) < ? ORDER BY p.name COLLATE NOCASE`).all(t.department_id, t.id, t.id, MAX_EXTRA) : null;
+  return { extras, extraCands, team: { id: t.id, name: t.name, level: lvl, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null, ownerId: t.owner_id || null, canResetOwner: !!t.owner_id && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(t.owner_id)) }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: ents.filter((e) => e.person_id === p.id) })) };
 });
 route('POST', '/api/teams/:id/people', ({ user, params, body }) => {
   const lvl = teamLevel(user, +params.id); if (!canManageTeam(lvl)) deny();
@@ -659,7 +688,8 @@ route('GET', '/api/people/:id', ({ user, params }) => {
   const a = personAccess(user, +params.id); if (!a.view) deny();
   const team = a.p.team_id ? q('SELECT id, name FROM teams WHERE id=?').get(a.p.team_id) : null;
   const linked = q('SELECT id, username FROM users WHERE person_id=?').get(a.p.id);
-  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own, canResetPassword: !!linked && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(linked.id)) },
+  const home = team && q('SELECT * FROM teams WHERE id=?').get(team.id), canExtras = user.role === 'director' && !!home && home.director_id === user.id && !(linked && q("SELECT 1 FROM users WHERE id=? AND role<>'agent'").get(linked.id));
+  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, extraTeams: extraTeamsOf(a.p.id), canExtras, extraOptions: canExtras ? extraOptions(a.p, home) : [], username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own, canResetPassword: !!linked && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(linked.id)) },
     entries: entriesFor([a.p.id], sinceDate(38)) };
 });
 route('PATCH', '/api/people/:id', ({ user, params, body }) => {
@@ -689,6 +719,37 @@ route('POST', '/api/people/:id/move', ({ user, params, body }) => {
   }
   q('UPDATE people SET team_id=? WHERE id=?').run(t ? t.id : null, p.id);
   audit(user.id, 'person.moved', { person: p.id, team: t ? t.id : null, detail: { from: p.team_id, to: t ? t.id : null } });
+  return { ok: true, extrasRemoved: pruneExtras() };   // an extra team that's now their home team, or outside the new department, goes
+});
+// ---------- extra teams (cross-trained agents): set by the home team's director, or an admin ----------
+function extrasAccess(user, personId) {
+  const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+personId); if (!p) deny();
+  const home = p.team_id ? q('SELECT * FROM teams WHERE id=?').get(p.team_id) : null;
+  if (user.role !== 'admin' && !(user.role === 'director' && home && home.director_id === user.id)) deny();
+  return { p, home };
+}
+// the teams an agent could still be added to: the home team's department, not the home team, not one they're already on
+const extraOptions = (p, home) => (home && home.department_id ? q('SELECT id, name FROM teams WHERE department_id=? AND id<>? AND id NOT IN (SELECT team_id FROM team_members WHERE person_id=?) ORDER BY name COLLATE NOCASE').all(home.department_id, home.id, p.id) : []);
+route('POST', '/api/people/:id/extra-teams', ({ user, params, body }) => {
+  const { p, home } = extrasAccess(user, params.id);
+  const t = q('SELECT * FROM teams WHERE id=?').get(+(body && body.teamId)); if (!t) bad('Choose a team.');
+  if (!home) bad('Put ' + p.name + ' on a home team first.');
+  if (q("SELECT 1 FROM users WHERE person_id=? AND role<>'agent'").get(p.id)) bad('Only agents can be on extra teams.');
+  if (t.id === home.id) bad(t.name + ' is already ' + p.name + '’s home team.');
+  if (!home.department_id || t.department_id !== home.department_id) bad('An extra team has to be in the same department as ' + p.name + '’s home team.');
+  if (q('SELECT 1 FROM team_members WHERE person_id=? AND team_id=?').get(p.id, t.id)) return { ok: true };
+  if (q('SELECT COUNT(*) c FROM team_members WHERE person_id=?').get(p.id).c >= MAX_EXTRA) bad(p.name + ' is already on two extra teams. Remove one first.');
+  q('INSERT INTO team_members(person_id,team_id,added_by,added_at) VALUES(?,?,?,?)').run(p.id, t.id, user.id, now());
+  audit(user.id, 'person.team_added', { person: p.id, team: t.id });
+  if (MSG) MSG.syncTeam(t.id);   // into the team channel right away
+  return { ok: true };
+});
+route('DELETE', '/api/people/:id/extra-teams/:tid', ({ user, params }) => {
+  const { p } = extrasAccess(user, params.id);
+  if (q('DELETE FROM team_members WHERE person_id=? AND team_id=?').run(p.id, +params.tid).changes) {
+    audit(user.id, 'person.team_removed', { person: p.id, team: +params.tid });
+    if (MSG) MSG.syncTeam(+params.tid);
+  }
   return { ok: true };
 });
 
@@ -736,6 +797,7 @@ function mergePeople(into, from) {
     if (fu) q('UPDATE users SET person_id=? WHERE id=?').run(into.id, fu.id);
     if (into.team_id == null && from.team_id != null) q('UPDATE people SET team_id=? WHERE id=?').run(from.team_id, into.id);
     q('UPDATE people SET deleted=1 WHERE id=?').run(from.id);
+    pruneExtras();
     return { moved, dup };
   });
 }
@@ -942,7 +1004,10 @@ route('POST', '/api/admin/users/:id/reset-totp', ({ user, params }) => {
 route('GET', '/api/admin/teams', ({ user }) => {
   requireAdmin(user);
   return { teams: q('SELECT t.id, t.name, t.owner_id, u.name AS owner, t.director_id, d.name AS director, t.department_id, dp.name AS department FROM teams t LEFT JOIN users u ON u.id=t.owner_id LEFT JOIN users d ON d.id=t.director_id LEFT JOIN departments dp ON dp.id=t.department_id ORDER BY t.name').all().map((t) => ({ ...t,
-    people: q("SELECT p.id, p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name").all(t.id) })),
+    people: q("SELECT p.id, p.name, u.username, (SELECT COUNT(*) FROM team_members x WHERE x.person_id=p.id) AS extraCount FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name").all(t.id),
+    extras: q(`SELECT p.id, p.name, u.username, h.name AS home FROM team_members m JOIN team_people tp ON tp.person_id=m.person_id AND tp.team_id=m.team_id AND tp.home=0 JOIN people p ON p.id=m.person_id JOIN teams h ON h.id=p.team_id
+      LEFT JOIN users u ON u.person_id=p.id WHERE m.team_id=? ORDER BY p.name COLLATE NOCASE`).all(t.id) })),
+    maxExtra: MAX_EXTRA,
     managers: q("SELECT id, name, role FROM users WHERE role IN ('manager','director') AND disabled=0 ORDER BY name").all(),
     directors: q("SELECT id, name FROM users WHERE role='director' AND disabled=0 ORDER BY name").all(),
     departments: q('SELECT dp.id, dp.name, dp.director_id, u.name AS director, (SELECT COUNT(*) FROM teams WHERE department_id=dp.id) AS teams FROM departments dp LEFT JOIN users u ON u.id=dp.director_id ORDER BY dp.name').all(),
@@ -961,7 +1026,7 @@ route('DELETE', '/api/admin/teams/:id', ({ user, params }) => {
     audit(user.id, 'team.deleted', { team: t.id, detail: { name: t.name, moved } });
     return moved;
   });
-  return { moved: n };
+  return { moved: n, extrasRemoved: pruneExtras() };
 });
 route('POST', '/api/admin/teams', ({ user, body }) => {
   requireAdmin(user);
@@ -976,12 +1041,14 @@ route('POST', '/api/admin/teams', ({ user, body }) => {
 route('PATCH', '/api/teams/:id', ({ user, params, body }) => {
   const lvl = teamLevel(user, +params.id); if (user.role !== 'admin' && lvl !== 'owner' && lvl !== 'director') deny();
   const t = q('SELECT * FROM teams WHERE id=?').get(+params.id); if (!t) deny();
+  let removed = 0;
   if (body.departmentId !== undefined) {
     const d = body.departmentId ? q('SELECT * FROM departments WHERE id=?').get(+body.departmentId) : null;
     if (body.departmentId && !d) bad('Choose a department.');
     if (user.role !== 'admin' && !(user.role === 'director' && t.director_id === user.id && d && d.director_id === user.id)) deny();
     q('UPDATE teams SET department_id=? WHERE id=?').run(d ? d.id : null, t.id); syncDirectors();
     audit(user.id, 'team.department_set', { team: t.id, detail: { to: d ? d.name : null } });
+    removed = pruneExtras();   // agents whose extra team is no longer in their home team's department come off it
   }
   if (body.name != null) { q('UPDATE teams SET name=? WHERE id=?').run(str(body.name, 80, 'Team name'), t.id); audit(user.id, 'team.renamed', { team: t.id, detail: { from: t.name, to: body.name } }); }
   if (body.ownerId !== undefined) {
@@ -990,7 +1057,7 @@ route('PATCH', '/api/teams/:id', ({ user, params, body }) => {
     q('UPDATE teams SET owner_id=? WHERE id=?').run(o ? o.id : null, t.id);
     audit(user.id, 'team.handed_over', { team: t.id, detail: { from: t.owner_id, to: o ? o.id : null, toName: o ? o.name : null } });
   }
-  return { ok: true };
+  return { ok: true, extrasRemoved: removed };
 });
 // ---------- sharing a team with another manager (granted by the team's manager or its director; never admins) ----------
 const SHARE_LEVELS = { notes: 'Team notes', attview: 'Notes and attendance (view)', full: 'Full cover' };
@@ -1063,7 +1130,7 @@ route('DELETE', '/api/admin/departments/:id', ({ user, params }) => {
   const d = q('SELECT * FROM departments WHERE id=?').get(+params.id); if (!d) deny();
   const n = q('SELECT COUNT(*) c FROM teams WHERE department_id=?').get(d.id).c;
   FILES.deptDeleted(d.id);   // its files wait 30 days in a recycle bin, then go
-  q('UPDATE teams SET department_id=NULL WHERE department_id=?').run(d.id); q('DELETE FROM departments WHERE id=?').run(d.id); syncDirectors();
+  q('UPDATE teams SET department_id=NULL WHERE department_id=?').run(d.id); q('DELETE FROM departments WHERE id=?').run(d.id); syncDirectors(); pruneExtras();
   audit(user.id, 'department.deleted', { detail: { name: d.name, teams: n } }); return { teams: n };
 });
 
@@ -1612,10 +1679,10 @@ route('DELETE', '/api/me/dav', ({ user }) => {
   audit(user.id, 'account.calendar_app_password_removed');
   return { ok: true };
 });
-TNX = require('./teamnotes.js')({ db, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
-MODS = require('./modules.js')({ db, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin });
+TNX = require('./teamnotes.js')({ db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
+MODS = require('./modules.js')({ db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });   // helpers that run inside Crewdesk's Docker image (snapshots, virus scanning)
-FILES = require('./files.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
+FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
 require('./teamdata.js')({ BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
@@ -1644,10 +1711,11 @@ const HX = { FILES, SIDE, STARTED: Date.now() };   // the Health page (admins): 
 HEALTH = require('./health.js')(Object.assign(HX, { db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
 OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE });   // the website snapshot helper (Website builds)
-BUILDS = require('./builds.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
-STATUS = require('./status.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
-SCHED = require('./schedules.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
-MSG = require('./messages.js')({ db, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)
+BUILDS = require('./builds.js')({ personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
+STATUS = require('./status.js')({ personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
+SCHED = require('./schedules.js')({ personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
+MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)
+pruneExtras();   // extra teams that stopped qualifying while the server was down
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies });
 

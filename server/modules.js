@@ -7,7 +7,7 @@
 // notes (no pictures). Readers: the team's agents, its manager, its director (read-only) and managers it's shared
 // with ("notes and attendance" reads, "full cover" writes). Writers: the manager plus agents they choose.
 module.exports = function setupModules(x) {
-  const { db, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin } = x;
+  const { db, q, now, route, personTeams, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin } = x;
   db.exec(`
   CREATE TABLE IF NOT EXISTS team_modules(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, module TEXT NOT NULL,
     on_by INTEGER, on_at INTEGER NOT NULL, PRIMARY KEY(team_id, module));
@@ -107,7 +107,7 @@ module.exports = function setupModules(x) {
     const team = q('SELECT id, name, owner_id FROM teams WHERE id=?').get(+teamId); if (!team) return { read: false };
     if (!isOn(team.id, 'sharednotes')) return { team, read: false, off: true };
     const lvl = teamLevel(user, team.id);   // null for admins
-    const member = user.role === 'agent' && !!user.person_id && !!q('SELECT 1 FROM people WHERE id=? AND team_id=? AND deleted=0').get(user.person_id, team.id);
+    const member = user.role === 'agent' && !!user.person_id && personTeams(user.person_id).includes(team.id);   // home or extra team
     const writer = member && !!q('SELECT 1 FROM snote_writers WHERE team_id=? AND user_id=?').get(team.id, user.id);
     const owner = lvl === 'owner';
     return { team, read: !!lvl || member, write: owner || lvl === 'edit' || writer, manage: owner, writer, director: lvl === 'director' };
@@ -142,7 +142,7 @@ module.exports = function setupModules(x) {
       folders: q('SELECT id, name FROM snote_folders WHERE team_id=? ORDER BY name COLLATE NOCASE').all(t.id),
       notes: notes.map((n) => noteOut(n, names)) };
     if (a.manage) {
-      out.agents = q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name").all(t.id);
+      out.agents = q("SELECT u.id, u.name FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.disabled=0 AND u.role='agent' WHERE tp.team_id=? ORDER BY u.name").all(t.id);
       out.writers = q('SELECT user_id FROM snote_writers WHERE team_id=?').all(t.id).map((r) => r.user_id);
     }
     return out;
@@ -207,7 +207,7 @@ module.exports = function setupModules(x) {
   // the manager picks which agents can write too
   route('PUT', '/api/teams/:id/shared-notes/writers', ({ user, params, body }) => {
     const t = need(user, params.id, 'manage').team;
-    const ok = new Set(q("SELECT u.id FROM people p JOIN users u ON u.person_id=p.id AND u.role='agent' WHERE p.team_id=? AND p.deleted=0").all(t.id).map((r) => r.id));
+    const ok = new Set(q("SELECT u.id FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.role='agent' WHERE tp.team_id=?").all(t.id).map((r) => r.id));
     const ids = [...new Set((Array.isArray(body && body.userIds) ? body.userIds : []).map(Number))];
     if (ids.some((id) => !ok.has(id))) bad('Choose agents on this team.');
     tx(() => { q('DELETE FROM snote_writers WHERE team_id=?').run(t.id); for (const id of ids) q('INSERT INTO snote_writers(team_id,user_id,granted_by,granted_at) VALUES(?,?,?,?)').run(t.id, id, user.id, now()); });

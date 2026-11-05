@@ -149,6 +149,18 @@ anything structural; this file is the short list of rules.
 - **Search** (`/api/search` in `server.js`, with `searchIn` in `teamnotes.js`, `searchShared` in `modules.js`, `searchNames` in
   `files.js`): each kind of result comes only from what the page itself would show that person (the same team, department,
   1x1 and Files rules); planner results are the person's own. Admins get no team data. Add new content types here too.
+- **Extra teams** (cross-trained agents; `team_members`, view `team_people`, `/api/people/:id/extra-teams`): an agent's home team
+  (`people.team_id`) keeps their attendance, person record, 1x1s and schedule. They can also be on up to two extra teams (`MAX_EXTRA`) in
+  the home team's department, set only by the home team's director or an admin (who still never sees team data). An extra team gives the
+  agent that team's notes, team channel, Files and Shared notes, through `personTeams()` and `team_people`; it never gives that team's
+  manager `personAccess` (attendance stays on `people.team_id`). The view drops an extra row that no longer qualifies, and `pruneExtras()`
+  deletes it after moves and department changes. `person.team_added` / `person.team_removed` hold the team only.
+  Team status and Website builds: an extra team's board and builds include its extra agents (`boardOf` / `agentsOf` via `team_people`).
+  Their one status still lives on the home team (`st_current.team_id`, set from the home team's list; limits, breaks and history stay
+  there); the board shows it as the team's matching status with a `home` tag. `statusPause/statusResume` act on every team they're on.
+  Schedules: only the home team plans them. An extra team's manager and director get `extras`, `extraPub` (published shift times only,
+  moved into the team's zone, no blocks, never the draft) and `extraOff` (just "Off"); its agents see them in the team view, and an
+  agent opens an extra team's schedule only while that team's `team_view` is on. Late starts use the home team's shift and status.
 - **Sharing a team** (`/api/teams/:id/shares`): granted by the team's manager or its director, never admins, only to
   managers in the same department (any manager if the team has none). Levels `notes` / `attview` / `full`; never 1x1s
   at any level (`myAgents()` only counts teams someone owns). A share ends on its date, when it's stopped, or when the

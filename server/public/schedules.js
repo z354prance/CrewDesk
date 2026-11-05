@@ -94,8 +94,18 @@ function paintGrid() {
     (d.teamView ? '<p class="scfloat">' + ic('eye') + '<span><b>The team can see the schedule:</b> agents see everyone’s published week, not your draft. Pre-planned time off shows its type and hours, other time off just says Off, and notes are never shown.</span></p>' : '');
   $('#scBody').innerHTML = tools + floatNote + (d.agents.length ? '<section class="card scgridcard' + (SC.picking ? ' picking' : '') + '"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
     d.agents.map((g) => '<tr><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + '</span></span>' + (g.tz && g.tz !== d.tz ? '<span class="sctzn" title="' + esc(g.name) + ' sees their shifts in ' + esc(tzName(g.tz)) + '">' + esc(String(g.tz).split('/').pop().replace(/_/g, ' ')) + ' time' + '</span>' : '') + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button><button class="linkbtn scdef" data-act="scCopyWeek" data-u="' + g.id + '">Copy week to…</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
+    extraRows(d, td) +
     '<p class="sub" style="font-size:12.5px">' + (E ? 'Click a day to plan it. ' : '') + 'Time off already in Crewdesk shows on each day. ' + (d.published ? 'A dot means a change you haven’t published yet.' : 'Nothing here is seen by agents until you publish.') + '</p>'
-    : '<div class="card pad"><p class="sub">No agents on this team yet.</p></div>');
+    : '<div class="card pad"><p class="sub">No agents on this team yet.</p></div>' + extraRows(d, td));
+}
+// cross-trained agents on this team as an extra team: their published shifts from their home team, read-only, and "Off" for time off
+function extraRows(d, td) {
+  const xs = d.extras || []; if (!xs.length) return '';
+  return '<section class="card scgridcard"><div class="cardhead"><h2>Also on this team</h2><span class="muted" style="font-size:12px">Planned by their home team · read-only</span></div><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
+    xs.map((g) => '<tr><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + '</span></span><span class="sctzn">Planned by ' + esc(g.home) + '</span></th>' + d.days.map((day) => {
+      const x = ((d.extraPub || {})[g.id] || {})[day], off = ((d.extraOff || {})[g.id] || {})[day];
+      return '<td class="' + (day === td ? 'sctoday' : '') + '"><div class="sccell ro' + (x && !x.off ? ' on' : '') + '">' + (!x ? '<span class="muted">–</span>' : x.off ? '<span class="scoff">Off</span>' : '<b>' + hm(x.start) + '–' + hm(x.end) + '</b>') + (off ? '<span class="sctag abs">Off</span>' : '') + '</div></td>';
+    }).join('') + '</tr>').join('') + '</tbody></table></div></section>';
 }
 // ---------- floating breaks and lunch (team-wide): agents take them when they need to ----------
 const hrsTxt = (m) => (m % 60 ? (m / 60).toFixed(1).replace(/\.0$/, '') : m / 60) + (m === 60 ? ' hour' : ' hours');
@@ -443,7 +453,7 @@ function teamWeek(d, tz, mz, td, F) {
   };
   const used = d.types.filter((t) => !(F && isOffType(t.id)) && W.agents.some((g) => Object.values(W.pub[g.id] || {}).some((x) => x && !x.off && x.blocks.some((k) => k.type === t.id))));
   return (W.agents.length ? '<section class="card scgridcard"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
-    W.agents.map((g) => '<tr' + (g.id === S.me.id ? ' class="scme"' : '') + '><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + (g.id === S.me.id ? ' <span class="muted">(you)</span>' : '') + '</span></span></th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' : '<div class="card pad"><p class="sub">No agents on this team yet.</p></div>') +
+    W.agents.map((g) => '<tr' + (g.id === S.me.id ? ' class="scme"' : '') + '><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + (g.id === S.me.id ? ' <span class="muted">(you)</span>' : '') + '</span></span>' + (g.home ? '<span class="sctzn">Planned by ' + esc(g.home) + '</span>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' : '<div class="card pad"><p class="sub">No agents on this team yet.</p></div>') +
     '<p class="sub" style="font-size:12.5px">' + (used.length ? used.map((t) => dot(t.color) + esc(t.name)).join(' &nbsp; ') + ' &nbsp;·&nbsp; ' : '') + 'What’s published, in your time zone. Point at a day to see its blocks.' + (F ? ' Breaks and lunch float, so they aren’t shown.' : '') + '</p>';
 }
 ACT.scMineTab = (el, e) => { if (e) e.preventDefault(); SC.mineTab = el.dataset.t; paintMine(); };
@@ -469,13 +479,14 @@ async function viewToday(tid, wall) {
   const tz = (sc && sc.tz) || myTz(), mz = myTz(), nowMs = st.now || Date.now(), w = wallZ(tz, nowMs), day = w.day, m = w.min;
   const T = new Map(((sc && sc.types) || []).map((t) => [t.id, t])), lateIds = new Set(late.late.filter((x) => x.team === team.id).map((x) => x.userId));
   const rows = st.people.map((p) => {
-    const x = sc && (sc.pub[p.id] || {})[day], blk = x && !x.off && x.start <= m && m < x.end ? (x.blocks.find((k) => k.start <= m && m < k.end) || { type: null }) : null;
-    const off = sc && ((sc.timeoff[p.id] || {})[day] || []);
+    const x = sc && (sc.pub[p.id] || (sc.extraPub || {})[p.id] || {})[day], blk = x && !x.off && x.start <= m && m < x.end ? (x.blocks.find((k) => k.start <= m && m < k.end) || { type: null }) : null;
+    const off = sc && ((sc.timeoff[p.id] || (sc.extraOff || {})[p.id] || {})[day] || []);   // a cross-trained agent's time off is just "Off"
     return { p, x, blk, off: off || [], late: lateIds.has(p.id), brk: breakInfo2(p, st) };
   });
   const live = (t) => rows.filter((r) => r.p.status.id === t).length, plan = (t) => rows.filter((r) => r.blk && r.blk.type === t).length;
   const typeIds = [...new Set(rows.flatMap((r) => [r.blk && r.blk.type, r.p.status.base === 'offline' ? null : r.p.status.id]).filter(Boolean))];
-  const nameOf = (id) => (T.get(id) || st.counts.find((c) => c.id === id) || { name: '?' }).name, colorOf = (id) => (T.get(id) || st.counts.find((c) => c.id === id) || { color: '#94A3B8' }).color;
+  const theirs = (id) => (rows.find((r) => r.p.status.id === id) || { p: {} }).p.status;   // a cross-trained agent's status from their home team
+  const nameOf = (id) => (T.get(id) || st.counts.find((c) => c.id === id) || theirs(id) || { name: '?' }).name, colorOf = (id) => (T.get(id) || st.counts.find((c) => c.id === id) || theirs(id) || { color: '#94A3B8' }).color;
   const working = rows.filter((r) => !r.p.off && !['away', 'offline'].includes(r.p.status.base)).length, onBreak = rows.filter((r) => r.brk), over = rows.filter((r) => r.brk && r.brk.over > 0);
   const offToday = rows.filter((r) => (r.x && r.x.off) || r.off.length), dueNow = rows.filter((r) => r.blk).length;
   const kpi = (n, l, sub, cls) => '<div class="tdk' + (cls ? ' ' + cls : '') + '"><b>' + n + '</b><span>' + l + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
@@ -486,10 +497,10 @@ async function viewToday(tid, wall) {
   const hrs = []; for (let h = h0; h < h1; h++) hrs.push(h); const per = (h) => shifts.filter((x) => x.start < (h + 1) * 60 && x.end > h * 60).length, mx = Math.max(1, ...hrs.map(per));
   const strip = sc && shifts.length ? '<div class="tdstrip">' + hrs.map((h) => '<div class="tdh' + (Math.floor(m / 60) === h ? ' now' : h * 60 + 60 <= m ? ' past' : '') + '"><i style="height:' + (per(h) / mx * 100) + '%"></i><b>' + per(h) + '</b><span>' + hmIn(tz, mz, day, h * 60).replace(':00', '') + '</span></div>').join('') + '</div>' : '';
   const shiftTxt = (x) => (!x ? (sc ? '<span class="muted">Not scheduled</span>' : '') : x.off ? '<span class="muted">Day off</span>' : hmIn(tz, mz, day, x.start) + '–' + hmIn(tz, mz, day, x.end));
-  const person = (r) => '<tr class="' + (r.late ? 'tdlate' : r.brk && r.brk.over > 0 ? 'tdover' : '') + '"><td><span class="scname">' + window.CD.av(r.p.name, 'sm', r.p.id) + '<span>' + esc(r.p.name) + '</span></span></td>' +
+  const person = (r) => '<tr class="' + (r.late ? 'tdlate' : r.brk && r.brk.over > 0 ? 'tdover' : '') + '"><td><span class="scname">' + window.CD.av(r.p.name, 'sm', r.p.id) + '<span>' + esc(r.p.name) + (r.p.home ? ' <span class="muted" style="font-size:12px">· ' + esc(r.p.home) + '</span>' : '') + '</span></span></td>' +
     '<td>' + dot(r.p.status.color) + esc(r.p.status.name) + (r.brk ? ' <span class="' + (r.brk.over > 0 ? 'stover' : 'muted') + '">' + r.brk.m + ' min' + (r.brk.over > 0 ? ', ' + r.brk.over + ' over' : '') + '</span>' : '') + (r.late ? ' <span class="pill warn">Not started</span>' : '') + (r.p.breaks ? '<br><span class="' + (r.p.breaks.outside || r.p.breaks.used > r.p.breaks.breaks ? 'stover' : 'muted') + '" style="font-size:12px">' + esc(r.p.breaks.label) + '</span>' : '') + '</td>' +
     (sc ? '<td>' + (r.blk ? (r.blk.type ? dot(colorOf(r.blk.type)) + esc(nameOf(r.blk.type)) : 'On shift') : '<span class="muted">–</span>') + (r.blk && r.blk.type && r.blk.type !== r.p.status.id && !r.p.off ? ' <span class="tddiff">differs</span>' : '') + '</td><td class="num">' + shiftTxt(r.x) + '</td>' : '') +
-    '<td>' + r.off.map((e) => '<span class="sctag ' + (e.cat === 'planned' ? 'pto' : 'abs') + '">' + esc(e.type) + ' ' + e.hours + 'h</span>').join(' ') + '</td></tr>';
+    '<td>' + r.off.map((e) => e.off ? '<span class="sctag abs">Off</span>' : '<span class="sctag ' + (e.cat === 'planned' ? 'pto' : 'abs') + '">' + esc(e.type) + ' ' + e.hours + 'h</span>').join(' ') + '</td></tr>';
   const order = rows.slice().sort((a, b) => (b.late - a.late) || ((b.brk && b.brk.over > 0) - (a.brk && a.brk.over > 0)) || (a.p.off - b.p.off) || a.p.name.localeCompare(b.p.name));
   const body = '<div class="tdkpis">' + kpi(working, 'working now', sc ? dueNow + ' scheduled now' : '') + kpi(onBreak.length, 'on break or lunch', over.length ? over.length + ' over the limit' : '', over.length ? 'warn' : '') +
       (sc ? kpi(lateIds.size, 'not started', lateIds.size ? 'due 10+ minutes ago' : 'everyone due is in', lateIds.size ? 'bad' : 'ok') : '') + kpi(offToday.length, 'off today', '') + '</div>' +
@@ -508,7 +519,7 @@ async function viewToday(tid, wall) {
   clearInterval(TODAY_T); const h = location.hash;
   TODAY_T = setInterval(() => { if (location.hash !== h) { clearInterval(TODAY_T); document.body.classList.remove('wall'); return; } if (!document.hidden) viewToday(team.id, wall).catch(() => {}); }, 60e3);
 }
-const breakInfo2 = (p, st) => { const b = p.status.base, lim = st.limits && (b === 'break' ? st.limits.break : b === 'lunch' ? st.limits.lunch : 0); if (!p.since || (b !== 'break' && b !== 'lunch')) return null; const mm = Math.max(0, Math.floor(((st.now || Date.now()) - p.since) / 60e3)); return { m: mm, over: lim ? mm - lim : 0 }; };
+const breakInfo2 = (p, st) => { const L = p.limits || st.limits, b = p.status.base, lim = L && (b === 'break' ? L.break : b === 'lunch' ? L.lunch : 0); if (!p.since || (b !== 'break' && b !== 'lunch')) return null; const mm = Math.max(0, Math.floor(((st.now || Date.now()) - p.since) / 60e3)); return { m: mm, over: lim ? mm - lim : 0 }; };
 CHANGE.tdTeam = (el) => { location.hash = '#/today/' + el.value; };
 ACT.tdWall = (el) => { try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); } catch {} location.hash = '#/today/' + el.dataset.team + '/wall'; };
 ACT.tdWallOff = () => { try { if (document.fullscreenElement) document.exitFullscreen(); } catch {} document.body.classList.remove('wall'); location.hash = location.hash.replace(/\/wall$/, ''); };

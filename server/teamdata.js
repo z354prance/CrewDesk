@@ -53,7 +53,9 @@ module.exports = function setupTeamData(x) {
     const out = { crewdesk: 'team-export', version: 1, exported: new Date().toISOString(), team: { name: t.name }, by: { name: user.name, username: user.username }, parts: [...want],
       manager: lead ? { name: lead.name, username: lead.username } : null,
       people: people.map((p) => ({ key: 'p' + p.id, name: p.name, username: p.username || null, settings: JSON.parse(p.settings || '{}'),
-        entries: want.has('attendance') ? q('SELECT date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 ORDER BY date, id').all(p.id) : [] })) };
+        entries: want.has('attendance') ? q('SELECT date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 ORDER BY date, id').all(p.id) : [] })),
+      // agents whose extra team this is (their records stay with their home team): names and usernames only
+      alsoOn: q("SELECT p.name, u.username FROM team_members m JOIN team_people tp ON tp.person_id=m.person_id AND tp.team_id=m.team_id AND tp.home=0 JOIN people p ON p.id=m.person_id JOIN users u ON u.person_id=p.id AND u.role='agent' WHERE m.team_id=? ORDER BY p.name").all(t.id) };
     if (want.has('notes')) out.notes = q('SELECT date, html, created_at, updated_at FROM team_notes WHERE team_id=? ORDER BY date').all(t.id).map((n) => ({ ...n, html: pack(n.html, pics) }));
     if (want.has('notes')) out.sharedNotes = MODS.exportShared(t.id);
     if (want.has('builds')) { const b = BUILDS().exportBuilds(user, t); if (b) out.builds = b; const st = STATUS().exportStatus(user, t); if (st) out.teamStatus = st; const sc = SCHED().exportSchedules(user, t); if (sc) out.schedules = sc; }   // Website builds and Team status ride together   // the team's own manager and its director only
@@ -159,6 +161,15 @@ module.exports = function setupTeamData(x) {
     const stOk = t.owner_id === user.id || (user.role === 'director' && t.director_id === user.id);
     res.teamStatus = want.has('builds') && stOk ? STATUS().importStatus(user, t, data.teamStatus, false) : { add: 0, skip: 0, bad: 0 };
     res.schedules = want.has('builds') && stOk ? SCHED().importSchedules(user, t, data.schedules, false) : { add: 0, skip: 0, bad: 0 };
+    // extra team members: put back by the team's director only, for agents still in this department with room for another extra team
+    const extraPlan = []; res.extras = { add: 0, skip: 0 };
+    for (const a of Array.isArray(data.alsoOn) ? data.alsoOn : []) {
+      const un = a && typeof a.username === 'string' ? a.username.toLowerCase() : null; if (!un) continue;
+      const r = t.id > 0 && user.role === 'director' && t.director_id === user.id && t.department_id ? q(`SELECT p.id FROM users u JOIN people p ON p.id=u.person_id AND p.deleted=0 JOIN teams h ON h.id=p.team_id
+        WHERE lower(u.username)=? AND u.role='agent' AND h.department_id=? AND h.id<>? AND NOT EXISTS (SELECT 1 FROM team_members x WHERE x.person_id=p.id AND x.team_id=?)
+          AND (SELECT COUNT(*) FROM team_members x WHERE x.person_id=p.id) < 2`).get(un, t.department_id, t.id, t.id) : null;
+      if (r) { extraPlan.push(r.id); res.extras.add++; } else res.extras.skip++;
+    }
     if ((data.teamStatus && Array.isArray(data.teamStatus.log) && data.teamStatus.log.length) || (data.schedules && Array.isArray(data.schedules.days) && data.schedules.days.length)) res.has.builds = true;
     if (dry) return res;
 
@@ -189,6 +200,7 @@ module.exports = function setupTeamData(x) {
         const v = q('SELECT version FROM team_notes WHERE id=?').get(id).version;   // history isn't "new" for anyone
         for (const uid of [...ids, user.id]) q('INSERT INTO team_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, uid, v, now());
       }
+      for (const pid of extraPlan) { q('INSERT OR IGNORE INTO team_members(person_id,team_id,added_by,added_at) VALUES(?,?,?,?)').run(pid, t.id, user.id, now()); audit(user.id, 'person.team_added', { person: pid, team: t.id, detail: { imported: true } }); }
       if (want.has('notes') && data.sharedNotes) MODS.importShared(t.id, data.sharedNotes, user.id, true);
       if (want.has('builds') && data.builds) BUILDS().importBuilds(user, t, data.builds, true);
       if (want.has('builds') && data.teamStatus && stOk) STATUS().importStatus(user, t, data.teamStatus, true);

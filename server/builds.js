@@ -41,7 +41,10 @@ module.exports = function setupBuilds(x) {
   const agentName = (id) => nameOf(id) || 'Former member';
 
   // ---------- who can do what ----------
-  const agentsOf = (teamId) => q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(teamId);
+  // the team's agents: its own and agents on it as an extra team (cross-trained)
+  const agentsOf = (teamId) => q("SELECT u.id, u.name FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.disabled=0 AND u.role='agent' WHERE tp.team_id=? ORDER BY u.name COLLATE NOCASE").all(teamId);
+  const homeOf = (userId) => (q('SELECT p.team_id FROM users u JOIN people p ON p.id=u.person_id AND p.deleted=0 WHERE u.id=?').get(userId) || {}).team_id || null;
+  const teamsOfUser = (userId) => q('SELECT tp.team_id FROM users u JOIN team_people tp ON tp.person_id=u.person_id WHERE u.id=?').all(userId).map((r) => r.team_id);
   const isAgent = (userId, teamId) => agentsOf(teamId).some((a) => a.id === userId);
   // 'manager' (the team's own manager), 'director', 'agent' (an agent on the team), or null. Never shares, never admins.
   function roleOn(user, teamId) {
@@ -90,7 +93,7 @@ module.exports = function setupBuilds(x) {
       const own = rows.find((r) => r.user_id === userId && userId && r.from_day <= day), team = rows.find((r) => r.user_id === 0 && r.from_day <= day);
       let v = own && own.days ? own.days : team && team.days ? team.days : DEFAULT_DAYS;
       // Schedules: a published shift is that day's working hours (a day off has none); days without one keep the hours above
-      const sh = S && userId ? S.shift(teamId, userId, day) : undefined;
+      const sh = S && userId ? S.shift(homeOf(userId) || teamId, userId, day) : undefined;   // the schedule is always the home team's
       if (sh !== undefined) { v = v.slice(); v[new Date(day + 'T12:00:00').getDay()] = sh; }
       memo.set(k, v); return v;
     };
@@ -586,17 +589,18 @@ module.exports = function setupBuilds(x) {
   }
   // ---------- Team status (server/status.js): Away, Break, Lunch and Offline pause an agent's running builds; coming back resumes them ----------
   // Only builds the status change paused come back; a build the agent paused themselves stays paused.
+  // An agent on extra teams has one status, so it pauses and resumes their builds on every team they're on.
   function statusPause(userId, teamId, label) {
-    if (!MODS.isOn(teamId, 'builds')) return 0; let n = 0;
-    for (const b of q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=?").all(teamId, userId)) {
+    let n = 0;
+    for (const tid of new Set([teamId, ...teamsOfUser(userId)])) if (MODS.isOn(tid, 'builds')) for (const b of q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=?").all(tid, userId)) {
       const w = walk(events(b.id)); if (w.problem || !w.running) continue;
       addEvent(b.id, 'pause', { by: userId, reason: 'status:' + String(label).slice(0, 40) }); touch(b.id); n++;
     }
     return n;
   }
   function statusResume(userId, teamId) {
-    if (!MODS.isOn(teamId, 'builds')) return 0; let n = 0;
-    for (const b of q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=?").all(teamId, userId)) {
+    let n = 0;
+    for (const tid of new Set([teamId, ...teamsOfUser(userId)])) if (MODS.isOn(tid, 'builds')) for (const b of q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=?").all(tid, userId)) {
       const list = events(b.id), last = list[list.length - 1], w = walk(list);
       if (w.problem || w.running || !last || last.kind !== 'pause' || !String(last.reason || '').startsWith('status:')) continue;
       addEvent(b.id, 'resume', { by: userId, reason: 'status' }); touch(b.id); n++;

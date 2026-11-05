@@ -161,6 +161,7 @@ async function viewTeams(sel) {
         '<div class="row"><label class="f">Department<select name="departmentId" style="min-width:180px"><option value="">No department</option>' + at.departments.map((d) => '<option value="' + d.id + '"' + (d.id === t.department_id ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select></label><label class="f">Manager<select name="ownerId" style="min-width:180px"><option value="">No manager</option>' + mgrOpts(t.owner_id) + '</select></label><button class="btn dark" type="submit">Save</button></div><div class="err" style="flex-basis:100%"></div></form>' +
       '<div class="card pad" id="teamGated" data-team="' + t.id + '" hidden></div>' +
       '<div class="card"><div class="cardhead"><h2>People on this team</h2></div>' + (t.people.length ? t.people.map((p) => moveRow(p, at.teams.filter((x) => x.id !== t.id), true, false)).join('') : '<p class="empty">No one yet.</p>') + '</div>' +
+      adminAlsoOn(t, at) +
     '</section></div>' : '<div class="card pad"><p class="sub">No teams yet. Create the first one.</p></div>') +
     (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false, false)).join('') + '</div>' : '') +
     '<section class="card pad" id="modAdmin"></section>');   // which modules are offered to teams at all
@@ -179,6 +180,16 @@ async function paintTeamGated(tid) {
   box.hidden = false;
 }
 CHANGE.teamGated = async (el) => { try { await api('PUT', '/api/admin/teams/' + el.dataset.team + '/modules', { module: el.dataset.mod, on: el.checked }); toast(el.checked ? 'Turned on for this team.' : 'Turned off. Everything in it is kept.'); paintTeamGated(el.dataset.team); } catch (e) { el.checked = !el.checked; toast(e.message); } };
+// agents from other teams in the department who are also on this one (up to two extra teams each); their records stay with their home team
+function adminAlsoOn(t, at) {
+  const same = at.teams.filter((x) => x.id !== t.id && t.department_id && x.department_id === t.department_id), on = new Set(t.extras.map((x) => x.id));
+  const cands = same.flatMap((x) => x.people.filter((p) => !on.has(p.id) && p.extraCount < at.maxExtra).map((p) => ({ ...p, home: x.name }))).sort((a, b) => a.name.localeCompare(b.name));
+  return '<div class="card"><div class="cardhead"><h2>Also on this team</h2><span class="muted" style="font-size:12px">Cross-trained agents, up to ' + at.maxExtra + ' extra teams each</span></div>' +
+    (t.extras.length ? t.extras.map((p) => '<div class="between" style="align-items:center;padding:10px 20px;border-top:1px solid var(--line2)"><span><b>' + esc(p.name) + '</b>' + (p.username ? ' <span class="muted" style="font-size:12px">' + esc(p.username) + '</span>' : '') + ' <span class="pill">Home: ' + esc(p.home) + '</span></span>' +
+      '<button type="button" class="linkbtn" style="font-size:13px" data-act="extraRemove" data-pid="' + p.id + '" data-tid="' + t.id + '" data-tname="' + esc(t.name) + '" data-name="' + esc(p.name) + '">Remove</button></div>').join('') : '<p class="empty">No one from other teams.</p>') +
+    (!t.department_id ? '<p class="sub" style="font-size:13px;padding:0 20px 14px">Put this team in a department to add agents from its other teams.</p>' : cands.length ? '<div style="padding:10px 20px 14px;border-top:1px solid var(--line2)"><label class="row muted" style="gap:8px;align-items:center;font-size:13px">Add an agent from another team<select data-change="extraAdd2" data-tid="' + t.id + '" data-tname="' + esc(t.name) + '" style="height:34px"><option value="">Choose…</option>' +
+      cands.map((c) => '<option value="' + c.id + '" data-name="' + esc(c.name) + '">' + esc(c.name) + ' (' + esc(c.home) + ')</option>').join('') + '</select></label></div>' : '') + '</div>';
+}
 const moveRow = (p, teams, canUnassign, link) => '<div class="between" style="align-items:center;padding:10px 20px;border-top:1px solid var(--line2)"><span>' + (link ? '<a href="#/person/' + p.id + '" style="color:inherit;text-decoration:none;font-weight:600">' + esc(p.name) + '</a>' : '<b>' + esc(p.name) + '</b>') + (p.username ? ' <span class="muted" style="font-size:12px">' + esc(p.username) + '</span>' : '') + '</span>' +
   '<span class="row" style="gap:14px;align-items:center"><button type="button" class="linkbtn" style="font-size:13px;font-weight:500" data-act="mergeAdmin" data-id="' + p.id + '" data-name="' + esc(p.name) + '">Merge a duplicate in…</button>' +
   '<label style="display:flex;gap:8px;align-items:center;font-size:13px" class="muted">' + (canUnassign ? 'Move to' : 'Add to') + '<select data-change="move" data-id="' + p.id + '" style="height:34px"><option value="">Choose a team…</option>' + teams.map((x) => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('') + (canUnassign ? '<option value="none">No team</option>' : '') + '</select></label></span></div>';
@@ -199,10 +210,12 @@ ACT.deleteTeam = (b) => {
   modal('<h2>Delete ' + esc(t.name) + '?</h2><p>' + (t.people.length ? 'Its <b>' + t.people.length + ' ' + (t.people.length === 1 ? 'person' : 'people') + '</b> will be set to <b>No team</b>. They keep their sign-ins and full history, and can be added to another team any time.' : 'No one is on this team.') + '</p>' +
     '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn danger" data-act="confirmDeleteTeam" data-id="' + t.id + '">Delete team</button></div>');
 };
-ACT.confirmDeleteTeam = async (b) => { const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); const r = await api('DELETE', '/api/admin/teams/' + b.dataset.id); closeModal(); toast(t.name + ' deleted. ' + r.moved + ' ' + (r.moved === 1 ? 'person is' : 'people are') + ' now on no team.'); if (S.homeTeam === +b.dataset.id) S.homeTeam = null; location.hash = '#/admin/teams'; route(); };
+ACT.confirmDeleteTeam = async (b) => { const t = S.adminTeams.teams.find((x) => x.id === +b.dataset.id); const r = await api('DELETE', '/api/admin/teams/' + b.dataset.id); closeModal(); toast(t.name + ' deleted. ' + r.moved + ' ' + (r.moved === 1 ? 'person is' : 'people are') + ' now on no team.' + extrasNote(r)); if (S.homeTeam === +b.dataset.id) S.homeTeam = null; location.hash = '#/admin/teams'; route(); };
 FORM.renameTeam = async (d) => { await api('PATCH', '/api/teams/' + d.id, { name: d.name }); closeModal(); route(); };
-FORM.teamOwner = async (d) => { await api('PATCH', '/api/teams/' + d.id, { ownerId: d.ownerId ? +d.ownerId : null, departmentId: d.departmentId ? +d.departmentId : null }); toast('Saved. The team keeps all its people and history.'); route(); };
-CHANGE.move = async (el) => { if (!el.value) return; await api('POST', '/api/people/' + el.dataset.id + '/move', { teamId: el.value === 'none' ? null : +el.value }); toast(el.value === 'none' ? 'Removed from the team. They keep tracking on their own.' : 'Moved. Their full history went with them.'); route(); };
+FORM.teamOwner = async (d) => { const r = await api('PATCH', '/api/teams/' + d.id, { ownerId: d.ownerId ? +d.ownerId : null, departmentId: d.departmentId ? +d.departmentId : null }); toast('Saved. The team keeps all its people and history.' + extrasNote(r)); route(); };
+// after a move or a department change: extra teams that no longer fit came off
+const extrasNote = (r) => (r && r.extrasRemoved ? ' ' + r.extrasRemoved + (r.extrasRemoved === 1 ? ' extra team was' : ' extra teams were') + ' removed because ' + (r.extrasRemoved === 1 ? 'it’s' : 'they’re') + ' no longer in the same department as the agent’s home team.' : '');
+CHANGE.move = async (el) => { if (!el.value) return; const r = await api('POST', '/api/people/' + el.dataset.id + '/move', { teamId: el.value === 'none' ? null : +el.value }); toast((el.value === 'none' ? 'Removed from the team. They keep tracking on their own.' : 'Moved. Their full history went with them.') + extrasNote(r)); route(); };
 
 // ---------- admin: holidays ----------
 async function viewHolidays() {

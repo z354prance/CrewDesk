@@ -32,7 +32,7 @@ async function viewHome(teamId, peekId) {
   if (!teams.length) return shell('attendance', '<h1>Welcome, ' + esc(S.me.name.split(' ')[0]) + '</h1><div class="card pad"><p class="sub">You don’t have any teams yet. ' + (isDir() ? 'Create one under <a href="#/director">Managers &amp; teams</a>.' : isAdmin() ? 'Create one under <a href="#/admin/teams">Teams &amp; access</a>. Teams that have a director are overseen by that director, and their managers run them as usual.' : 'An admin can assign you a team, or another manager can share theirs with you.') + '</p></div>' +
     (S.unassigned.length ? '<div class="card pad"><p class="sub">' + S.unassigned.length + ' ' + (S.unassigned.length === 1 ? 'person is' : 'people are') + ' tracking without a team. Once you have a team you can add them from here.</p></div>' : ''));
   const team = teams.find((t) => t.id === +teamId) || teams.find((t) => t.level === 'owner') || teams[0];
-  const [{ people, team: tInfo }, { changes }] = await Promise.all([api('GET', '/api/teams/' + team.id), api('GET', '/api/changes')]);
+  const [{ people, team: tInfo, extras, extraCands }, { changes }] = await Promise.all([api('GET', '/api/teams/' + team.id), api('GET', '/api/changes')]);
   Object.assign(team, { ownerId: tInfo.ownerId, canResetOwner: tInfo.canResetOwner });   // a director can give the team's manager a temporary password
   const key = S.showTrue ? 'tv' : 'rv';
   const all = attRows(people), V = attView(), rows = all, shown = viewRows(all, V);   // the numbers count everyone; the list follows the saved view
@@ -56,7 +56,7 @@ async function viewHome(teamId, peekId) {
         shown.map((r) => '<tr>' + (canManage ? '<td class="chk"><input type="checkbox" data-change="sel" value="' + r.p.id + '" aria-label="Select ' + esc(r.p.name) + '"' + (S.sel.has(r.p.id) ? ' checked' : '') + '></td>' : '') + '<td><a href="' + (splitOK() ? '#/team/' + team.id + '/p/' + r.p.id : '#/person/' + r.p.id) + '"' + (+peekId === r.p.id ? ' aria-current="true" class="peekon"' : '') + ' style="color:inherit;font-weight:600;text-decoration:none">' + esc(r.p.name) + '</a>' + (r.edited ? '<span class="tag agent" title="Changed by the agent">agent edit</span>' : '') + '</td>' +
           (V.hide.includes('absent') ? '' : '<td><span class="badge lv' + lv(r.v) + '">' + pct(r.v) + '</span></td>') + (V.hide.includes('missed') ? '' : '<td class="num">' + hrs(r.c.missed) + '</td>') + (V.hide.includes('pto') ? '' : '<td class="num">' + hrs(r.c.pto) + '</td>') + (V.hide.includes('trend') ? '' : '<td>' + spark(r.tr) + '</td>') + (V.hide.includes('next') ? '' : '<td class="muted">' + (r.c.next ? MON[r.c.next.getMonth()] + ' ' + r.c.next.getDate() : '—') + '</td>') + '</tr>').join('') +
         '</tbody></table></div>' + (!shown.length && all.length ? '<p class="empty">Nobody matches <b>' + esc(VIEW_SHOW[V.show]) + '</b>. <button class="linkbtn" data-act="attShowAll">Show everyone</button></p>' : '') : '<p class="empty">No one on this team yet.' + (canManage ? ' Use <b>Add person</b> or <b>Import</b>.' : '') + '</p>') + '</section>' +
-      '<aside class="aside">' + attentionCard(rows) + unassignedCard(teams) + '<section class="card pad"><h2 style="margin-bottom:8px">Recent agent changes</h2><div class="list">' + (changes.length ? changes.slice(0, 6).map((c) => '<div><b>' + esc(c.who) + '</b> ' + describe(c) + '<div class="muted" style="font-size:12px">' + when(c.at) + '</div></div>').join('') : '<div class="muted">No changes by agents yet.</div>') + '</div></section>' +
+      '<aside class="aside">' + attentionCard(rows) + alsoOnCard(team, extras || [], extraCands) + unassignedCard(teams) + '<section class="card pad"><h2 style="margin-bottom:8px">Recent agent changes</h2><div class="list">' + (changes.length ? changes.slice(0, 6).map((c) => '<div><b>' + esc(c.who) + '</b> ' + describe(c) + '<div class="muted" style="font-size:12px">' + when(c.at) + '</div></div>').join('') : '<div class="muted">No changes by agents yet.</div>') + '</div></section>' +
       '<section class="card pad"><h2 style="margin-bottom:8px">Upcoming holidays</h2><div class="list">' + (upcoming.length ? upcoming.map((h) => '<div class="between" style="align-items:center"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span></div>').join('') : '<div class="muted">None in the next 4 months.</div>') + '</div></section></aside></div>');
   if (S.homeTeam !== team.id) S.sel.clear();
   S.homeTeam = team.id; bulkBar();
@@ -185,8 +185,8 @@ FORM.bulkSettings = async (d) => {
 };
 CHANGE.bulkMove = async (el) => {
   if (!el.value) return; const to = el.value === 'none' ? null : +el.value, n = S.sel.size;
-  for (const id of S.sel) await api('POST', '/api/people/' + id + '/move', { teamId: to });
-  toast('Moved ' + n + ' ' + (n === 1 ? 'person' : 'people') + (to ? '' : ' off the team') + '. Their history went with them.'); S.sel.clear(); route();
+  let gone = 0; for (const id of S.sel) gone += (await api('POST', '/api/people/' + id + '/move', { teamId: to })).extrasRemoved || 0;
+  toast('Moved ' + n + ' ' + (n === 1 ? 'person' : 'people') + (to ? '' : ' off the team') + '. Their history went with them.' + extrasNote({ extrasRemoved: gone })); S.sel.clear(); route();
 };
 function attentionCard(rows) {
   const up = rows.filter((r) => band(r.v) > band(r.was)), down = rows.map((r) => ({ r, o: r.proj.out.find((o) => o.th !== 0.05) })).filter((x) => x.o);
@@ -288,6 +288,7 @@ async function viewPerson(id) {
       '<label class="f">Through (optional)<input name="through" type="date"></label>' +
       '<label class="f">Type<select name="type">' + typeOpts + '</select></label><label class="f note">Note (optional)<input name="note" maxlength="200"></label><button class="btn primary" type="submit">Add entry</button><div class="err" style="grid-column:1/-1"></div><div class="whatif" id="whatif" aria-live="polite"></div></form>' : '') +
     '<section class="card pad"><div class="between" style="align-items:baseline;margin-bottom:6px"><h2>6-month trend</h2><span class="muted" style="font-size:12px">Absent at the end of each month</span></div>' + trendChart(trendPoints(person.settings, entries)) + outlook(person.settings, entries, own) + '</section>' +
+    (isMgr() && !person.own ? extraTeamsCard(person) : '') +
     (isMgr() && !person.own && person.userId ? '<section class="card pad noprint" id="p1x1" hidden></section>' : '') +
     '<div class="tabs noprint" role="tablist"><button role="tab" class="' + (S.tab === 'entries' ? 'on' : '') + '" data-act="tab" data-v="entries">Entries</button><button role="tab" class="' + (S.tab === 'history' ? 'on' : '') + '" data-act="tab" data-v="history">History</button></div>' +
     (S.tab === 'entries' ? '<div class="grid2">' + col('absent', 'Hours missed') + col('planned', 'Pre-planned hours') + '</div>' +
@@ -298,6 +299,33 @@ async function viewPerson(id) {
   if (person.canEdit) { SHIFTS.key = ''; whatIf(); const f = entryForm(); if (f) loadShifts(f); }
   if ($('#p1x1')) personOneOnes(person);
 }
+// agents whose extra team this is: names and home teams only (their attendance stays with their home team); a director adds and removes
+function alsoOnCard(team, extras, cands) {
+  if (!extras.length && !cands) return '';
+  return '<section class="card pad"><h2 style="margin-bottom:4px">Also on this team</h2><p class="sub" style="font-size:12.5px;margin:0 0 8px">Cross-trained agents from other teams. Their attendance and 1x1s stay with their home team.</p>' +
+    (extras.length ? '<div class="list">' + extras.map((x) => '<div class="between" style="align-items:center"><span class="whoav">' + av(x.name, 'sm') + '<span><b>' + esc(x.name) + '</b><div class="muted" style="font-size:12px">Home: ' + esc(x.home) + '</div></span></span>' +
+      (cands ? '<button class="linkbtn" style="font-size:13px" data-act="extraRemove" data-pid="' + x.id + '" data-tid="' + team.id + '" data-tname="' + esc(team.name) + '" data-name="' + esc(x.name) + '">Remove</button>' : '') + '</div>').join('') + '</div>' : '<p class="muted" style="margin:0">No one yet.</p>') +
+    (cands && cands.length ? '<label class="f" style="margin-top:10px">Add someone<select data-change="extraAdd2" data-tid="' + team.id + '" data-tname="' + esc(team.name) + '"><option value="">Choose an agent…</option>' + cands.map((c) => '<option value="' + c.id + '" data-name="' + esc(c.name) + '">' + esc(c.name) + ' (' + esc(c.home) + ')</option>').join('') + '</select></label>' : '') + '</section>';
+}
+CHANGE.extraAdd2 = async (el) => { if (!el.value) return; const o = el.options[el.selectedIndex]; try { await extraSet(el.value, el.dataset.tid, true, o.dataset.name, el.dataset.tname); } catch (e) { el.value = ''; toast(e.message); } };
+// extra teams (cross-trained agents): shown to the home team's managers; the home team's director adds and removes them
+function extraTeamsCard(person) {
+  const xs = person.extraTeams || [], opts = person.extraOptions || [];
+  if (!person.canExtras && !xs.length) return '';
+  return '<section class="card pad noprint"><div class="between" style="align-items:baseline"><h2>Extra teams</h2><span class="muted" style="font-size:12px">Up to 2, in the same department</span></div>' +
+    '<p class="sub" style="font-size:13px;margin:4px 0 10px">' + esc(person.name.split(' ')[0]) + ' also sees ' + (xs.length === 1 ? 'this team’s' : 'these teams’') + ' notes, team chat and files. Their attendance, 1x1s and schedule stay with ' + (person.team ? esc(person.team.name) : 'their home team') + '.</p>' +
+    (xs.length ? '<div class="list">' + xs.map((x) => '<div class="between" style="align-items:center"><span class="row" style="gap:8px;align-items:center">' + ic('teams') + '<b>' + esc(x.name) + '</b></span>' + (person.canExtras ? '<button class="linkbtn" data-act="extraRemove" data-pid="' + person.id + '" data-tid="' + x.id + '" data-tname="' + esc(x.name) + '" data-name="' + esc(person.name) + '">Remove</button>' : '') + '</div>').join('') + '</div>' : '<p class="muted" style="margin:0">Not on any extra teams.</p>') +
+    (person.canExtras && xs.length < 2 && opts.length ? '<label class="row muted" style="gap:8px;align-items:center;font-size:13px;margin-top:10px">Add to<select data-change="extraAdd" data-pid="' + person.id + '" data-name="' + esc(person.name) + '" style="height:34px"><option value="">Choose a team…</option>' + opts.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select></label>' : '') +
+    (person.canExtras && !xs.length && !opts.length ? '<p class="muted" style="font-size:13px;margin:8px 0 0">There are no other teams in this department yet.</p>' : '') + '</section>';
+}
+// add or remove an extra team, with Undo; used from the person page, the team page and Teams & access
+async function extraSet(pid, tid, on, name, tname) {
+  if (on) await api('POST', '/api/people/' + pid + '/extra-teams', { teamId: +tid }); else await api('DELETE', '/api/people/' + pid + '/extra-teams/' + tid);
+  route();
+  toast((on ? name + ' is now also on ' : name + ' is off ') + tname + '.', { label: 'Undo', fn: async () => { try { await extraSet(pid, tid, !on, name, tname); } catch (e) { toast(e.message); } } });
+}
+CHANGE.extraAdd = async (el) => { if (!el.value) return; const tname = el.options[el.selectedIndex].text; try { await extraSet(el.dataset.pid, el.value, true, el.dataset.name, tname); } catch (e) { el.value = ''; toast(e.message); } };
+ACT.extraRemove = async (b) => { try { await extraSet(b.dataset.pid, b.dataset.tid, false, b.dataset.name, b.dataset.tname); } catch (e) { toast(e.message); } };
 // a manager's or director's view of an agent: their 1x1s, right on the agent's page
 async function personOneOnes(person) {
   const box = $('#p1x1'), [W, L] = await Promise.all([api('GET', '/api/oneones/with/' + person.userId).catch(() => null), api('GET', '/api/oneones').catch(() => null)]); if (!box || !W || !L) return;
