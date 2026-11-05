@@ -75,11 +75,11 @@ module.exports = function setupStatus(x) {
     return t;
   }
   const curOf = (userId) => q('SELECT c.*, t.name, t.color, t.base FROM st_current c JOIN st_types t ON t.id=c.type_id WHERE c.user_id=?').get(userId);
-  // an agent who's in Crewdesk: their status, starting at Available (and back to Available after an automatic Offline)
+  // an agent who's in Crewdesk: their status, starting at Offline until they pick one (an automatic Offline stays Offline too)
   function present(user, teamId) {
     types(teamId);
     const c = curOf(user.id);
-    if (!c || c.team_id !== teamId || (c.base === 'offline' && c.auto)) return set(user.id, teamId, baseType(teamId, 'available').id, 'auto') && curOf(user.id);
+    if (!c || c.team_id !== teamId) return set(user.id, teamId, baseType(teamId, 'offline').id, 'auto') && curOf(user.id);
     q('UPDATE st_current SET last_seen=? WHERE user_id=?').run(now(), user.id);
     return c;
   }
@@ -213,8 +213,8 @@ module.exports = function setupStatus(x) {
     const bt = buildType(teamId); if (!bt) return;
     present(user, teamId); set(user.id, teamId, bt.id, 'build');
   }
-  // signing in: Available; signing out: Offline
-  function signedIn(user) { const t = teamOf(user); if (t && MODS.isOn(t, 'status')) { types(t); set(user.id, t, baseType(t, 'available').id, 'auto'); } }
+  // signing in and signing out: Offline. Everyone starts the day by picking their status.
+  function signedIn(user) { const t = teamOf(user); if (t && MODS.isOn(t, 'status')) { types(t); set(user.id, t, baseType(t, 'offline').id, 'auto'); } }
   const signedOut = (user) => { if (user) goOffline(user.id); };
   const teams = (user) => { if (user.role === 'admin' || !MODS.allowed('status')) return [];
     return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='status' ORDER BY t.name COLLATE NOCASE").all().map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role); };

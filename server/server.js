@@ -587,7 +587,12 @@ route('GET', '/api/people/:id', ({ user, params }) => {
 });
 route('PATCH', '/api/people/:id', ({ user, params, body }) => {
   const a = personAccess(user, +params.id); if (!a.p || !canManageTeam(a.lvl)) deny();
-  if (body.name != null) q('UPDATE people SET name=? WHERE id=?').run(str(body.name, 80, 'Name'), a.p.id);
+  if (body.name != null) {
+    const name = str(body.name, 80, 'Name');
+    q('UPDATE people SET name=? WHERE id=?').run(name, a.p.id);
+    // their account's name too (an agent who signed up with a nickname or first name), so it's the same everywhere
+    q("UPDATE users SET name=? WHERE person_id=? AND role='agent'").run(name, a.p.id);
+  }
   if (body.settings) q('UPDATE people SET settings=? WHERE id=?').run(JSON.stringify(cleanSettings(body.settings)), a.p.id);
   audit(user.id, 'person.updated', { person: a.p.id, team: a.p.team_id, detail: { name: body.name, settings: body.settings ? cleanSettings(body.settings) : undefined } });
   return { ok: true };

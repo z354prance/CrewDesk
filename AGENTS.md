@@ -108,8 +108,8 @@ anything structural; this file is the short list of rules.
 - **Team status** (`server/status.js`, front end `public/status.js`; team module `status`): only agents on the team set their
   own status; the board (who's on what now) is for the team's agents, manager and director; history is the team's for the manager
   and director and only their own for an agent; never other teams, shares or admins. Base statuses (`available`, `away`, `break`,
-  `lunch`, `offline`) always exist and can't be renamed or removed. Offline happens on sign-out or after 10 minutes without a
-  check-in (`/api/status/ping`); signing in or checking in after an automatic Offline sets Available. With Website builds on,
+  `lunch`, `offline`) always exist and can't be renamed or removed. Signing in sets Offline, and so does signing out or 10 minutes
+  without a check-in (`/api/status/ping`); it stays Offline until the agent picks a status (a check-in never picks one). With Website builds on,
   every status change goes through `set()`, which pauses running builds on Away/Break/Lunch/Offline (reason `status:<name>`) and
   resumes only those on the way back (`BUILDS.statusPause/statusResume`). `status.*` audit entries are hidden from the admin's log.
 - **Schedules** (`server/schedules.js`, front end `public/schedules.js`; team module `schedules`, which keeps `status` on): the team's

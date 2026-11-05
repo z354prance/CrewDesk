@@ -15,7 +15,7 @@ test('team status', async (t) => {
   await t.test('a team module the manager turns on', async () => {
     assert.strictEqual((await me(W.lani)).on, false);
     assert.strictEqual((await W.tay.put('/api/teams/' + A + '/modules', { status: true })).status, 200);
-    const m = await me(W.lani); assert.strictEqual(m.on, true); assert.strictEqual(m.current.name, 'Available');
+    const m = await me(W.lani); assert.strictEqual(m.on, true); assert.strictEqual(m.current.name, 'Offline', 'everyone starts Offline until they pick');
     assert.deepStrictEqual(m.types.map((x) => x.name), ['Available', 'Away', 'Break', 'Lunch', 'Offline']);
     assert.strictEqual((await me(W.olive)).on, false, 'team B doesn’t have it');
   });
@@ -73,16 +73,17 @@ test('team status', async (t) => {
     await W.lani.post(bb + '/' + id + '/resume'); assert.strictEqual((await me(W.lani)).current.name, 'Builds', 'resuming puts them on Builds');
   });
 
-  await t.test('Offline by itself: signing out, or no page for a while; back to Available on return', async () => {
+  await t.test('Offline by itself: signing out, or no page for a while; it stays Offline until they pick', async () => {
     const bb = '/api/teams/' + A + '/builds', id = (await W.lani.get(bb)).json.builds[0].id;
     await wait(4000);   // no check-ins: the idle limit is 1.5 seconds here
     let b = (await W.tay.get(base)).json; assert.strictEqual(b.people.find((p) => p.name === 'Lani K').status.name, 'Offline');
     assert.strictEqual((await W.lani.get(bb + '/' + id)).json.running, false, 'Offline paused the build');
-    const m = (await W.lani.post('/api/status/ping')).json; assert.strictEqual(m.current.name, 'Available');
-    assert.strictEqual((await W.lani.get(bb + '/' + id)).json.running, true, 'and coming back resumed it');
+    const m = (await W.lani.post('/api/status/ping')).json; assert.strictEqual(m.current.name, 'Offline', 'coming back doesn’t pick for them');
+    assert.strictEqual((await W.lani.get(bb + '/' + id)).json.running, false);
+    await pick(W.lani, 'Available'); assert.strictEqual((await W.lani.get(bb + '/' + id)).json.running, true, 'picking Available resumed it');
     await W.jake.post('/api/logout');
     b = (await W.tay.get(base)).json; assert.strictEqual(b.people.find((p) => p.name === 'Jake P').status.name, 'Offline');
-    const j = await new Client(srv.url).login('jake', W.PW); assert.strictEqual((await me(j)).current.name, 'Available');
+    const j = await new Client(srv.url).login('jake', W.PW); assert.strictEqual((await me(j)).current.name, 'Offline', 'signing in starts Offline');
   });
 
   await t.test('Home can count Break and Lunch across the whole department (counts only)', async () => {
