@@ -45,7 +45,7 @@ document.addEventListener('mousedown', (e) => { modalDown = e.target; });
 document.addEventListener('click', (e) => {
   const m = $('#modal'); if (m.hidden || e.target !== m || modalDown !== m) return;
   const changed = [...$('#modalBody').querySelectorAll('input,textarea,select')].some((el) => el.type === 'checkbox' || el.type === 'radio' ? el.checked !== el.defaultChecked : el.tagName === 'SELECT' ? [...el.options].some((o) => o.selected !== o.defaultSelected) : el.type !== 'file' && el.type !== 'hidden' && el.value !== el.defaultValue);
-  if (changed) { const f = $('#modalBody').querySelector('.acts .btn, [data-act=closeModal]'); if (f) f.focus(); return; }
+  if (changed || $('#modalBody [data-dirty]')) { const f = $('#modalBody').querySelector('.acts .btn, [data-act=closeModal]'); if (f) f.focus(); return; }
   closeModal();
 });
 function formData(form) { const o = {}; new FormData(form).forEach((v, k) => { o[k] = v; }); form.querySelectorAll('input[type=checkbox]').forEach((c) => { o[c.name] = c.checked; }); return o; }

@@ -77,64 +77,144 @@ ACT.scPublish = async () => {
 // ---------- the day editor ----------
 ACT.scEdit = (el) => {
   const g = SC.d.agents.find((a) => a.id === +el.dataset.u), day = el.dataset.day, cur = (SC.d.draft[g.id] || {})[day];
-  SC.ed = { g, day, off: !!(cur && cur.off), start: cur && !cur.off ? cur.start : 480, end: cur && !cur.off ? cur.end : 1020, blocks: cur && !cur.off ? cur.blocks.map((k) => ({ ...k })) : [], had: !!cur };
-  if (!cur) { const av = SC.d.types.find((t) => t.base === 'available'); if (av) SC.ed.blocks = [{ type: av.id, start: 480, end: 720 }, { type: (SC.d.types.find((t) => t.base === 'lunch') || av).id, start: 720, end: 780 }, { type: av.id, start: 780, end: 1020 }]; }
+  // a day with nothing planned starts blank: set the shift first, then add blocks
+  SC.ed = { g, day, off: !!(cur && cur.off), start: cur && !cur.off ? cur.start : null, end: cur && !cur.off ? cur.end : null, blocks: cur && !cur.off ? cur.blocks.map((k) => ({ ...k })) : [], had: !!cur };
   paintEditor();
 };
 function paintEditor() {
   const E = SC.ed, off = (SC.d.timeoff[E.g.id] || {})[E.day] || [], others = SC.d.days.filter((x) => x !== E.day);
-  const opts = (sel) => SC.d.types.map((t) => '<option value="' + t.id + '"' + (t.id === sel ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
-  SC.edOpts = opts;
-  modal('<h2>' + esc(E.g.name) + ' · ' + nice(E.day) + '</h2>' +
+  modal('<div id="scEd"' + (E.dirty ? ' data-dirty="1"' : '') + '><h2>' + esc(E.g.name) + ' · ' + nice(E.day) + '</h2>' +
     (off.length ? '<div class="banner info" style="margin-bottom:10px">Already in Crewdesk: ' + off.map((e) => (e.cat === 'planned' ? 'Pre-planned ' : 'Absent ') + esc(e.type) + ' ' + e.hours + 'h').join(', ') + '.</div>' : '') +
-    '<div class="row scshift"><label class="f">Shift starts<input type="time" step="300" id="scS" value="' + toT(E.start) + '"' + (E.off ? ' disabled' : '') + '></label><label class="f">Ends<input type="time" step="300" id="scE" value="' + toT(E.end % 1440) + '"' + (E.off ? ' disabled' : '') + '></label>' +
+    '<div class="row scshift"><label class="f">Shift starts<input type="time" step="300" id="scS" value="' + (E.start == null ? '' : toT(E.start)) + '"' + (E.off ? ' disabled' : '') + '></label><label class="f">Ends<input type="time" step="300" id="scE" value="' + (E.end == null ? '' : toT(E.end % 1440)) + '"' + (E.off ? ' disabled' : '') + '></label>' +
       '<label class="scoffcb"><input type="checkbox" id="scOff"' + (E.off ? ' checked' : '') + ' data-change="scOff"> Day off</label></div>' +
-    (E.off ? '' : '<div class="sctl" id="scTl"></div><div id="scBlocks" class="scblocks"></div><div class="row" style="gap:8px;margin-top:6px"><button type="button" class="btn sm" data-act="scAddBlock">+ Add a block</button><button type="button" class="linkbtn" data-act="scGaps">Fill the gaps with Available</button></div>') +
+    (E.off ? '' : '<div id="scPlan"></div>') +
     '<details class="sccopy"><summary>Copy this day to other days</summary><div class="checklist">' + others.map((x) => '<label><input type="checkbox" name="scTo" value="' + x + '"> ' + nice(x) + '</label>').join('') + '</div></details>' +
-    '<div class="err" id="scErr"></div><div class="acts" style="justify-content:space-between">' + (E.had ? '<button class="btn danger" data-act="scClear">Clear this day</button>' : '<span></span>') + '<span class="row" style="gap:8px"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="scSave">Save</button></span></div>', true);
-  const sync = () => { if (E.off) return; E.start = fromT($('#scS').value); E.end = fromT($('#scE').value) || 1440; if (E.end <= E.start) E.end = Math.min(1440, E.start + 60); paintBlocks(); };
-  if (!E.off) { $('#scS').addEventListener('change', sync); $('#scE').addEventListener('change', sync); paintBlocks(); }
+    '<div class="err" id="scErr"></div><div class="acts" style="justify-content:space-between">' + (E.had ? '<button class="btn danger" data-act="scClear">Clear this day</button>' : '<span></span>') + '<span class="row" style="gap:8px"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="scSave">Save</button></span></div></div>', true);
+  if (!E.off) { $('#scS').addEventListener('change', shiftChanged); $('#scE').addEventListener('change', shiftChanged); paintBlocks(); }
+  if (E.start == null && !E.off) $('#scS').focus();
 }
+// the shift's times only take effect once a full time is in, and never repaint the boxes being typed in
+function shiftChanged() {
+  const E = SC.ed, s = fromT($('#scS').value), e = fromT($('#scE').value) || 1440;
+  if (!$('#scS').value || !$('#scE').value) return;
+  if (e <= s) { $('#scErr').textContent = 'The shift has to end after it starts.'; return; }
+  $('#scErr').textContent = '';
+  E.start = s; E.end = e; dirty(); paintBlocks();
+}
+const dirty = () => { SC.ed.dirty = true; const x = $('#scEd'); if (x) x.dataset.dirty = '1'; };
+const sorted = () => SC.ed.blocks.sort((a, b) => a.start - b.start);
+const fits = (k) => ({ start: Math.max(k.start, SC.ed.start), end: Math.min(k.end, SC.ed.end) });
 function paintBlocks() {
-  const E = SC.ed, span = Math.max(60, E.end - E.start), pos = (m) => ((m - E.start) / span * 100);
-  // the timeline: drag a block's edge to change its times (15-minute steps)
+  if (SC.ed.start == null) { $('#scPlan').innerHTML = '<p class="sub scnoshift">Fill in when the shift starts and ends, then add blocks for what they’re on.</p>'; return; }
+  if (!$('#scTl')) $('#scPlan').innerHTML = '<div class="sctl" id="scTl"></div><div id="scBlocks" class="scblocks"></div><div class="row" style="gap:12px;margin-top:8px;align-items:center"><button type="button" class="btn sm" data-act="scAddBlock">+ Add a block</button><button type="button" class="linkbtn" data-act="scGaps">Fill the gaps with Available</button></div>';
+  const E = SC.ed, span = Math.max(60, E.end - E.start), pos = (m) => ((m - E.start) / span * 100); sorted();
+  const vis = E.blocks.map((k, i) => ({ k, i, ...fits(k) })).filter((x) => x.end > x.start);
+  // the timeline: click a block to change it, drag its edge to resize, click an empty part to add a block there
   const hours = []; for (let h = Math.ceil(E.start / 60) * 60; h <= E.end; h += 60) hours.push(h);
-  $('#scTl').innerHTML = '<div class="sctrack">' + E.blocks.map((k, i) => '<div class="scblk" style="--st:' + esc(typeOf(k.type).color) + ';left:' + pos(k.start) + '%;width:' + (pos(k.end) - pos(k.start)) + '%" title="' + esc(typeOf(k.type).name) + ' ' + hm(k.start) + '–' + hm(k.end) + '"><span class="scgrab l" data-i="' + i + '" data-edge="start"></span><span class="sclbl">' + esc(typeOf(k.type).name) + '</span><span class="scgrab r" data-i="' + i + '" data-edge="end"></span></div>').join('') + '</div>' +
+  $('#scTl').innerHTML = '<div class="sctrack" title="Click an empty part to add a block">' + vis.map(({ k, i, start, end }) => '<div class="scblk" data-i="' + i + '" style="--st:' + esc(typeOf(k.type).color) + ';left:' + pos(start) + '%;width:' + (pos(end) - pos(start)) + '%" title="' + esc(typeOf(k.type).name) + ' ' + hm(k.start) + '–' + hm(k.end) + ' (click to change)"><span class="scgrab l" data-i="' + i + '" data-edge="start"></span><span class="sclbl">' + esc(typeOf(k.type).name) + '</span><span class="scgrab r" data-i="' + i + '" data-edge="end"></span></div>').join('') + '</div>' +
     '<div class="scticks">' + hours.filter((h, i) => hours.length < 14 || i % 2 === 0).map((h) => '<span style="left:' + pos(h) + '%">' + hm(h).replace(':00', '') + '</span>').join('') + '</div>';
-  $('#scBlocks').innerHTML = E.blocks.length ? E.blocks.map((k, i) => '<div class="scbrow"><span class="stdot" style="--st:' + esc(typeOf(k.type).color) + '"></span><select data-change="scBType" data-i="' + i + '" aria-label="What for">' + SC.edOpts(k.type) + '</select><input type="time" step="300" value="' + toT(k.start) + '" data-change="scBTime" data-i="' + i + '" data-edge="start" aria-label="Starts"><span class="muted">to</span><input type="time" step="300" value="' + toT(k.end % 1440) + '" data-change="scBTime" data-i="' + i + '" data-edge="end" aria-label="Ends"><button type="button" class="linkbtn" data-act="scDelBlock" data-i="' + i + '" aria-label="Remove block">Remove</button></div>').join('')
+  const n = E.blocks.length, outside = E.blocks.some((k) => k.start < E.start || k.end > E.end);
+  $('#scBlocks').innerHTML = n ? E.blocks.map((k, i) => '<div class="scbrow">' +
+      '<span class="scmove"><button type="button" data-act="scMove" data-i="' + i + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Move earlier" title="Swap with the block before">▲</button><button type="button" data-act="scMove" data-i="' + i + '" data-d="1"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Move later" title="Swap with the block after">▼</button></span>' +
+      '<button type="button" class="scbmain" data-act="scBlock" data-i="' + i + '">' + dot(typeOf(k.type).color) + '<b>' + esc(typeOf(k.type).name) + '</b><span class="scbt">' + hm(k.start) + '–' + hm(k.end) + '</span><span class="muted scbd">' + dur((k.end - k.start) * 60e3) + '</span><span class="scbedit">Edit</span></button>' +
+      '<button type="button" class="scbx" data-act="scDelBlock" data-i="' + i + '" aria-label="Remove ' + esc(typeOf(k.type).name) + ' ' + hm(k.start) + '–' + hm(k.end) + '" title="Remove">×</button></div>').join('') +
+      (outside ? '<p class="sub scwarn">Parts outside the shift are trimmed when you save.</p>' : '')
     : '<p class="sub" style="font-size:13px">No blocks yet: the whole shift is just a shift. Add blocks for what they’re on.</p>';
 }
-CHANGE.scOff = (el) => { SC.ed.off = el.checked; paintEditor(); };
-CHANGE.scBType = (el) => { SC.ed.blocks[+el.dataset.i].type = +el.value; paintBlocks(); };
-CHANGE.scBTime = (el) => { const k = SC.ed.blocks[+el.dataset.i]; k[el.dataset.edge] = fromT(el.value) || (el.dataset.edge === 'end' ? 1440 : 0); paintBlocks(); };
-ACT.scDelBlock = (el) => { SC.ed.blocks.splice(+el.dataset.i, 1); paintBlocks(); };
-ACT.scAddBlock = () => {
-  const E = SC.ed, lastEnd = E.blocks.reduce((m, k) => Math.max(m, k.end), E.start), s = lastEnd < E.end ? lastEnd : E.start;
-  E.blocks.push({ type: (SC.d.types.find((t) => !t.base) || SC.d.types[0]).id, start: s, end: Math.min(E.end, s + 60) }); E.blocks.sort((a, b) => a.start - b.start); paintBlocks();
+CHANGE.scOff = (el) => { SC.ed.off = el.checked; SC.ed.dirty = true; paintEditor(); };
+ACT.scDelBlock = (el) => { SC.ed.blocks.splice(+el.dataset.i, 1); dirty(); paintBlocks(); };
+// ▲▼ swap a block with its neighbour; each keeps its length, and any gap between them stays where it was
+ACT.scMove = (el) => {
+  const E = SC.ed, i = +el.dataset.i, j = i + +el.dataset.d, a = E.blocks[Math.min(i, j)], b = E.blocks[Math.max(i, j)]; if (!a || !b) return;
+  const da = a.end - a.start, db = b.end - b.start, s = a.start, e = b.end;
+  const na = { ...b, start: s, end: s + db }, nb = { ...a, start: e - da, end: e };
+  E.blocks[Math.min(i, j)] = na; E.blocks[Math.max(i, j)] = nb; merge(); dirty(); paintBlocks();
+};
+// puts a block in, replacing whatever was in its time (a block it lands inside is split around it)
+function place(nk, skip) {
+  const E = SC.ed, out = [];
+  E.blocks.forEach((k, i) => {
+    if (i === skip) return;
+    if (k.end <= nk.start || k.start >= nk.end) { out.push(k); return; }
+    if (k.start < nk.start) out.push({ ...k, end: nk.start });
+    if (k.end > nk.end) out.push({ ...k, start: nk.end });
+  });
+  out.push(nk); E.blocks = out; merge();
+}
+// side-by-side blocks of the same kind become one
+function merge() { sorted(); const out = []; for (const k of SC.ed.blocks) { const p = out[out.length - 1]; if (p && p.type === k.type && p.end === k.start) p.end = k.end; else out.push({ ...k }); } SC.ed.blocks = out; }
+
+// ---------- the floating window for one block ----------
+function openBlock(i, at) {
+  const E = SC.ed, edit = i != null, k = edit ? E.blocks[i] : (() => {
+    let s = at != null ? Math.max(E.start, Math.min(E.end - 15, Math.floor(at / 30) * 30)) : null;
+    if (s == null) { sorted(); let t = E.start; for (const b of E.blocks) { if (b.start - t >= 15) break; t = Math.max(t, b.end); } s = t < E.end ? t : E.start; }
+    const nextStart = E.blocks.filter((b) => b.start > s).reduce((m, b) => Math.min(m, b.start), E.end), gapEnd = E.blocks.some((b) => b.start <= s && b.end > s) ? Math.min(E.end, s + 60) : nextStart;
+    return { type: (SC.d.types.find((t) => !t.base) || SC.d.types[0]).id, start: s, end: Math.max(s + 15, Math.min(gapEnd, s + 120, E.end)) };
+  })();
+  closeBlock();
+  const w = document.createElement('div'); w.className = 'scpopwrap'; w.id = 'scPop';
+  w.innerHTML = '<div class="scpop" role="dialog" aria-label="' + (edit ? 'Change this block' : 'Add a block') + '"><h3>' + (edit ? 'Change this block' : 'Add a block') + '</h3>' +
+    '<label class="f">What they’re on<select id="scPT">' + SC.d.types.map((t) => '<option value="' + t.id + '"' + (t.id === k.type ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select></label>' +
+    '<div class="row scptimes"><label class="f">Starts<input type="time" step="300" id="scPS" value="' + toT(k.start) + '"></label><label class="f">Ends<input type="time" step="300" id="scPE" value="' + toT(k.end % 1440) + '"></label></div>' +
+    '<p class="sub" style="font-size:12.5px;margin:0">Shift: ' + hm(E.start) + '–' + hm(E.end) + '. Anything already in this time is replaced.</p><div class="err" id="scPErr"></div>' +
+    '<div class="acts" style="justify-content:space-between">' + (edit ? '<button type="button" class="btn danger sm" data-act="scPopDel" data-i="' + i + '">Remove</button>' : '<span></span>') + '<span class="row" style="gap:8px"><button type="button" class="btn sm" data-act="scPopClose">Cancel</button><button type="button" class="btn primary sm" data-act="scPopSave"' + (edit ? ' data-i="' + i + '"' : '') + '>' + (edit ? 'Save' : 'Add') + '</button></span></div></div>';
+  $('#modalBody').appendChild(w); $('#scPT').focus();
+  w.addEventListener('click', (e) => { if (e.target === w) closeBlock(); });
+  w.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); ACT.scPopSave(w.querySelector('[data-act=scPopSave]')); } });
+}
+function closeBlock() { const w = $('#scPop'); if (w) w.remove(); }
+// Escape closes the little window first, not the whole day
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#scPop')) { e.stopPropagation(); e.preventDefault(); closeBlock(); } }, true);
+ACT.scAddBlock = () => openBlock(null);
+ACT.scBlock = (el) => openBlock(+el.dataset.i);
+ACT.scPopClose = () => closeBlock();
+ACT.scPopDel = (el) => { SC.ed.blocks.splice(+el.dataset.i, 1); closeBlock(); dirty(); paintBlocks(); };
+ACT.scPopSave = (el) => {
+  const E = SC.ed, sv = $('#scPS').value, ev = $('#scPE').value, err = $('#scPErr');
+  if (!sv || !ev) { err.textContent = 'Fill in when it starts and ends.'; return; }
+  const s = fromT(sv), e = fromT(ev) || 1440;
+  if (e <= s) { err.textContent = 'It has to end after it starts.'; return; }
+  if (s < E.start || e > E.end) { err.textContent = 'Keep it inside the shift (' + hm(E.start) + '–' + hm(E.end) + '), or change the shift first.'; return; }
+  place({ type: +$('#scPT').value, start: s, end: e }, el && el.dataset.i != null ? +el.dataset.i : undefined);
+  closeBlock(); dirty(); paintBlocks();
 };
 ACT.scGaps = () => {
   const E = SC.ed, av = SC.d.types.find((t) => t.base === 'available'); if (!av) return;
   const list = E.blocks.slice().sort((a, b) => a.start - b.start), out = []; let at = E.start;
   for (const k of list) { if (k.start > at) out.push({ type: av.id, start: at, end: k.start }); out.push(k); at = Math.max(at, k.end); }
   if (at < E.end) out.push({ type: av.id, start: at, end: E.end });
-  E.blocks = out; paintBlocks();
+  E.blocks = out; merge(); dirty(); paintBlocks();
 };
-// dragging an edge on the timeline
+// on the timeline: drag an edge to resize (a block right next to it gives or takes the time), click a block to change it,
+// click an empty stretch to add one there
 document.addEventListener('pointerdown', (e) => {
-  const h = e.target.closest('.scgrab'); if (!h || !SC.ed) return; e.preventDefault();
-  const track = $('.sctrack'), r = track.getBoundingClientRect(), E = SC.ed, k = E.blocks[+h.dataset.i], edge = h.dataset.edge, span = Math.max(60, E.end - E.start);
+  if (!SC.ed || !e.target.closest('#scTl .sctrack')) return;
+  const track = $('#scTl .sctrack'), r = track.getBoundingClientRect(), E = SC.ed, span = Math.max(60, E.end - E.start);
+  const at = (x) => Math.round((E.start + (x - r.left) / r.width * span) / 15) * 15;
+  const h = e.target.closest('.scgrab');
+  if (!h) {
+    const b = e.target.closest('.scblk'), x0 = e.clientX;
+    const up = (ev) => { document.removeEventListener('pointerup', up); if (Math.abs(ev.clientX - x0) > 4) return; if (b) openBlock(+b.dataset.i); else openBlock(null, at(ev.clientX)); };
+    document.addEventListener('pointerup', up); return;
+  }
+  e.preventDefault();
+  const i = +h.dataset.i, k = E.blocks[i], edge = h.dataset.edge, prev = E.blocks[i - 1], next = E.blocks[i + 1];
+  const joinPrev = edge === 'start' && prev && prev.end === k.start, joinNext = edge === 'end' && next && next.start === k.end;
   const move = (ev) => {
-    let m = Math.round((E.start + (ev.clientX - r.left) / r.width * span) / 15) * 15;
-    const i = +h.dataset.i, prev = E.blocks[i - 1], next = E.blocks[i + 1];
-    if (edge === 'start') m = Math.max(prev ? prev.end : E.start, Math.min(m, k.end - 15)); else m = Math.min(next ? next.start : E.end, Math.max(m, k.start + 15));
-    if (k[edge] !== m) { k[edge] = m; paintBlocks(); }
+    let m = at(ev.clientX);
+    if (edge === 'start') m = Math.max(joinPrev ? prev.start + 15 : prev ? prev.end : E.start, Math.min(m, k.end - 15));
+    else m = Math.min(joinNext ? next.end - 15 : next ? next.start : E.end, Math.max(m, k.start + 15));
+    if (k[edge] !== m) { k[edge] = m; if (joinPrev) prev.end = m; if (joinNext) next.start = m; dirty(); paintBlocks(); }
   };
   const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); };
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
 });
 ACT.scSave = async () => {
   const E = SC.ed, to = [...document.querySelectorAll('input[name=scTo]:checked')].map((x) => x.value);
-  try { await api('PUT', base() + '/day', { userId: E.g.id, day: E.day, off: E.off, start: E.start, end: E.end, blocks: E.blocks, copyTo: to }); closeModal(); SC.ed = null; toast(to.length ? 'Saved, and copied to ' + to.length + ' more day' + (to.length === 1 ? '' : 's') + '.' : 'Saved to the draft.'); window.CD.route(); }
+  if (!E.off && E.start == null) { $('#scErr').textContent = 'Fill in when the shift starts and ends, or tick Day off.'; return; }
+  const blocks = E.blocks.map((k) => ({ ...k, ...fits(k) })).filter((k) => k.end > k.start);
+  try { await api('PUT', base() + '/day', { userId: E.g.id, day: E.day, off: E.off, start: E.start, end: E.end, blocks, copyTo: to }); closeModal(); SC.ed = null; toast(to.length ? 'Saved, and copied to ' + to.length + ' more day' + (to.length === 1 ? '' : 's') + '.' : 'Saved to the draft.'); window.CD.route(); }
   catch (e) { $('#scErr').textContent = e.message; }
 };
 ACT.scClear = async () => { const E = SC.ed; try { await api('PUT', base() + '/day', { userId: E.g.id, day: E.day, clear: true }); closeModal(); SC.ed = null; toast('Day cleared.'); window.CD.route(); } catch (e) { toast(e.message); } };
