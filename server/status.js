@@ -22,6 +22,7 @@ module.exports = function setupStatus(x) {
   CREATE INDEX IF NOT EXISTS st_log_user ON st_log(user_id, from_at);
   `);
   for (const [col, def] of [['break_limit', 15], ['lunch_limit', 60]]) if (!q('PRAGMA table_info(st_settings)').all().some((c) => c.name === col)) db.exec('ALTER TABLE st_settings ADD COLUMN ' + col + ' INTEGER NOT NULL DEFAULT ' + def);   // minutes; 0 = no limit
+  if (!q('PRAGMA table_info(st_settings)').all().some((c) => c.name === 'dept_skip')) db.exec("ALTER TABLE st_settings ADD COLUMN dept_skip TEXT NOT NULL DEFAULT '[]'");   // teams left out of that count
   if (!q('PRAGMA table_info(st_settings)').all().some((c) => c.name === 'dept_breaks')) db.exec('ALTER TABLE st_settings ADD COLUMN dept_breaks INTEGER NOT NULL DEFAULT 0');   // Home: Break and Lunch for the whole department
   const BASE = [['available', 'Available', '#16A34A'], ['away', 'Away', '#D97706'], ['break', 'Break', '#0891B2'], ['lunch', 'Lunch', '#7C3AED'], ['offline', 'Offline', '#64748B']];
   const PAUSES = new Set(['away', 'break', 'lunch', 'offline']);   // these stop the clock on Website builds
@@ -125,11 +126,16 @@ module.exports = function setupStatus(x) {
   // how long Break and Lunch should last (minutes; 0 = no limit): the board marks anyone who's over
   const limits = (teamId) => { const s = q('SELECT break_limit b, lunch_limit l FROM st_settings WHERE team_id=?').get(teamId); return { break: s ? s.b : 15, lunch: s ? s.l : 60 }; };
   // the manager's choice: Home shows how many are on Break and Lunch across the whole department (counts only, no names)
+  // the department's other teams the manager left out of the count (say, a team that takes its breaks separately)
+  const deptSkip = (teamId) => { try { return JSON.parse((q('SELECT dept_skip FROM st_settings WHERE team_id=?').get(teamId) || {}).dept_skip || '[]').map(Number); } catch { return []; } };
+  // the department's teams that use Team status (names only), for choosing which to count
+  const deptTeams = (teamId) => q("SELECT tm.id, tm.name FROM teams me JOIN teams tm ON tm.department_id=me.department_id AND me.department_id IS NOT NULL JOIN team_modules m ON m.team_id=tm.id AND m.module='status' WHERE me.id=? ORDER BY tm.name COLLATE NOCASE").all(teamId);
   function deptBreaks(teamId) {
     const on = (q('SELECT dept_breaks FROM st_settings WHERE team_id=?').get(teamId) || {}).dept_breaks;
     const d = on && q('SELECT d.id, d.name FROM teams t JOIN departments d ON d.id=t.department_id WHERE t.id=?').get(teamId); if (!d) return null;
-    const n = (base) => q("SELECT COUNT(*) c FROM st_current c JOIN st_types t ON t.id=c.type_id JOIN teams tm ON tm.id=c.team_id JOIN team_modules m ON m.team_id=tm.id AND m.module='status' WHERE tm.department_id=? AND t.base=?").get(d.id, base).c;
-    return { name: d.name, break: n('break'), lunch: n('lunch') };
+    const skip = deptSkip(teamId).filter((id) => id !== teamId), not = skip.length ? ' AND tm.id NOT IN (' + skip.map(() => '?').join(',') + ')' : '';
+    const n = (base) => q("SELECT COUNT(*) c FROM st_current c JOIN st_types t ON t.id=c.type_id JOIN teams tm ON tm.id=c.team_id JOIN team_modules m ON m.team_id=tm.id AND m.module='status' WHERE tm.department_id=? AND t.base=?" + not).get(d.id, base, ...skip).c;
+    return { name: d.name, break: n('break'), lunch: n('lunch'), skipped: skip.length };
   }
 
   // ---------- history: time in each status ----------
@@ -164,7 +170,8 @@ module.exports = function setupStatus(x) {
     const a = need(user, params.id); if (a.role === 'agent') deny();
     const bt = buildType(a.team.id);
     const set_ = q('SELECT dept_breaks FROM st_settings WHERE team_id=?').get(a.team.id), dept = q('SELECT d.name FROM teams t JOIN departments d ON d.id=t.department_id WHERE t.id=?').get(a.team.id);
-    return { limits: limits(a.team.id), deptBreaks: !!(set_ && set_.dept_breaks), department: dept ? dept.name : null, types: types(a.team.id).map((t) => ({ ...typeOut(t), used: q('SELECT COUNT(*) c FROM st_log WHERE type_id=?').get(t.id).c })), buildType: bt ? bt.id : null, builds: !!BUILDS() && MODS.isOn(a.team.id, 'builds'), canEdit: a.role === 'manager' };
+    const skip = deptSkip(a.team.id);
+    return { limits: limits(a.team.id), deptBreaks: !!(set_ && set_.dept_breaks), deptTeams: deptTeams(a.team.id).map((t) => ({ ...t, mine: t.id === a.team.id, counted: t.id === a.team.id || !skip.includes(t.id) })), department: dept ? dept.name : null, types: types(a.team.id).map((t) => ({ ...typeOut(t), used: q('SELECT COUNT(*) c FROM st_log WHERE type_id=?').get(t.id).c })), buildType: bt ? bt.id : null, builds: !!BUILDS() && MODS.isOn(a.team.id, 'builds'), canEdit: a.role === 'manager' };
   });
   const mgr = (user, id) => { const a = need(user, id); if (a.role !== 'manager') throw new HttpError(403, 'Only the team’s manager changes the statuses.'); return a; };
   const cleanName = (teamId, v, except) => { const n = String(v || '').trim().slice(0, 30); if (!n) bad('Give the status a name.'); if (q('SELECT 1 FROM st_types WHERE team_id=? AND name=? COLLATE NOCASE AND id<>? AND retired=0').get(teamId, n, except || 0)) bad('There’s already a status called “' + n + '”.'); return n; };
@@ -207,7 +214,9 @@ module.exports = function setupStatus(x) {
     if (db_ && !q('SELECT department_id d FROM teams WHERE id=?').get(a.team.id).d) bad('This team isn’t in a department.');
     const lim = (k, was) => { if (B[k] === undefined) return was; const m = Math.round(+B[k]); if (!(m >= 0 && m <= 240)) bad('Limits are 0 to 240 minutes (0 means no limit).'); return m; };
     const L = limits(a.team.id), bl = lim('breakLimit', L.break), ll = lim('lunchLimit', L.lunch);
-    q('INSERT INTO st_settings(team_id,build_type,dept_breaks,break_limit,lunch_limit,set_by,set_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET build_type=excluded.build_type, dept_breaks=excluded.dept_breaks, break_limit=excluded.break_limit, lunch_limit=excluded.lunch_limit, set_by=excluded.set_by, set_at=excluded.set_at').run(a.team.id, v, db_, bl, ll, user.id, now());
+    let skip = deptSkip(a.team.id);
+    if (B.deptSkip !== undefined) { const ok = new Set(deptTeams(a.team.id).map((t) => t.id)); skip = [...new Set((Array.isArray(B.deptSkip) ? B.deptSkip : []).map(Number))].filter((id) => ok.has(id) && id !== a.team.id).slice(0, 200); }
+    q('INSERT INTO st_settings(team_id,build_type,dept_breaks,break_limit,lunch_limit,dept_skip,set_by,set_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET build_type=excluded.build_type, dept_breaks=excluded.dept_breaks, break_limit=excluded.break_limit, lunch_limit=excluded.lunch_limit, dept_skip=excluded.dept_skip, set_by=excluded.set_by, set_at=excluded.set_at').run(a.team.id, v, db_, bl, ll, JSON.stringify(skip), user.id, now());
     return { ok: true };
   });
 

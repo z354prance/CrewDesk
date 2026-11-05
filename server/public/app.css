@@ -1147,8 +1147,7 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .stbar.big{height:12px;border-radius:6px;gap:2px;background:none}.stbar.big span{border-radius:3px}
 .stchips{display:flex;flex-wrap:wrap;gap:6px 16px}
 .stchip{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted)}.stchip b{color:var(--ink);font-variant-numeric:tabular-nums;font-size:15px}.stchip .stdot{margin:0}.stchip.off{opacity:.75}
-.stdot.ring{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--st)}.stchip .stdot.ring,.stkey .stdot.ring{margin:0 3px 0 4px}
-.stkey{display:inline-flex;align-items:center;gap:8px;margin-left:auto;font-size:12px;color:var(--faint)}.stkey .stdot{margin:0}
+.stdot.ring{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--st)}.stchip .stdot.ring{margin:0 3px 0 4px}
 /* Schedules */
 .scbar{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
 .scweek{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.scweek b{font-size:16px;min-width:120px;text-align:center}

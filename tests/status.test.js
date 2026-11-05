@@ -106,6 +106,13 @@ test('team status', async (t) => {
     assert.strictEqual((await W.tay.put(base + '/options', { deptBreaks: true })).status, 200);
     const d = (await W.lani.get(base)).json; assert.strictEqual(d.dept.lunch, 2, 'Lani and Olive'); assert.strictEqual(d.dept.name, 'Support');
     assert.ok(!d.people.some((p) => p.name === 'Olive O'), 'the board is still just the team');
+    // leave a team out of the count (one that takes its breaks separately); your own team always counts
+    const st = (await W.tay.get(base + '/settings')).json; assert.deepStrictEqual(st.deptTeams.map((t) => [t.name, t.counted]), [['Team A', true], ['Team B', true]]);
+    assert.strictEqual((await W.lani.put(base + '/options', { deptSkip: [B] })).status, 403);
+    await W.tay.put(base + '/options', { deptSkip: [B, A, 99999] });
+    const e = (await W.lani.get(base)).json.dept; assert.strictEqual(e.lunch, 1, 'just Lani now'); assert.strictEqual(e.skipped, 1);
+    assert.deepStrictEqual((await W.tay.get(base + '/settings')).json.deptTeams.map((t) => t.counted), [true, false]);
+    await W.tay.put(base + '/options', { deptSkip: [] }); assert.strictEqual((await W.lani.get(base)).json.dept.lunch, 2);
     assert.ok((await W.tay.get(base + '/settings')).json.buildType, 'the build status is kept');
   });
 
