@@ -24,6 +24,10 @@ anything structural; this file is the short list of rules.
   `const` stops the page loading. `tests/static.test.js` checks both, and the load order in `index.html`. Code that runs
   as a file loads may only use names from files before it; everything else runs later, from `boot()`. Add a new screen
   to the file for its area. `files.js` and `noteimport.js` are wrapped and use `window.CD` instead.
+- **Icons, not emoji,** in the interface: `icon(name)` for the sidebar and `ic(name)` inline (both from `ICONS` in `app.js`).
+  Emoji stay only where people write (the editor's emoji picker). Empty pages use `.emptyc` with an `.emptyart` drawing.
+- **Undo instead of "Are you sure?"** for anything that can be put back (a personal note, an event, a reminder, a file to the bin,
+  a status): do it, then `toast(msg, { label: 'Undo', fn })`. Keep `ask()` for what can't be undone or affects others.
 - **Escape everything** that goes into HTML with `esc()`. Rich text from users goes through the server-side
   sanitizer in `server/teamnotes.js` (`sanitize`), never straight to the page.
 - **Colors come from the theme variables** (`--accent`, `--accent-h`, `--accent-soft`, `--accent-deep`, `--primary`,
@@ -134,6 +138,8 @@ anything structural; this file is the short list of rules.
   are reset by admins (`/api/admin/users/:id/reset-password`). Admins keep printed one-time recovery codes (`recovery_codes`, stored
   as SHA-256; `/api/me/recovery`, `/api/recover` on the sign-in page, admin accounts only, rate limited per network and per account,
   logged). Last resort on the machine itself: `server/recover-admin.js`.
+- **Profile pictures** (`/api/me/photo`, `/api/photos`, `user_photos`): optional, each person sets only their own; checked by
+  their bytes (PNG, JPEG or WebP, 300 KB), served with a sandbox CSP to anyone signed in (never to people who aren't).
 - **Deleting an account** (`POST /api/admin/users/:id/delete`): admins only, never their own or the last admin, and
   only with the username typed to confirm. Their planner, 1x1s and sign-in go; teams and departments they ran stay
   without a manager or director; their attendance record stays on the team unless the admin asks to erase it.
@@ -151,6 +157,9 @@ DATA_DIR=./data-dev COOKIE_SECURE=false node server/server.js   # run locally on
 ```
 
 - Add or update a test in `tests/` with every feature or fix, especially anything about who can see what.
+- The tests run on a steady clock: today's date at 10am Chicago time (`tests/clock.js`, loaded by `helpers.js` into the test
+  process and every test server). Use `Date`/`now()` in server code and never SQLite's `'now'`, so the clock applies.
+  `CREWDESK_REAL_CLOCK=1 node --test` runs on the real time.
 - Check new screens at desktop and phone width (about 390 px) and in dark mode.
 - Run `node --check` on any JS file you edit.
 

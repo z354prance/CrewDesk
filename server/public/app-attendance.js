@@ -5,7 +5,9 @@
 const homeHash = () => '#/home';
 // one row per agent: their numbers now, two weeks ago, the 6-month trend; highest first
 function attRows(people) { const key = S.showTrue ? 'tv' : 'rv'; return people.map((p) => { const c = calc(p.settings, p.entries); return { p, c, v: c[key], was: calc(p.settings, p.entries, addDays(todayD(), -14))[key], edited: p.entries.some((e) => e.agent_touched), tr: trend(p.settings, p.entries), proj: projection(p.settings, p.entries, 30) }; }).sort((a, b) => b.v - a.v); }
-async function viewHome(teamId) {
+// wide screens: an agent's record opens beside the team's list (#/team/<id>/p/<person>), so going down the list needs no back button
+const splitOK = () => window.matchMedia('(min-width:1180px)').matches;
+async function viewHome(teamId, peekId) {
   const [{ teams }, un] = await Promise.all([api('GET', '/api/teams'), api('GET', '/api/unassigned')]); S.teams = teams; S.unassigned = un.people;
   if (!teams.length) return shell('attendance', '<h1>Welcome, ' + esc(S.me.name.split(' ')[0]) + '</h1><div class="card pad"><p class="sub">You don’t have any teams yet. ' + (isDir() ? 'Create one under <a href="#/director">Managers &amp; teams</a>.' : isAdmin() ? 'Create one under <a href="#/admin/teams">Teams &amp; access</a>. Teams that have a director are overseen by that director, and their managers run them as usual.' : 'An admin can assign you a team, or another manager can share theirs with you.') + '</p></div>' +
     (S.unassigned.length ? '<div class="card pad"><p class="sub">' + S.unassigned.length + ' ' + (S.unassigned.length === 1 ? 'person is' : 'people are') + ' tracking without a team. Once you have a team you can add them from here.</p></div>' : ''));
@@ -31,7 +33,7 @@ async function viewHome(teamId) {
     '</section>' + teamOverview(rows, people) + (isDir() ? '<section class="card pad" id="dirOo" hidden></section>' : '') +
     '<div class="cols"><section class="card main"><div class="cardhead"><h2>' + esc(team.name) + ' · ' + rows.length + (rows.length === 1 ? ' agent' : ' agents') + '</h2><span class="muted" style="font-size:12px">Highest first</span></div>' +
       (rows.length ? (canManage ? '<div class="bulkbar" id="bulkbar" hidden></div>' : '') + '<div class="scroll"><table><thead><tr>' + (canManage ? '<th class="chk"><input type="checkbox" data-change="selAll" aria-label="Select all"></th>' : '') + '<th>Agent</th><th><button class="linkbtn" style="color:inherit;cursor:default;font-weight:600" data-act="flipMetric">' + (S.showTrue ? 'Absent (true)' : 'Absent') + '</button></th><th class="num">Missed hrs</th><th class="num">Pre-planned hrs</th><th>6-month trend</th><th>Next fall-off</th></tr></thead><tbody>' +
-        rows.map((r) => '<tr>' + (canManage ? '<td class="chk"><input type="checkbox" data-change="sel" value="' + r.p.id + '" aria-label="Select ' + esc(r.p.name) + '"' + (S.sel.has(r.p.id) ? ' checked' : '') + '></td>' : '') + '<td><a href="#/person/' + r.p.id + '" style="color:inherit;font-weight:600;text-decoration:none">' + esc(r.p.name) + '</a>' + (r.edited ? '<span class="tag agent" title="Changed by the agent">agent edit</span>' : '') + '</td>' +
+        rows.map((r) => '<tr>' + (canManage ? '<td class="chk"><input type="checkbox" data-change="sel" value="' + r.p.id + '" aria-label="Select ' + esc(r.p.name) + '"' + (S.sel.has(r.p.id) ? ' checked' : '') + '></td>' : '') + '<td><a href="' + (splitOK() ? '#/team/' + team.id + '/p/' + r.p.id : '#/person/' + r.p.id) + '"' + (+peekId === r.p.id ? ' aria-current="true" class="peekon"' : '') + ' style="color:inherit;font-weight:600;text-decoration:none">' + esc(r.p.name) + '</a>' + (r.edited ? '<span class="tag agent" title="Changed by the agent">agent edit</span>' : '') + '</td>' +
           '<td><span class="badge lv' + lv(r.v) + '">' + pct(r.v) + '</span></td><td class="num">' + hrs(r.c.missed) + '</td><td class="num">' + hrs(r.c.pto) + '</td><td>' + spark(r.tr) + '</td><td class="muted">' + (r.c.next ? MON[r.c.next.getMonth()] + ' ' + r.c.next.getDate() : '—') + '</td></tr>').join('') +
         '</tbody></table></div>' : '<p class="empty">No one on this team yet.' + (canManage ? ' Use <b>Add person</b> or <b>Import</b>.' : '') + '</p>') + '</section>' +
       '<aside class="aside">' + attentionCard(rows) + unassignedCard(teams) + '<section class="card pad"><h2 style="margin-bottom:8px">Recent agent changes</h2><div class="list">' + (changes.length ? changes.slice(0, 6).map((c) => '<div><b>' + esc(c.who) + '</b> ' + describe(c) + '<div class="muted" style="font-size:12px">' + when(c.at) + '</div></div>').join('') : '<div class="muted">No changes by agents yet.</div>') + '</div></section>' +
@@ -45,6 +47,7 @@ async function viewHome(teamId) {
       (st.oo.agents.length ? '<div class="dooag">' + st.oo.agents.map((a) => '<div class="dooa"><a class="whoav" href="#/person/' + a.personId + '">' + av(a.name, 'sm') + esc(a.name) + '</a><span class="pill ' + OO_STATUS[a.status][0] + '">' + OO_STATUS[a.status][1] + '</span><span class="muted" style="font-size:12px">' + (a.last ? 'Last ' + nice(parse(a.last)) : '') + '</span>' +
         (a.threadId ? '<a class="btn sm" href="#/oneones/' + a.threadId + '">Read</a>' : '<span></span>') + '</div>').join('') + '</div>' : '');
   }).catch(() => {});
+  if (peekId && splitOK()) await openPeek(team.id, peekId);
 }
 // the whole team at a glance: the team average by month, where people sit on the scale, and what's coming up
 function teamOverview(rows, people, title) {
@@ -235,6 +238,16 @@ ACT.reportCsv = () => {
 };
 
 // ---------- person ----------
+async function openPeek(teamId, pid) {
+  const page = $('#main .page'); if (!page) return;
+  page.classList.add('split');
+  const box = document.createElement('aside'); box.className = 'peek card'; box.id = 'peek'; box.setAttribute('aria-label', 'Agent record');
+  box.innerHTML = '<div class="peekbar"><a class="linkbtn" href="#/person/' + pid + '">Open full page</a><a class="btn sm" href="#/team/' + teamId + '" aria-label="Close">' + ic('close') + '</a></div><div class="peekbody" id="peekBody"></div>';
+  page.appendChild(box);
+  S.splitInto = $('#peekBody');
+  try { await viewPerson(pid); } finally { S.splitInto = null; }
+  const pb = $('#peekBody'); if (pb) { const back = pb.querySelector('a[href^="#/team/"]'); if (back && back.textContent.startsWith('←')) back.remove(); }
+}
 async function viewPerson(id) {
   const [{ person, entries }, hist] = await Promise.all([api('GET', '/api/people/' + id), api('GET', '/api/people/' + id + '/history')]);
   const c = calc(person.settings, entries), v = S.showTrue ? c.tv : c.rv, own = person.own && !isMgr();
@@ -493,7 +506,7 @@ ACT.coAdd = async (b) => {
 };
 
 // history wording
-const when = (t) => { const d = new Date(t), td = todayD(); const day = d >= td ? 'Today' : d >= addDays(td, -1) ? 'Yesterday' : MON[d.getMonth()] + ' ' + d.getDate(); return day + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+const when = (t) => { const d = zd(t), td = todayD(); const day = d >= td ? 'Today' : d >= addDays(td, -1) ? 'Yesterday' : MON[d.getMonth()] + ' ' + d.getDate(); return day + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
 const entryText = (e) => e ? MON[parse(e.date).getMonth()] + ' ' + parse(e.date).getDate() + ' · ' + hrs(e.hours) + ' hrs · ' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' · ' + esc(e.type) : '';
 function describe(h) {
   const d = h.detail || {}, who = h.person && !d.byOwner ? ' for ' + esc(h.person) : '';

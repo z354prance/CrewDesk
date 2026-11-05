@@ -14,8 +14,9 @@
     root.setAttribute('data-palette', l.palette || 'crewdesk');   // the default is Crewdesk
     if (l.cb) root.setAttribute('data-cb', ''); else root.removeAttribute('data-cb');
     root.style.zoom = l.size && l.size !== 100 ? l.size / 100 : '';
+    if (l.density === 'compact') root.setAttribute('data-density', 'compact'); else root.removeAttribute('data-density');
+    if (l.nav === 'rail') root.setAttribute('data-nav', 'rail'); else root.removeAttribute('data-nav');
   }
-  try { localStorage.removeItem('at-palette-default'); } catch (e) {}   // left over from the old company theme setting
   apply(); if (mq && mq.addEventListener) mq.addEventListener('change', apply);
   function save(l) { try { localStorage.setItem('at-look', JSON.stringify(l)); localStorage.removeItem('at-theme'); } catch (e) {} apply(); }
   window.AT_THEME = {
@@ -23,7 +24,7 @@
     look: function () { return read(); },
     // the light/dark button in the sidebar: an explicit choice that overrides System
     set: function (t) { var l = read(); l.scheme = t; save(l); },
-    use: function (l) { save({ scheme: l.scheme || 'light', palette: l.palette || null, size: l.size || 100, cb: !!l.cb }); },
+    use: function (l) { save({ scheme: l.scheme || 'light', palette: l.palette || null, size: l.size || 100, cb: !!l.cb, density: l.density || null, nav: l.nav || null }); },
     // on sign-out: back to Crewdesk Light, so the next person doesn't inherit it
     reset: function () { try { localStorage.removeItem('at-look'); localStorage.removeItem('at-theme'); } catch (e) {} apply(); },
   };

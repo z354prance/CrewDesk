@@ -21,7 +21,7 @@ const U_STATUS = { active: ['', 'Active'], never: ['', 'Never signed in'], temp:
 function usersPeople() {
   const users = S.users, body = $('#uBody'), n = (f) => users.filter(f).length;
   const attn = [['locked', 'locked', (u) => uState(u) === 'locked'], ['temp', 'with a temporary password', (u) => uState(u) === 'temp'], ['never', 'never signed in', (u) => uState(u) === 'never'], ['disabled', 'disabled', (u) => u.disabled]].map(([k, l, f]) => [k, l, n(f)]).filter((x) => x[2]);
-  body.innerHTML = '<div class="utools"><input type="search" id="uSearch" placeholder="🔎 Search by name or username" value="' + esc(S.uq) + '" aria-label="Search people">' +
+  body.innerHTML = '<div class="utools"><input type="search" id="uSearch" placeholder="Search by name or username" value="' + esc(S.uq) + '" aria-label="Search people">' +
       '<div class="uchips">' + [['all', 'Everyone']].concat(Object.entries(ROLE_LABEL)).map(([k, l]) => '<button class="uchip' + (S.filter === k ? ' on' : '') + '" data-act="filter" data-v="' + k + '">' + l + ' <span>' + n((u) => k === 'all' || u.role === k) + '</span></button>').join('') + '</div>' +
       '<label class="sr" for="uStatus">Status</label><select id="uStatus" data-change="uStatus"><option value="any">Any status</option>' + Object.entries(U_STATUS).map(([k, [, l]]) => '<option value="' + k + '"' + (S.ustatus === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
     (attn.length ? '<p class="uattn">Needs a look: ' + attn.map(([k, l, c]) => '<button class="linkbtn" data-act="uAttn" data-v="' + k + '">' + c + ' ' + l + '</button>').join(' · ') + '</p>' : '') +
@@ -33,7 +33,7 @@ function usersPeople() {
 function paintUserRows() {
   const q = S.uq.trim().toLowerCase(), rows = S.users.filter((u) => (S.filter === 'all' || u.role === S.filter) && (S.ustatus === 'any' || uState(u) === S.ustatus || (S.ustatus === 'disabled' && u.disabled)) && (!q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)));
   const row = (u) => { const [cls, lab] = U_STATUS[uState(u)];
-    return '<tr class="urow' + (u.disabled ? ' off' : '') + '"><td><span class="whoav">' + av(u.name) + '<span><button class="linkbtn uname" data-act="uManage" data-id="' + u.id + '">' + esc(u.name) + '</button><span class="muted ubadges">' + esc(u.username) + (u.sso ? ' <span class="pill">SSO</span>' : '') + (u.totp_enabled ? ' <span class="pill ok">2-step</span>' : '') + '</span></span></span></td>' +
+    return '<tr class="urow' + (u.disabled ? ' off' : '') + '"><td><span class="whoav">' + av(u.name, '', u.id) + '<span><button class="linkbtn uname" data-act="uManage" data-id="' + u.id + '">' + esc(u.name) + '</button><span class="muted ubadges">' + esc(u.username) + (u.sso ? ' <span class="pill">SSO</span>' : '') + (u.totp_enabled ? ' <span class="pill ok">2-step</span>' : '') + '</span></span></span></td>' +
       '<td><label class="sr" for="r' + u.id + '">Role for ' + esc(u.name) + '</label><select id="r' + u.id + '" data-change="role" data-id="' + u.id + '" style="height:34px">' + ['agent', 'manager', 'director', 'admin'].map((r) => '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join('') + '</select></td>' +
       '<td>' + uWhere(u) + '</td><td class="muted nowrap">' + (u.last_login ? when(u.last_login) : 'Never') + '</td><td><span class="pill' + (cls ? ' ' + cls : '') + '">' + lab + '</span></td>' +
       '<td class="right"><button class="btn sm" data-act="uManage" data-id="' + u.id + '">Manage</button></td></tr>'; };
@@ -57,7 +57,7 @@ ACT.uManage = (b) => {
   const u = S.users.find((x) => x.id === +b.dataset.id); if (!u) return;
   const [cls, lab] = U_STATUS[uState(u)], me = u.id === S.me.id;
   const fact = (k, v) => '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>';
-  modal('<div class="whoav" style="gap:12px;margin-bottom:8px">' + av(u.name, 'lg') + '<span><h2 style="margin:0">' + esc(u.name) + '</h2><span class="muted">' + esc(u.username) + ' · ' + esc(u.role[0].toUpperCase() + u.role.slice(1)) + '</span></span></div>' +
+  modal('<div class="whoav" style="gap:12px;margin-bottom:8px">' + av(u.name, 'lg', u.id) + '<span><h2 style="margin:0">' + esc(u.name) + '</h2><span class="muted">' + esc(u.username) + ' · ' + esc(u.role[0].toUpperCase() + u.role.slice(1)) + '</span></span></div>' +
     '<dl class="ufacts">' + fact('Status', '<span class="pill' + (cls ? ' ' + cls : '') + '">' + lab + '</span>') + fact('Team or department', uWhere(u)) + fact('Last sign-in', u.last_login ? when(u.last_login) : 'Never') +
       fact('Signs in with', ['Password', u.sso ? 'single sign-on' : '', u.totp_enabled ? 'two-step codes' : ''].filter(Boolean).join(', ')) + '</dl>' +
     '<div class="uacts"><button class="btn" data-act="resetPw" data-id="' + u.id + '">Give a temporary password</button>' + (u.totp_enabled ? '<button class="btn" data-act="resetTfa" data-id="' + u.id + '">Turn off two-step</button>' : '') +
@@ -324,11 +324,11 @@ async function offsitePaint() {
     '<div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1" class="row"><button class="btn primary">' + (on ? 'Save' : 'Turn on off-site copies') + '</button>' + (on ? '<button type="button" class="btn" data-act="osCancel">Cancel</button>' : '') + '</div></form>';
   box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Off-site copy</h2><p class="sub" style="font-size:13px">Each night after the backup, Crewdesk copies it to Nextcloud: the database and pictures as one .tar file (the same one <b>Download a backup</b> gives), and each file in Files once. It keeps them by the same 7 days, 4 weeks and 6 months rule.</p></div>' +
     (r.on ? '<label class="lookcb"><input type="checkbox" data-change="osOff" checked aria-label="Off-site copy"></label>' : '') + '</div>' +
-    (r.on ? '<p style="font-size:13px;margin:8px 0 0">' + (L ? (L.ok ? '✓ ' : '⚠️ ') : '⏳ ') + r.text + '</p>' +
+    (r.on ? '<p style="font-size:13px;margin:8px 0 0">' + (L ? (L.ok ? ic('checkc') + ' ' : ic('alert') + ' ') : ic('hourglass') + ' ') + r.text + '</p>' +
       '<div class="row" style="margin-top:10px"><button class="btn" data-act="osRun">Copy now</button><button class="btn" data-act="osEdit">Change settings</button></div><div id="osEditBox"></div>' : form(false)) +
     '<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;font-size:13.5px">Restoring from the off-site copy</summary><div style="font-size:13px" class="sub"><p>1. On the new machine, install Crewdesk and create your admin account. 2. Download the newest <b>crewdesk-<i>date</i>.tar</b> from the Nextcloud folder, then use <b>Import from a backup</b> above. 3. Back here, bring Files’ contents back:</p></div>' +
       (R && R.running ? '<p style="font-size:13px">Bringing files back: ' + R.done + ' of ' + R.total + (R.failed ? ', ' + R.failed + ' failed' : '') + '…</p>'
-        : (R ? '<p style="font-size:13px">' + (R.failed ? '⚠️ Brought back ' + R.done + ' of ' + R.total + ' files; ' + R.failed + ' couldn’t be (' + esc(R.lastError || '') + ').' : '✓ Brought back all ' + R.done + ' files.') + '</p>' : '') +
+        : (R ? '<p style="font-size:13px">' + (R.failed ? ic('alert') + ' Brought back ' + R.done + ' of ' + R.total + ' files; ' + R.failed + ' couldn’t be (' + esc(R.lastError || '') + ').' : '✓ Brought back all ' + R.done + ' files.') + '</p>' : '') +
           '<form data-form="osRestore" class="flagrid"><label class="f">Nextcloud address<input name="url" value="' + esc(r.url || '') + '" required></label><label class="f">Username<input name="username" value="' + esc(r.username || '') + '" required autocomplete="off"></label><label class="f">App password<input name="password" type="password" required autocomplete="new-password"></label><label class="f">Folder<input name="folder" value="' + esc(r.folder || 'Crewdesk backups') + '"></label><div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1"><button class="btn">Bring back files</button></div></form>') + '</details>';
   S.osForm = form;
   clearTimeout(OSTIMER); if (R && R.running) OSTIMER = setTimeout(offsitePaint, 2000);
@@ -366,7 +366,7 @@ ACT.fsRetry = async () => { await api('POST', '/api/admin/files/storage/retry');
 // virus scanning (optional): a ClamAV scanner next to Crewdesk
 async function filesScanPaint() {
   const box = $('#filesScan'); if (!box) return; const r = await api('GET', '/api/admin/files/scan');
-  const st = !r.on ? 'Off.' : r.ok ? '✓ On. Every upload waits for the scan; anything flagged is set aside and never saved.' : r.state === 'missing' ? '⚠️ ' + esc(r.msg) : '⏳ ' + esc(r.msg || 'Starting…');
+  const st = !r.on ? 'Off.' : r.ok ? '✓ On. Every upload waits for the scan; anything flagged is set aside and never saved.' : r.state === 'missing' ? ic('alert') + ' ' + esc(r.msg) : ic('hourglass') + ' ' + esc(r.msg || 'Starting…');
   box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Virus scanning</h2><p class="sub" style="font-size:13px">ClamAV comes with Crewdesk and runs next to it while this is on. The first time, it downloads its virus definitions (about 300 MB) and keeps them up to date. It uses about 1 to 1.5 GB of memory, so turn it on on the mini PC, not the Pi.</p><p style="font-size:13px;margin:6px 0 0">' + st + '</p></div>' +
     '<label class="lookcb"><input type="checkbox" data-change="fsScanOn"' + (r.on && r.builtin ? ' checked' : '') + ' aria-label="Virus scanning"></label></div>' +
     (r.on ? '<label class="f" style="max-width:320px;margin-top:12px">If the scanner isn’t ready<select data-change="fsScanDown"><option value="allow">Let uploads through</option><option value="refuse"' + (r.onDown === 'refuse' ? ' selected' : '') + '>Pause uploads</option></select></label>' : '') +
@@ -376,7 +376,7 @@ async function filesScanPaint() {
 // Website snapshots: the helper that takes a full-page picture of a finished website (for Website builds)
 async function snapPaint() {
   const box = $('#snapAdmin'); if (!box) return; const r = await api('GET', '/api/admin/snapshot');
-  const st = !r.on ? 'Off.' : r.ok ? '✓ On and ready.' : r.state === 'missing' ? '⚠️ ' + esc(r.msg) : '⏳ ' + esc(r.msg || 'Starting…');
+  const st = !r.on ? 'Off.' : r.ok ? ic('checkc') + ' On and ready.' : r.state === 'missing' ? ic('alert') + ' ' + esc(r.msg) : ic('hourglass') + ' ' + esc(r.msg || 'Starting…');
   box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Website snapshots</h2><p class="sub" style="font-size:13px">Website builds uses this to take a picture of each finished website. It comes with Crewdesk and runs next to it while this is on. It only opens public websites, and its browser only runs while it’s taking a picture (about 300 to 500 MB of memory each).</p><p style="font-size:13px;margin:6px 0 0">' + st + '</p></div>' +
     '<label class="lookcb"><input type="checkbox" data-change="snapOn"' + (r.on ? ' checked' : '') + ' aria-label="Website snapshots"></label></div>' +
     (r.on && r.ok ? '<form data-form="snapTest" class="row" style="margin-top:14px;gap:8px;flex-wrap:wrap"><input name="url" placeholder="https://example.com" style="flex:1;min-width:220px" required><button class="btn">Take a test picture</button></form><div id="snapOut"></div>' : '');

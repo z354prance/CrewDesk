@@ -6,14 +6,16 @@ const { ACT, CHANGE, FORM, $, modal, closeModal, toast, api, esc, route, shell, 
 const FL = { lv: null, sp: null, folder: null, d: null, q: '', bin: false, queue: [], busy: false, sel: new Set(), selecting: false, view: (() => { try { return localStorage.getItem('at.flview') || 'list'; } catch { return 'list'; } })() };
 const GB = 1024 ** 3, MB = 1024 ** 2;
 const size = (n) => (n >= GB ? (n / GB).toFixed(n >= 10 * GB ? 0 : 1) + ' GB' : n >= MB ? (n / MB).toFixed(n >= 100 * MB ? 0 : 1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + (n === 1 ? ' byte' : ' bytes'));
-const ICON = (it) => it.kind === 'folder' ? '📁' : /^image\//.test(it.mime) ? '🖼️' : it.mime === 'application/pdf' ? '📕' : /^video\//.test(it.mime) ? '🎬' : /^audio\//.test(it.mime) ? '🎵' : /\.zip$/i.test(it.name) ? '🗜️' : /\.(xlsx?|csv|ods)$/i.test(it.name) ? '📊' : /\.(docx?|odt|rtf)$/i.test(it.name) ? '📝' : /\.(pptx?|odp|key)$/i.test(it.name) ? '📽️' : '📄';
+// each kind of file gets its icon, in a color of its own
+const ICON = (it) => { const n = it.name || '', m = it.mime || '', k = it.kind === 'folder' ? ['folder', 'folder'] : /^image\//.test(m) ? ['image', 'img'] : m === 'application/pdf' ? ['files', 'pdf'] : /^video\//.test(m) ? ['film', 'vid'] : /^audio\//.test(m) ? ['music', 'aud'] : /\.zip$/i.test(n) ? ['archive', 'zip'] : /\.(xlsx?|csv|ods)$/i.test(n) ? ['table', 'sheet'] : /\.(docx?|odt|rtf)$/i.test(n) ? ['notes', 'doc'] : /\.(pptx?|odp|key)$/i.test(n) ? ['chart', 'slides'] : ['files', 'other'];
+  return ic(k[0], 'ft ft-' + k[1]); };
 const hashFor = (sp, folder, bin) => '#/files/' + sp + (bin ? '/bin' : folder ? '/f/' + folder : '');
 
 // the levels this person has: My files, their teams' files, their departments' files
 const allSpaces = () => { const L = FL.lv || {}; return [].concat(L.me && L.me.id ? [L.me] : [], L.teams || [], (L.depts || []).filter((d) => d.id)); };
 async function viewFiles(sp, folder, bin) {
   FL.lv = await api('GET', '/api/files');
-  if (!FL.lv.on) return shell('files', '<h1>Files</h1><div class="card pad"><p class="sub">An admin has turned Files off for now.</p></div>');
+  if (!FL.lv.on) return shell('files', '<h1>Files</h1><div class="card pad emptyc"><span class="emptyart">' + ic('files') + '</span><p class="sub">An admin has turned Files off for now.</p></div>');
   const spaces = allSpaces();
   if (!sp) {   // land on the team's files when there are some, then the department's, then My files
     const first = (FL.lv.teams[0] || (FL.lv.depts || []).find((d) => d.id) || (FL.lv.me && FL.lv.me.id ? FL.lv.me : null));
@@ -69,7 +71,7 @@ function paint() {
   // drag and drop: anything someone can change can be dragged onto a folder (in the list, the grid or the path above)
   const dnd = (it) => (it.can && it.can.change && s.kind !== 'shared' ? ' draggable="true" data-drag="' + it.id + '"' : '') + (it.kind === 'folder' ? ' data-drop="' + it.id + '"' : '');
   const row = (it) => '<tr data-id="' + it.id + '"' + (FL.sel.has(it.id) ? ' class="on"' : '') + dnd(it) + '><td class="flname">' + pick(it) + '<span class="flico">' + ICON(it) + '</span>' + nameLink(it) +
-      (it.pinned ? '<span class="flbadge">📌 Pinned to ' + (s.kind === 'dept' ? 'department notes' : 'team notes') + '</span>' : '') + badge(it, s) + (it.where ? '<span class="sub flwhere">in ' + (esc(it.where) || 'the top folder') + '</span>' : '') + '</td>' +
+      (it.pinned ? '<span class="flbadge">' + ic('pin') + ' Pinned to ' + (s.kind === 'dept' ? 'department notes' : 'team notes') + '</span>' : '') + badge(it, s) + (it.where ? '<span class="sub flwhere">in ' + (esc(it.where) || 'the top folder') + '</span>' : '') + '</td>' +
     '<td class="num sub">' + (it.kind === 'folder' ? it.items + (it.items === 1 ? ' item' : ' items') : size(it.size)) + '</td>' +
     '<td class="sub flwhen">' + when(it.updated_at) + (it.updated_by ? ' · ' + esc(it.updated_by) : '') + (it.versions ? ' · <button class="linkbtn" data-act="flVersions" data-id="' + it.id + '">' + it.versions + (it.versions === 1 ? ' earlier version' : ' earlier versions') + '</button>' : '') + '</td>' +
     '<td class="flacts">' + (FL.selecting ? '' : rowActs(it)) + '</td></tr>';
@@ -88,7 +90,7 @@ function paint() {
   const tile = (it) => '<div class="fltile' + (FL.sel.has(it.id) ? ' on' : '') + '"' + dnd(it) + '>' + pick(it) +
       (it.kind === 'folder' ? '<a class="flthumb" href="' + hashFor(s.id, it.id) + '">' : '<a class="flthumb" href="/api/files/node/' + it.id + '/download" data-act="flView" data-id="' + it.id + '">') +
       (/^image\//.test(it.mime) && it.size < 8 * 1024 * 1024 ? '<img loading="lazy" src="/api/files/node/' + it.id + '/download?inline=1&thumb=1" alt="">' : '<span class="flbig">' + ICON(it) + '</span>') + '</a>' +
-      '<div class="fltname" title="' + esc(it.name) + '">' + nameLink(it) + '</div><div class="sub fltmeta">' + (it.kind === 'folder' ? it.items + (it.items === 1 ? ' item' : ' items') : size(it.size)) + (it.pinned ? ' · 📌' : '') + '</div></div>';
+      '<div class="fltname" title="' + esc(it.name) + '">' + nameLink(it) + '</div><div class="sub fltmeta">' + (it.kind === 'folder' ? it.items + (it.items === 1 ? ' item' : ' items') : size(it.size)) + (it.pinned ? ' · ' + ic('pin') : '') + '</div></div>';
   shell('files', head +
     // one tidy row: search, then Select and the view switch, a ⋯ for the occasional things, and + New for adding
     '<div class="card fltool"><div class="fltrow"><input id="flq" type="search" placeholder="Search names in ' + (s.kind === 'user' ? 'My files' : 'these files') + '" aria-label="Search files" value="' + esc(FL.q) + '">' +
@@ -145,10 +147,9 @@ FORM.flBulkMove = async (v) => {
 };
 ACT.flBulkDelete = async () => {
   const picked = FL.d.items.filter((x) => FL.sel.has(x.id) && x.can && x.can.change);
-  if (!(await ask('Move ' + picked.length + (picked.length === 1 ? ' thing' : ' things') + ' to the recycle bin? You can restore them for 30 days.', 'Move to recycle bin', true))) return;
-  let ok = 0; const fails = [];
-  for (const it of picked) { try { await api('DELETE', '/api/files/node/' + it.id); ok++; } catch (e) { fails.push(it.name + ': ' + e.message); } }
-  FL.sel = new Set(); toast(ok + ' moved to the recycle bin.' + (fails.length ? ' ' + fails.length + ' couldn’t be: ' + fails[0] : '')); reload();
+  let ok = 0; const fails = [], done = [];
+  for (const it of picked) { try { await api('DELETE', '/api/files/node/' + it.id); ok++; done.push(it.id); } catch (e) { fails.push(it.name + ': ' + e.message); } }
+  FL.sel = new Set(); toast(ok + ' moved to the recycle bin.' + (fails.length ? ' ' + fails.length + ' couldn’t be: ' + fails[0] : ''), done.length ? undoBin(done) : null); reload();
 };
 
 // ---------- the viewer: a floating window over the list ----------
@@ -172,7 +173,7 @@ async function openViewer(id) {
   box.innerHTML = '<div class="flview' + (V.big ? ' big' : '') + '"><header class="flvhead"><span class="flico">' + ICON(it) + '</span><b class="flvname" title="' + esc(it.name) + '">' + esc(it.name) + '</b><span class="sub">' + size(it.size) + '</span>' +
     '<span class="flvbtns">' + (list.length > 1 ? '<button class="btn sm" data-act="flvPrev" title="Previous (←)" aria-label="Previous"' + (i <= 0 ? ' disabled' : '') + '>‹</button><button class="btn sm" data-act="flvNext" title="Next (→)" aria-label="Next"' + (i >= list.length - 1 ? ' disabled' : '') + '>›</button>' : '') +
       '<a class="btn sm" href="' + src + '" target="_blank" rel="noopener">Open in a new tab</a><a class="btn sm" href="/api/files/node/' + it.id + '/download">Download</a>' +
-      '<button class="btn sm" data-act="flvBig" title="Bigger or smaller" aria-label="Bigger or smaller">' + (V.big ? '🗗' : '⛶') + '</button><button class="btn sm" data-act="flvClose" aria-label="Close">✕</button></span></header><div class="flvbody" id="flvBody"><p class="sub" style="padding:20px">Opening…</p></div></div>';
+      '<button class="btn sm" data-act="flvBig" title="Bigger or smaller" aria-label="Bigger or smaller">' + (V.big ? ic('shrink') : ic('expand')) + '</button><button class="btn sm" data-act="flvClose" aria-label="Close">✕</button></span></header><div class="flvbody" id="flvBody"><p class="sub" style="padding:20px">Opening…</p></div></div>';
   box.onclick = (e) => { if (e.target === box) ACT.flvClose(); };
   previewInto($('#flvBody'), it, null, () => V.id === id);
 }
@@ -272,8 +273,8 @@ ACT.flRecent = async () => {
 };
 // a folder's own setting, shown beside its name
 function badge(it, s) {
-  if (s.kind === 'user') return it.people ? '<span class="flbadge">👥 Shared with ' + it.people + '</span>' : '';
-  const v = it.view === 'managers' ? (s.kind === 'team' ? '🔒 Managers only' : '🔒 Department managers') : it.view === 'people' ? '🔒 ' + (it.people || 0) + (it.people === 1 ? ' person' : ' people') : it.view === 'team' ? (s.kind === 'team' ? '👥 Whole team' : '👥 Whole department') : '';
+  if (s.kind === 'user') return it.people ? '<span class="flbadge">' + ic('users') + ' Shared with ' + it.people + '</span>' : '';
+  const v = it.view === 'managers' ? (s.kind === 'team' ? ic('lock') + ' Managers only' : ic('lock') + ' Department managers') : it.view === 'people' ? ic('lock') + ' ' + (it.people || 0) + (it.people === 1 ? ' person' : ' people') : it.view === 'team' ? (s.kind === 'team' ? ic('users') + ' Whole team' : ic('users') + ' Whole department') : '';
   const a = it.adds === 'lead' ? (s.kind === 'team' ? 'Only the manager adds' : 'Only the director adds') : it.adds === 'team' ? 'Everyone adds' : '';
   return v || a ? '<span class="flbadge">' + [v, a].filter(Boolean).join(' · ') + '</span>' : '';
 }
@@ -324,7 +325,9 @@ ACT.flMove = async (el) => {
 };
 const pathOf = (it) => FL.d.crumbs.map((c) => c.name).concat(it.name).join(' / ');
 FORM.flMove = async (v, f) => { await api('PATCH', '/api/files/node/' + f.dataset.id, { parent: v.to ? +v.to : null }); closeModal(); toast('Moved.'); reload(); };
-ACT.flDelete = async (el) => { const it = item(el.dataset.id); if (!(await ask('Move “' + it.name + '” to the recycle bin? You can restore it for 30 days.', 'Move to recycle bin', true))) return; await api('DELETE', '/api/files/node/' + it.id); toast('Moved to the recycle bin.'); reload(); };
+// moving to the recycle bin can be taken back right away: Undo restores it
+const undoBin = (ids) => ({ label: 'Undo', fn: async () => { for (const id of ids) { try { await api('POST', '/api/files/node/' + id + '/restore'); } catch {} } toast('Put back.'); reload(); } });
+ACT.flDelete = async (el) => { const it = item(el.dataset.id); await api('DELETE', '/api/files/node/' + it.id); toast('“' + it.name + '” moved to the recycle bin.', undoBin([it.id])); reload(); };
 ACT.flRestore = async (el) => { const r = await api('POST', '/api/files/node/' + el.dataset.id + '/restore'); toast(r.movedToTop ? 'Restored to the top folder (its folder was deleted).' : 'Restored.'); reload(); };
 ACT.flPurge = async (el) => { if (!(await ask('Delete this for good? This can’t be undone.', 'Delete for good', true))) return; await api('DELETE', '/api/files/node/' + el.dataset.id + '/purge'); reload(); };
 ACT.flEmpty = async () => { if (!(await ask('Empty the recycle bin? Everything in it is deleted for good. This can’t be undone.', 'Empty the recycle bin', true))) return; await api('POST', '/api/files/space/' + FL.sp + '/bin/empty'); toast('Recycle bin emptied.'); reload(); };

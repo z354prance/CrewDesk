@@ -259,7 +259,6 @@ function getSession(req, res) {
 }
 // look and feel, chosen under Account › Personalization (stored per account, so it follows people between devices)
 const PALETTES = ['crewdesk', 'ocean', 'lagoon', 'grove', 'ember', 'iris', 'orchid', 'slate', 'aurora', 'sunset'], TEXT_SIZES = [90, 100, 110, 125];
-const companyPalette = () => 'crewdesk';   // everyone starts on Crewdesk Light; people pick their own under Account
 // time zones: a person's own choice, else the one their device last reported, else Crewdesk's (the server's TZ)
 const validZone = (tz) => { if (typeof tz !== 'string' || !tz || tz.length > 64) return false; try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
 const HOME_TZ = validZone(process.env.TZ || '') ? process.env.TZ : 'America/Chicago';
@@ -270,7 +269,10 @@ const wallZ = (tz, ms) => { const p = {}; for (const x of zFmt(tz).formatToParts
 const atZ = (tz, day, min) => { const [y, m, d] = day.split('-').map(Number), guess = Date.UTC(y, m - 1, d, 0, min);
   const offAt = (ms) => { const w = wallZ(tz, ms), [a, b, c] = w.day.split('-').map(Number); return Date.UTC(a, b - 1, c, 0, w.min) - Math.floor(ms / 60e3) * 60e3; };
   let ms = guess - offAt(guess); ms = guess - offAt(ms); return ms; };
-function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
+// Home's layout: which tiles, in what order, half or full width, hidden (short keys only)
+const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const keys = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && /^[a-z]{2,20}$/.test(k)))].slice(0, 30) : []);
+  return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full) }; };
+function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
 const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
@@ -373,12 +375,16 @@ const route = (method, pattern, opts, fn) => { if (typeof opts === 'function') {
 const getSetting = (k, d) => { const r = db.prepare('SELECT value FROM app_settings WHERE key=?').get(k); return r ? r.value : d; };
 const setSetting = (k, v) => db.prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
 const signupOpen = () => getSetting('signup', '1') === '1';
-route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) c FROM users').get().c === 0, signup: signupOpen(), palette: companyPalette(), sso: SSO && SSO.ready() ? SSO.label() : null }));
+route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) c FROM users').get().c === 0, signup: signupOpen(), sso: SSO && SSO.ready() ? SSO.label() : null }));
 route('POST', '/api/signup', { auth: false }, ({ body, req, res }) => {
   if (!q('SELECT COUNT(*) c FROM users').get().c) bad('Set up the admin account first.');
   if (!signupOpen()) throw new HttpError(403, 'New accounts are turned off. Ask your manager or admin for one.');
   rateLimit('signup:' + clientIp(req), 60, 15 * 60e3);   // generous: a whole office may sign up from one address
-  const name = str(body.name, 80, 'Name'), username = str(body.username, 40, 'Username');
+  // a full name, first and last, so managers aren't left with nicknames
+  const first = String(body.first ?? '').trim(), last = String(body.last ?? '').trim();
+  if (body.first !== undefined || body.last !== undefined) { if (!first) bad('Enter your first name.'); if (!last) bad('Enter your last name.'); }
+  const name = str(body.first !== undefined ? first + ' ' + last : body.name, 80, 'Name'), username = str(body.username, 40, 'Username');
+  if (!/\S+\s+\S/.test(name)) bad('Enter your first and last name.');
   if (!/^[A-Za-z0-9._-]+$/.test(username)) bad('Usernames can use letters, numbers, dots, dashes and underscores.');
   if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
   const pp = pwProblem(body.password); if (pp) bad(pp);
@@ -391,11 +397,11 @@ route('POST', '/api/signup', { auth: false }, ({ body, req, res }) => {
   newSession(res, id, 'full', false);
   return { ok: true };
 });
-route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), palette: companyPalette() }; });
+route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen() }; });
 route('PATCH', '/api/admin/settings', ({ user, body }) => {
   requireAdmin(user);
   if (body.signup != null) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
-  return { signup: signupOpen(), palette: companyPalette() };
+  return { signup: signupOpen() };
 });
 route('GET', '/api/unassigned', ({ user }) => {
   if (user.role === 'agent') deny();
@@ -506,12 +512,37 @@ route('POST', '/api/recover', { auth: false }, ({ body, req }) => {
 
 // --- my account ---
 route('GET', '/api/me', ({ user }) => ({ user: publicUser(user) }));
+// ---------- profile pictures: optional, set by each person for themselves; shown to anyone signed in, in place of initials ----------
+db.exec('CREATE TABLE IF NOT EXISTS user_photos(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data BLOB NOT NULL, mime TEXT NOT NULL, updated_at INTEGER NOT NULL)');
+const PHOTO_MAX = 300 * 1024;
+const photoMime = (b) => (b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG' ? 'image/png' : b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF ? 'image/jpeg' : null);
+route('PUT', '/api/me/photo', ({ user, body }) => {
+  const m = /^data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String((body && body.data) || ''));
+  if (!m) bad('Choose a picture (PNG, JPG or WebP).');
+  const buf = Buffer.from(m[2], 'base64'); if (buf.length > PHOTO_MAX) bad('That picture is too big. Try a smaller one.');
+  const mime = photoMime(buf); if (!mime) bad('That file isn’t a picture Crewdesk can show.');   // checked by its bytes, not its name
+  q('INSERT INTO user_photos(user_id,data,mime,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET data=excluded.data, mime=excluded.mime, updated_at=excluded.updated_at').run(user.id, buf, mime, now());
+  audit(user.id, 'me.photo_set');
+  return { ok: true, v: now() };
+});
+route('DELETE', '/api/me/photo', ({ user }) => { q('DELETE FROM user_photos WHERE user_id=?').run(user.id); audit(user.id, 'me.photo_removed'); return { ok: true }; });
+// who has a picture (id, name, version): the page swaps initials for pictures from this list
+route('GET', '/api/photos', () => ({ photos: q('SELECT p.user_id AS id, u.name, p.updated_at AS v FROM user_photos p JOIN users u ON u.id=p.user_id AND u.disabled=0').all() }));
+route('GET', '/api/photos/:id', { raw: true }, ({ params, res }) => {
+  const r = q('SELECT p.data, p.mime FROM user_photos p JOIN users u ON u.id=p.user_id AND u.disabled=0 WHERE p.user_id=?').get(+params.id);
+  if (!r) { res.writeHead(404, SEC_HEADERS); return res.end(); }
+  res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': r.mime, 'Content-Length': r.data.length, 'Cache-Control': 'private, max-age=86400', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+  res.end(r.data);
+});
 route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
   const cur = readPrefs(user), b = body || {}, next = { ...cur };
   if (b.scheme !== undefined) { if (!['light', 'dark', 'system'].includes(b.scheme)) throw new HttpError(400, 'Choose System, Light or Dark.'); next.scheme = b.scheme; }
   if (b.palette !== undefined) { if (b.palette !== null && !PALETTES.includes(b.palette)) throw new HttpError(400, 'Choose one of the themes in the list.'); next.palette = b.palette; }
   if (b.size !== undefined) { if (!TEXT_SIZES.includes(b.size)) throw new HttpError(400, 'Choose a text size from the list.'); next.size = b.size; }
   if (b.cb !== undefined) next.cb = !!b.cb;
+  if (b.home !== undefined) next.home = cleanHome(b.home);
+  if (b.density !== undefined) next.density = b.density === 'compact' ? 'compact' : null;   // Compact: tighter spacing everywhere
+  if (b.nav !== undefined) next.nav = b.nav === 'rail' ? 'rail' : null;   // the sidebar folded down to icons
   if (b.tz !== undefined) { if (b.tz !== null && !validZone(b.tz)) throw new HttpError(400, 'Choose a time zone from the list.'); next.tz = b.tz; }
   if (b.devTz !== undefined && validZone(b.devTz)) next.devTz = b.devTz;   // what this device says, kept for when nothing's chosen
   q('UPDATE users SET prefs=? WHERE id=?').run(JSON.stringify(next), user.id);
@@ -1568,7 +1599,7 @@ EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies });
 
 // ---------- HTTP server ----------
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 const SEC_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
@@ -1586,7 +1617,7 @@ function serveStatic(req, res, url) {
   let p = decodeURIComponent(url.pathname); if (p === '/' || !path.extname(p)) p = '/index.html';
   const file = path.join(PUBLIC_DIR, path.normalize(p).replace(/^(\.\.[/\\])+/, ''));
   if (!file.startsWith(PUBLIC_DIR) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404, SEC_HEADERS); return res.end('Not found'); }
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': p === '/index.html' ? 'no-cache' : 'public, max-age=300', ...SEC_HEADERS });
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': p === '/index.html' ? 'no-cache' : p.endsWith('.woff2') ? 'public, max-age=2592000' : 'public, max-age=300', ...SEC_HEADERS });
   fs.createReadStream(file).pipe(res);
 }
 const server = http.createServer(async (req, res) => {

@@ -56,7 +56,7 @@ async function refreshAlerts() {
 const evStart = (ev) => { const [h, m] = (ev.start_time || ALLDAY_AT).split(':').map(Number), d = parse(ev.occurs); d.setHours(h, m, 0, 0); return d; };
 function checkAlerts() {
   if (!S.me) return;
-  const t = Date.now();
+  const t = nowZ().getTime();   // event times are clock times in their own zone
   for (const ev of alertEvents) {
     if (ev.end_date && ev.occurs !== ev.date) continue;   // several-day events alert on their first day only
     const st = evStart(ev).getTime();
@@ -72,7 +72,7 @@ function startAlerts() {
   alertTimers = [setInterval(checkAlerts, 15e3), setInterval(refreshAlerts, 5 * 60e3)];
 }
 function whenText(ev) {
-  const st = evStart(ev), mins = Math.round((st - Date.now()) / 60e3), at = ev.start_time ? tfmt(ev.start_time) : 'all day';
+  const st = evStart(ev), mins = Math.round((st - nowZ().getTime()) / 60e3), at = ev.start_time ? tfmt(ev.start_time) : 'all day';
   if (mins <= 0) return ev.start_time ? 'Now · ' + at : 'Today';
   if (mins < 60) return 'In ' + mins + ' min · ' + at;
   if (mins < 1440) return 'In ' + Math.round(mins / 60) + ' hr · ' + at;
@@ -81,7 +81,7 @@ function whenText(ev) {
 function ring(ev, a) {
   let box = $('#ring'); if (!box) { box = document.createElement('div'); box.id = 'ring'; box.setAttribute('aria-live', 'assertive'); document.body.appendChild(box); }
   const card = document.createElement('div'); card.className = 'ringcard'; card.style.setProperty('--ev', (alertCats.find((c) => c.id === ev.category_id) || { color: '#2F5BEA' }).color);
-  card.innerHTML = '<div class="muted" style="font-size:12px">🔔 Reminder</div><b>' + esc(ev.title) + '</b><div class="muted">' + esc(whenText(ev)) + '</div>' + (a.sound !== 'none' && !soundReady() ? '<div class="muted" style="font-size:12px">Click anywhere to hear the alert sound.</div>' : '') +
+  card.innerHTML = '<div class="muted" style="font-size:12px">' + ic('bell') + ' Reminder</div><b>' + esc(ev.title) + '</b><div class="muted">' + esc(whenText(ev)) + '</div>' + (a.sound !== 'none' && !soundReady() ? '<div class="muted" style="font-size:12px">Click anywhere to hear the alert sound.</div>' : '') +
     '<div class="acts"><button class="btn sm" data-r="snooze">Snooze 5 min</button><button class="btn sm primary" data-r="ok">Dismiss</button></div>';
   box.appendChild(card);
   // repeat the sound until answered (alarm: up to 40 times, others: 3); if the browser hasn't allowed sound yet, wait for the first click
@@ -193,11 +193,11 @@ function renderCalGrid() {
       .concat(it.evs.map((e) => '<div class="chip"' + evStyle(e) + '>' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</div>'));
     h += '<button class="calcell' + (d.getMonth() !== PL.month.getMonth() ? ' other' : '') + (k === td ? ' today' : '') + (k === PL.sel ? ' sel' : '') + '" data-act="calPick" data-d="' + k + '" aria-label="' + nice(d) + (chips.length ? ', ' + chips.length + ' items' : '') + '">' +
       '<span class="n">' + d.getDate() + '</span>' + chips.slice(0, 3).join('') + (chips.length > 3 ? '<span class="more">+' + (chips.length - 3) + ' more</span>' : '') +
-      (it.note && it.note.body.trim() ? '<span class="chip note">📝 ' + esc(it.note.title || it.note.body.split('\n')[0]) + '</span>' : '') + '</button>';
+      (it.note && it.note.body.trim() ? '<span class="chip note">' + ic('notes') + ' ' + esc(it.note.title || it.note.body.split('\n')[0]) + '</span>' : '') + '</button>';
   }
   $('#calGrid').innerHTML = h;
 }
-const repeatText = (e) => (e.repeat === 'none' ? '' : ' · 🔁 ' + (e.interval > 1 ? 'every ' + e.interval + ' ' + UNIT[e.repeat] + 's' : e.repeat));
+const repeatText = (e) => (e.repeat === 'none' ? '' : ' · ' + ic('repeat') + ' ' + (e.interval > 1 ? 'every ' + e.interval + ' ' + UNIT[e.repeat] + 's' : e.repeat));
 function renderCalDay() {
   const k = PL.sel, d = parse(k), it = dayItems(k);
   $('#calDay').innerHTML = '<h2>' + WD[d.getDay()] + '</h2><p class="sub" style="margin-bottom:12px">' + MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + '</p>' +
@@ -206,7 +206,7 @@ function renderCalDay() {
       (it.abs.length ? '<div style="font-size:13px"><a href="#/me">Change these on your Attendance page</a></div>' : '') + '</div>' : '') +
     '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:8px 0">Events</h2>' +
     (it.evs.length ? it.evs.map((e) => '<button class="evrow"' + evStyle(e) + ' data-act="calEdit" data-id="' + e.id + '" data-o="' + e.occurs + '"><b>' + esc(e.title) + '</b><span class="muted">' + esc(catOf(e).name) + ' · ' +
-      (e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + repeatText(e) + (e.alerts.length ? ' · 🔔 ' + e.alerts.length : '') + '</span>' +
+      (e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + repeatText(e) + (e.alerts.length ? ' · ' + ic('bell') + ' ' + e.alerts.length : '') + '</span>' +
       (e.details ? '<span class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</span>' : '') + '</button>').join('') : '<p class="muted" style="margin:0 0 8px">Nothing scheduled.</p>') +
     '<button class="btn sm" data-act="calNew" style="margin-top:4px">+ Add event on this day</button>' +
     '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:18px 0 8px">Day note</h2>' +
@@ -371,10 +371,17 @@ FORM.calEvent = async (d) => {
 };
 ACT.evDelete = async () => {
   const ev = PL.ev.ev, f = $('#evForm'), one = ev.repeat !== 'none' && f.elements.scope && f.elements.scope.value === 'one';
-  if (!(await ask(one ? 'Skip "' + ev.title + '" on ' + nice(parse(ev.occurs)) + ' only?' : ev.repeat !== 'none' ? 'Delete every "' + ev.title + '" in the series?' : 'Delete "' + ev.title + '"?', one ? 'Skip this day' : 'Delete', true))) return;
-  if (one) await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
-  else await api('DELETE', '/api/cal/events/' + ev.id);
-  closeModal(); toast('Deleted.'); refreshAlerts(); route();
+  // no "are you sure": it's done, and Undo puts it back
+  const after = () => { refreshAlerts(); route(); };
+  if (one) {
+    await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
+    closeModal(); toast('Skipped on ' + nice(parse(ev.occurs)) + '.', { label: 'Undo', fn: async () => { await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions }); toast('Put back.'); after(); } });
+  } else {
+    await api('DELETE', '/api/cal/events/' + ev.id);
+    const keep = {}; for (const k of ['category_id', 'title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details']) keep[k] = ev[k];
+    closeModal(); toast('“' + ev.title + '” deleted.', { label: 'Undo', fn: async () => { await api('POST', '/api/cal/events', keep); toast('Put back.'); after(); } });
+  }
+  after();
 };
 
 // --- notes ---
@@ -403,14 +410,14 @@ CHANGE.noteView = (el) => { PL.fview = el.value; if (PL.cur && !noteShown().incl
 const noteShown = () => PL.notes.filter((n) => PL.fview === 'all' || (PL.fview === 'none' ? !n.folder_id : n.folder_id === +PL.fview.slice(1)));
 function renderNoteList() {
   noteViewMenu(); const fname = new Map(PL.folders.map((f) => [f.id, f.name])), shown = noteShown();
-  $('#nitems').innerHTML = shown.length ? shown.map((n) => '<button class="nitem' + (PL.cur && PL.cur.id === n.id ? ' on' : '') + '" data-act="noteOpen" data-id="' + n.id + '"><b>' + (n.pinned ? '📌 ' : '') + esc(noteTitle(n)) + '</b>' +
-    '<span class="muted">' + esc(n.body.replace(/\s+/g, ' ').slice(0, 110)) + '</span><span class="muted" style="font-size:11px">' + (n.folder_id && PL.fview === 'all' ? '📁 ' + esc(fname.get(n.folder_id) || '') + ' · ' : '') + (n.date ? '📅 ' + fmt(n.date) + ' · ' : '') + 'edited ' + when(n.updated_at) + '</span></button>').join('')
-    : '<div class="empty">' + (PL.nq ? 'No notes match.' : PL.notes.length ? 'No notes in this folder.' : 'No notes yet.') + '</div>';
+  $('#nitems').innerHTML = shown.length ? shown.map((n) => '<button class="nitem' + (PL.cur && PL.cur.id === n.id ? ' on' : '') + '" data-act="noteOpen" data-id="' + n.id + '"><b>' + (n.pinned ? ic('pin') + ' ' : '') + esc(noteTitle(n)) + '</b>' +
+    '<span class="muted">' + esc(n.body.replace(/\s+/g, ' ').slice(0, 110)) + '</span><span class="muted" style="font-size:11px">' + (n.folder_id && PL.fview === 'all' ? ic('folder') + ' ' + esc(fname.get(n.folder_id) || '') + ' · ' : '') + (n.date ? ic('calendar') + ' ' + fmt(n.date) + ' · ' : '') + 'edited ' + when(n.updated_at) + '</span></button>').join('')
+    : '<div class="empty emptyc"><span class="emptyart">' + ic('notes') + '</span>' + (PL.nq ? 'No notes match.' : PL.notes.length ? 'No notes in this folder.' : 'No notes yet.') + '</div>';
 }
 function renderEditor() {
   const n = PL.cur, box = $('#neditor');
   if (!n) { box.innerHTML = '<div class="empty" style="padding:48px 20px;text-align:center">Pick a note, or make a new one.</div>'; return; }
-  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="noteBack">‹ Notes</button><button class="btn sm" data-act="notePin">' + (n.pinned ? 'Unpin' : '📌 Pin') + '</button>' +
+  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="noteBack">‹ Notes</button><button class="btn sm" data-act="notePin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>' +
     '<button class="btn sm" data-act="notePreview">' + (PL.preview ? 'Edit' : 'Preview') + '</button><span class="muted" id="nState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="noteDelete">Delete</button></div>' +
     '<input id="nTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '"><div class="row" style="padding:0 20px;align-items:center;font-size:13px;flex-wrap:wrap" ><span class="muted">Linked day</span><input type="date" id="nDate" value="' + (n.date || '') + '" style="height:32px">' +
       '<span class="muted" style="margin-left:8px">Folder</span><select data-change="noteFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + PL.folders.map((f) => '<option value="' + f.id + '"' + (f.id === n.folder_id ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></div>' +
@@ -450,10 +457,11 @@ ACT.noteFolderDelete = async (el) => { await api('DELETE', '/api/notes/folders/'
 ACT.notePin = async () => { flushNote(); await saveNote({ pinned: !PL.cur.pinned }); PL.notes.sort((a, b) => b.pinned - a.pinned || b.updated_at - a.updated_at); renderNoteList(); renderEditor(); };
 ACT.notePreview = () => { if ($('#nBody')) PL.cur.body = $('#nBody').value; flushNote(); PL.preview = !PL.preview; renderEditor(); };
 ACT.noteDelete = async () => {
-  if (!(await ask('Delete this note?', 'Delete note', true))) return;
-  clearTimeout(PL.saveTimer); PL.saveTimer = null;
+  clearTimeout(PL.saveTimer); PL.saveTimer = null; if ($('#nBody')) PL.cur.body = $('#nBody').value;
+  const was = { title: PL.cur.title, body: PL.cur.body, date: PL.cur.date, pinned: PL.cur.pinned, folderId: PL.cur.folder_id };
   await api('DELETE', '/api/notes/' + PL.cur.id); PL.notes = PL.notes.filter((n) => n.id !== PL.cur.id); PL.cur = null;
-  $('#notesGrid').classList.remove('editing'); renderNoteList(); renderEditor(); toast('Note deleted.');
+  $('#notesGrid').classList.remove('editing'); renderNoteList(); renderEditor();
+  toast('Note deleted.', { label: 'Undo', fn: async () => { const r = await api('POST', '/api/notes', was); PL.notes.unshift(r.note); PL.cur = r.note; renderNoteList(); renderEditor(); toast('Note put back.'); } });
 };
 CHANGE.mdTask = (el) => {   // tick a checklist item in preview
   const lines = PL.cur.body.split('\n'), i = +el.dataset.line;

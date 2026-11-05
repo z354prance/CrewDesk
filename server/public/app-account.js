@@ -2,6 +2,24 @@
 // Account: password, two-step sign-in, personalization, my own backups, single sign-on link, connected calendars.
 // Part of the front end; shares names with the other app*.js files (see app.js).
 // ---------- my account ----------
+// ---------- profile picture: optional; shown instead of your initials, to everyone signed in ----------
+function photoBox() {
+  const has = !!photoOf(S.me.name, S.me.id);
+  return '<div class="phrow">' + av(S.me.name, 'xl', S.me.id) + '<div><h2>Profile picture</h2><p class="sub" style="font-size:13px;margin:4px 0 10px">' + (has ? 'People see your picture next to your name around Crewdesk.' : 'Optional. Without one, people see your initials.') + '</p>' +
+    '<div class="row" style="gap:8px"><label class="btn sm">' + (has ? 'Change picture' : 'Add a picture') + '<input type="file" accept="image/png,image/jpeg,image/webp" data-change="photoPick" hidden></label>' + (has ? '<button class="btn sm" data-act="photoDel">Remove</button>' : '') + '</div></div></div>';
+}
+// the picture is cropped to a square and shrunk in the browser before it's sent (a small WebP)
+CHANGE.photoPick = async (el) => {
+  const f = el.files && el.files[0]; if (!f) return;
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That file isn’t a picture Crewdesk can read.')); i.src = URL.createObjectURL(f); });
+    const n = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas'); c.width = c.height = 256;
+    c.getContext('2d').drawImage(img, (img.naturalWidth - n) / 2, (img.naturalHeight - n) / 2, n, n, 0, 0, 256, 256); URL.revokeObjectURL(img.src);
+    let data = c.toDataURL('image/webp', 0.85); if (!/^data:image\/webp/.test(data)) data = c.toDataURL('image/jpeg', 0.85);
+    await api('PUT', '/api/me/photo', { data }); await loadPhotos(); toast('Picture saved.'); route();
+  } catch (e) { toast(e.message); }
+};
+ACT.photoDel = async () => { await api('DELETE', '/api/me/photo'); await loadPhotos(); toast('Picture removed. People see your initials.'); route(); };
 async function viewAccount() {
   const pw = S.me.hasPassword;
   shell('account', '<h1>Account' + helpLink('password') + '</h1><p class="sub">Signed in as <b>' + esc(S.me.username) + '</b>.</p>' +
@@ -13,6 +31,7 @@ async function viewAccount() {
       (pw ? '<p class="sub" style="font-size:13px;margin-top:12px">Changing your password signs you out on your other devices.</p>' : '') + '</section>' +
     '<section class="card pad aside" id="tfaBox">' + tfaBox() + '</section></div>' +
     (isAdmin() ? '<section class="card pad" id="recBox"></section>' : '') +
+    '<section class="card pad" id="photoBox">' + photoBox() + '</section>' +
     '<section class="card pad" id="lookBox"></section>' +
     (S.nav.filesOn && !isAdmin() ? '<section class="card pad" id="myModBox"></section>' : '') +
     '<section class="card pad" id="ssoBox" hidden></section>' +
@@ -38,7 +57,7 @@ const PALETTES = [['crewdesk', 'Crewdesk', '#2F5BEA', '#7B96FF', '#0F172A'], ['o
   ['aurora', 'Aurora', '#0E7490', '#22D3EE', '#0B1426'], ['sunset', 'Sunset', '#BE123C', '#FB7185', '#24111A']];
 const TEXT_SIZES = [[90, 'Smaller'], [100, 'Standard'], [110, 'Larger'], [125, 'Largest']];
 // what the account says, with anything unset falling back to Crewdesk Light
-const myLook = () => { const p = (S.me && S.me.prefs) || {}; return { scheme: p.scheme || 'light', palette: p.palette || null, size: p.size || 100, cb: !!p.cb }; };
+const myLook = () => { const p = (S.me && S.me.prefs) || {}; return { scheme: p.scheme || 'light', palette: p.palette || null, size: p.size || 100, cb: !!p.cb, density: p.density || null, nav: p.nav || null }; };
 const applyLook = () => { if (window.AT_THEME) AT_THEME.use(myLook()); };
 async function saveLook(change) {
   const before = S.me.prefs; S.me.prefs = Object.assign({}, S.me.prefs, myLook(), change); applyLook(); lookPaint(); refreshThemeBtns();
@@ -53,6 +72,7 @@ function lookPaint() {
     '<h3 class="lookh">Color scheme</h3><div class="schrow">' + sch('system', 'System', 'sys') + sch('light', 'Light', 'lt') + sch('dark', 'Dark', 'dk') + '</div>' +
     '<h3 class="lookh">Theme</h3><div class="palgrid">' + PALETTES.map((p) => '<button class="palpick' + (p[0] === cur ? ' on' : '') + '" data-act="lookPalette" data-v="' + p[0] + '" aria-pressed="' + (p[0] === cur) + '">' + swatch(p) + '<span>' + p[1] + (p[0] === 'crewdesk' ? '<em>Default</em>' : '') + '</span></button>').join('') + '</div>' +
     '<h3 class="lookh">Readability</h3><div class="lookrows">' +
+      '<div class="lookrow"><div><b>Compact layout</b><p class="sub">Tighter spacing, so more rows fit on the screen. Good for big teams.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookDensity"' + (L.density === 'compact' ? ' checked' : '') + ' aria-label="Compact layout"></label></div>' +
       '<div class="lookrow"><div><b>Text size</b><p class="sub">Makes text and spacing larger or smaller everywhere.</p></div><select data-change="lookSize" aria-label="Text size">' + TEXT_SIZES.map((t) => '<option value="' + t[0] + '"' + (t[0] === L.size ? ' selected' : '') + '>' + t[1] + ' (' + t[0] + '%)</option>').join('') + '</select></div>' +
       '<div class="lookrow"><div><b>Colorblind-friendly status colors</b><p class="sub">Shows on-track and over-the-line in blue and orange instead of green and red.</p></div><label class="lookcb"><span class="cbdots"><i style="background:#0072B2"></i><i style="background:#E69F00"></i></span><input type="checkbox" data-change="lookCb"' + (L.cb ? ' checked' : '') + ' aria-label="Colorblind-friendly status colors"></label></div>' +
     '</div>' + tzRow() + '<div style="margin-top:14px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
@@ -69,7 +89,8 @@ ACT.lookScheme = (el) => saveLook({ scheme: el.dataset.v });
 ACT.lookPalette = (el) => saveLook({ palette: el.dataset.v === 'crewdesk' ? null : el.dataset.v });
 CHANGE.lookSize = (el) => saveLook({ size: +el.value });
 CHANGE.lookCb = (el) => saveLook({ cb: el.checked });
-ACT.lookReset = () => saveLook({ scheme: 'light', palette: null, size: 100, cb: false });
+CHANGE.lookDensity = (el) => saveLook({ density: el.checked ? 'compact' : null });
+ACT.lookReset = () => saveLook({ scheme: 'light', palette: null, size: 100, cb: false, density: null });
 // ---------- backup & restore: my own things, and (for managers) a whole team ----------
 const fileSlug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 async function dataPaint() {

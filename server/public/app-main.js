@@ -14,7 +14,10 @@ function skeleton(h) {
 }
 // initials in a colored circle, the same color for the same name everywhere
 const avHue = (nm) => { let h = 0; for (const c of String(nm)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
-const av = (nm, cls) => '<span class="av' + (cls ? ' ' + cls : '') + '" style="--h:' + avHue(nm) + '" aria-hidden="true">' + esc(String(nm).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?') + '</span>';
+// profile pictures (from /api/photos): by account id, or by name when only the name is known and it belongs to one person
+async function loadPhotos() { try { const r = await api('GET', '/api/photos'); const byId = new Map(), byName = new Map(); for (const p of r.photos) { byId.set(p.id, p.v); const k = String(p.name).toLowerCase(); byName.set(k, byName.has(k) ? null : p); } S.photos = { byId, byName }; } catch { S.photos = null; } }
+const photoOf = (nm, uid) => { const P = S.photos; if (!P) return null; if (uid != null && P.byId.has(+uid)) return '/api/photos/' + uid + '?v=' + P.byId.get(+uid); if (uid != null) return null; const p = P.byName.get(String(nm).toLowerCase()); return p ? '/api/photos/' + p.id + '?v=' + p.v : null; };
+const av = (nm, cls, uid) => { const ph = photoOf(nm, uid); return '<span class="av' + (cls ? ' ' + cls : '') + (ph ? ' ph' : '') + '" style="--h:' + avHue(nm) + '" aria-hidden="true">' + (ph ? '<img src="' + ph + '" alt="" loading="lazy">' : esc(String(nm).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?')) + '</span>'; };
 // ---------- team modules: the Modules window on a team's dashboard (its manager or director) ----------
 ACT.teamModules = async (el) => {
   const tid = +el.dataset.team, r = await api('GET', '/api/teams/' + tid + '/modules');
@@ -45,7 +48,7 @@ const snMonthName = (k) => MONTHS[+k.slice(5) - 1] + ' ' + k.slice(0, 4);
 async function viewSharedNotes(tid, nid) {
   flushShared();
   const ts = S.nav.snotes || [];
-  if (!ts.length) return shell('snotes', '<h1>Shared notes</h1><div class="card pad"><p class="sub">None of your teams use Shared notes. A team’s manager can turn them on under <b>Modules › Choose modules</b> in the sidebar.</p></div>');
+  if (!ts.length) return shell('snotes', '<h1>Shared notes</h1><div class="card pad emptyc"><span class="emptyart">' + ic('snotes') + '</span><p class="sub">None of your teams use Shared notes. A team’s manager can turn them on under <b>Modules › Choose modules</b> in the sidebar.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === SN.team) || ts[0];
   if (SN.team !== team.id) Object.assign(SN, { team: team.id, cur: null, view: 'all', q: '' });
   SN.d = await api('GET', '/api/teams/' + team.id + '/shared-notes');
@@ -69,13 +72,13 @@ function snShown() {
 function snList() {
   const d = SN.d, months = [...new Set(d.notes.map((n) => snMonth(n.createdAt)))].sort().reverse(), count = (f) => d.notes.filter(f).length;
   if (SN.view[0] === 'f' && !d.folders.some((f) => 'f' + f.id === SN.view)) SN.view = 'all';
-  $('#snView').innerHTML = '<option value="all">All notes (' + d.notes.length + ')</option>' + (count((n) => n.pinned) ? '<option value="pinned">📌 Pinned</option>' : '') +
+  $('#snView').innerHTML = '<option value="all">All notes (' + d.notes.length + ')</option>' + (count((n) => n.pinned) ? '<option value="pinned">Pinned</option>' : '') +
     (d.folders.length ? '<optgroup label="Folders">' + d.folders.map((f) => '<option value="f' + f.id + '">' + esc(f.name) + ' (' + count((n) => n.folderId === f.id) + ')</option>').join('') + '<option value="none">No folder (' + count((n) => !n.folderId) + ')</option></optgroup>' : '') +
     (months.length ? '<optgroup label="By month">' + months.map((k) => '<option value="m' + k + '">' + snMonthName(k) + ' (' + count((n) => snMonth(n.createdAt) === k) + ')</option>').join('') + '</optgroup>' : '');
   $('#snView').value = SN.view;
   const list = snShown(), fname = new Map(d.folders.map((f) => [f.id, f.name]));
-  const item = (n) => '<button class="nitem' + (SN.cur === n.id ? ' on' : '') + '" data-act="snOpen" data-id="' + n.id + '"><b>' + (n.pinned ? '📌 ' : '') + esc(noteTitle(n)) + '</b><span class="muted">' + esc(n.body.replace(/- \[[ x]\] |[#*>`]|^\s*\d+\. /gm, '').replace(/\s+/g, ' ').trim().slice(0, 110)) + '</span>' +
-    '<span class="muted" style="font-size:11px">' + (n.folderId ? '📁 ' + esc(fname.get(n.folderId) || '') + ' · ' : '') + 'edited ' + when(n.updatedAt) + '</span></button>';
+  const item = (n) => '<button class="nitem' + (SN.cur === n.id ? ' on' : '') + '" data-act="snOpen" data-id="' + n.id + '"><b>' + (n.pinned ? ic('pin') + ' ' : '') + esc(noteTitle(n)) + '</b><span class="muted">' + esc(n.body.replace(/- \[[ x]\] |[#*>`]|^\s*\d+\. /gm, '').replace(/\s+/g, ' ').trim().slice(0, 110)) + '</span>' +
+    '<span class="muted" style="font-size:11px">' + (n.folderId ? ic('folder') + ' ' + esc(fname.get(n.folderId) || '') + ' · ' : '') + 'edited ' + when(n.updatedAt) + '</span></button>';
   let html = '';
   if (!list.length) html = '<div class="empty">' + (SN.q ? 'No shared notes match.' : d.notes.length ? 'Nothing here.' : SN.d.canWrite ? 'No shared notes yet. Click <b>+ New note</b> to start one.' : 'No shared notes yet.') + '</div>';
   else if (SN.view === 'all' && !SN.q) {   // pinned first, then month by month
@@ -91,7 +94,7 @@ function snEditor() {
   const meta = '<p class="muted snmeta">' + (n.by ? 'By ' + esc(n.by) + ' · ' : '') + 'started ' + MON[new Date(n.createdAt).getMonth()] + ' ' + new Date(n.createdAt).getDate() + ', ' + new Date(n.createdAt).getFullYear() + (n.editedBy && n.updatedAt > n.createdAt + 60e3 ? ' · last edited by ' + esc(n.editedBy) + ' ' + when(n.updatedAt) : '') + '</p>';
   if (!W) { box.innerHTML = '<div class="nbar snro"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button></div><h2 class="snread">' + esc(noteTitle(n)) + '</h2>' + meta + '<div class="nprev">' + md(n.body) + '</div>'; return; }
   const edit = !SN.preview;
-  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button><button class="btn sm" data-act="snPin">' + (n.pinned ? 'Unpin' : '📌 Pin') + '</button>' +
+  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button><button class="btn sm" data-act="snPin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>' +
     '<button class="btn sm" data-act="snPreview">' + (edit ? 'Done' : 'Edit') + '</button><span class="muted" id="snState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="snDelete">Delete</button></div>' +
     (edit ? '<input id="snTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '">' : '<h2 class="snread">' + esc(noteTitle(n)) + '</h2>') +
     '<div class="row" style="padding:0 20px;align-items:center;font-size:13px"><span class="muted">Folder</span><select data-change="snFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + SN.d.folders.map((f) => '<option value="' + f.id + '"' + (f.id === n.folderId ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></div>' + meta +
@@ -160,7 +163,7 @@ function pinsSlot() {
   setTimeout(async () => {
     const box = $('#tnPins'); if (!box) return;
     const r = await api('GET', '/api/files/pins?' + q).catch(() => ({ pins: [] })); if (!r.pins.length) { box.remove(); return; }
-    box.innerHTML = '<span class="tnpinsk">📌 Pinned files</span>' + r.pins.map((f) => '<a class="tnpin" href="/api/files/node/' + f.id + '/download' + (f.inline ? '?inline=1" target="_blank" rel="noopener' : '') + '">' + esc(f.name) + '</a>').join('') +
+    box.innerHTML = '<span class="tnpinsk">' + ic('pin') + ' Pinned files</span>' + r.pins.map((f) => '<a class="tnpin" href="/api/files/node/' + f.id + '/download' + (f.inline ? '?inline=1" target="_blank" rel="noopener' : '') + '">' + esc(f.name) + '</a>').join('') +
       (r.can ? '<a class="linkbtn tnpinsedit" href="#/files/' + r.space + '">Change in Files</a>' : '');
   }, 0);
   return '<div class="tnpins card noprint" id="tnPins"></div>';
@@ -169,13 +172,13 @@ function pinsSlot() {
 ACT.edAttach = async (b) => {
   const id = b.dataset.ed;
   const pick = async (term) => (await api('GET', '/api/files/pick' + (term ? '?q=' + encodeURIComponent(term) : ''))).items;
-  const list = (items) => items.length ? items.map((f) => '<button type="button" class="nitem" data-act="edAttachPick" data-ed="' + id + '" data-id="' + f.id + '" data-inline="' + (f.inline ? 1 : '') + '" data-name="' + esc(f.name) + '"><b>📎 ' + esc(f.name) + '</b><span class="muted" style="font-size:12px">' + esc(f.from) + (f.where ? ' / ' + esc(f.where) : '') + ' · ' + when(f.updated_at) + '</span></button>').join('') : '<p class="sub" style="padding:8px">No files match.</p>';
+  const list = (items) => items.length ? items.map((f) => '<button type="button" class="nitem" data-act="edAttachPick" data-ed="' + id + '" data-id="' + f.id + '" data-inline="' + (f.inline ? 1 : '') + '" data-name="' + esc(f.name) + '"><b>' + ic('clip') + ' ' + esc(f.name) + '</b><span class="muted" style="font-size:12px">' + esc(f.from) + (f.where ? ' / ' + esc(f.where) : '') + ' · ' + when(f.updated_at) + '</span></button>').join('') : '<p class="sub" style="padding:8px">No files match.</p>';
   modal('<h2>Attach from Files</h2><p class="sub">The link only opens for people who can already see the file in Files.</p><input id="edAttQ" type="search" placeholder="Search file names" aria-label="Search file names" style="width:100%;margin:8px 0"><div id="edAttList" class="edattlist">' + list(await pick('')) + '</div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button></div>');
   let tm; $('#edAttQ').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { $('#edAttList').innerHTML = list(await pick(e.target.value.trim())); }, 250); });
 };
 ACT.edAttachPick = (b) => {
   const id = b.dataset.ed; closeModal(); restoreRange(id);
-  document.execCommand('insertHTML', false, '<a href="/api/files/node/' + (+b.dataset.id) + '/download' + (b.dataset.inline ? '?inline=1' : '') + '">📎 ' + esc(b.dataset.name) + '</a>&nbsp;');
+  document.execCommand('insertHTML', false, '<a href="/api/files/node/' + (+b.dataset.id) + '/download' + (b.dataset.inline ? '?inline=1' : '') + '">' + ic('clip') + ' ' + esc(b.dataset.name) + '</a>&nbsp;');
   ED[id].body.dispatchEvent(new Event('input'));
 };
 // ---------- user guide (text in guide.js) ----------
@@ -252,7 +255,7 @@ async function route() {
     else if (isAdmin() && h === '#/admin/storage') await viewStorage();
     else if (isAdmin() && h === '#/admin/health') await viewHealth();
     else if (isMgr() && (r = m(/^#\/report\/(\d+)(?:\/(\d{4}-\d{2}))?/))) await viewReport(r[1], r[2]);
-    else if (isMgr() && (r = m(/^#\/team\/(\d+)/))) await viewHome(r[1]);
+    else if (isMgr() && (r = m(/^#\/team\/(\d+)(?:\/p\/(\d+))?/))) await viewHome(r[1], r[2]);
     else if (isDir() && h === '#/attendance') await viewDirector();
     else if (isDir() && h === '#/director') await viewDirectorAdmin();
     else if (isMgr() && h === '#/attendance') await viewHome(S.homeTeam);

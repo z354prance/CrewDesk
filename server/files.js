@@ -188,14 +188,6 @@ module.exports = function setupFiles(x) {
   const spaceOut = (user, s) => { const a = access(user, s, null); return { id: s.id, kind: s.kind, team: s.team_id, department: s.department_id, name: label(s), quota: quotaOf(s), used: usageOf(s.id), bin: binBytes(s.id), can: { add: !!a.add, manage: !!a.manage, bin: binCan(user, s) }, role: a.role || null }; };
   const audTeam = (s) => (s.kind === 'team' ? s.team_id : null);
 
-  // once: department files used to be one switch for the whole department; carry it over as each of its teams' module
-  if (getSetting('files_deptfiles_moved', '0') !== '1') {
-    tx(() => {
-      for (const sp of q("SELECT department_id d FROM file_spaces WHERE kind='dept' AND enabled=1 AND department_id IS NOT NULL").all())
-        for (const t of q('SELECT id FROM teams WHERE department_id=?').all(sp.d)) q("INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,'deptfiles',NULL,?)").run(t.id, now());
-      setSetting('files_deptfiles_moved', '1');
-    });
-  }
   // ---------- the levels this person has, and turning them on ----------
   const myTeamIds = (user) => { const ids = new Set(visibleTeams(user).map((t) => t.id)); if (user.person_id) { const p = q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id); if (p && p.team_id) ids.add(p.team_id); } return [...ids]; };
   function levels(user) {
@@ -661,7 +653,7 @@ module.exports = function setupFiles(x) {
     const t = q('SELECT name, department_id FROM teams WHERE id=?').get(teamId);
     const hasFiles = !!q('SELECT 1 FROM file_nodes WHERE space_id=? LIMIT 1').get(s.id);
     if (!hasFiles) { q('DELETE FROM file_spaces WHERE id=?').run(s.id); return null; }
-    if (t && t.department_id) { const d = spaceFor('dept', t.department_id, true); q('UPDATE file_spaces SET enabled=1 WHERE id=?').run(d.id); moveSpaceInto(s, d, t.name); return 'department'; }
+    if (t && t.department_id) { const d = spaceFor('dept', t.department_id, true); moveSpaceInto(s, d, t.name); return 'department'; }
     q('UPDATE file_spaces SET team_id=NULL WHERE id=?').run(s.id); binAll(s); return 'bin';
   }
   function deptDeleted(deptId) {

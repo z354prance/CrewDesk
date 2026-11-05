@@ -84,6 +84,21 @@ test('schedules', async (t) => {
     assert.ok(lani.by.find((x) => x.id === T('Builds')).scheduled > 0);
   });
 
+  await t.test('late starts: the manager sees who was due and is still Offline', async () => {
+    // the tests' clock says 10am: Jake is due at 8am and hasn't picked a status
+    await W.tay.put(base + '/day', { userId: W.ids.jake, day: today, start: 480, end: 1020, blocks: [] });
+    await W.tay.post(base + '/publish', { week: wk });
+    const l = (await W.tay.get('/api/schedules/late')).json.late;
+    assert.deepStrictEqual(l.map((x) => x.name), ['Jake P'], 'Lani is on Builds, so only Jake');
+    assert.strictEqual(new Date(l[0].startAt).getHours(), 8);
+    assert.deepStrictEqual((await W.dina.get('/api/schedules/late')).json.late.map((x) => x.name), ['Jake P'], 'the director too');
+    assert.deepStrictEqual((await W.jake.get('/api/schedules/late')).json.late, [], 'never agents');
+    const m = (await W.jake.get('/api/status/me')).json; await W.jake.put('/api/status/me', { typeId: m.types.find((x) => x.name === 'Available').id });
+    assert.deepStrictEqual((await W.tay.get('/api/schedules/late')).json.late, [], 'gone once he picks a status');
+    await W.tay.put(base + '/day', { userId: W.ids.jake, day: today, off: true }); await W.tay.post(base + '/publish', { week: wk });
+    await W.jake.put('/api/status/me', { typeId: m.types.find((x) => x.name === 'Offline').id });
+  });
+
   await t.test('Website builds counts working time on published shifts', async () => {
     await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'builds', on: true });
     const bb = '/api/teams/' + A + '/builds';

@@ -67,7 +67,22 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const nice = (d) => WD[d.getDay()].slice(0, 3) + ', ' + MON[d.getMonth()] + ' ' + d.getDate();
-const todayD = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+// "now" in the person's own time zone (Account › Time zone). When they chose a zone other than their device's, zd(ms) is a Date
+// whose clock fields (getHours, getDate...) show that zone's time, so Today, greetings and alerts follow it.
+const DEVICE_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return null; } })();
+const zoneFmts = new Map();
+const zoneShift = (ms) => {
+  const tz = S.me && S.me.prefs && S.me.prefs.tz; if (!tz || tz === DEVICE_ZONE) return 0;
+  try {
+    if (!zoneFmts.has(tz)) zoneFmts.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    const p = {}; for (const x of zoneFmts.get(tz).formatToParts(new Date(ms))) p[x.type] = +x.value;
+    const there = Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second), d = new Date(ms), here = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds());
+    return there - here;
+  } catch { return 0; }
+};
+const zd = (ms) => new Date(ms + zoneShift(ms));
+const nowZ = () => zd(Date.now());
+const todayD = () => { const n = nowZ(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
 const edate = (d, m) => { const last = new Date(d.getFullYear(), d.getMonth() + m + 1, 0).getDate(); return new Date(d.getFullYear(), d.getMonth() + m, Math.min(d.getDate(), last)); };
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const DEFAULTS = { weeks: 26, days: 5, hours: 8, months: 6, includeFuture: true };
@@ -177,27 +192,109 @@ const ICONS = {
   close: 'M6 6l12 12M18 6 6 18',
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20',
   health: 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20zM8 12.5h2l1.2-2.2 1.6 4 1.2-1.8H16',
+  // small icons used inline in text, buttons and Home's rows (instead of emoji)
+  pin: 'M9 3.5h6M10 3.5v5.5L7 13h10l-3-4V3.5M12 13v7.5',
+  chart: 'M4 20h16M7 16.5v-5M12 16.5V6M17 16.5v-8',
+  linechart: 'M4 4v16h16M7 15l4-4.5 3 2.5 5-6',
+  pie: 'M11 4.1A8 8 0 1 0 19.9 13H11zM14 3.5a7 7 0 0 1 6.5 6.5H14z',
+  image: 'M4.5 5h15a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 16l5-5 4 4 2.5-2.5 5 5M15.5 9.2v.1',
+  archive: 'M4 4.5h16v3.5H4zM5.5 8v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V8M10 12h4',
+  lock: 'M6 11h12v9.5H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  pencil: 'M4.5 19.5 8.5 18.5 19 8l-3-3L5.5 15.5zM14 7l3 3',
+  sparkle: 'M12 3.5v3.5M12 17v3.5M3.5 12H7M17 12h3.5M6 6l2.4 2.4M15.6 15.6 18 18M6 18l2.4-2.4M15.6 8.4 18 6',
+  alert: 'M12 4 2.8 19.5h18.4zM12 10v4.2M12 16.8v.2',
+  folder: 'M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z',
+  bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0',
+  inbox: 'M3.5 13h4.5l1.5 2.5h5L16 13h4.5M6 5h12l2.5 8v6a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-6z',
+  key: 'M15 4a5 5 0 1 1-4.3 7.6L4 18.3V20.5h2.5v-2h2v-2h2l1-1A5 5 0 0 1 15 4zM16.5 8v.1',
+  userx: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21c0-3.9 2.9-7 6.5-7 1.6 0 3 .6 4.1 1.5M16 15l5 5M21 15l-5 5',
+  userplus: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21c0-3.9 2.9-7 6.5-7s6.5 3.1 6.5 7M19 8v6M16 11h6',
+  building: 'M4.5 21V4.5h10V21M14.5 9h5V21M3 21h18M8 8h3M8 12h3M8 16h3',
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.4 2.6 3.7 5.6 3.7 9s-1.3 6.4-3.7 9c-2.4-2.6-3.7-5.6-3.7-9S9.6 5.6 12 3z',
+  clip: 'M19.5 11.5 12 19a5 5 0 0 1-7-7l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4L14.5 7.5',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  quote: 'M5 17.5c0-4 .5-7 4-10M5 17.5h4.5v-5H5M14 17.5c0-4 .5-7 4-10M14 17.5h4.5v-5H14',
+  repeat: 'M16.5 3 19.5 6l-3 3M4.5 11.5V10a4 4 0 0 1 4-4h11M7.5 21l-3-3 3-3M19.5 12.5V14a4 4 0 0 1-4 4h-11',
+  checkc: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.7 2.7L16 9.6',
+  hourglass: 'M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 8.5s-8 3.5-8 8.5M16 3.5c0 5-8 5-8 8.5s8 3.5 8 8.5',
+  smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14.2a4.5 4.5 0 0 0 7 0M9 9.5v.2M15 9.5v.2',
+  expand: 'M4 9.5V4h5.5M20 9.5V4h-5.5M4 14.5V20h5.5M20 14.5V20h-5.5',
+  shrink: 'M9.5 4v5.5H4M14.5 4v5.5H20M9.5 20v-5.5H4M14.5 20v-5.5H20',
+  film: 'M4.5 4.5h15v15h-15zM8 4.5v15M16 4.5v15M4.5 9H8M4.5 15H8M16 9h3.5M16 15h3.5',
+  music: 'M9 18V5.5l11-2V16M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM20 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z',
+  table: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
+  list: 'M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5v.1M4.5 12v.1M4.5 17.5v.1',
 };
+// an icon that sits in a line of text, a button or a Home row (sized to the text)
+const ic = (n, cls) => '<svg class="ico ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + (ICONS[n] || '') + '"/></svg>';
 const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + ICONS[n] + '"/></svg>';
+// the sidebar folded down to icons (Account keeps the choice; the page applies it before it draws)
+const railOn = () => document.documentElement.getAttribute('data-nav') === 'rail';
+ACT.navRail = async () => { const on = !railOn(); document.documentElement.setAttribute('data-nav', on ? 'rail' : ''); if (window.AT_THEME) AT_THEME.use(Object.assign({}, AT_THEME.look(), { nav: on ? 'rail' : null })); route();
+  try { S.me.prefs = (await api('PUT', '/api/me/prefs', { nav: on ? 'rail' : null })).prefs; } catch {} };
 function shell(active, inner) {
-  const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + '>' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
+  if (S.splitInto) { S.splitInto.innerHTML = inner; S.painted = routing; return; }   // drawing into the side panel (an agent's record beside the team)
+  const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + ' title="' + esc(String(label).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim()) + '">' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
   const roleName = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' }[S.me.role];
-  $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main">' + logo(true) + (window.CDSTATUS ? window.CDSTATUS.pill() : '') +
+  $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><div class="sidetop">' + logo(true) + '<button type="button" class="railbtn" data-act="navRail" title="' + (railOn() ? 'Show the full sidebar' : 'Fold the sidebar to icons') + '" aria-label="' + (railOn() ? 'Show the full sidebar' : 'Fold the sidebar to icons') + '" aria-pressed="' + railOn() + '"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (railOn() ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6') + '"/></svg></button></div>' + (window.CDSTATUS ? window.CDSTATUS.pill() : '') +
     '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + '</div>' + navNotesLinks(a) +
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Personal notes', 'notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/health', 'Health', 'health', 'health') + a('#/admin/activity', 'Activity', 'activity', 'activity') + '</div>' : '') +
     '<form class="sidesearch bottom" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' +
-    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><div class="meid">' + av(S.me.name, 'lg') + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div>' + (isAdmin() && S.me.admin ? '<a class="mever" href="#/admin/health" title="The version of Crewdesk running here">Version ' + esc(S.me.admin.version) + '</a>' : '') + '</div></nav>' +
+    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><div class="meid">' + av(S.me.name, 'lg', S.me.id) + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div>' + (isAdmin() && S.me.admin ? '<a class="mever" href="#/admin/health" title="The version of Crewdesk running here">Version ' + esc(S.me.admin.version) + '</a>' : '') + '</div></nav>' +
     phoneBar() + '<main class="content" id="main"><div class="page">' + adminAlerts(active) + inner + '</div></main>' + phoneNav(active) + '</div>';
   S.painted = routing; paintBadges();
 }
 // ---------- search across everything ----------
-FORM.goSearch = (d) => { const v = String(d.q || '').trim(); location.hash = '#/search/' + encodeURIComponent(v); };
+FORM.goSearch = (d) => { const pick = $('.sacts .on'); if (pick) return runSearchAct(+pick.dataset.i); const v = String(d.q || '').trim(); location.hash = '#/search/' + encodeURIComponent(v); };
+// quick actions in the search box: type "log time off", "schedule", "dark" or "break" and press Enter
+function searchActs() {
+  const go = (label, hash, kw, ico) => ({ label, kw, ico: ico || 'home', run: () => { location.hash = hash; } }), L = [], N = S.nav || {}, me = window.CDSTATUS && window.CDSTATUS.me && window.CDSTATUS.me();
+  if (S.me.personId && S.me.role === 'agent') L.push({ label: 'Log time off', kw: 'absent pto vacation sick day off', ico: 'attendance', run: () => { location.hash = '#/home'; setTimeout(() => ACT.qLogOff && ACT.qLogOff(), 300); } });
+  L.push({ label: 'Add an event', kw: 'calendar new meeting appointment', ico: 'calendar', run: () => ACT.qEvent && ACT.qEvent() });
+  if ((N.teams || []).some((n) => n.write)) L.push({ label: 'Write today’s team notes', kw: 'team notes daily', ico: 'teamnotes', run: () => { const w = N.teams.find((n) => n.write); ACT.dfWrite && ACT.dfWrite({ dataset: { team: w.id } }); } });
+  if (me && me.on) for (const t of me.types) L.push({ label: 'Set my status: ' + t.name, kw: 'status ' + t.name, ico: 'status', run: () => ACT.stSet({ dataset: { id: t.id } }) });
+  L.push({ label: themeNow() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', kw: 'theme dark light mode', ico: 'sparkle', run: () => ACT.theme() });
+  L.push({ label: 'Edit my Home layout', kw: 'home tiles arrange dashboard', ico: 'modules', run: () => { S.homeEdit = true; location.hash = '#/home'; route(); } });
+  L.push(go('Home', '#/home', 'dashboard'), go('Calendar', '#/calendar', 'events', 'calendar'), go('Personal notes', '#/notes', 'notebook', 'notes'), go('Account', '#/account', 'password settings theme time zone picture', 'users'), go('User guide', '#/guide', 'help', 'teamnotes'));
+  if (isMgr()) L.push(go('Team attendance', '#/attendance', 'roster agents', 'attendance'));
+  if ((N.teams || []).length) L.push(go('Team notes', '#/team-notes', 'daily', 'teamnotes'));
+  if (N.oneones) L.push(go('1x1s', '#/oneones', 'one on one', 'oneones'));
+  if (N.files) L.push(go('Files', '#/files', 'documents', 'files'));
+  if ((N.snotes || []).length) L.push(go('Shared notes', '#/shared-notes', '', 'snotes'));
+  if ((N.status || []).length) L.push(go('Team status', '#/status', 'who is on', 'status'));
+  if ((N.schedules || []).length) L.push(go(S.me.role === 'agent' ? 'My schedule' : 'Schedule', '#/schedule', 'shifts week publish', 'schedules'));
+  if ((N.builds || []).length) L.push(go('Website builds', '#/builds', 'sites', 'builds'));
+  if (isAdmin()) L.push(go('Users & roles', '#/admin/users', 'accounts', 'users'), go('Teams & access', '#/admin/teams', 'modules departments', 'teams'), go('Health', '#/admin/health', '', 'health'), go('Activity', '#/admin/activity', 'log audit', 'activity'));
+  return L;
+}
+let SACTS = [];
+const runSearchAct = (i) => { const a = SACTS[i]; closeSearchActs(); const inp = $('.sidesearch input'); if (inp) { inp.value = ''; inp.blur(); } if (a) a.run(); };
+const closeSearchActs = () => { const b = $('.sacts'); if (b) b.remove(); };
+document.addEventListener('input', (e) => {
+  const inp = e.target.closest && e.target.closest('.sidesearch input'); if (!inp) return;
+  const v = inp.value.trim().toLowerCase(); closeSearchActs(); if (v.length < 2) return;
+  const words = v.split(/\s+/);
+  SACTS = searchActs().filter((a) => words.every((w) => (a.label + ' ' + a.kw).toLowerCase().includes(w))).slice(0, 6); if (!SACTS.length) return;
+  const raw = inp.value.trim(); SACTS.push({ label: 'Search everything for “' + raw + '”', kw: '', ico: 'search', run: () => { location.hash = '#/search/' + encodeURIComponent(raw); } });
+  const box = document.createElement('div'); box.className = 'sacts'; box.setAttribute('role', 'listbox');
+  box.innerHTML = '<p>Quick actions</p>' + SACTS.map((a, i) => '<button type="button" role="option" data-i="' + i + '" class="' + (i ? '' : 'on') + '" data-act="searchAct">' + ic(a.ico) + '<span>' + esc(a.label) + '</span></button>').join('') + '<p class="sahint">↑ ↓ to choose, Enter to pick</p>';
+  inp.closest('.sidesearch').appendChild(box);
+});
+ACT.searchAct = (b) => runSearchAct(+b.dataset.i);
+document.addEventListener('keydown', (e) => {
+  const box = $('.sacts'); if (!box || !e.target.closest || !e.target.closest('.sidesearch')) return;
+  const items = [...box.querySelectorAll('button')], i = items.findIndex((x) => x.classList.contains('on'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const j = i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; items.forEach((x, k) => x.classList.toggle('on', k === j)); }
+  else if (e.key === 'Escape') closeSearchActs();
+  else if (e.key === 'Tab') { items.forEach((x) => x.classList.remove('on')); }
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('.sidesearch')) closeSearchActs(); });
 document.addEventListener('keydown', (e) => {   // "/" jumps to the search box
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || $('.overlay:not([hidden])') || $('#flViewer')) return;
   const i = document.querySelector('.sidesearch input'); if (i && i.offsetParent) { e.preventDefault(); i.focus(); i.select(); } else if (S.me) { e.preventDefault(); location.hash = '#/search'; }
 });
-const SR_ICON = { teamNotes: '📋', deptNotes: '🏢', oneones: '🤝', shared: '🗂️', notes: '📝', events: '📅', files: '📁', builds: '🛠️' };
+const SR_ICON = { teamNotes: 'teamnotes', deptNotes: 'building', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds' };
 const mark = (text, term) => { const t = esc(text || ''), q = esc(term); if (!q) return t; const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + q.length) + '</mark>' + t.slice(i + q.length); };
 async function viewSearch(term) {
   S.searchQ = term;
@@ -213,8 +310,8 @@ async function viewSearch(term) {
   S.searchR = r;
   shell('search', '<header><h1>Search' + helpLink('search') + '</h1><p class="sub">Notes, 1x1s, shared notes, website builds, your planner and file names. You only see what you can already open.</p></header>' +
     '<form data-form="goSearch" class="row srbar" role="search"><input name="q" type="search" value="' + esc(term) + '" placeholder="Search for a word or name" aria-label="Search everything" autofocus><button class="btn primary">Search</button></form>' +
-    (!term ? '' : term.length < 2 ? '<p class="sub">Type at least two letters.</p>' : !r.groups.length ? '<div class="card pad"><p class="sub">Nothing matches “' + esc(term) + '”.</p></div>' :
-      r.groups.map((g) => '<section class="card pad srgroup"><h2>' + SR_ICON[g.kind] + ' ' + esc(g.label) + '</h2>' + g.items.map((x, i) => go(g, x, i) + body(g, x) + '</button>').join('') +
+    (!term ? '' : term.length < 2 ? '<p class="sub">Type at least two letters.</p>' : !r.groups.length ? '<div class="card pad emptyc"><span class="emptyart">' + ic('search') + '</span><p class="sub">Nothing matches “' + esc(term) + '”.</p></div>' :
+      r.groups.map((g) => '<section class="card pad srgroup"><h2>' + ic(SR_ICON[g.kind] || 'search') + ' ' + esc(g.label) + '</h2>' + g.items.map((x, i) => go(g, x, i) + body(g, x) + '</button>').join('') +
         (g.more ? '<p class="sub" style="margin:8px 0 0;font-size:12.5px">And more. Open one to search inside it, or try a longer word.</p>' : '') + '</section>').join('')));
   const inp = $('.srbar input'); if (inp && !term) inp.focus();
 }
@@ -236,11 +333,11 @@ const adminAlerts = (active) => { const al = isAdmin() && S.me.admin ? S.me.admi
 // the Crewdesk logo, drawn inline so its colors follow the theme (--brand1/--brand2); onDark is for the sidebar
 let logoN = 0;
 const logo = (onDark, cls) => { const g = 'lg' + (++logoN);
-  return '<svg class="cdlogo' + (cls ? ' ' + cls : '') + '" viewBox="0 0 300 64" role="img" aria-label="Crewdesk"><defs><linearGradient id="' + g + '" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58"><stop offset="0" style="stop-color:var(--brand1)"/><stop offset="1" style="stop-color:var(--brand2)"/></linearGradient></defs>' +
+  return '<svg class="cdlogo' + (cls ? ' ' + cls : '') + '" viewBox="0 0 300 64" preserveAspectRatio="xMinYMid slice" role="img" aria-label="Crewdesk"><defs><linearGradient id="' + g + '" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58"><stop offset="0" style="stop-color:var(--brand1)"/><stop offset="1" style="stop-color:var(--brand2)"/></linearGradient></defs>' +
     '<g fill="none" stroke="url(#' + g + ')" stroke-width="5.5" stroke-linecap="round"><path d="M45.41 43.25A17.5 17.5 0 0 1 18.59 43.25"/><path d="M15.56 37.99A17.5 17.5 0 0 1 28.96 14.77"/><path d="M35.04 14.77A17.5 17.5 0 0 1 48.44 37.99"/></g>' +
     '<g fill="url(#' + g + ')"><circle cx="32" cy="58.4" r="4.6"/><circle cx="9.14" cy="18.8" r="4.6"/><circle cx="54.86" cy="18.8" r="4.6"/></g>' +
     '<circle cx="32" cy="32" r="7.5" fill="none" stroke-width="5" style="stroke:' + (onDark ? '#E2E8F0' : 'var(--ink)') + '"/>' +
-    '<text x="76" y="42" font-family="Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.6" style="fill:' + (onDark ? '#F1F5F9' : 'var(--ink)') + '">Crew<tspan font-weight="500" style="fill:' + (onDark ? 'color-mix(in srgb,var(--brand1) 35%,#94A3B8)' : 'var(--faint)') + '">desk</tspan></text></svg>'; };
+    '<text x="76" y="42" font-family="Inter Variable, Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.6" style="fill:' + (onDark ? '#F1F5F9' : 'var(--ink)') + '">Crew<tspan font-weight="500" style="fill:' + (onDark ? 'color-mix(in srgb,var(--brand1) 35%,#94A3B8)' : 'var(--faint)') + '">desk</tspan></text></svg>'; };
 const phoneBar = () => '<header class="mbar noprint"><button class="mbtn" data-act="navOpen" aria-label="Open the menu">' + icon('menu') + '</button><a href="#/home" class="mlogo">' + logo(true) + '</a><a class="mbtn" href="#/search" aria-label="Search">' + icon('search') + '</a></header>';
 function phoneNav(active) {
   const att = isMgr() ? ['#/attendance', 'attendance', isDir() ? 'Teams' : 'Attendance'] : S.me.personId && !isAdmin() ? ['#/me', 'me', 'Attendance'] : null;
@@ -262,7 +359,10 @@ const themeLabel = () => (themeNow() === 'dark' ? '\u2600\ufe0e Light mode' : '\
 const refreshThemeBtns = () => document.querySelectorAll('[data-act=theme]').forEach((x) => { x.textContent = themeLabel(); x.setAttribute('aria-pressed', themeNow() === 'dark'); });
 ACT.theme = () => { const t = themeNow() === 'dark' ? 'light' : 'dark'; if (S.me) return saveLook({ scheme: t }); AT_THEME.set(t); refreshThemeBtns(); };
 function authPage(inner) {
-  $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth"><main class="formside"><header class="brand">' + logo(false) + '</header><div class="box">' + inner + '</div></main></div>';
+  // wide screens: the theme's colors and a few words about Crewdesk beside the form; small screens: just the form
+  const art = '<aside class="authart" aria-hidden="true"><div class="aalogo">' + logo(true) + '</div><div class="aamid"><h1>Your team’s day, in one place.</h1><p>Attendance, notes, 1x1s, schedules and more, for the people you work with.</p>' +
+    '<div class="aacards"><div class="aacard c1"><span></span><i></i><i></i></div><div class="aacard c2"><span></span><i></i><i></i><i></i></div><div class="aacard c3"><b></b><b></b><b></b></div></div></div><p class="aafoot">Crewdesk</p></aside>';
+  $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth">' + art + '<main class="formside"><header class="brand">' + logo(false) + '</header><div class="box">' + inner + '</div></main></div>';
   const f = $('#app input'); if (f) f.focus();
 }
 
@@ -340,7 +440,7 @@ const SSO_MSG = { denied: 'Single sign-on was canceled.', expired: 'That sign-in
 const ssoNote = (() => { const v = new URLSearchParams(location.search).get('sso'); if (v) history.replaceState(null, '', location.pathname + location.hash); return SSO_MSG[v] ? v : null; })();
 function viewSignup() {
   authPage('<form data-form="signup"><div><h2 style="font-size:24px">Create your account</h2><p class="sub">Track your own attendance. A manager can add you to their team later.</p></div>' +
-    '<label class="f">Your name<input name="name" required autocomplete="name"></label><label class="f">Choose a username<input name="username" required autocomplete="username"></label>' +
+    '<div class="row" style="gap:10px"><label class="f" style="flex:1 1 140px">First name<input name="first" required autocomplete="given-name"></label><label class="f" style="flex:1 1 140px">Last name<input name="last" required autocomplete="family-name"></label></div><p class="sub" style="font-size:12.5px;margin:-6px 0 0">Your full name as your manager knows it, not a nickname.</p><label class="f">Choose a username<input name="username" required autocomplete="username"></label>' +
     '<label class="f">Password (10+ characters)<input name="password" type="password" required autocomplete="new-password"></label><label class="f">Confirm password<input name="password2" type="password" required autocomplete="new-password"></label>' +
     '<div class="err"></div><button class="btn primary" type="submit">Create account</button><button class="linkbtn" type="button" data-act="toLogin" style="align-self:flex-start">← Back to sign in</button></form>');
 }

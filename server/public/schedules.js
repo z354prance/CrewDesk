@@ -15,7 +15,8 @@ const hm = (m) => { const h = Math.floor(m / 60), mm = m % 60; return (h % 12 ||
 const toT = (m) => pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60), fromT = (v) => { const [h, m] = String(v || '').split(':').map(Number); return h * 60 + (m || 0); };
 const dur = (ms) => { const m = Math.round((ms || 0) / 60e3); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : ''); };
 const dot = (c) => '<span class="stdot" style="--st:' + esc(c) + '" aria-hidden="true"></span>';
-const today = () => dayOf(new Date());
+const today = () => dayOf(nowZ());
+const hmMs = (ms) => { const d = zd(ms); return hm(d.getHours() * 60 + d.getMinutes()); };   // a moment, as a clock time in the person's zone   // in the person's own time zone
 const typeOf = (id) => (SC.d.types || []).find((t) => t.id === id) || { name: '?', color: '#94A3B8' };
 const base = () => '/api/teams/' + SC.team + '/schedule';
 // ---------- time zones: the team plans in one zone; each person sees their own times in theirs ----------
@@ -41,7 +42,7 @@ const miniBar = (d) => (d.blocks.length ? '<span class="scmini">' + d.blocks.map
 
 async function viewSchedule(tid, week, tab) {
   const ts = S.nav.schedules || [];
-  if (!ts.length) return shell('schedules', '<h1>Schedule</h1><div class="card pad"><p class="sub">None of your teams use Schedules. A team’s manager turns it on under <b>Modules › Choose modules</b>.</p></div>');
+  if (!ts.length) return shell('schedules', '<h1>Schedule</h1><div class="card pad emptyc"><span class="emptyart">' + ic('schedules') + '</span><p class="sub">None of your teams use Schedules. A team’s manager turns it on under <b>Modules › Choose modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === SC.team) || ts[0]; SC.team = team.id;
   SC.week = mondayOf(week || SC.week || today()); SC.tab = ['week', 'coverage', 'adherence'].includes(tab) && team.role !== 'agent' ? tab : 'week';
   SC.d = await api('GET', base() + '?week=' + SC.week);
@@ -82,7 +83,7 @@ function paintGrid() {
     return '<td class="' + (day === td ? 'sctoday' : '') + '"><button class="sccell' + (x && !x.off ? ' on' : '') + (changed ? ' changed' : '') + (over ? ' warn' : '') + '"' + (E ? ' data-act="scEdit" data-u="' + g.id + '" data-day="' + day + '"' : ' disabled') + ' aria-label="' + esc(g.name) + ', ' + nice(day) + '"' + (x && !x.off && g.tz && g.tz !== d.tz ? ' title="For ' + esc(g.name) + ': ' + localRange(g.tz, day, x) + '"' : '') + '>' + inner + tags + (over ? '<span class="sctag warn">Scheduled over time off</span>' : '') + (changed ? '<span class="scchg" title="Not published yet"></span>' : '') + '</button></td>';
   };
   $('#scBody').innerHTML = d.agents.length ? '<section class="card scgridcard"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
-    d.agents.map((g) => '<tr><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm') + '<span>' + esc(g.name) + '</span></span>' + (g.tz && g.tz !== d.tz ? '<span class="sctzn" title="' + esc(g.name) + ' sees their shifts in ' + esc(tzName(g.tz)) + '">' + esc(String(g.tz).split('/').pop().replace(/_/g, ' ')) + ' time' + '</span>' : '') + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
+    d.agents.map((g) => '<tr><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + '</span></span>' + (g.tz && g.tz !== d.tz ? '<span class="sctzn" title="' + esc(g.name) + ' sees their shifts in ' + esc(tzName(g.tz)) + '">' + esc(String(g.tz).split('/').pop().replace(/_/g, ' ')) + ' time' + '</span>' : '') + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
     '<p class="sub" style="font-size:12.5px">' + (E ? 'Click a day to plan it. ' : '') + 'Time off already in Crewdesk shows on each day. ' + (d.published ? 'A dot means a change you haven’t published yet.' : 'Nothing here is seen by agents until you publish.') + '</p>'
     : '<div class="card pad"><p class="sub">No agents on this team yet.</p></div>';
 }
@@ -311,9 +312,13 @@ function paintMine(ts) {
 
 // ---------- Home ----------
 async function homeRows() {
-  if (!(S.nav.schedules || []).length || S.me.role !== 'agent') return [];
+  if (!(S.nav.schedules || []).length) return [];
+  if (S.me.role !== 'agent') {   // managers and directors: who was due to start and hasn't (10 minutes after their shift began)
+    const r = await api('GET', '/api/schedules/late').catch(() => ({ late: [] })), many = new Set(r.late.map((x) => x.team)).size > 1;
+    return r.late.map((x) => ({ icon: 'status', text: '<b>' + esc(x.name) + '</b> was due at ' + hmMs(x.startAt) + (many ? ' (' + esc(x.teamName) + ')' : '') + ' and is still Offline', acts: '<a class="btn sm" href="#/status/' + x.team + '">Team status</a>' }));
+  }
   const r = await api('GET', '/api/schedules/notices').catch(() => ({ notices: [] })); S.scNotices = r.notices;
-  return r.notices.map((n) => ({ icon: '🗓️', text: n.kind === 'new' ? 'Your schedule for the week of <b>' + nice(n.week).replace(/^\w+, /, '') + '</b> is out' : 'Your schedule changed: <b>' + n.days.map(nice).join(', ') + '</b>', acts: '<a class="btn sm" href="#/schedule/' + n.team + '/' + n.week + '">Open</a>' }));
+  return r.notices.map((n) => ({ icon: 'schedules', text: n.kind === 'new' ? 'Your schedule for the week of <b>' + nice(n.week).replace(/^\w+, /, '') + '</b> is out' : 'Your schedule changed: <b>' + n.days.map(nice).join(', ') + '</b>', acts: '<a class="btn sm" href="#/schedule/' + n.team + '/' + n.week + '">Open</a>' }));
 }
 window.CDSCHED = { viewSchedule, homeRows, tzOptions, tzName, DEVICE_TZ };
 })();

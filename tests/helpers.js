@@ -9,13 +9,23 @@ const net = require('node:net');
 
 const ROOT = path.join(__dirname, '..');
 
+// the tests' clock: today at 10am Chicago time (see clock.js). CREWDESK_REAL_CLOCK=1 runs them on the real time instead.
+if (!process.env.CREWDESK_CLOCK_OFFSET && !process.env.CREWDESK_REAL_CLOCK) {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const p = {}; for (const x of f.formatToParts(new Date())) p[x.type] = +x.value;
+  const wallNow = Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second), wall10 = Date.UTC(p.year, p.month - 1, p.day, 10, 0, 0);
+  process.env.CREWDESK_CLOCK_OFFSET = String(wall10 - wallNow);
+}
+require('./clock.js');
+const CLOCK = path.join(__dirname, 'clock.js');
+
 const freePort = () => new Promise((ok, no) => { const s = net.createServer(); s.unref(); s.on('error', no); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
 
 // start a server on an empty database; returns { url, dir, stop }
 async function startServer(env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crewdesk-test-')), port = await freePort();
   const child = spawn(process.execPath, ['--no-warnings', path.join(ROOT, 'server', 'server.js')], {
-    env: { ...process.env, DATA_DIR: dir, PORT: String(port), COOKIE_SECURE: 'false', TZ: 'America/Chicago', ...env }, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, DATA_DIR: dir, PORT: String(port), COOKIE_SECURE: 'false', TZ: 'America/Chicago', NODE_OPTIONS: ((process.env.NODE_OPTIONS || '') + ' --require ' + JSON.stringify(CLOCK)).trim(), ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const url = 'http://127.0.0.1:' + port;

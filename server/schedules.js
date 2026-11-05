@@ -121,7 +121,7 @@ module.exports = function setupSchedules(x) {
   route('PUT', '/api/teams/:id/schedule/tz', ({ user, params, body }) => {
     const a = need(user, params.id, 'edit'), tz = body && body.tz; if (!validZone(tz)) bad('Choose a time zone from the list.');
     q('INSERT INTO sc_settings(team_id,tz) VALUES(?,?) ON CONFLICT(team_id) DO UPDATE SET tz=excluded.tz').run(a.team.id, tz);
-    for (const r of q("SELECT DISTINCT user_id, week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.layer='pub' AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.team_id=? AND d.day>=date('now','-7 days')").all(a.team.id)) calendarSync(a.team.id, r.user_id, weekDays(r.week));
+    for (const r of q("SELECT DISTINCT user_id, week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.layer='pub' AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.team_id=? AND d.day>=?").all(a.team.id, addDays(dayOf(new Date(now())), -7))) calendarSync(a.team.id, r.user_id, weekDays(r.week));
     audit(user.id, 'schedule.timezone', { team: a.team.id, detail: { tz } });
     return { ok: true, tz };
   });
@@ -251,6 +251,30 @@ module.exports = function setupSchedules(x) {
     return { range, days, types, people, team: { planned: P, onPlan: O, pct: P ? Math.round(O / P * 100) : null }, statusOn: MODS.isOn(a.team.id, 'status') };
   });
 
+  // ---------- Home, for the manager and director: who was due to start and is still Offline ----------
+  const LATE_MS = 10 * 60e3;
+  route('GET', '/api/schedules/late', ({ user }) => {
+    if (!['manager', 'director'].includes(user.role)) return { late: [] };
+    const out = [], t = now();
+    for (const tm of teams(user).filter((x) => x.role === 'manager' || x.role === 'director')) {
+      if (!MODS.isOn(tm.id, 'status')) continue;
+      const tz = tzOf(tm.id), day = wallZ(tz, t).day;
+      for (const g of agentsOf(tm.id)) {
+        const r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(tm.id, g.id, day);
+        if (!r || r.start == null) continue;
+        const s = atZ(tz, day, r.start), e = atZ(tz, day, Math.min(r.end, 1440));
+        if (t < s + LATE_MS || t >= e) continue;
+        if (g.person_id && q("SELECT 1 FROM entries WHERE person_id=? AND deleted=0 AND date=?").get(g.person_id, day)) continue;   // time off is already logged for the day
+        const c = STATUS().current(g.id); if (c && c.base !== 'offline') continue;
+        // only someone who hasn't started at all since their shift began (not someone who's gone Offline later in the day)
+        const off = (q("SELECT id FROM st_types WHERE team_id=? AND base='offline'").get(tm.id) || {}).id;
+        if (STATUS().segments(tm.id, g.id, s, t).some((sg) => sg.type !== off)) continue;
+        out.push({ team: tm.id, teamName: tm.name, userId: g.id, name: g.name, startAt: s, personId: g.person_id || null });
+      }
+    }
+    return { late: out };
+  });
+
   // ---------- Home: your schedule is out / changed ----------
   route('GET', '/api/schedules/notices', ({ user }) => {
     if (user.role !== 'agent') return { notices: [] };
@@ -290,7 +314,7 @@ module.exports = function setupSchedules(x) {
   }
   // someone's time zone changed: rewrite their upcoming shifts in their Calendar (the block times in each are in their zone)
   function resync(uid) {
-    try { for (const r of q("SELECT DISTINCT d.team_id, w.week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.user_id=? AND d.layer='pub' AND d.day>=date('now','-7 days')").all(uid)) calendarSync(r.team_id, uid, weekDays(r.week)); }
+    try { for (const r of q("SELECT DISTINCT d.team_id, w.week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.user_id=? AND d.layer='pub' AND d.day>=?").all(uid, addDays(dayOf(new Date(now())), -7))) calendarSync(r.team_id, uid, weekDays(r.week)); }
     catch (e) { console.error('schedule resync', e); }
   }
   return { teams, shift, nowFor, resync, exportSchedules, importSchedules, _test: { cleanDay, mondayOf, atZ, wallZ } };

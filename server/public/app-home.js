@@ -6,7 +6,7 @@ const snippet = (html, n) => { const d = document.createElement('div'); d.innerH
 let DASHT = null, DASHGEN = 0;
 const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const until = (m) => (m < 1 ? 'now' : m < 60 ? 'in ' + m + ' min' : 'in ' + Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : ''));
-const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const nowMin = () => { const d = nowZ(); return d.getHours() * 60 + d.getMinutes(); };
 // Timed events as spans in minutes from a reference day's midnight, so a shift from 10pm to 6:30am runs past
 // 1440 instead of looking like it ends before it starts. Multi-day events count once, from start to finish.
 const dayDiff = (a, b) => Math.round((parse(a) - parse(b)) / 86400e3);
@@ -152,7 +152,7 @@ ACT.weekDone = (b) => { lsSet(b.dataset.k, '1'); b.closest('.dweek').remove(); }
 async function viewDashboard() {
   if (DASHT) { clearInterval(DASHT); DASHT = null; }
   const gen = ++DASHGEN;   // a newer load of Home wins; older ones never touch the page
-  const t = todayD(), first = S.me.name.split(' ')[0], hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening';
+  const t = todayD(), first = S.me.name.split(' ')[0], hello = nowZ().getHours() < 12 ? 'Good morning' : nowZ().getHours() < 17 ? 'Good afternoon' : 'Good evening';
   const jobs = {
     mine: S.me.personId && !isMgr() && !isAdmin() ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,   // managers' own attendance isn't tracked
     teams: isMgr() ? api('GET', '/api/teams').then(async (r) => Promise.all(r.teams.slice(0, isDir() ? 24 : 6).map(async (tm) => ({ tm, d: await api('GET', '/api/teams/' + tm.id).catch(() => null) })))).catch(() => []) : null,
@@ -199,11 +199,11 @@ async function viewDashboard() {
   }
   // ===== Needs your attention: every to-do in one list, one line each =====
   const att = [], arow = (lead, text, acts) => att.push('<div class="arow">' + lead + '<span class="atext">' + text + '</span>' + (acts ? '<span class="aacts">' + acts + '</span>' : '') + '</div>');
-  const aic = (emoji) => '<span class="aic" aria-hidden="true">' + emoji + '</span>';
+  const aic = (n) => '<span class="aic" aria-hidden="true">' + ic(n) + '</span>';
   const un = S.nav.unread || {}, ut = (un.team && un.team.count) || 0, uo = un.oneone || 0;
-  if (ut) arow(aic('📬'), '<b>' + ut + ' new team note' + (ut === 1 ? '' : 's') + '</b>' + (un.team.mention ? ', and you’re mentioned' : ''), '<a class="btn sm" href="#/team-notes">Read</a>');
-  if (uo) arow(aic('🤝'), '<b>' + uo + ' new 1x1 note' + (uo === 1 ? '' : 's') + '</b> from your manager', '<a class="btn sm" href="#/oneones">Read</a>');
-  for (const n of isDir() ? [] : S.nav.teams || []) if (n.write && !n.todayWritten) arow(aic('✏️'), 'Today’s notes for <b>' + esc(n.name) + '</b> aren’t written yet', '<button class="btn sm primary" data-act="dfWrite" data-team="' + n.id + '">Write today’s notes</button>');
+  if (ut) arow(aic('inbox'), '<b>' + ut + ' new team note' + (ut === 1 ? '' : 's') + '</b>' + (un.team.mention ? ', and you’re mentioned' : ''), '<a class="btn sm" href="#/team-notes">Read</a>');
+  if (uo) arow(aic('oneones'), '<b>' + uo + ' new 1x1 note' + (uo === 1 ? '' : 's') + '</b> from your manager', '<a class="btn sm" href="#/oneones">Read</a>');
+  for (const n of isDir() ? [] : S.nav.teams || []) if (n.write && !n.todayWritten) arow(aic('pencil'), 'Today’s notes for <b>' + esc(n.name) + '</b> aren’t written yet', '<button class="btn sm primary" data-act="dfWrite" data-team="' + n.id + '">Write today’s notes</button>');
   let ooFoot = '';
   if (R.oo) {
     const mine = R.oo.threads.filter((x) => x.role === 'manager'), started = new Set(mine.map((x) => x.with.id));
@@ -212,24 +212,24 @@ async function viewDashboard() {
     R.oo.canStart.filter((a) => !started.has(a.id)).forEach((a) => arow(av(a.name, 'sm'), '<b>' + esc(a.name) + '</b> doesn’t have a 1x1 yet', '<button class="btn sm" data-act="ooStartQ" data-agent="' + a.id + '">Start one</button>'));
     if (mine.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
   }
-  if (isAdmin() && S.me.admin && S.me.admin.recoveryLeft <= 2) arow(aic('🔑'), S.me.admin.recoveryLeft ? 'Only <b>' + S.me.admin.recoveryLeft + ' recovery code' + (S.me.admin.recoveryLeft === 1 ? '' : 's') + '</b> left for your admin account' : '<b>Make recovery codes</b> for your admin account, so you can get back in if you forget your password', '<a class="btn sm" href="#/account">Account</a>');
+  if (isAdmin() && S.me.admin && S.me.admin.recoveryLeft <= 2) arow(aic('key'), S.me.admin.recoveryLeft ? 'Only <b>' + S.me.admin.recoveryLeft + ' recovery code' + (S.me.admin.recoveryLeft === 1 ? '' : 's') + '</b> left for your admin account' : '<b>Make recovery codes</b> for your admin account, so you can get back in if you forget your password', '<a class="btn sm" href="#/account">Account</a>');
   if (R.admin) {
     const A = R.admin;
-    if (A.locked.length) arow(aic('🔒'), '<b>' + A.locked.map((u) => esc(u.name)).join(', ') + '</b> ' + (A.locked.length === 1 ? 'is' : 'are') + ' locked out after too many wrong passwords (it clears in 15 minutes)', '<a class="btn sm" href="#/admin/users">Users</a>');
-    if (A.teams.noManager.length) arow(aic('🧭'), (A.teams.noManager.length === 1 ? '<b>' + esc(A.teams.noManager[0].name) + '</b> has' : '<b>' + A.teams.noManager.length + ' teams</b> have') + ' no manager', '<a class="btn sm" href="#/admin/teams/' + A.teams.noManager[0].id + '">Teams &amp; access</a>');
-    if (A.teams.noDirector.length) arow(aic('🏢'), (A.teams.noDirector.length === 1 ? 'The <b>' + esc(A.teams.noDirector[0].name) + '</b> department has' : '<b>' + A.teams.noDirector.length + ' departments</b> have') + ' no director', '<a class="btn sm" href="#/admin/teams">Teams &amp; access</a>');
-    if (A.unassigned) arow(aic('🙋'), '<b>' + A.unassigned + ' ' + (A.unassigned === 1 ? 'person isn’t' : 'people aren’t') + ' on a team</b>', '<a class="btn sm" href="#/admin/teams">Teams &amp; access</a>');
-    if (!A.backups.last || A.backups.last < iso(addDays(t, -2))) arow(aic('💾'), A.backups.last ? 'The last nightly backup was on <b>' + nice(parse(A.backups.last)) + '</b>' : '<b>No backups yet</b>', '<a class="btn sm" href="#/admin/storage">Storage</a>');
-    if (A.storage.disk && A.storage.disk.free < A.storage.disk.total * 0.1) arow(aic('⚠️'), 'The drive is almost full: <b>' + bytesTxt(A.storage.disk.free) + '</b> free', '<a class="btn sm" href="#/admin/storage">Storage</a>');
+    if (A.locked.length) arow(aic('lock'), '<b>' + A.locked.map((u) => esc(u.name)).join(', ') + '</b> ' + (A.locked.length === 1 ? 'is' : 'are') + ' locked out after too many wrong passwords (it clears in 15 minutes)', '<a class="btn sm" href="#/admin/users">Users</a>');
+    if (A.teams.noManager.length) arow(aic('userx'), (A.teams.noManager.length === 1 ? '<b>' + esc(A.teams.noManager[0].name) + '</b> has' : '<b>' + A.teams.noManager.length + ' teams</b> have') + ' no manager', '<a class="btn sm" href="#/admin/teams/' + A.teams.noManager[0].id + '">Teams &amp; access</a>');
+    if (A.teams.noDirector.length) arow(aic('building'), (A.teams.noDirector.length === 1 ? 'The <b>' + esc(A.teams.noDirector[0].name) + '</b> department has' : '<b>' + A.teams.noDirector.length + ' departments</b> have') + ' no director', '<a class="btn sm" href="#/admin/teams">Teams &amp; access</a>');
+    if (A.unassigned) arow(aic('userplus'), '<b>' + A.unassigned + ' ' + (A.unassigned === 1 ? 'person isn’t' : 'people aren’t') + ' on a team</b>', '<a class="btn sm" href="#/admin/teams">Teams &amp; access</a>');
+    if (!A.backups.last || A.backups.last < iso(addDays(t, -2))) arow(aic('storage'), A.backups.last ? 'The last nightly backup was on <b>' + nice(parse(A.backups.last)) + '</b>' : '<b>No backups yet</b>', '<a class="btn sm" href="#/admin/storage">Storage</a>');
+    if (A.storage.disk && A.storage.disk.free < A.storage.disk.total * 0.1) arow(aic('alert'), 'The drive is almost full: <b>' + bytesTxt(A.storage.disk.free) + '</b> free', '<a class="btn sm" href="#/admin/storage">Storage</a>');
   }
   if (R.files) {
-    R.files.warnings.forEach((w) => arow(aic(w.pct >= 95 ? '🛑' : '📦'), '<b>' + esc(w.name) + '</b> ' + (w.pct >= 95 ? 'is almost full' : 'is getting full') + ': ' + w.pct + '% used', '<a class="btn sm" href="#/files/' + w.space + '">Free up space</a>'));
-    R.files.followed.forEach((f) => arow(aic('📁'), '<b>' + f.count + ' new or changed file' + (f.count === 1 ? '' : 's') + '</b> in ' + esc(f.name), '<a class="btn sm" href="#/files/' + f.space + '/f/' + f.folder + '">Open</a>'));
+    R.files.warnings.forEach((w) => arow(aic(w.pct >= 95 ? 'alert' : 'storage'), '<b>' + esc(w.name) + '</b> ' + (w.pct >= 95 ? 'is almost full' : 'is getting full') + ': ' + w.pct + '% used', '<a class="btn sm" href="#/files/' + w.space + '">Free up space</a>'));
+    R.files.followed.forEach((f) => arow(aic('folder'), '<b>' + f.count + ' new or changed file' + (f.count === 1 ? '' : 's') + '</b> in ' + esc(f.name), '<a class="btn sm" href="#/files/' + f.space + '/f/' + f.folder + '">Open</a>'));
   }
   (R.builds || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
   (R.sched || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
   const waiting = R.un && R.un.people ? R.un.people.length : 0;
-  if (waiting) arow(aic('🙋'), '<b>' + waiting + ' ' + (waiting === 1 ? 'person signed up and is' : 'people signed up and are') + ' waiting for a team</b>', '<a class="btn sm" href="#/attendance">Add to a team</a>');
+  if (waiting) arow(aic('userplus'), '<b>' + waiting + ' ' + (waiting === 1 ? 'person signed up and is' : 'people signed up and are') + ' waiting for a team</b>', '<a class="btn sm" href="#/attendance">Add to a team</a>');
   const attention = '<section class="card pad dash dattn"><div class="between"><h2>Needs your attention</h2>' + (att.length ? '<span class="acount">' + att.length + '</span>' : '') + '</div>' +
     (att.length ? att.join('') : '<p class="aclear">✓ Nothing needs your attention right now.</p>') + ooFoot + '</section>';
   // ===== My team (managers) =====
@@ -250,7 +250,7 @@ async function viewDashboard() {
             (() => { const st = R.dst && R.dst.teams.find((x) => x.id === tm.id); return st ? '<span class="dtnote">' + ooLine(st) + '</span><span class="dtnote">' + notesLine(st) + '</span>' : n ? '<span class="dtnote">' + (n.todayWritten ? '<span class="dok">✓ Today’s notes written</span>' : '<span class="muted">Today’s notes not written yet</span>') + '</span>' : ''; })() + '<span class="dtnote dmore">Open team ›</span></a>'; }).join('') +
         (oo ? '<p class="dmoo">' + oo + '</p>' : '') + '</section>';
     });
-    sections.push('<h2 class="dsec">My managers</h2><p class="dquiet"><span>' + teams.length + ' team' + (teams.length === 1 ? '' : 's') + ', ' + allP.length + ' agents</span><span>Average absent <b class="lvt' + lv(tot.a) + '">' + pct(tot.a) + '</b></span><span><a href="#/attendance">Teams overview</a></span></p>' + row(cards));
+    sections.push({ k: 'managers', label: 'My managers', html: '<h2 class="dsec">My managers</h2><p class="dquiet"><span>' + teams.length + ' team' + (teams.length === 1 ? '' : 's') + ', ' + allP.length + ' agents</span><span>Average absent <b class="lvt' + lv(tot.a) + '">' + pct(tot.a) + '</b></span><span><a href="#/attendance">Teams overview</a></span></p>' + row(cards) });
   } else if (teams.length) {
     const people = teams.flatMap(({ tm, d }) => d.people.map((p) => ({ ...p, team: tm.name }))), full = [], calm = [];
     // who's out
@@ -282,7 +282,7 @@ async function viewDashboard() {
     }).join(''), 'dteams'));
     // team shout-outs this week (from @mentions in team notes)
     const sh = R.extra && R.extra.shout ? R.extra.shout : [];
-    if (sh.length) full.splice(full.length - 1, 0, card('Shout-outs this week', '', '<p class="dsub2">Who was @mentioned in team notes over the last 7 days</p>' + sh.map((x) => '<div class="doo"><span class="whoav">' + av(x.name, 'sm') + esc(x.name) + '</span><span class="dshn">' + x.n + ' 🎉</span></div>').join('')));
+    if (sh.length) full.splice(full.length - 1, 0, card('Shout-outs this week', '', '<p class="dsub2">Who was @mentioned in team notes over the last 7 days</p>' + sh.map((x) => '<div class="doo"><span class="whoav">' + av(x.name, 'sm') + esc(x.name) + '</span><span class="dshn">' + x.n + ' ' + ic('sparkle') + '</span></div>').join('')));
     // coverage today and who's back
     const todayIsWork = isWorkday(t), pw = iso(prevWorkday(t));
     const cov = teams.map(({ tm, d }) => {
@@ -302,7 +302,7 @@ async function viewDashboard() {
     }
     const cal30 = '<section class="card pad dash dtoc"><div class="between"><h2>Time off, next 30 days</h2><span class="tlegend"><i class="l1"></i>1 off <i class="l2"></i>2 <i class="l3"></i>3+ <span class="h">★</span> holiday</span></div>' +
       '<div class="tgrid"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>' + cells.join('') + '</div><p class="tday" id="tocDay">Pick a day to see who’s off.</p></section>';
-    sections.push('<h2 class="dsec">My team</h2><section class="card pad dcovs">' + cov + '</section>' + row(full) + quiet(calm) + cal30);
+    sections.push({ k: 'team', label: 'My team', html: '<h2 class="dsec">My team</h2><section class="card pad dcovs">' + cov + '</section>' + row(full) + quiet(calm) + cal30 });
   }
   // ===== Admin (back end only: accounts, teams and who's on them, storage, activity) =====
   if (R.admin) {
@@ -313,7 +313,7 @@ async function viewDashboard() {
     ac.push(card('Teams', link('#/admin/teams', 'Teams &amp; access'), '<div class="admroles"><span><b>' + A.teams.total + '</b>Teams</span><span><b>' + A.teams.departments + '</b>Departments</span><span><b class="' + (A.teams.noManager.length ? 'dwarn' : '') + '">' + A.teams.noManager.length + '</b>Without a manager</span><span><b>' + A.unassigned + '</b>Not on a team</span></div>'));
     ac.push(card('Storage &amp; backups', link('#/admin/storage', 'Storage'), '<p class="dsent">Database <b>' + bytesTxt(A.storage.db) + '</b>' + (A.storage.disk ? ' · <b>' + bytesTxt(A.storage.disk.free) + '</b> free on the drive' : '') + '</p><p class="dsent">' + (A.backups.last ? 'Last backup <b>' + nice(parse(A.backups.last)) + '</b> · ' + A.backups.count + ' kept' : 'No backups yet') + '</p>'));
     ac.push(card('Recent activity', link('#/admin/activity', 'Activity'), A.activity.length ? '<div class="admact">' + A.activity.map((h) => '<div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<span class="muted">' + when(h.at) + '</span></div>').join('') + '</div>' : '<p class="muted">Nothing yet.</p>'));
-    sections.push('<h2 class="dsec">Admin</h2>' + row(ac));
+    sections.push({ k: 'admin', label: 'Admin', html: '<h2 class="dsec">Admin</h2>' + row(ac) });
   }
   // ===== Me =====
   const me = [], meCalm = [];
@@ -325,8 +325,8 @@ async function viewDashboard() {
     let nudge = '';
     const vy = (S.showTrue ? 'tv' : 'rv'), yv = calc(p.settings, R.mine.entries, addDays(t, -1))[vy], tv2 = calc(p.settings, R.mine.entries, addDays(t, 1), true)[vy];
     const crossed = [0.06, 0.05, 0.04].find((th) => yv >= th && v < th);
-    if (crossed) nudge = '🎉 You’re back under ' + Math.round(crossed * 100) + '% as of today.';
-    else { const drops = R.mine.entries.filter((e) => e.cat === 'absent' && iso(fallOff(e.date, c.s.months)) === iso(addDays(t, 1))); if (drops.length && tv2 < v) nudge = '🎉 Your ' + nice(parse(drops[0].date)) + ' absence drops off tomorrow, which puts you at ' + pct(tv2) + '.'; }
+    if (crossed) nudge = ic('sparkle') + ' You’re back under ' + Math.round(crossed * 100) + '% as of today.';
+    else { const drops = R.mine.entries.filter((e) => e.cat === 'absent' && iso(fallOff(e.date, c.s.months)) === iso(addDays(t, 1))); if (drops.length && tv2 < v) nudge = ic('sparkle') + ' Your ' + nice(parse(drops[0].date)) + ' absence drops off tomorrow, which puts you at ' + pct(tv2) + '.'; }
     me.push(card('My attendance', link('#/me', 'Open attendance'), (nudge ? '<p class="dnudge">' + nudge + '</p>' : '') +
       '<div class="dabs"><b class="lvt' + band(v) + '">' + pct(v) + '</b><span>absent over the last ' + c.s.months + ' months</span></div>' +
       '<div class="dgauge" role="img" aria-label="' + pct(v) + ' absent; at risk at 4%, critical at 6%"><div class="dgbar"><i class="g0" style="width:50%"></i><i class="g1" style="width:12.5%"></i><i class="g2" style="width:12.5%"></i><i class="g3" style="width:25%"></i></div>' +
@@ -340,18 +340,18 @@ async function viewDashboard() {
   if (both.length) me.push(card(R.mine ? 'Time off &amp; holidays' : 'Company holidays', '', both.map((x) => '<div class="dhol ' + x.kind + '"><span><b>' + x.name + '</b><small>' + x.sub + '</small></span><span class="muted">' + nice(x.d) + '</span><span class="dhin">' + inDays(x.d, t) + '</span></div>').join('')));
   else meCalm.push(R.mine ? 'No time off or holidays coming up' : 'No company holidays coming up');
   const mm = R.extra ? R.extra.mentions : [];
-  if (mm.length) me.push(card('Shout-outs this week', '', '<p class="dshout">You were mentioned <b>' + mm.length + ' time' + (mm.length === 1 ? '' : 's') + '</b> in team notes this week 🎉</p>' + mm.slice(0, 5).map((m) => '<a class="dpinn" href="#/team-notes/' + m.team_id + '"><b>' + dayName(m.date, t) + '</b><span>' + esc(m.team) + ' team notes</span></a>').join('')));
+  if (mm.length) me.push(card('Shout-outs this week', '', '<p class="dshout">You were mentioned <b>' + mm.length + ' time' + (mm.length === 1 ? '' : 's') + '</b> in team notes this week ' + ic('sparkle') + '</p>' + mm.slice(0, 5).map((m) => '<a class="dpinn" href="#/team-notes/' + m.team_id + '"><b>' + dayName(m.date, t) + '</b><span>' + esc(m.team) + ' team notes</span></a>').join('')));
   if (R.pins.length) me.push(card('Pinned notes', link('#/notes', 'Open notes'), R.pins.slice(0, 3).map((n) => { const lines = n.body.split('\n').filter((l) => l.trim()); const title = n.title || plain(lines[0] || 'Untitled');
     return '<a class="dpinn" href="#/notes" data-act="dOpenNote" data-id="' + n.id + '"><b>' + esc(title.slice(0, 60)) + '</b><span>' + esc((n.title ? lines : lines.slice(1)).map(plain).filter(Boolean).join(' · ').slice(0, 140)) + '</span></a>'; }).join('')));
   else meCalm.push('No pinned notes. Pin one in <a href="#/notes">Personal notes</a> to keep it here');
-  sections.push('<h2 class="dsec">Me</h2>' + row(me) + quiet(meCalm));
+  sections.push({ k: 'me', label: 'Me', html: '<h2 class="dsec">Me</h2>' + row(me) + quiet(meCalm) });
   // quick actions: what people most often open the app to do
   const writable = isDir() ? [] : (S.nav.teams || []).filter((n) => n.write);
   const qa = (R.mine && R.mine.person && R.mine.person.canEdit ? '<button class="qbtn" data-act="qLogOff">' + icon('attendance') + 'Log time off</button>' : '') +
     '<button class="qbtn" data-act="qEvent">' + icon('calendar') + 'Add an event</button>' +
     (writable.length ? '<button class="qbtn" data-act="dfWrite" data-team="' + writable[0].id + '">' + icon('teamnotes') + (writable[0].todayWritten ? 'Edit' : 'Write') + ' today’s notes</button>' : '');
   // team reminders, until they expire
-  const rem = R.extra && R.extra.reminders.length ? '<section class="drems" aria-label="Team reminders">' + R.extra.reminders.map((r) => '<a class="drem" href="#/team-notes/' + r.team_id + '"><span aria-hidden="true">📌</span><span class="rich">' + esc(snippet(r.html, 220)) + '</span><span class="dremm">' + ((S.nav.teams || []).length > 1 ? esc(r.team) + ' · ' : '') + 'until ' + nice(parse(r.until)) + '</span></a>').join('') + '</section>' : '';
+  const rem = R.extra && R.extra.reminders.length ? '<section class="drems" aria-label="Team reminders">' + R.extra.reminders.map((r) => '<a class="drem" href="#/team-notes/' + r.team_id + '">' + ic('pin') + '<span class="rich">' + esc(snippet(r.html, 220)) + '</span><span class="dremm">' + ((S.nav.teams || []).length > 1 ? esc(r.team) + ' · ' : '') + 'until ' + nice(parse(r.until)) + '</span></a>').join('') + '</section>' : '';
   // welcome back after time off (agents): shown on the first days back until dismissed
   let back = '';
   const streak = R.mine ? offStreak(R.mine.entries, t) : null;
@@ -359,10 +359,14 @@ async function viewDashboard() {
     const ax = await api('GET', '/api/home-extra?from=' + streak.from + '&to=' + streak.to).catch(() => null), aw = ax && ax.away;
     if (gen !== DASHGEN) return;
     const bits = aw ? [aw.notes ? '<a href="#/team-notes">' + aw.notes + ' day' + (aw.notes === 1 ? '' : 's') + ' of team notes</a>' : '', aw.mentions ? aw.mentions + ' mention' + (aw.mentions === 1 ? '' : 's') + ' of you' : '', aw.reminders ? aw.reminders + ' reminder' + (aw.reminders === 1 ? '' : 's') + ' up now' : ''].filter(Boolean) : [];
-    back = '<section class="card pad dback"><span class="aic" aria-hidden="true">👋</span><div><b>Welcome back!</b><p>While you were out (' + rangeTxt(streak.from, streak.to) + ')' + (bits.length ? ': ' + bits.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : ', nothing new was posted.') + '</p></div><button class="linkbtn" data-act="backDone" data-k="' + streak.to + '">Dismiss</button></section>';
+    back = '<section class="card pad dback"><span class="aic" aria-hidden="true">' + ic('sparkle') + '</span><div><b>Welcome back!</b><p>While you were out (' + rangeTxt(streak.from, streak.to) + ')' + (bits.length ? ': ' + bits.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : ', nothing new was posted.') + '</p></div><button class="linkbtn" data-act="backDone" data-k="' + streak.to + '">Dismiss</button></section>';
   }
-  shell('home', '<div class="dhome"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><span class="dhr"><span class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</span>' + (R.cal ? link('#/calendar', 'Open calendar') : '') + '</span></div>' +
-    coverNotice(R.nav) + '<div class="qacts">' + qa + '</div>' + hero + '</section>' + back + rem + attention + (R.status || '') + weekSummary(R) + sections.join('') + '</div>');
+  // the rest of Home is tiles each person can arrange (Edit layout): order, half or full width, hidden
+  const wkS = weekSummary(R), tiles = [rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
+    R.status && { k: 'status', label: 'Team status', html: R.status }, wkS && { k: 'week', label: 'Last week', html: wkS }, ...sections].filter(Boolean);
+  shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><span class="dhr"><span class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</span>' + (R.cal ? link('#/calendar', 'Open calendar') : '') +
+    '<button type="button" class="linkbtn dedit" data-act="homeEdit">' + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></span></div>' +
+    coverNotice(R.nav) + '<div class="qacts">' + qa + '</div>' + hero + '</section>' + back + homeTiles(tiles) + '</div>');
   layoutTimeline();
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);
@@ -375,6 +379,37 @@ async function viewDashboard() {
   }, 30e3);
   DASHT = tick;
 }
+// ---------- Home layout: each person's own arrangement, kept on their account ----------
+const HOME_FULL = new Set(['reminders', 'managers', 'team', 'admin', 'me']);   // full width unless someone makes them half
+const homeLayout = () => { const h = (S.me && S.me.prefs && S.me.prefs.home) || {}; return { order: h.order || [], hidden: h.hidden || [], half: h.half || [], full: h.full || [] }; };
+function homeTiles(tiles) {
+  const L = homeLayout(), pos = (k) => { const i = L.order.indexOf(k); return i < 0 ? 1000 + tiles.findIndex((x) => x.k === k) : i; };
+  const list = tiles.slice().sort((a, b) => pos(a.k) - pos(b.k)), E = S.homeEdit;
+  const wide = (k) => (L.full.includes(k) ? true : L.half.includes(k) ? false : HOME_FULL.has(k));
+  const shown = list.filter((x) => E || !L.hidden.includes(x.k));
+  return (E ? '<div class="dedbar"><span>' + ic('modules') + ' Drag the cards to arrange your Home. Make one <b>half</b> or <b>full</b> width, or <b>hide</b> what you don’t use.</span><span class="row" style="gap:8px"><button class="btn sm" data-act="homeReset">Reset layout</button><button class="btn sm primary" data-act="homeEdit">Done</button></span></div>' : '') +
+    '<div class="dtiles">' + shown.map((x) => { const hid = L.hidden.includes(x.k), w = wide(x.k);
+      return '<div class="dtile' + (w ? ' full' : '') + (hid ? ' hid' : '') + '" data-tile="' + x.k + '"' + (E ? ' draggable="true"' : '') + '>' +
+        (E ? '<div class="dtbar"><span class="dtgrip" aria-hidden="true">⋮⋮</span><b>' + esc(x.label) + '</b><span class="row" style="gap:6px;margin-left:auto">' +
+          (hid ? '<button class="btn sm" data-act="tileShow" data-k="' + x.k + '">Show</button>' : '<button class="btn sm" data-act="tileWide" data-k="' + x.k + '">' + (w ? 'Make half width' : 'Make full width') + '</button><button class="btn sm" data-act="tileHide" data-k="' + x.k + '">Hide</button>') +
+          '<button class="btn sm" data-act="tileMove" data-k="' + x.k + '" data-d="-1" aria-label="Move up">↑</button><button class="btn sm" data-act="tileMove" data-k="' + x.k + '" data-d="1" aria-label="Move down">↓</button></span></div>' : '') +
+        (hid ? '<p class="sub dthid">Hidden from your Home.</p>' : x.html) + '</div>'; }).join('') + '</div>';
+}
+async function saveHome(L) { S.me.prefs = Object.assign({}, S.me.prefs, { home: L }); route(); try { S.me.prefs = (await api('PUT', '/api/me/prefs', { home: L })).prefs; } catch (e) { toast(e.message); } }
+const tileOrder = () => [...document.querySelectorAll('.dtiles .dtile')].map((x) => x.dataset.tile);
+ACT.homeEdit = () => { S.homeEdit = !S.homeEdit; route(); };
+ACT.homeReset = () => saveHome({ order: [], hidden: [], half: [], full: [] });
+ACT.tileHide = (b) => { const L = homeLayout(); L.hidden = [...new Set(L.hidden.concat(b.dataset.k))]; saveHome(L); };
+ACT.tileShow = (b) => { const L = homeLayout(); L.hidden = L.hidden.filter((k) => k !== b.dataset.k); saveHome(L); };
+ACT.tileWide = (b) => { const L = homeLayout(), k = b.dataset.k, now = b.textContent.includes('half'); L.half = L.half.filter((x) => x !== k); L.full = L.full.filter((x) => x !== k); (now ? L.half : L.full).push(k); saveHome(L); };
+ACT.tileMove = (b) => { const L = homeLayout(), o = tileOrder(), i = o.indexOf(b.dataset.k), j = i + +b.dataset.d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; L.order = o; saveHome(L); };
+// dragging a card: it goes before or after the card it's dropped on
+let dragTile = null;
+document.addEventListener('dragstart', (e) => { const t = e.target.closest && e.target.closest('.dhome.editing .dtile'); if (!t) return; dragTile = t.dataset.tile; t.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', dragTile); } catch {} });
+document.addEventListener('dragend', () => { dragTile = null; document.querySelectorAll('.dtile.dragging,.dtile.dropb,.dtile.dropa').forEach((x) => x.classList.remove('dragging', 'dropb', 'dropa')); });
+document.addEventListener('dragover', (e) => { if (!dragTile) return; const t = e.target.closest('.dtile'); if (!t || t.dataset.tile === dragTile) return; e.preventDefault(); const r = t.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2; document.querySelectorAll('.dtile.dropb,.dtile.dropa').forEach((x) => x.classList.remove('dropb', 'dropa')); t.classList.add(after ? 'dropa' : 'dropb'); });
+document.addEventListener('drop', (e) => { if (!dragTile) return; const t = e.target.closest('.dtile'); if (!t || t.dataset.tile === dragTile) return; e.preventDefault(); const r = t.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+  const o = tileOrder().filter((k) => k !== dragTile), i = o.indexOf(t.dataset.tile); o.splice(after ? i + 1 : i, 0, dragTile); const L = homeLayout(); L.order = o; dragTile = null; saveHome(L); });
 ACT.ooSkip = async (b) => { try { await api('POST', '/api/oneones/' + b.dataset.id + '/skip', { skip: b.dataset.skip === '1', week: iso(mondayOf(todayD())) }); toast(b.dataset.skip === '1' ? 'Skipped for this week.' : 'Back on for this week.'); route(); } catch (e) { toast(e.message); } };
 ACT.ooStartQ = async (b) => { try { const r = await api('POST', '/api/oneones', { agentId: +b.dataset.agent }); S.nav.oneones = true; location.hash = '#/oneones/' + r.id; } catch (e) { toast(e.message); } };
 ACT.backDone = (b) => { lsSet('at.back.' + S.me.id + '.' + b.dataset.k, '1'); b.closest('.dback').remove(); };

@@ -253,5 +253,7 @@ module.exports = function setupStatus(x) {
   // one person's statuses between two moments (Schedules compares them with the plan)
   const segments = (teamId, userId, from, to) => q('SELECT type_id, from_at, to_at FROM st_log WHERE team_id=? AND user_id=? AND from_at<? AND COALESCE(to_at, ?)>?').all(teamId, userId, to, now(), from)
     .map((r) => ({ type: r.type_id, from: Math.max(r.from_at, from), to: Math.min(r.to_at || now(), to) })).filter((r) => r.to > r.from);
-  return { onBuildWork, signedIn, signedOut, teams, exportStatus, importStatus, sweep, segments, _test: { set, curOf } };
+  // someone's status now: { base, name, since } or null
+  const current = (userId) => { const c = curOf(userId); return c ? { base: c.base, name: c.name, since: c.since, team: c.team_id } : null; };
+  return { onBuildWork, signedIn, signedOut, current, teams, exportStatus, importStatus, sweep, segments, _test: { set, curOf } };
 };

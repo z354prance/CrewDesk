@@ -1,3 +1,6 @@
+/* Inter (SIL Open Font License, fonts/Inter-LICENSE.txt), shipped with Crewdesk: no outside links */
+@font-face{font-family:'Inter Variable';font-style:normal;font-display:swap;font-weight:100 900;src:url(fonts/inter-latin-ext-wght-normal.woff2) format('woff2-variations'),url(fonts/inter-latin-ext-wght-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Inter Variable';font-style:normal;font-display:swap;font-weight:100 900;src:url(fonts/inter-latin-wght-normal.woff2) format('woff2-variations'),url(fonts/inter-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root{color-scheme:light;--panel2:#F8FAFC;--warnbg:#FFFBEB;--c0:#15803D;--c1:#A16207;--c2:#C2410C;--c3:#B91C1C;--bg:#F6F7F9;--panel:#fff;--ink:#0F172A;--muted:#475569;--faint:#64748B;--line:#E2E8F0;--line2:#F1F5F9;--input:#CBD5E1;--accent-ink:#fff;--red:#B91C1C;--green:#15803D}
 
 /* ---------- color themes (Account › Personalization); ids match PALETTES in server.js and app.js ---------- */
@@ -24,7 +27,7 @@
 :root[data-palette=sunset]{--accent:#BE123C;--accent-h:#9F1239;--primary:#BE123C;--primary-h:#9F1239;--nav:#24111A;--nav2:#3F1D2B;--navlink:#FDA4AF;--navlink-h:#FECDD3;--brand1:#FB7185;--brand2:#FBBF24}
 :root[data-palette=sunset][data-theme=dark]{--accent:#FB7185;--accent-h:#FDA4AF;--primary:#E11D48;--primary-h:#F43F5E;--nav:#14080D;--nav2:#3A1724;--brand1:#FB7185;--brand2:#FBBF24}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",Inter,system-ui,-apple-system,Helvetica,Arial,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Inter Variable",Inter,"Segoe UI",system-ui,-apple-system,Helvetica,Arial,sans-serif;font-feature-settings:"cv11","ss01";-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
 a{color:var(--accent)}a:hover{color:var(--accent-h)}
 button,input,select{font:inherit;color:inherit}
 input,select{height:40px;border:1px solid var(--input);border-radius:10px;padding:0 10px;background:#fff}
@@ -1263,3 +1266,194 @@ html:root .tgl input[type=checkbox]:checked{background:radial-gradient(circle,#f
 :root[data-theme=dark] html:root .tgl input[type=checkbox]:checked{background:radial-gradient(circle,#fff 0 9px,transparent 9.5px) no-repeat right 1px center/24px 24px,var(--primary)}
 html:root .tgl input[type=checkbox]:disabled{opacity:.55;cursor:not-allowed}
 html:root .tgl input[type=checkbox]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* =====================================================================================================================
+   Style pass (Nov 2026): one set of tags, quieter tables with headers that stay, inline icons, consistent hover / pressed /
+   focus, page headers, gentle motion. Later rules win, so this block refines what's above without rewriting it.
+   ===================================================================================================================== */
+:root{--ok-bg:#DCFCE7;--ok-fg:#14532D;--bad-bg:#FEE2E2;--bad-fg:#7F1D1D;--warn-bg:#FEF3C7;--warn-fg:#78350F;--neu-bg:color-mix(in srgb,var(--accent) 5%,#EEF1F5);--neu-fg:#334155;--info-bg:var(--accent-soft2);--info-fg:var(--accent-deep);--ring:color-mix(in srgb,var(--accent) 55%,transparent);--ease:cubic-bezier(.2,.7,.3,1)}
+:root[data-theme=dark]{--ok-bg:rgba(34,197,94,.16);--ok-fg:#86EFAC;--bad-bg:rgba(239,68,68,.18);--bad-fg:#FCA5A5;--warn-bg:rgba(234,179,8,.16);--warn-fg:#FDE047;--neu-bg:rgba(255,255,255,.07);--neu-fg:#CBD5E1}
+
+/* inline icons */
+.ic{width:1.15em;height:1.15em;vertical-align:-.2em;flex:none;stroke-width:1.9}
+h2 .ic{color:var(--accent)}
+.aic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);font-size:0}
+.aic .ic{width:17px;height:17px;vertical-align:0}
+.dback .aic{width:36px;height:36px}.dback .aic .ic{width:20px;height:20px}
+.flico .ic,.flbig .ic{width:20px;height:20px}.flbig .ic{width:44px;height:44px;stroke-width:1.4}
+.ft-folder{color:var(--accent)}.ft-img{color:#0E9F6E}.ft-pdf{color:#DC2626}.ft-vid{color:#7C3AED}.ft-aud{color:#DB2777}.ft-zip{color:#D97706}.ft-sheet{color:#15803D}.ft-doc{color:#2563EB}.ft-slides{color:#EA580C}.ft-other{color:var(--faint)}
+:root[data-theme=dark] .ft-img{color:#34D399}:root[data-theme=dark] .ft-pdf{color:#F87171}:root[data-theme=dark] .ft-vid{color:#A78BFA}:root[data-theme=dark] .ft-aud{color:#F472B6}:root[data-theme=dark] .ft-zip{color:#FBBF24}:root[data-theme=dark] .ft-sheet{color:#4ADE80}:root[data-theme=dark] .ft-doc{color:#60A5FA}:root[data-theme=dark] .ft-slides{color:#FB923C}
+.tbtn .ic{width:17px;height:17px;vertical-align:-.25em}
+.wbnoimg .ic{width:28px;height:28px;color:var(--faint);stroke-width:1.5}
+
+/* tags: three sizes, one set of colors (neutral, info, ok, warn, bad) */
+.pill,.tag,.sctag,.flbadge,.badge{display:inline-flex;align-items:center;gap:4px;line-height:1.35;font-weight:600;letter-spacing:.005em;white-space:nowrap;vertical-align:middle}
+.pill{font-size:12px;padding:2px 10px;border-radius:999px;background:var(--neu-bg);color:var(--neu-fg);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 12%,transparent)}
+.tag{font-size:11px;padding:1px 7px;border-radius:6px;background:var(--neu-bg);color:var(--neu-fg)}
+.sctag{font-size:10.5px;padding:1px 6px;border-radius:5px}
+.flbadge{font-size:11.5px;padding:1px 8px;border-radius:999px;background:var(--info-bg);color:var(--info-fg)}
+.pill.ok,.pill.planned,.sctag.pto,.chip.planned{background:var(--ok-bg);color:var(--ok-fg)}
+.pill.bad,.pill.absent,.sctag.abs,.chip.absent{background:var(--bad-bg);color:var(--bad-fg)}
+.pill.warn,.tag.warn,.sctag.warn{background:var(--warn-bg);color:var(--warn-fg)}
+.tag.new,.pill.wbrun{background:var(--info-bg);color:var(--info-fg)}
+:root[data-theme=dark] .pill{background:var(--neu-bg);color:var(--neu-fg)}
+:root[data-theme=dark] .pill.ok,:root[data-theme=dark] .pill.planned,:root[data-theme=dark] .sctag.pto,:root[data-theme=dark] .chip.planned{background:var(--ok-bg);color:var(--ok-fg)}
+:root[data-theme=dark] .pill.bad,:root[data-theme=dark] .pill.absent,:root[data-theme=dark] .sctag.abs,:root[data-theme=dark] .chip.absent{background:var(--bad-bg);color:var(--bad-fg)}
+:root[data-theme=dark] .pill.warn,:root[data-theme=dark] .tag.warn,:root[data-theme=dark] .sctag.warn{background:var(--warn-bg);color:var(--warn-fg)}
+.nbadge{background:linear-gradient(135deg,#F43F5E,#EF4444);box-shadow:0 2px 6px -2px rgba(239,68,68,.6)}
+
+/* tables: lighter lines, a soft row highlight, small caps headers that stay in view */
+th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);font-weight:650;padding:10px 12px;background:var(--panel);position:sticky;top:0;z-index:2;box-shadow:inset 0 -1px 0 var(--line)}
+td{border-top:1px solid color-mix(in srgb,var(--line2) 70%,transparent)}
+tbody tr:first-child td{border-top:0}
+tbody tr{transition:background-color .12s}
+tbody tr:hover>td{background:color-mix(in srgb,var(--accent) 3.5%,transparent)}
+td.num,th.num,.num{font-variant-numeric:tabular-nums}
+.scroll{overflow:auto;max-height:calc(100vh - 140px);overscroll-behavior:contain}
+.card>.scroll:first-child th:first-child{border-top-left-radius:14px}.card>.scroll:first-child th:last-child{border-top-right-radius:14px}
+.sccov th,.scgrid th{text-transform:none;letter-spacing:0;font-size:12px}
+
+/* hover, pressed and focus: the same everywhere */
+.btn,.linkbtn,.qbtn,.tbtn,.seg button,a.btn{transition:background-color .14s var(--ease),border-color .14s var(--ease),color .14s,box-shadow .14s,transform .08s}
+.btn:active:not(:disabled),.qbtn:active,.tbtn:active,.seg button:active{transform:translateY(1px) scale(.985)}
+.btn:hover:not(:disabled){border-color:color-mix(in srgb,var(--accent) 35%,var(--input))}
+.btn.primary:hover:not(:disabled){border-color:var(--accent-h)}
+.linkbtn:hover{text-decoration:underline;text-underline-offset:3px}
+:is(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:6px}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent);outline:none}
+.card[data-act],button.card,a.card{transition:border-color .15s,box-shadow .15s,transform .15s var(--ease)}
+button.card:hover,a.card:hover{border-color:color-mix(in srgb,var(--accent) 35%,var(--line));transform:translateY(-1px)}
+
+/* page headers: title, a short line under it, the page's buttons on the right, tabs underneath */
+.page>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;margin-bottom:0}
+.page>header h1,.page>h1{font-size:28px;font-weight:720;letter-spacing:-.025em;line-height:1.15}
+.page>header .sub{max-width:76ch;color:var(--muted);font-size:14.5px;margin-top:6px}
+.page>header>.row,.page>header>div:last-child:not(:first-child){align-self:center}
+.wbtabs,.utabs{margin-top:-6px}
+
+/* motion: pages fade up, windows and menus scale in, toasts slide. Off when the system asks for less motion. */
+@keyframes cdIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes cdPop{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes cdFade{from{opacity:0}to{opacity:1}}
+@keyframes cdToast{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+.page{animation:cdIn .22s var(--ease) both}
+.overlay:not([hidden]){animation:cdFade .16s ease-out both}
+.overlay:not([hidden]) .modal{animation:cdPop .2s var(--ease) both}
+.flmpop:not([hidden]),.tpop:not([hidden]){animation:cdPop .14s var(--ease) both}
+#toast:not([hidden]){animation:cdToast .2s var(--ease) both}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* empty pages: a small drawing (a glowing card with the page's icon), one line, and the one button you need */
+.emptyc{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:38px 24px 34px}
+.emptyc>p,.emptyc .sub{max-width:52ch;margin:0;font-size:14.5px;color:var(--muted)}
+.emptyc .btn{margin-top:6px}
+.emptyart{position:relative;width:96px;height:76px;display:grid;place-items:center;margin-bottom:4px}
+.emptyart::before{content:"";position:absolute;inset:6px 4px;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--brand1) 26%,transparent),transparent);filter:blur(2px)}
+.emptyart::after{content:"";position:absolute;width:58px;height:46px;border-radius:12px;background:linear-gradient(160deg,var(--panel),color-mix(in srgb,var(--accent) 8%,var(--panel)));border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));box-shadow:0 10px 24px -12px color-mix(in srgb,var(--accent) 60%,transparent),10px -8px 0 -4px color-mix(in srgb,var(--brand2) 30%,transparent);transform:rotate(-6deg)}
+.emptyart .ic{position:relative;z-index:1;width:26px;height:26px;color:var(--accent);stroke-width:1.7}
+div.empty.emptyc{border:0}
+
+/* sign-in: two panels on wide screens (the theme's colors and a few words, then the form) */
+.authart{display:none}
+@media (min-width:1000px){
+  .auth{display:flex;min-height:100vh}
+  .authart{display:flex;flex:1 1 46%;flex-direction:column;justify-content:space-between;padding:44px 56px;color:#E2E8F0;position:relative;overflow:hidden;
+    background:radial-gradient(520px 380px at 10% 0%,color-mix(in srgb,var(--brand1) 32%,transparent),transparent 70%),radial-gradient(520px 420px at 100% 100%,color-mix(in srgb,var(--brand2) 22%,transparent),transparent 70%),linear-gradient(160deg,var(--nav),var(--navg))}
+  .authart .cdlogo{width:200px;height:auto}
+  .aamid h1{font-size:38px;line-height:1.12;letter-spacing:-.03em;color:#F8FAFC;max-width:13em;margin:0 0 14px}
+  .aamid p{font-size:16.5px;line-height:1.6;color:#B4C0D3;max-width:30em;margin:0}
+  .aafoot{font-size:12.5px;color:#7C8AA5;margin:0}
+  .aacards{position:relative;height:190px;margin-top:40px;max-width:420px}
+  .aacard{position:absolute;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);box-shadow:0 20px 40px -20px rgba(0,0,0,.6);backdrop-filter:blur(6px);padding:14px;display:flex;flex-direction:column;gap:8px}
+  .aacard span{display:block;width:40%;height:9px;border-radius:5px;background:linear-gradient(90deg,var(--brand1),var(--brand2))}
+  .aacard i{display:block;height:7px;border-radius:4px;background:rgba(255,255,255,.16)}.aacard i:nth-child(3){width:70%}.aacard i:nth-child(4){width:50%}
+  .aacard.c1{left:0;top:30px;width:220px;transform:rotate(-4deg)}
+  .aacard.c2{left:150px;top:0;width:240px;transform:rotate(3deg)}
+  .aacard.c3{left:70px;top:110px;width:200px;flex-direction:row;align-items:flex-end;gap:10px;height:70px}
+  .aacard.c3 b{flex:1;border-radius:4px 4px 2px 2px;background:linear-gradient(180deg,var(--brand1),color-mix(in srgb,var(--brand1) 40%,transparent))}
+  .aacard.c3 b:nth-child(1){height:45%}.aacard.c3 b:nth-child(2){height:80%}.aacard.c3 b:nth-child(3){height:60%;background:linear-gradient(180deg,var(--brand2),color-mix(in srgb,var(--brand2) 40%,transparent))}
+  .auth .formside{flex:1 1 54%;min-height:100vh}
+  .auth .formside .brand{display:none}
+  .auththeme{z-index:6}
+}
+
+/* people: a picture when they've added one; otherwise initials in a color that sits with the theme */
+.av{background:color-mix(in srgb,hsl(var(--h) 55% 45%) 72%,var(--accent));overflow:hidden;box-shadow:0 0 0 2px color-mix(in srgb,var(--panel) 70%,transparent)}
+:root[data-theme=dark] .av{background:color-mix(in srgb,hsl(var(--h) 45% 38%) 72%,var(--accent))}
+.av.ph{background:var(--line2)}
+.av img{width:100%;height:100%;object-fit:cover;display:block}
+.av.xl{width:72px;height:72px;font-size:24px}
+.phrow{display:flex;gap:18px;align-items:center}.phrow h2{margin:0}
+
+/* Home tiles: arranged by each person (Edit layout); two columns when there's room */
+.dtiles{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start;grid-auto-flow:row dense}
+.dtile{min-width:0;display:flex;flex-direction:column;gap:14px}
+.dtile>.dsec:first-child{margin-top:4px}
+@container (min-width:1080px){.dtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.dtile.full{grid-column:1/-1}}
+.page:has(.dhome){max-width:1640px}.dhome{max-width:none}
+.dedit{font-size:13px;margin-left:14px}
+.dedbar{position:sticky;top:10px;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--accent) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));box-shadow:0 10px 30px -18px var(--accent);font-size:13.5px}
+.dedbar .ic{color:var(--accent);margin-right:4px}
+.dhome.editing .dtile{position:relative;border:2px dashed color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:16px;padding:10px;background:color-mix(in srgb,var(--accent) 3%,transparent);cursor:grab}
+.dhome.editing .dtile>*:not(.dtbar){pointer-events:none;opacity:.92}
+.dhome.editing .dtile.dragging{opacity:.45}
+.dhome.editing .dtile.dropb{box-shadow:0 -4px 0 0 var(--accent)}.dhome.editing .dtile.dropa{box-shadow:0 4px 0 0 var(--accent)}
+.dhome.editing .dtile.hid{opacity:.6;border-style:dotted}
+.dtbar{display:flex;align-items:center;gap:10px;padding:2px 2px 8px;border-bottom:1px solid var(--line2);font-size:13.5px}
+.dtgrip{color:var(--faint);letter-spacing:-2px;font-weight:700;cursor:grab}
+.dthid{margin:0;font-size:13px}
+
+/* the sidebar: a fold button next to the logo; folded, it's a rail of icons (names show on hover) */
+nav.side .sidetop{display:flex;align-items:center;justify-content:space-between;gap:6px}
+nav.side .sidetop .cdlogo{margin:0 0 0 8px}
+.railbtn{flex:none;width:28px;height:28px;border-radius:8px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:#94A3B8;display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity .15s,background-color .15s}
+nav.side:hover .railbtn,.railbtn:focus-visible,:root[data-nav=rail] .railbtn{opacity:1}
+.railbtn:hover{background:rgba(255,255,255,.1);color:#F1F5F9}.railbtn .ico{width:16px;height:16px}
+@media (min-width:761px){
+  :root[data-nav=rail] nav.side{flex-basis:76px;padding:20px 12px;gap:18px;overflow:visible}
+  :root[data-nav=rail] nav.side .sidetop{flex-direction:column;gap:12px}
+  :root[data-nav=rail] nav.side .sidetop .cdlogo{width:38px;height:38px;aspect-ratio:1;margin:0}
+  :root[data-nav=rail] nav.side .grp p,:root[data-nav=rail] nav.side a>span,:root[data-nav=rail] nav.side .sidesearch,:root[data-nav=rail] nav.side .themebtn,:root[data-nav=rail] nav.side .meid>div,:root[data-nav=rail] nav.side .melinks,:root[data-nav=rail] nav.side .mever{display:none}
+  :root[data-nav=rail] nav.side .grp{gap:6px}
+  :root[data-nav=rail] nav.side a{justify-content:center;padding:10px 0}
+  :root[data-nav=rail] nav.side a .ico{width:21px;height:21px}
+  :root[data-nav=rail] nav.side a .nbadge{position:absolute;top:2px;right:2px;margin:0}
+  :root[data-nav=rail] nav.side a>span .nbadge{display:inline-block}
+  :root[data-nav=rail] nav.side .me{padding:12px 0 0;align-items:center}
+  :root[data-nav=rail] nav.side .meid{justify-content:center}
+  :root[data-nav=rail] .stpill .stbtn>*:not(.stdot){display:none}
+  :root[data-nav=rail] .stpill .stbtn{justify-content:center;padding:10px 0}
+}
+
+/* Compact layout: tighter spacing so more fits on the screen */
+:root[data-density=compact] .page{gap:14px}
+:root[data-density=compact] td{padding:6px 12px}:root[data-density=compact] th{padding:7px 12px}
+:root[data-density=compact] .card.pad,:root[data-density=compact] .pad{padding:14px 16px}
+:root[data-density=compact] .cardhead{padding:12px 16px}
+:root[data-density=compact] .btn{height:34px;padding:0 12px}:root[data-density=compact] .btn.sm{height:28px}
+:root[data-density=compact] input,:root[data-density=compact] select{min-height:34px}
+:root[data-density=compact] nav.side{gap:20px}:root[data-density=compact] nav.side .grp a{padding:7px 12px}
+:root[data-density=compact] .dhero{padding:18px 22px 16px}
+:root[data-density=compact] .dtiles,:root[data-density=compact] .dhome{gap:12px}
+:root[data-density=compact] .page>header h1,:root[data-density=compact] .page>h1{font-size:24px}
+
+/* Team attendance with an agent's record beside it (wide screens) */
+.page.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(460px,48%);column-gap:20px;row-gap:20px;max-width:1840px;align-items:start}
+.page.split>*{grid-column:1;min-width:0}
+.page.split>.peek{grid-column:2;grid-row:1/span 40;position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto;padding:0;animation:cdPop .2s var(--ease) both}
+.peekbar{position:sticky;top:0;z-index:3;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.peekbar .btn .ic{vertical-align:-.25em}
+.peekbody{padding:16px 18px 22px;display:flex;flex-direction:column;gap:16px}
+.peekbody>header h1{font-size:22px}
+.peekbody .cols{flex-direction:column}
+a.peekon{color:var(--accent)!important}
+tr:has(a.peekon)>td{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+
+/* quick actions under the sidebar search */
+.sidesearch{position:relative}
+.sacts{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:30;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px -12px rgba(15,23,42,.45);padding:6px;display:flex;flex-direction:column;gap:2px;min-width:240px;animation:cdPop .14s var(--ease) both}
+.sacts p{margin:4px 8px;font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
+.sacts p.sahint{text-transform:none;letter-spacing:0;font-weight:500;margin-top:6px}
+.sacts button{all:unset;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:13.5px;cursor:pointer}
+.sacts button .ic{color:var(--accent)}
+.sacts button.on,.sacts button:hover{background:var(--accent-soft);color:var(--accent-deep)}
