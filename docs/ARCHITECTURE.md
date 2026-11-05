@@ -132,7 +132,7 @@ duplicate names across the files and the load order.
 
 - Tested with 2,000 accounts (100 teams in 10 departments, about two years of attendance, 30,000 days of team
   notes, 75,000 days of 1x1s, 300,000 activity-log rows; a 290 MB database): every page's data came back in
-  under 50 ms, most under 10 ms, on an ordinary x86 machine. A Pi is a few times slower.
+  under 50 ms, most under 10 ms, on an ordinary x86 machine. A small ARM board is a few times slower.
 - One Node process and one SQLite file. Writes take their turn, but each is tiny. Downloading a backup or the
   nightly copy pauses requests for a few seconds at that size.
 - Disk writes are kept low: WAL with `synchronous=NORMAL`; sessions note "last seen" every 5 minutes; connected

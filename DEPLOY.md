@@ -1,6 +1,6 @@
 # Deploying with Docker
 
-These steps work on any Linux host with Docker, on arm64 (e.g. Raspberry Pi) or x86. The image is built from source, so there is nothing to download besides the `node:24-alpine` base image.
+These steps work on any Linux host with Docker, on arm64 or x86. The image is built from source, so there is nothing to download besides the `node:24-alpine` base image.
 
 ## 1. Requirements
 
@@ -11,7 +11,7 @@ These steps work on any Linux host with Docker, on arm64 (e.g. Raspberry Pi) or 
 
 ```sh
 sudo mkdir -p /srv/apps && cd /srv/apps
-sudo git clone https://github.com/z354prance/CrewDesk.git absence-tracker
+sudo git clone <your-repo-url> absence-tracker
 cd absence-tracker
 ```
 
@@ -88,7 +88,7 @@ sudo docker exec absence-tracker node server/recover-admin.js <username>        
 sudo docker exec absence-tracker node server/recover-admin.js <username> --two-step   # also turns off two-step sign-in
 ```
 
-From Windows, `tools\30-reset-admin.bat` does the same over SSH. It only works for admin accounts, signs that admin out everywhere, turns the account back on if it was turned off, and is recorded in the activity log.
+It only works for admin accounts, signs that admin out everywhere, turns the account back on if it was turned off, and is recorded in the activity log.
 
 ## Updating
 
@@ -137,7 +137,7 @@ A crew of 2,000 people with two years of history comes to roughly 300 MB of data
 Files (a module: team, department and personal folders) keeps each file's contents once in `data/files/`, named by its SHA-256. Limits, blocked file types and per-space sizes are under *Admin* → **Storage & backups** → **Files**.
 
 - **Nextcloud:** under **Where files are kept**, enter the Nextcloud address, a service account's username, an app password (Nextcloud → Settings → Security) and a folder name (default `Crewdesk`). Crewdesk checks it can sign in and make the folder, then moves every file there in the background, checking each copy's size, and keeps its own copies 30 more days. Nextcloud only holds the bytes; folders, names, access, versions and the recycle bin stay in Crewdesk, and nobody should change that folder in Nextcloud. **Move files back to this server** brings everything home, each copy checked by its SHA-256. A Nextcloud on the same machine as Crewdesk needs `FILES_ALLOW_LOCAL: "true"` in `docker-compose.yml`.
-- **Virus scanning (optional):** ClamAV comes inside the Crewdesk image. Turn on **Virus scanning** under *Admin* → **Storage & backups**. The first time, it downloads its virus definitions (about 300 MB, into `data/clamav/`, from database.clamav.net) and then keeps them current. Uploads wait for the scan; anything flagged is set aside in `data/files-quarantine/` and listed for admins (date, finding and size only). It needs about 1 to 1.5 GB of memory: fine on the mini PC, not on the Pi 3B+.
+- **Virus scanning (optional):** ClamAV comes inside the Crewdesk image. Turn on **Virus scanning** under *Admin* → **Storage & backups**. The first time, it downloads its virus definitions (about 300 MB, into `data/clamav/`, from database.clamav.net) and then keeps them current. Uploads wait for the scan; anything flagged is set aside in `data/files-quarantine/` and listed for admins (date, finding and size only). It needs about 1 to 1.5 GB of memory, so leave it off on a machine with less to spare.
 - **Website snapshots (for Website builds):** Chromium comes inside the image too. Turn on **Website snapshots** under **Storage & backups** and use **Take a test picture**. Its browser only runs while it's taking a picture (about 300 to 500 MB each) and only opens public websites.
 - Both helpers run as their own processes inside the Crewdesk container, started and watched by Crewdesk, only while they're on. They make the image about 400 MB bigger; `sudo docker compose build --build-arg EXTRAS=no` builds it without them.
 
@@ -244,7 +244,7 @@ sudo docker compose up -d            # start again
 | Signing in does nothing / you're sent back to the sign-in page | You're on plain `http://` with `COOKIE_SECURE=true`. Use HTTPS, or set it to `"false"` for testing. |
 | Saving shows "Bad request origin" | The proxy changes the `Host` header. Pass it through (`proxy_set_header Host $host;`) or send `X-Forwarded-Host`. |
 | 502 from the proxy | The app isn't running or the proxy points at the wrong host/port. `curl http://127.0.0.1:8087/healthz` on the server should print `ok`. |
-| Locked out of the only admin account | Use one of your recovery codes on the sign-in page (**use a recovery code**). No codes? Run `tools\30-reset-admin.bat` (or `node server/recover-admin.js <username>` in the container) for a temporary password; see *Locked out of every admin account*. Accounts unlock on their own 15 minutes after 5 wrong passwords. |
+| Locked out of the only admin account | Use one of your recovery codes on the sign-in page (**use a recovery code**). No codes? Run `node server/recover-admin.js <username>` in the container for a temporary password; see *Locked out of every admin account*. Accounts unlock on their own 15 minutes after 5 wrong passwords. |
 
 ## Running without Docker
 

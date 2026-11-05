@@ -1,7 +1,7 @@
 'use strict';
 // Admin recovery, run on the server itself: for when the only admin (or every admin) forgot their password or lost
 // their two-step phone. Nobody inside Crewdesk can reset an admin except another admin, so this works from the machine
-// Crewdesk runs on, which only its owner can reach. On the mini PC: tools\30-reset-admin.bat, or
+// Crewdesk runs on, which only its owner can reach. On the server:
 //   sudo docker exec -it absence-tracker node server/recover-admin.js                 lists the admin accounts
 //   sudo docker exec -it absence-tracker node server/recover-admin.js <username>      gives that admin a temporary password
 //   sudo docker exec -it absence-tracker node server/recover-admin.js <username> --two-step   also turns off two-step sign-in

@@ -7,8 +7,5 @@ backups/
 *.tgz
 node_modules/
 
-# Local setup notes stay on this PC only
-SETUP.txt
-
 # written by the deploy script: the version admins see on Health
 server/version.txt

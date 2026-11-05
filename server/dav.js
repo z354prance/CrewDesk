@@ -14,7 +14,7 @@ const crypto = require('node:crypto');
 
 module.exports = function setupDav(x) {
   const { q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate, categories, addCategory, HEX } = x;
-  const PRODID = '-//junq.cc//Crewdesk//EN';
+  const PRODID = '-//Crewdesk//Crewdesk//EN';
   const fs = require('node:fs'), path = require('node:path'), DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
   // Troubleshooting log of what calendar apps send: on while data/dav-debug-on exists (tools\20/21 switch it), or with DAV_DEBUG_LOG set.
   const debugLog = () => process.env.DAV_DEBUG_LOG || (fs.existsSync(path.join(DATA_DIR, 'dav-debug-on')) ? path.join(DATA_DIR, 'dav-debug.log') : '');

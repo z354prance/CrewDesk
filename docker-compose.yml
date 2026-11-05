@@ -5,21 +5,21 @@ services:
     container_name: absence-tracker
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8087:8080"   # only reachable on the Pi itself; Pangolin/newt forwards to it
+      - "127.0.0.1:8087:8080"   # only reachable on this machine; put a reverse proxy in front of it
     volumes:
       - ./data:/data            # database, pictures and nightly backups live here
-      - /etc/localtime:/etc/localtime:ro   # use the Pi's time zone for "today" and the 2:15 AM backup
+      - /etc/localtime:/etc/localtime:ro   # use the host's time zone for "today" and the 2:15 AM backup
       # - ./company-ca.pem:/certs/company-ca.pem:ro
     environment:
       TZ: "America/Chicago"     # local time for calendar sync, "today" and the nightly backup
-      COOKIE_SECURE: "true"     # site is served over https through Pangolin
+      COOKIE_SECURE: "true"     # site is served over https through a reverse proxy
       TRUST_PROXY: "true"
       BACKUP_KEEP_DAILY: "7"      # nightly backups: last 7 days,
       BACKUP_KEEP_WEEKLY: "4"     # plus one a week for 4 weeks,
       BACKUP_KEEP_MONTHLY: "6"    # plus one a month for 6 months
-      # PUBLIC_URL: "https://absence.junq.cc"   # only if single sign-on shows the wrong return address
+      # PUBLIC_URL: "https://crewdesk.example.com"   # only if single sign-on shows the wrong return address
       # A connected calendar or Keycloak with an internal certificate: uncomment, and the volume line below
       # NODE_EXTRA_CA_CERTS: "/certs/company-ca.pem"
       # Virus scanning (Files) and Website snapshots come with Crewdesk: turn them on under Storage & backups.
-      # They need memory (scanning ~1-1.5 GB, a snapshot ~300-500 MB), so on the Pi 3B+ leave them off, or build a
+      # They need memory (scanning ~1-1.5 GB, a snapshot ~300-500 MB), so on a machine with little memory leave them off, or build a
       # smaller image without them: sudo docker compose build --build-arg EXTRAS=no

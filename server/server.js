@@ -9,7 +9,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';   // behind Pangolin = https
+const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';   // behind an HTTPS reverse proxy
 const TRUST_PROXY = process.env.TRUST_PROXY !== 'false';
 const SESSION_IDLE_MS = 8 * 3600e3;          // signed out after 8 h without activity (a tab left open counts as activity)
 const SESSION_REMEMBER_MS = 30 * 86400e3;    // "keep me signed in"

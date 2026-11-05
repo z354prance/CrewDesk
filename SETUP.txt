@@ -1,0 +1,60 @@
+CREWDESK - QUICK SETUP
+======================
+
+What it is
+  One small Node.js app (no add-on packages) with a SQLite database, run in Docker.
+  Everyone signs in with their own username and password; two-step codes are optional.
+  The full guide is DEPLOY.md. This is the short version.
+
+Install
+  On any Linux server with Docker and the Compose plugin:
+    sudo mkdir -p /srv/apps && cd /srv/apps
+    sudo git clone <your-repo-url> absence-tracker
+    cd absence-tracker
+    sudo mkdir -p data && sudo chown 1000:1000 data
+    sudo docker compose up -d --build
+  Check it:  curl http://127.0.0.1:8087/healthz   (answers "ok")
+
+Update
+  cd /srv/apps/absence-tracker
+  sudo cp data/absence.db "data/before-update-$(date +%F).db"   (optional safety copy)
+  sudo git pull
+  sudo docker compose up -d --build
+  Updating keeps all data. The database upgrades itself on start.
+
+Where things live on the server
+  App:      /srv/apps/absence-tracker
+  Data:     /srv/apps/absence-tracker/data/absence.db
+  Pictures: /srv/apps/absence-tracker/data/images  (pictures in team notes and 1x1s)
+  Backups:  /srv/apps/absence-tracker/data/backups  (every night at 2:15 AM: 7 days, 4 weekly, 6 monthly)
+  Port:     127.0.0.1:8087 (only the server itself can reach it)
+  Keep the whole data folder safe: it also holds secret.key, which the app needs to read its own data.
+
+Going live
+  Point your reverse proxy (Caddy, nginx, a tunnel...) at http://127.0.0.1:8087 and serve it over HTTPS.
+  DEPLOY.md has examples.
+  The first person to open the site creates the admin account, so do that right away.
+
+First steps after going live
+  1. Create your admin account (first visit), then make your recovery codes under
+     Account -> Recovery codes and keep them somewhere safe.
+  2. Teams & access -> New team, and pick its manager.
+  3. Moving from another tracker? Home -> Import -> choose its exported CSV or backup .json.
+  4. Users & roles -> Link to a person, to connect a login to an existing record.
+
+Accounts and teams
+  Agents can create their own account from the sign-in page (turn this off under
+  Users & roles -> Self sign-up). A new account isn't on any team; the agent can
+  track their own attendance right away. Managers see them under "Not on a team"
+  on Home and can add them to one of their teams; admins can also move anyone back
+  to "No team" under Teams & access.
+
+Locked out of every admin account
+  Use a recovery code on the sign-in page ("use a recovery code"). No codes left? On the server:
+    sudo docker exec -it absence-tracker node server/recover-admin.js              lists the admin accounts
+    sudo docker exec -it absence-tracker node server/recover-admin.js <username>   gives that admin a temporary password
+
+Useful commands on the server (in /srv/apps/absence-tracker)
+  sudo docker compose logs --tail 50     see what the app is doing
+  sudo docker compose restart            restart it
+  sudo docker compose down               stop it
