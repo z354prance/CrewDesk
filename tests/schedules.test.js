@@ -1,0 +1,111 @@
+'use strict';
+// Schedules: the manager plans and publishes; agents see only their own published week; it feeds Team status, Website
+// builds' working hours, the agent's Calendar, and scheduled vs actual time.
+const test = require('node:test');
+const assert = require('node:assert');
+const { startServer, seed } = require('./helpers');
+
+const pad = (n) => String(n).padStart(2, '0'), dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const monday = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; })();
+const dayN = (n) => { const d = new Date(monday); d.setDate(d.getDate() + n); return dayOf(d); };
+const today = dayOf(new Date());
+
+test('schedules', async (t) => {
+  const srv = await startServer({ TZ: 'America/Chicago' }); t.after(() => srv.stop());
+  const W = await seed(srv.url), A = W.teams.A, base = '/api/teams/' + A + '/schedule', wk = dayN(0);
+  let types;
+
+  await t.test('a team module; turning it on brings Team status with it', async () => {
+    assert.strictEqual((await W.tay.get(base)).status, 403);
+    assert.strictEqual((await W.tay.put('/api/teams/' + A + '/modules', { schedules: true })).status, 200);
+    const mods = (await W.tay.get('/api/teams/' + A + '/modules')).json.modules;
+    assert.ok(mods.find((m) => m.id === 'status').on && mods.find((m) => m.id === 'status').locked, 'Team status stays on while Schedules is');
+    await W.tay.post('/api/teams/' + A + '/status/types', { name: 'Builds', color: '#2F5BEA' });
+    types = (await W.tay.get(base + '?week=' + wk)).json.types;
+    assert.deepStrictEqual(types.map((x) => x.name), ['Available', 'Away', 'Break', 'Lunch', 'Builds'], 'activities are the team’s statuses, without Offline');
+  });
+  const T = (n) => types.find((x) => x.name === n).id;
+
+  await t.test('the manager plans a draft; agents see nothing until it’s published', async () => {
+    const day = { userId: W.ids.lani, day: today, start: 0, end: 1440, blocks: [{ type: T('Builds'), start: 0, end: 720 }, { type: T('Lunch'), start: 720, end: 780 }, { type: T('Builds'), start: 780, end: 1440 }] };
+    assert.strictEqual((await W.lani.put(base + '/day', day)).status, 403);
+    assert.match((await W.tay.put(base + '/day', { ...day, blocks: [{ type: T('Builds'), start: 0, end: 800 }, { type: T('Lunch'), start: 700, end: 760 }] })).json.error, /overlap/);
+    assert.match((await W.tay.put(base + '/day', { ...day, start: 480, end: 1020 })).json.error, /fit inside/);
+    assert.strictEqual((await W.tay.put(base + '/day', day)).status, 200, 'all day, so the test works at any hour');
+    assert.strictEqual((await W.tay.put(base + '/day', { userId: W.ids.jake, day: today, off: true })).status, 200);
+    assert.match((await W.tay.put(base + '/day', { userId: W.ids.olive, day: today, off: true })).json.error, /agent on this team/);
+    const m = (await W.tay.get(base + '?week=' + wk)).json; assert.strictEqual(m.published, false); assert.strictEqual(m.dirty, true);
+    assert.strictEqual(m.draft[W.ids.lani][today].blocks.length, 3);
+    const l = (await W.lani.get(base + '?week=' + wk)).json; assert.strictEqual(l.published, false); assert.deepStrictEqual(l.mine, {});
+    assert.ok(!('draft' in l) && !('agents' in l), 'agents never get the team’s plan');
+    assert.strictEqual((await W.dina.get(base + '?week=' + wk)).status, 200, 'the director reads');
+    assert.strictEqual((await W.dina.put(base + '/day', day)).status, 403);
+    for (const c of [W.olive, W.max, W.admin]) assert.strictEqual((await c.get(base + '?week=' + wk)).status, 403);
+  });
+
+  await t.test('publish: agents see only their own; a note on Home; their Calendar gets the shift', async () => {
+    assert.strictEqual((await W.tay.post(base + '/publish', { week: wk })).status, 200);
+    const l = (await W.lani.get(base + '?week=' + wk)).json; assert.strictEqual(l.published, true);
+    assert.deepStrictEqual(Object.keys(l.mine), [today]);
+    const j = (await W.jake.get(base + '?week=' + wk)).json; assert.strictEqual(j.mine[today].off, true); assert.ok(!j.mine[W.ids.lani]);
+    const n = (await W.lani.get('/api/schedules/notices')).json.notices; assert.strictEqual(n.length, 1); assert.strictEqual(n[0].kind, 'new');
+    const cal = (await W.lani.get('/api/cal?from=' + today + '&to=' + today)).json; const ev = cal.events.find((e) => e.title === 'Work shift');
+    assert.ok(ev, 'in their calendar'); assert.ok(cal.categories.some((c) => c.name === 'Work schedule'));
+    assert.match(ev.details, /Lunch/);
+    assert.strictEqual((await W.tay.get(base + '?week=' + wk)).json.dirty, false);
+  });
+
+  await t.test('a change after publishing is marked, and says which day', async () => {
+    await W.tay.put(base + '/day', { userId: W.ids.lani, day: today, start: 0, end: 1440, blocks: [{ type: T('Builds'), start: 0, end: 1440 }] });
+    assert.strictEqual((await W.tay.get(base + '?week=' + wk)).json.dirty, true);
+    assert.strictEqual(Object.keys((await W.lani.get(base + '?week=' + wk)).json.mine[today].blocks).length, 3, 'agents still see what was published');
+    await W.tay.post(base + '/publish', { week: wk });
+    const n = (await W.lani.get('/api/schedules/notices')).json.notices; assert.strictEqual(n[0].kind, 'changed'); assert.deepStrictEqual(n[0].days, [today]);
+    assert.deepStrictEqual((await W.lani.get(base + '?week=' + wk)).json.changed, [today]);
+    assert.strictEqual((await W.jake.get('/api/schedules/notices')).json.notices.length, 1, 'Jake’s day didn’t change: only his first note');
+    await W.lani.post('/api/schedules/notices/seen', { ids: n.map((x) => x.id) }); assert.strictEqual((await W.lani.get('/api/schedules/notices')).json.notices.length, 0);
+    const cal = (await W.lani.get('/api/cal?from=' + today + '&to=' + today)).json; assert.strictEqual(cal.events.filter((e) => e.title === 'Work shift').length, 1, 'replaced, not doubled');
+  });
+
+  await t.test('Team status shows what they’re scheduled for, to the manager and to themselves', async () => {
+    const sb = '/api/teams/' + A + '/status';
+    assert.strictEqual((await W.tay.get(sb)).json.people.find((p) => p.name === 'Lani K').scheduled.name, 'Builds');
+    assert.strictEqual((await W.lani.get(sb)).json.people.find((p) => p.name === 'Lani K').scheduled.name, 'Builds');
+    assert.strictEqual((await W.lani.get(sb)).json.people.find((p) => p.name === 'Jake P').scheduled, null, 'not someone else’s');
+    assert.strictEqual((await W.tay.get(sb)).json.people.find((p) => p.name === 'Jake P').scheduled.off, true);
+  });
+
+  await t.test('scheduled vs actual', async () => {
+    const m = (await W.lani.get('/api/status/me')).json; await W.lani.put('/api/status/me', { typeId: m.types.find((x) => x.name === 'Builds').id });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.strictEqual((await W.lani.get(base + '/adherence')).status, 403);
+    const a = (await W.tay.get(base + '/adherence?range=day&day=' + today)).json, lani = a.people.find((p) => p.name === 'Lani K');
+    assert.ok(lani.planned > 0); assert.ok(lani.onPlan > 0, 'time on Builds while scheduled for Builds counts');
+    assert.ok(lani.by.find((x) => x.id === T('Builds')).scheduled > 0);
+  });
+
+  await t.test('Website builds counts working time on published shifts', async () => {
+    await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'builds', on: true });
+    const bb = '/api/teams/' + A + '/builds';
+    await W.tay.put(bb + '/hours', { userId: 0, days: Array(7).fill(null) });   // the builds settings say nobody works...
+    const id = (await W.jake.post(bb, { site: 'sched-site.com', typeId: (await W.jake.get(bb)).json.types[0].id })).json.id;
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.strictEqual((await W.jake.get(bb + '/' + id)).json.workMs, 0, '...and Jake’s published day is a day off');
+    const lid = (await W.lani.post(bb, { site: 'sched-two.com', typeId: (await W.lani.get(bb)).json.types[0].id })).json.id;
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.ok((await W.lani.get(bb + '/' + lid)).json.workMs > 500, 'Lani’s published shift covers right now');
+  });
+
+  await t.test('fill a week from last week or the default week', async () => {
+    const next = dayN(7);
+    await W.tay.post(base + '/default', { userId: W.ids.lani, week: wk });
+    const r = (await W.tay.post(base + '/fill', { week: next, from: 'default' })).json; assert.ok(r.filled >= 1);
+    const n = (await W.tay.get(base + '?week=' + next)).json; assert.ok(n.draft[W.ids.lani][dayN(7 + (new Date().getDay() + 6) % 7)], 'same weekday next week');
+    assert.ok((await W.tay.post(base + '/fill', { week: dayN(14), from: 'lastweek' })).json.filled >= 1, 'from the week before');
+    assert.strictEqual((await W.tay.post(base + '/fill', { week: dayN(14), from: 'lastweek' })).json.filled, 0, 'days that already have something are kept');
+  });
+
+  await t.test('the admin’s log never shows schedules', async () => {
+    assert.ok(!JSON.stringify((await W.admin.get('/api/admin/audit')).json.history).includes('schedule.'));
+  });
+});

@@ -46,6 +46,7 @@ server/modules.js       team modules (turned on per team) and Shared notes
 server/files.js         Files: team, department and personal folders (bytes in data/files, included in backups)
 server/builds.js        Website builds (a team module): timed builds, the Completed builds library, the dashboard
 server/status.js        Team status (a team module): who is on what right now, history, automatic Offline, the Website builds link
+server/schedules.js     Schedules (a team module): each agent's week, draft and publish, coverage, scheduled vs actual
 server/public/          app*.js (the front end, by area), app.css, index.html, logos
 Dockerfile, docker-compose.yml
 branding/               logo SVGs

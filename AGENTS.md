@@ -107,6 +107,12 @@ anything structural; this file is the short list of rules.
   check-in (`/api/status/ping`); signing in or checking in after an automatic Offline sets Available. With Website builds on,
   every status change goes through `set()`, which pauses running builds on Away/Break/Lunch/Offline (reason `status:<name>`) and
   resumes only those on the way back (`BUILDS.statusPause/statusResume`). `status.*` audit entries are hidden from the admin's log.
+- **Schedules** (`server/schedules.js`, front end `public/schedules.js`; team module `schedules`, which keeps `status` on): the team's
+  manager edits a draft (`sc_days` layer `draft`) and publishes it (layer `pub`); the director reads everything; an agent only ever
+  gets their own published days (never the team's plan or a draft). Blocks use the team's Team status types. Publishing notes the
+  changed days per agent (`sc_notices`) and rewrites their "Work schedule" Calendar events (`cal_events.source = schedule:<team>`).
+  Published shifts are Website builds' working hours (`SCHED.shift` in `hoursFor`). On the Team status board, `scheduled` is sent
+  only to the manager, the director and the person themselves. `schedule.*` audit entries are hidden from the admin's log.
 - **Search** (`/api/search` in `server.js`, with `searchIn` in `teamnotes.js`, `searchShared` in `modules.js`, `searchNames` in
   `files.js`): each kind of result comes only from what the page itself would show that person (the same team, department,
   1x1 and Files rules); planner results are the person's own. Admins get no team data. Add new content types here too.

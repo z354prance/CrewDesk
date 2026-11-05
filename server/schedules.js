@@ -1,0 +1,254 @@
+'use strict';
+// Schedules (team module "schedules"): the manager plans each agent's week (a shift, with blocks for what they're on, using
+// the team's Team status activities), as a draft, then publishes it.
+// Who: the team's manager edits; its director reads everything; each agent sees only their own published schedule. Never
+// other teams, managers it's shared with, or admins.
+// It ties in with: Team status (what someone is scheduled for now, next to their live status, for the manager, the director
+// and the agent themselves; scheduled vs actual time on the manager's dashboard), Website builds (published shifts are the
+// working hours for build time), attendance (time off already in Crewdesk shows on the grid) and each agent's Calendar
+// (published shifts are added to a "Work schedule" calendar, which syncs to phones).
+module.exports = function setupSchedules(x) {
+  const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS, categories, addCategory, insertEvent } = x;
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS sc_days(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL, layer TEXT NOT NULL CHECK(layer IN ('draft','pub')), start INTEGER, end INTEGER, blocks TEXT NOT NULL DEFAULT '[]',
+    updated_by INTEGER, updated_at INTEGER NOT NULL, PRIMARY KEY(team_id, user_id, day, layer));
+  CREATE INDEX IF NOT EXISTS sc_days_day ON sc_days(team_id, layer, day);
+  CREATE TABLE IF NOT EXISTS sc_weeks(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, week TEXT NOT NULL, published_at INTEGER, published_by INTEGER, PRIMARY KEY(team_id, week));
+  CREATE TABLE IF NOT EXISTS sc_defaults(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    dow INTEGER NOT NULL, start INTEGER, end INTEGER, blocks TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(team_id, user_id, dow));
+  CREATE TABLE IF NOT EXISTS sc_notices(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, team_id INTEGER NOT NULL,
+    week TEXT NOT NULL, days TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
+  `);
+  if (!q('PRAGMA table_info(cal_events)').all().some((c) => c.name === 'source')) db.exec('ALTER TABLE cal_events ADD COLUMN source TEXT');   // "schedule:<team>" for shifts Schedules puts in a Calendar
+  const pad = (n) => String(n).padStart(2, '0'), dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(parseDay(s));
+  const mondayOf = (s) => { const d = isDay(s) ? parseDay(s) : new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return dayOf(d); };
+  const weekDays = (wk) => Array.from({ length: 7 }, (_, i) => { const d = parseDay(wk); d.setDate(d.getDate() + i); return dayOf(d); });
+  const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return dayOf(d); };
+  const at = (day, min) => { const d = parseDay(day); d.setHours(0, min, 0, 0); return d.getTime(); };
+  const hm = (m) => { const h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + (mm ? ':' + pad(mm) : '') + (h < 12 || h === 24 ? 'am' : 'pm'); };
+  const hhmm = (m) => pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60);
+
+  // ---------- who ----------
+  const agentsOf = (teamId) => q("SELECT u.id, u.name, u.person_id FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(teamId);
+  const teamOf = (user) => (user.role === 'agent' && user.person_id ? (q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id) || {}).team_id || null : null);
+  function roleOn(user, teamId) {
+    if (!user || user.role === 'admin' || !teamId) return null;
+    const lvl = teamLevel(user, teamId); if (lvl === 'owner') return 'manager'; if (lvl === 'director') return 'director';
+    return teamOf(user) === teamId ? 'agent' : null;
+  }
+  function need(user, teamId, what) {
+    const team = q('SELECT id, name FROM teams WHERE id=?').get(+teamId); if (!team) deny();
+    const role = roleOn(user, team.id); if (!role) deny();
+    if (!MODS.isOn(team.id, 'schedules')) throw new HttpError(403, 'Schedules is turned off for this team.');
+    if (what === 'edit' && role !== 'manager') throw new HttpError(403, 'Only the team’s manager changes the schedule.');
+    if (what === 'lead' && role === 'agent') deny();
+    return { team, role };
+  }
+  const teams = (user) => { if (user.role === 'admin' || !MODS.allowed('schedules')) return [];
+    return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='schedules' ORDER BY t.name COLLATE NOCASE").all().map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role); };
+  route('GET', '/api/schedules', ({ user }) => ({ teams: teams(user) }));
+
+  // ---------- activities: the team's Team status statuses (not Offline) ----------
+  const activities = (teamId) => q("SELECT id, name, color, base, sort FROM st_types WHERE team_id=? AND retired=0 AND (base IS NULL OR base<>'offline') ORDER BY sort, id").all(teamId);
+  function cleanDay(teamId, b) {
+    if (!b || b.off || b.start == null) return { start: null, end: null, blocks: [] };
+    const step = (v, n) => { const m = Math.round(+v); if (!(m >= 0 && m <= 1440) || m % 5) bad(n + ' has to be a time.'); return m; };
+    const start = step(b.start, 'The shift start'), end = step(b.end, 'The shift end'); if (end <= start) bad('The shift has to end after it starts.');
+    const ok = new Set(activities(teamId).map((a) => a.id));
+    const blocks = (Array.isArray(b.blocks) ? b.blocks : []).map((k) => ({ type: +k.type, start: step(k.start, 'A block'), end: step(k.end, 'A block') }))
+      .filter((k) => k.end > k.start).sort((p, r) => p.start - r.start);
+    for (const k of blocks) {
+      if (!ok.has(k.type)) bad('Choose what each block is for.');
+      if (k.start < start || k.end > end) bad('Every block has to fit inside the shift (' + hm(start) + '–' + hm(end) + ').');
+    }
+    for (let i = 1; i < blocks.length; i++) if (blocks[i].start < blocks[i - 1].end) bad('Two blocks overlap at ' + hm(blocks[i].start) + '.');
+    if (blocks.length > 40) bad('That’s too many blocks for one day.');
+    return { start, end, blocks };
+  }
+  const rowOut = (r) => (r ? { start: r.start, end: r.end, off: r.start == null, blocks: JSON.parse(r.blocks || '[]') } : null);
+  const same = (a, b) => JSON.stringify(a ? [a.start, a.end, a.blocks] : null) === JSON.stringify(b ? [b.start, b.end, b.blocks] : null);
+  const putRow = (teamId, uid, day, layer, d, by) => q('INSERT INTO sc_days(team_id,user_id,day,layer,start,end,blocks,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(team_id,user_id,day,layer) DO UPDATE SET start=excluded.start, end=excluded.end, blocks=excluded.blocks, updated_by=excluded.updated_by, updated_at=excluded.updated_at')
+    .run(teamId, uid, day, layer, d.start, d.end, JSON.stringify(d.blocks), by, now());
+  const layerOf = (teamId, layer, days, uids) => { const out = {}; if (!uids.length) return out;
+    for (const r of q(`SELECT * FROM sc_days WHERE team_id=? AND layer=? AND day BETWEEN ? AND ? AND user_id IN (${uids.map(() => '?').join(',')})`).all(teamId, layer, days[0], days[days.length - 1], ...uids)) (out[r.user_id] = out[r.user_id] || {})[r.day] = rowOut(r);
+    return out; };
+  const isAgent = (teamId, uid) => agentsOf(teamId).some((a) => a.id === +uid);
+
+  // ---------- the week ----------
+  route('GET', '/api/teams/:id/schedule', ({ user, params, url }) => {
+    const a = need(user, params.id), wk = mondayOf(url.searchParams.get('week')), days = weekDays(wk), types = activities(a.team.id);
+    const w = q('SELECT * FROM sc_weeks WHERE team_id=? AND week=?').get(a.team.id, wk), published = !!(w && w.published_at);
+    if (a.role === 'agent') {   // their own published week, nothing else
+      const mine = published ? (layerOf(a.team.id, 'pub', days, [user.id])[user.id] || {}) : {};
+      const n = q("SELECT days FROM sc_notices WHERE user_id=? AND team_id=? AND week=? AND kind='changed' ORDER BY at DESC LIMIT 1").get(user.id, a.team.id, wk);
+      return { role: 'agent', team: a.team, week: wk, days, types, published, mine, changed: n ? JSON.parse(n.days) : [], publishedAt: w ? w.published_at : null };
+    }
+    const ags = agentsOf(a.team.id), uids = ags.map((g) => g.id), draft = layerOf(a.team.id, 'draft', days, uids), pub = layerOf(a.team.id, 'pub', days, uids);
+    let dirty = false; for (const g of ags) for (const d of days) if (!same((draft[g.id] || {})[d], (pub[g.id] || {})[d])) dirty = true;
+    // time off already in Crewdesk, on each agent's days
+    const off = {}; for (const g of ags) { if (!g.person_id) continue; for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ?').all(g.person_id, days[0], days[6])) ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e); }
+    const defaults = new Set(q('SELECT DISTINCT user_id FROM sc_defaults WHERE team_id=?').all(a.team.id).map((r) => r.user_id));
+    return { role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id) })), draft, pub, timeoff: off,
+      published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
+  });
+  route('PUT', '/api/teams/:id/schedule/day', ({ user, params, body }) => {   // { userId, day, start, end, blocks, off } in the draft
+    const a = need(user, params.id, 'edit'), B = body || {};
+    if (!isAgent(a.team.id, B.userId)) bad('Choose an agent on this team.'); if (!isDay(B.day)) bad('Choose a day.');
+    const d = cleanDay(a.team.id, B);
+    if (B.clear) q("DELETE FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='draft'").run(a.team.id, +B.userId, B.day);
+    else putRow(a.team.id, +B.userId, B.day, 'draft', d, user.id);
+    // and copy it to other days, when asked
+    for (const to of (Array.isArray(B.copyTo) ? B.copyTo : []).filter(isDay).slice(0, 13)) if (to !== B.day) { if (B.clear) q("DELETE FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='draft'").run(a.team.id, +B.userId, to); else putRow(a.team.id, +B.userId, to, 'draft', d, user.id); }
+    return { ok: true };
+  });
+  // fill the week's draft: from last week, or from each agent's default week. Days that already have something are kept unless replace.
+  route('POST', '/api/teams/:id/schedule/fill', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), wk = mondayOf(body && body.week), days = weekDays(wk), from = body && body.from, replace = !!(body && body.replace);
+    if (!['lastweek', 'default'].includes(from)) bad('Choose where to fill it from.');
+    const ags = agentsOf(a.team.id), have = layerOf(a.team.id, 'draft', days, ags.map((g) => g.id)); let n = 0;
+    tx(() => {
+      for (const g of ags) days.forEach((day, i) => {
+        if (!replace && have[g.id] && have[g.id][day]) return;
+        let src = null;
+        if (from === 'lastweek') { const r = q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer IN ('draft','pub') ORDER BY layer='draft' DESC LIMIT 1").get(a.team.id, g.id, addDays(day, -7)); src = rowOut(r); }
+        else { const r = q('SELECT * FROM sc_defaults WHERE team_id=? AND user_id=? AND dow=?').get(a.team.id, g.id, i); src = rowOut(r); }
+        if (!src) return;
+        const ok = new Set(activities(a.team.id).map((t) => t.id));
+        putRow(a.team.id, g.id, day, 'draft', { start: src.start, end: src.end, blocks: src.blocks.filter((k) => ok.has(k.type)) }, user.id); n++;
+      });
+    });
+    return { filled: n };
+  });
+  // an agent's draft week becomes their default week
+  route('POST', '/api/teams/:id/schedule/default', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), B = body || {}; if (!isAgent(a.team.id, B.userId)) bad('Choose an agent on this team.');
+    const days = weekDays(mondayOf(B.week)), mine = layerOf(a.team.id, 'draft', days, [+B.userId])[+B.userId] || {};
+    if (!Object.keys(mine).length) bad('Plan their week first, then save it as their default.');
+    tx(() => { q('DELETE FROM sc_defaults WHERE team_id=? AND user_id=?').run(a.team.id, +B.userId); days.forEach((day, i) => { const d = mine[day]; if (d) q('INSERT INTO sc_defaults(team_id,user_id,dow,start,end,blocks) VALUES(?,?,?,?,?,?)').run(a.team.id, +B.userId, i, d.start, d.end, JSON.stringify(d.blocks)); }); });
+    return { ok: true };
+  });
+  // publish: the draft becomes what agents see; whoever's days changed gets a note on Home, and their Calendar is updated
+  route('POST', '/api/teams/:id/schedule/publish', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), wk = mondayOf(body && body.week), days = weekDays(wk), ags = agentsOf(a.team.id), uids = ags.map((g) => g.id);
+    const first = !(q('SELECT published_at FROM sc_weeks WHERE team_id=? AND week=?').get(a.team.id, wk) || {}).published_at;
+    const draft = layerOf(a.team.id, 'draft', days, uids), pub = layerOf(a.team.id, 'pub', days, uids), changes = new Map();
+    tx(() => {
+      for (const g of ags) for (const d of days) {
+        const dr = (draft[g.id] || {})[d], pb = (pub[g.id] || {})[d];
+        if (same(dr, pb)) continue;
+        if (dr) putRow(a.team.id, g.id, d, 'pub', dr, user.id); else q("DELETE FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").run(a.team.id, g.id, d);
+        if (!changes.has(g.id)) changes.set(g.id, []); changes.get(g.id).push(d);
+      }
+      q('INSERT INTO sc_weeks(team_id,week,published_at,published_by) VALUES(?,?,?,?) ON CONFLICT(team_id,week) DO UPDATE SET published_at=excluded.published_at, published_by=excluded.published_by').run(a.team.id, wk, now(), user.id);
+      for (const g of ags) {
+        const ch = changes.get(g.id); if (!first && !ch) continue;
+        const has = Object.keys(draft[g.id] || {}).length; if (first && !has) continue;
+        q('UPDATE sc_notices SET seen=1 WHERE user_id=? AND team_id=? AND week=?').run(g.id, a.team.id, wk);
+        q('INSERT INTO sc_notices(user_id,team_id,week,days,kind,at) VALUES(?,?,?,?,?,?)').run(g.id, a.team.id, wk, JSON.stringify(first ? [] : ch), first ? 'new' : 'changed', now());
+      }
+    });
+    for (const g of ags) if (first || changes.has(g.id)) calendarSync(a.team.id, g.id, days);
+    audit(user.id, 'schedule.published', { team: a.team.id, detail: { week: wk, people: changes.size } });   // no shifts or names
+    return { ok: true, changed: changes.size };
+  });
+
+  // ---------- each agent's Calendar: published shifts in a "Work schedule" calendar ----------
+  function calendarSync(teamId, uid, days) {
+    try {
+      let cat = categories(uid).find((c) => c.slug === 'work-schedule');
+      if (!cat) { try { cat = addCategory(uid, 'Work schedule', '#0E7490', 'work-schedule'); } catch { cat = categories(uid)[0]; } }
+      const names = new Map(q('SELECT id, name FROM st_types WHERE team_id=?').all(teamId).map((t) => [t.id, t.name]));
+      tx(() => {
+        q("DELETE FROM cal_events WHERE user_id=? AND source=? AND date BETWEEN ? AND ?").run(uid, 'schedule:' + teamId, days[0], days[6]);
+        for (const r of q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day BETWEEN ? AND ? AND start IS NOT NULL").all(teamId, uid, days[0], days[6])) {
+          const blocks = JSON.parse(r.blocks || '[]');
+          const id = insertEvent(uid, { category_id: cat.id, title: 'Work shift', date: r.day, end_date: null, start_time: hhmm(r.start), end_time: r.end >= 1440 ? '23:59' : hhmm(r.end), color: 'blue', repeat: 'none', interval: 1, weekdays: '[]', until: null, exceptions: '[]', alerts: '[]',
+            details: blocks.map((k) => hm(k.start) + '–' + hm(k.end) + ' ' + (names.get(k.type) || '')).join('\n').slice(0, 2000) });
+          q('UPDATE cal_events SET source=? WHERE id=?').run('schedule:' + teamId, id);
+        }
+      });
+    } catch (e) { console.error('schedule calendar', e); }
+  }
+
+  // ---------- for Team status and Website builds ----------
+  // the published shift for a day: [start, end] minutes, null for a day off, undefined when there's no published schedule
+  function shift(teamId, uid, day) {
+    if (!MODS.isOn(teamId, 'schedules')) return undefined;
+    const r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day);
+    if (!r) return undefined; return r.start == null ? null : [r.start, Math.min(r.end, 1440)];
+  }
+  // what someone is scheduled for right now: { name, color, until } or { off: true } or null
+  function nowFor(teamId, uid) {
+    if (!MODS.isOn(teamId, 'schedules')) return null;
+    const d = new Date(), day = dayOf(d), m = d.getHours() * 60 + d.getMinutes();
+    const r = q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day); if (!r) return null;
+    if (r.start == null || m < r.start || m >= r.end) return { off: true, label: r.start == null ? 'Day off' : m < r.start ? 'Starts ' + hm(r.start) : 'Shift over' };
+    const k = JSON.parse(r.blocks || '[]').find((b) => b.start <= m && m < b.end); if (!k) return { label: 'On shift until ' + hm(r.end) };
+    const t = q('SELECT name, color FROM st_types WHERE id=?').get(k.type);
+    return t ? { name: t.name, color: t.color, until: hm(k.end), label: t.name + ' until ' + hm(k.end) } : null;
+  }
+
+  // ---------- scheduled vs actual (managers and directors) ----------
+  route('GET', '/api/teams/:id/schedule/adherence', ({ user, params, url }) => {
+    const a = need(user, params.id, 'lead'), range = url.searchParams.get('range') === 'day' ? 'day' : 'week';
+    const day = isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : dayOf(new Date()), days = range === 'day' ? [day] : weekDays(mondayOf(day));
+    const types = activities(a.team.id), T = new Map(types.map((t) => [t.id, t])), end = now();
+    const people = agentsOf(a.team.id).map((g) => {
+      const sched = {}, act = {}; let planned = 0, onPlan = 0;
+      for (const r of q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day BETWEEN ? AND ? AND start IS NOT NULL").all(a.team.id, g.id, days[0], days[days.length - 1])) {
+        const segs = STATUS().segments(a.team.id, g.id, at(r.day, r.start), Math.min(at(r.day, r.end), end));
+        for (const k of JSON.parse(r.blocks || '[]')) {
+          const s = at(r.day, k.start), e = Math.min(at(r.day, k.end), end); if (e <= s) continue;   // only what's happened so far
+          sched[k.type] = (sched[k.type] || 0) + (e - s); planned += e - s;
+          for (const sg of segs) if (sg.type === k.type) onPlan += Math.max(0, Math.min(e, sg.to) - Math.max(s, sg.from));
+        }
+      }
+      for (const sg of STATUS().segments(a.team.id, g.id, at(days[0], 0), Math.min(at(days[days.length - 1], 1440), end))) if (T.has(sg.type)) act[sg.type] = (act[sg.type] || 0) + (sg.to - sg.from);
+      const by = types.map((t) => ({ id: t.id, scheduled: sched[t.id] || 0, actual: act[t.id] || 0 })).filter((x) => x.scheduled || x.actual);
+      return { id: g.id, name: g.name, planned, onPlan, pct: planned ? Math.round(onPlan / planned * 100) : null, by };
+    });
+    const P = people.reduce((n, p) => n + p.planned, 0), O = people.reduce((n, p) => n + p.onPlan, 0);
+    return { range, days, types, people, team: { planned: P, onPlan: O, pct: P ? Math.round(O / P * 100) : null }, statusOn: MODS.isOn(a.team.id, 'status') };
+  });
+
+  // ---------- Home: your schedule is out / changed ----------
+  route('GET', '/api/schedules/notices', ({ user }) => {
+    if (user.role !== 'agent') return { notices: [] };
+    return { notices: q("SELECT n.*, t.name AS team FROM sc_notices n JOIN teams t ON t.id=n.team_id JOIN team_modules m ON m.team_id=n.team_id AND m.module='schedules' WHERE n.user_id=? AND n.seen=0 AND n.week>=? ORDER BY n.at DESC LIMIT 5").all(user.id, mondayOf(dayOf(new Date())))
+      .map((n) => ({ id: n.id, team: n.team_id, week: n.week, kind: n.kind, days: JSON.parse(n.days) })) };
+  });
+  route('POST', '/api/schedules/notices/seen', ({ user, body }) => {
+    for (const id of (Array.isArray(body && body.ids) ? body.ids : []).slice(0, 20)) q('UPDATE sc_notices SET seen=1 WHERE id=? AND user_id=?').run(+id, user.id);
+    return { ok: true };
+  });
+
+  // ---------- team backups: default weeks and the schedule (people by username, activities by name) ----------
+  function exportSchedules(user, t) {
+    if (!(t.owner_id === user.id || (user.role === 'director' && t.director_id === user.id))) return null;
+    const un = new Map(), uname = (id) => { if (!un.has(id)) un.set(id, (q('SELECT username FROM users WHERE id=?').get(id) || {}).username || null); return un.get(id); };
+    const tn = new Map(q('SELECT id, name, base FROM st_types WHERE team_id=?').all(t.id).map((r) => [r.id, r.base || r.name]));
+    const blocks = (j) => JSON.parse(j || '[]').map((k) => ({ ...k, type: tn.get(k.type) || null })).filter((k) => k.type);
+    const days = q('SELECT * FROM sc_days WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), day: r.day, layer: r.layer, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user);
+    if (!days.length && !MODS.isOn(t.id, 'schedules')) return null;
+    return { on: MODS.isOn(t.id, 'schedules'), days, weeks: q('SELECT week, published_at FROM sc_weeks WHERE team_id=?').all(t.id),
+      defaults: q('SELECT * FROM sc_defaults WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), dow: r.dow, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user) };
+  }
+  function importSchedules(user, t, data, apply) {
+    const res = { add: 0, skip: 0, bad: 0 }; if (!data || !Array.isArray(data.days)) return res;
+    const ids = new Map(), uid = (n) => { if (!n) return null; const k = String(n).toLowerCase(); if (!ids.has(k)) ids.set(k, (q('SELECT id FROM users WHERE lower(username)=?').get(k) || {}).id || null); return ids.get(k); };
+    const have = new Set(t.id > 0 ? q('SELECT user_id, day, layer FROM sc_days WHERE team_id=?').all(t.id).map((r) => r.user_id + r.day + r.layer) : []), plan = [];
+    for (const r of data.days) { const u = r && uid(r.user); if (!u || !isDay(r.day) || !['draft', 'pub'].includes(r.layer)) { res.bad++; continue; } if (have.has(u + r.day + r.layer)) { res.skip++; continue; } have.add(u + r.day + r.layer); plan.push({ ...r, u }); res.add++; }
+    if (!apply || t.id <= 0) return res;
+    const tmap = new Map(); for (const r of q('SELECT id, name, base FROM st_types WHERE team_id=? AND retired=0').all(t.id)) tmap.set(String(r.base || r.name).toLowerCase(), r.id);
+    const blocks = (list) => (Array.isArray(list) ? list : []).map((k) => ({ type: tmap.get(String(k.type || '').toLowerCase()), start: +k.start, end: +k.end })).filter((k) => k.type && k.end > k.start);
+    for (const r of plan) putRow(t.id, r.u, r.day, r.layer, { start: r.start == null ? null : +r.start, end: r.end == null ? null : +r.end, blocks: blocks(r.blocks) }, user.id);
+    for (const w of Array.isArray(data.weeks) ? data.weeks : []) if (w && isDay(w.week)) q('INSERT OR IGNORE INTO sc_weeks(team_id,week,published_at,published_by) VALUES(?,?,?,?)').run(t.id, w.week, +w.published_at || null, user.id);
+    for (const r of Array.isArray(data.defaults) ? data.defaults : []) { const u = r && uid(r.user); if (u && r.dow >= 0 && r.dow <= 6) q('INSERT OR IGNORE INTO sc_defaults(team_id,user_id,dow,start,end,blocks) VALUES(?,?,?,?,?,?)').run(t.id, u, +r.dow, r.start, r.end, JSON.stringify(blocks(r.blocks))); }
+    if (data.on && MODS.allowed('schedules')) MODS.turnOn(t.id, 'schedules', user.id);
+    return res;
+  }
+  return { teams, shift, nowFor, exportSchedules, importSchedules, _test: { cleanDay, mondayOf } };
+};

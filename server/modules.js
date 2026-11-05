@@ -27,13 +27,15 @@ module.exports = function setupModules(x) {
     { id: 'deptfiles', name: 'Department files', about: 'Lets this team read the files its director keeps for the department.', dept: true },
     // only for the teams that need it: an admin or the team's director turns it on; the manager runs it once it's on
     { id: 'status', name: 'Team status', about: 'Everyone on the team picks a status (Available, Away, Break, Lunch, Offline, plus your own like Builds or Email) and sees each other’s. Time in each status is kept for the manager.' },
+    { id: 'schedules', name: 'Schedules', about: 'Plan each agent’s week: shifts with blocks for what they’re on, published when it’s ready. Uses Team status’s activities.' },
     { id: 'builds', name: 'Website builds', about: 'Track the websites the team builds: timed builds, a library of finished ones, and a dashboard.', gate: true }];
   const KNOWN = new Set(MODULES.map((m) => m.id));
   // Website builds keeps its zips in the team's Files, so a team with builds on has Files on too, and Files stays on while builds is
-  const NEEDS = { builds: 'files' };
+  const NEEDS = { builds: 'files', schedules: 'status' };
   const turnOn = (teamId, id, userId) => { q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, id, userId, now()); if (NEEDS[id]) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, NEEDS[id], userId, now()); };
   const neededBy = (teamId, id) => Object.keys(NEEDS).find((k) => NEEDS[k] === id && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, k));
-  q("INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) SELECT team_id,'files',on_by,on_at FROM team_modules WHERE module='builds'").run();   // teams that turned builds on before this rule
+  q("INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) SELECT team_id,'files',on_by,on_at FROM team_modules WHERE module='builds'").run();
+  q("INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) SELECT team_id,'status',on_by,on_at FROM team_modules WHERE module='schedules'").run();   // teams that turned builds on before this rule
   const allowed = (id) => getSetting('module.' + id, '1') === '1';   // the admin's switch for everyone
   const isOn = (teamId, id) => allowed(id) && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, id);
 

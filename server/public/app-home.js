@@ -165,6 +165,7 @@ async function viewDashboard() {
     files: S.nav.files ? api('GET', '/api/files/updates').catch(() => null) : null,
     builds: window.CDBUILDS ? window.CDBUILDS.homeRows().catch(() => []) : null,
     status: window.CDSTATUS ? window.CDSTATUS.homeCard().catch(() => '') : null,
+    sched: window.CDSCHED ? window.CDSCHED.homeRows().catch(() => []) : null,
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
     admin: isAdmin() ? api('GET', '/api/admin/overview').catch(() => null) : null,
@@ -226,6 +227,7 @@ async function viewDashboard() {
     R.files.followed.forEach((f) => arow(aic('📁'), '<b>' + f.count + ' new or changed file' + (f.count === 1 ? '' : 's') + '</b> in ' + esc(f.name), '<a class="btn sm" href="#/files/' + f.space + '/f/' + f.folder + '">Open</a>'));
   }
   (R.builds || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
+  (R.sched || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
   const waiting = R.un && R.un.people ? R.un.people.length : 0;
   if (waiting) arow(aic('🙋'), '<b>' + waiting + ' ' + (waiting === 1 ? 'person signed up and is' : 'people signed up and are') + ' waiting for a team</b>', '<a class="btn sm" href="#/attendance">Add to a team</a>');
   const attention = '<section class="card pad dash dattn"><div class="between"><h2>Needs your attention</h2>' + (att.length ? '<span class="acount">' + att.length + '</span>' : '') + '</div>' +

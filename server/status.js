@@ -9,6 +9,7 @@
 // status paused, and starting or resuming a build sets the team's build status.
 module.exports = function setupStatus(x) {
   const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS } = x;
+  const SCHED = () => (x.SCHED ? x.SCHED() : null);   // Schedules: what someone is scheduled for now
   db.exec(`
   CREATE TABLE IF NOT EXISTS st_types(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, name TEXT NOT NULL,
     color TEXT NOT NULL, base TEXT, sort INTEGER NOT NULL DEFAULT 0, retired INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
@@ -113,7 +114,9 @@ module.exports = function setupStatus(x) {
     const people = agentsOf(a.team.id).map((p) => {
       const c = q('SELECT * FROM st_current WHERE user_id=? AND team_id=?').get(p.id, a.team.id), t = c && byId.get(c.type_id);
       const off = !t || t.base === 'offline';
-      return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off };
+      // their schedule right now: only for the manager, the director and themselves
+      const sc = SCHED() && (a.role !== 'agent' || p.id === user.id) ? SCHED().nowFor(a.team.id, p.id) : null;
+      return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off, scheduled: sc };
     }).sort((x, y) => (x.off - y.off) || x.name.localeCompare(y.name));
     const counts = ts.filter((t) => !t.retired).map((t) => ({ ...typeOut(t), count: people.filter((p) => p.status.id === t.id).length }));
     return { team: a.team, role: a.role, people, counts, canHistory: a.role !== 'agent', dept: deptBreaks(a.team.id) };
@@ -247,5 +250,8 @@ module.exports = function setupStatus(x) {
     if (data.on && MODS.allowed('status')) MODS.turnOn(t.id, 'status', user.id);
     return res;
   }
-  return { onBuildWork, signedIn, signedOut, teams, exportStatus, importStatus, sweep, _test: { set, curOf } };
+  // one person's statuses between two moments (Schedules compares them with the plan)
+  const segments = (teamId, userId, from, to) => q('SELECT type_id, from_at, to_at FROM st_log WHERE team_id=? AND user_id=? AND from_at<? AND COALESCE(to_at, ?)>?').all(teamId, userId, to, now(), from)
+    .map((r) => ({ type: r.type_id, from: Math.max(r.from_at, from), to: Math.min(r.to_at || now(), to) })).filter((r) => r.to > r.from);
+  return { onBuildWork, signedIn, signedOut, teams, exportStatus, importStatus, sweep, segments, _test: { set, curOf } };
 };

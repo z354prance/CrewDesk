@@ -84,10 +84,15 @@ module.exports = function setupBuilds(x) {
   // the schedule that applied on a day: the agent's own if they have one, else the team's; changes apply from the day they're made
   function hoursFor(teamId) {
     const rows = q('SELECT user_id, from_day, days FROM wb_hours WHERE team_id=? ORDER BY from_day DESC').all(teamId).map((r) => ({ ...r, days: r.days ? JSON.parse(r.days) : null })), memo = new Map();
+    const S = x.SCHED && x.SCHED();
     return (userId, day) => {
       const k = userId + day; if (memo.has(k)) return memo.get(k);
       const own = rows.find((r) => r.user_id === userId && userId && r.from_day <= day), team = rows.find((r) => r.user_id === 0 && r.from_day <= day);
-      const v = own && own.days ? own.days : team && team.days ? team.days : DEFAULT_DAYS; memo.set(k, v); return v;
+      let v = own && own.days ? own.days : team && team.days ? team.days : DEFAULT_DAYS;
+      // Schedules: a published shift is that day's working hours (a day off has none); days without one keep the hours above
+      const sh = S && userId ? S.shift(teamId, userId, day) : undefined;
+      if (sh !== undefined) { v = v.slice(); v[new Date(day + 'T12:00:00').getDay()] = sh; }
+      memo.set(k, v); return v;
     };
   }
   // working time between two moments for one agent: only the hours their schedule says they work

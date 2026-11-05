@@ -12,7 +12,7 @@ module.exports = function setupTeamData(x) {
   const fileDate = () => new Date().toLocaleDateString('en-CA');
   const manageable = (user, teamId) => { const t = q('SELECT * FROM teams WHERE id=?').get(+teamId); if (!t || !canManageTeam(teamLevel(user, t.id))) deny(); return t; };
   const PARTS = ['attendance', 'notes', 'oneones', 'builds'];
-  const BUILDS = () => x.BUILDS(), STATUS = () => x.STATUS();   // Website builds (server/builds.js), set up after this file
+  const BUILDS = () => x.BUILDS(), STATUS = () => x.STATUS(), SCHED = () => x.SCHED();   // Website builds (server/builds.js), set up after this file
 
   // pictures: copies go inside the file, and links to them become "crewdesk-picture:<key>"
   const IMG_RE = /\/api\/(teams|oneones|departments)\/(\d+)\/images\/(\d+)/g;
@@ -56,7 +56,7 @@ module.exports = function setupTeamData(x) {
         entries: want.has('attendance') ? q('SELECT date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 ORDER BY date, id').all(p.id) : [] })) };
     if (want.has('notes')) out.notes = q('SELECT date, html, created_at, updated_at FROM team_notes WHERE team_id=? ORDER BY date').all(t.id).map((n) => ({ ...n, html: pack(n.html, pics) }));
     if (want.has('notes')) out.sharedNotes = MODS.exportShared(t.id);
-    if (want.has('builds')) { const b = BUILDS().exportBuilds(user, t); if (b) out.builds = b; const st = STATUS().exportStatus(user, t); if (st) out.teamStatus = st; }   // Website builds and Team status ride together   // the team's own manager and its director only
+    if (want.has('builds')) { const b = BUILDS().exportBuilds(user, t); if (b) out.builds = b; const st = STATUS().exportStatus(user, t); if (st) out.teamStatus = st; const sc = SCHED().exportSchedules(user, t); if (sc) out.schedules = sc; }   // Website builds and Team status ride together   // the team's own manager and its director only
     const oneEntries = (thId) => q('SELECT date, html, created_at, updated_at FROM oneone_entries WHERE thread_id=? ORDER BY date').all(thId).map((e) => ({ ...e, html: pack(e.html, pics) }));
     if (want.has('oneones') && user.role === 'director' && t.director_id === user.id) {   // a director's own 1x1s with this team's manager
       const th = lead && q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, lead.id);
@@ -156,7 +156,8 @@ module.exports = function setupTeamData(x) {
     res.builds = want.has('builds') ? BUILDS().importBuilds(user, t, data.builds, false) : { add: 0, skip: 0, bad: 0, allowed: false };
     const stOk = t.owner_id === user.id || (user.role === 'director' && t.director_id === user.id);
     res.teamStatus = want.has('builds') && stOk ? STATUS().importStatus(user, t, data.teamStatus, false) : { add: 0, skip: 0, bad: 0 };
-    if (data.teamStatus && Array.isArray(data.teamStatus.log) && data.teamStatus.log.length) res.has.builds = true;
+    res.schedules = want.has('builds') && stOk ? SCHED().importSchedules(user, t, data.schedules, false) : { add: 0, skip: 0, bad: 0 };
+    if ((data.teamStatus && Array.isArray(data.teamStatus.log) && data.teamStatus.log.length) || (data.schedules && Array.isArray(data.schedules.days) && data.schedules.days.length)) res.has.builds = true;
     if (dry) return res;
 
     const saved = new Map();
@@ -189,6 +190,7 @@ module.exports = function setupTeamData(x) {
       if (want.has('notes') && data.sharedNotes) MODS.importShared(t.id, data.sharedNotes, user.id, true);
       if (want.has('builds') && data.builds) BUILDS().importBuilds(user, t, data.builds, true);
       if (want.has('builds') && data.teamStatus && stOk) STATUS().importStatus(user, t, data.teamStatus, true);
+      if (want.has('builds') && data.schedules && stOk) SCHED().importSchedules(user, t, data.schedules, true);   // after Team status, so activities match by name
       for (const { uid, e } of ooPlan) {
         let th = q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, uid);
         if (!th) th = { id: q('INSERT INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(user.id, uid, now()).lastInsertRowid };
