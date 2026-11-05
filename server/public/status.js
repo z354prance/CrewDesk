@@ -105,12 +105,16 @@ async function homeCard() {
   const ts = S.nav.status || []; if (!ts.length) return '';
   const parts = await Promise.all(ts.slice(0, 3).map(async (t) => {
     const d = await api('GET', '/api/teams/' + t.id + '/status').catch(() => null); if (!d) return '';
-    // with the manager's setting on, Break and Lunch count the whole department (always shown); the rest is the team
-    const D = d.dept, wide = (c) => D && (c.base === 'break' || c.base === 'lunch');
-    const on = d.counts.map((c) => (wide(c) ? { ...c, count: D[c.base], dept: true } : c)).filter((c) => c.count || c.dept);
-    return '<section class="card pad dash sthome"><div class="between"><h2>Team status' + (ts.length > 1 ? ' · ' + esc(t.name) : '') + '</h2><a href="#/status/' + t.id + '" class="dashlink">See everyone</a></div>' +
-      (on.length ? '<div class="sttiles">' + on.map((c) => '<a class="sttile' + (c.dept ? ' dept' : '') + '" href="#/status/' + t.id + '" style="--st:' + esc(c.color) + '"><b>' + c.count + '</b><span>' + dot(c.color) + esc(c.name) + '</span>' + (c.dept ? '<small>' + esc(D.name) + ' department</small>' : '') + '</a>').join('') + '</div>' : '<p class="sub">Nobody has a status yet.</p>') +
-      (D ? '<p class="sub stdeptnote">Break and Lunch count everyone in ' + esc(D.name) + '. The rest is your team.</p>' : '') + '</section>';
+    // the team at a glance: one bar split by status, then a count for each; Offline sits apart at the end.
+    // With the manager's setting on, the Break and Lunch counts are the whole department's, marked with a ringed dot.
+    const D = d.dept, wide = (c) => !!D && (c.base === 'break' || c.base === 'lunch');
+    const team = d.counts.filter((c) => c.count && c.base !== 'offline'), off = (d.counts.find((c) => c.base === 'offline') || {}).count || 0, total = team.reduce((n, c) => n + c.count, 0);
+    const shown = d.counts.filter((c) => c.base !== 'offline' && (wide(c) ? true : c.count)).map((c) => (wide(c) ? { ...c, count: D[c.base], dept: true } : c));
+    const seg = team.map((c) => '<span style="--st:' + esc(c.color) + ';flex:' + c.count + '" title="' + c.count + ' ' + esc(c.name) + '"></span>').join('');
+    const chip = (c) => '<span class="stchip' + (c.dept ? ' dept' : '') + '"' + (c.dept ? ' title="' + c.count + ' on ' + esc(c.name) + ' across ' + esc(D.name) + '"' : '') + '><span class="stdot' + (c.dept ? ' ring' : '') + '" style="--st:' + esc(c.color) + '"></span><b>' + c.count + '</b>' + esc(c.name) + (c.dept ? '<span class="sr"> across ' + esc(D.name) + '</span>' : '') + '</span>';
+    return '<section class="card dash sthome"><a class="sthead" href="#/status/' + t.id + '"><h2>Team status' + (ts.length > 1 ? ' · ' + esc(t.name) : '') + '</h2><span class="sub">' + (total ? total + ' of ' + (total + off) + ' online' : 'Nobody’s online') + '</span><span class="starrow" aria-hidden="true">›</span></a>' +
+      '<div class="stsum">' + (total ? '<div class="stbar big">' + seg + '</div>' : '') + '<div class="stchips">' + shown.map(chip).join('') + (off ? '<span class="stchip off"><span class="stdot" style="--st:#94A3B8"></span><b>' + off + '</b>Offline</span>' : '') +
+        (D ? '<span class="stkey"><span class="stdot ring" style="--st:var(--faint)"></span>all of ' + esc(D.name) + '</span>' : '') + '</div></div></section>';
   }));
   return parts.join('');
 }
