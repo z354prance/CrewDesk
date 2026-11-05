@@ -47,6 +47,32 @@
     if (row.kind === 'absent') return { cat: 'absent', type: /sick/.test(e) ? 'Sick' : 'UPTO' };
     return { cat: 'planned', type: /birthday/.test(e) ? 'Birthday' : /bereave/.test(e) ? 'Bereavement' : /jury/.test(e) ? 'Jury duty' : /fmla|\bada\b|leave of absence/.test(e) ? 'FMLA/ADA' : /vacation/.test(e) ? 'Vacation' : 'PTO' };
   }
-  const api = { read, entryFor, normName, localDay };
+  // who each name in the file is on the team: { [fileName]: { id, sure } }. Same name (either order) is sure; otherwise a
+  // likely match is suggested for the manager to check: same last name and first initial, or a short sign-up name that
+  // matches the first name (Jake / Jacob, Lani / Lani Kahale). A suggestion is only made when exactly one person fits.
+  function match(fileNames, people) {
+    const out = {}, roster = people.map((p) => ({ id: p.id, key: normName(p.name), t: normName(p.name).split(' ') })), taken = new Set();
+    for (const n of fileNames) { const k = normName(n), hit = roster.filter((p) => p.key === k); if (hit.length === 1) { out[n] = { id: hit[0].id, sure: true }; taken.add(hit[0].id); } }
+    const close = (a, b) => a === b || (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a) || a.slice(0, 2) === b.slice(0, 2)));
+    for (const n of fileNames) {
+      if (out[n]) continue;
+      const t = normName(n).split(' '), first = t[0], last = t[t.length - 1];
+      const fits = roster.filter((p) => !taken.has(p.id)).filter((p) => {
+        const pf = p.t[0], pl = p.t[p.t.length - 1];
+        if (p.t.length > 1 && t.length > 1) return pl === last && (pf[0] === first[0] || close(pf, first));
+        return close(pf, first) || (t.length > 1 && pf === last);
+      });
+      out[n] = fits.length === 1 ? { id: fits[0].id, sure: false } : { id: null, sure: false };
+    }
+    return out;
+  }
+  // a row against what someone already has on its day: 'dupe' (same category and hours: skipped), 'check' (something
+  // else is entered that day: the manager compares) or 'new'
+  function compare(row, entries) {
+    const day = entries.filter((e) => e.date === row.date);
+    if (day.some((e) => e.cat === row.cat && Math.abs(e.hours - row.hours) < 0.01)) return { state: 'dupe', day };
+    return { state: day.length ? 'check' : 'new', day };
+  }
+  const api = { read, entryFor, normName, localDay, match, compare };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.CompanyCsv = api;
 })(typeof window !== 'undefined' ? window : globalThis);

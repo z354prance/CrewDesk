@@ -561,6 +561,119 @@ ACT.coAdd = async (b) => {
   closeModal(); toast('Added ' + add.length + ' ' + (add.length === 1 ? 'entry' : 'entries') + ' from company data.'); route();
 };
 
+// ---------- company data for the whole team (Team attendance › Import) ----------
+// Names in the file are matched to the team (sure matches go straight through, likely ones are shown to check). Rows the
+// person already has are skipped; a row on a day with something else entered is set aside to compare, and nothing changes
+// for it unless the manager picks. Everything is sent as ordinary entries, and Undo takes it all back.
+const CT = { file: null, map: {}, rows: [] };
+const ctPeople = () => S.homePeople || [];
+const ctLabel = (cat, type) => (cat === 'absent' ? 'Absent' : 'Pre-planned') + ' · ' + esc(type || (cat === 'absent' ? 'UPTO' : 'PTO'));
+async function ctStart(text) {
+  const box = $('#importPreview');
+  try { await needJs('companyimport'); CT.file = window.CompanyCsv.read(text); } catch (e) { box.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; return; }
+  CT.map = window.CompanyCsv.match(CT.file.names, ctPeople());
+  if (CT.file.names.every((n) => CT.map[n].sure)) return ctReview();
+  ctMatch();
+}
+function ctMatch() {
+  const ppl = ctPeople().slice().sort((a, b) => a.name.localeCompare(b.name)), count = (n) => CT.file.list.filter((r) => r.key === window.CompanyCsv.normName(n)).length;
+  const names = CT.file.names.slice().sort((a, b) => (CT.map[a].sure - CT.map[b].sure) || a.localeCompare(b));
+  const unsure = names.filter((n) => !CT.map[n].sure).length;
+  modal('<h2>Who’s who</h2><p class="sub" style="font-size:13px">' + unsure + ' ' + (unsure === 1 ? 'name' : 'names') + ' in the company’s file ' + (unsure === 1 ? 'doesn’t' : 'don’t') + ' match anyone on the team exactly. Check the ones marked, or choose <b>Leave out</b>.</p>' +
+    '<div class="scroll" style="max-height:52vh;overflow:auto;margin:10px -24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><table><thead><tr><th>In the company’s file</th><th>On your team</th></tr></thead><tbody>' +
+    names.map((n, i) => { const m = CT.map[n];
+      return '<tr><td>' + esc(n) + '<span class="muted"> · ' + count(n) + ' row' + (count(n) === 1 ? '' : 's') + '</span>' + (m.sure ? '' : m.id ? '<span class="tag warn">check this</span>' : '<span class="tag warn">no match</span>') + '</td>' +
+        '<td><label class="sr" for="ctw' + i + '">On your team</label><select id="ctw' + i + '" data-name="' + esc(n) + '" class="ctwho" style="height:32px"><option value="">Leave out</option>' + ppl.map((p) => '<option value="' + p.id + '"' + (p.id === m.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></td></tr>'; }).join('') +
+    '</tbody></table></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="ctMatched">Next</button></div>', true);
+}
+ACT.ctMatched = () => {
+  document.querySelectorAll('select.ctwho').forEach((el) => { CT.map[el.dataset.name] = { id: el.value ? +el.value : null, sure: true }; });
+  ctReview();
+};
+function ctReview() {
+  const C = window.CompanyCsv, byId = new Map(ctPeople().map((p) => [p.id, p])), rows = [], tally = { dupe: 0, hol: 0, out: 0 };
+  const outNames = CT.file.names.filter((n) => !CT.map[n].id);
+  for (const r of CT.file.list) {
+    const name = CT.file.names.find((n) => C.normName(n) === r.key), m = CT.map[name], p = m && m.id && byId.get(m.id);
+    if (!p) { tally.out++; continue; }
+    const row = { ...r, ...C.entryFor(r), pid: p.id, pname: p.name };
+    if (row.cat === 'skip') { tally.hol++; continue; }
+    const c = C.compare(row, p.entries || []);
+    if (c.state === 'dupe') { tally.dupe++; continue; }
+    row.state = c.state; row.day = c.day; row.on = c.state === 'new'; row.pick = c.state === 'check' ? 'keep' : null;
+    rows.push(row);
+  }
+  rows.sort((a, b) => a.pname.localeCompare(b.pname) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  CT.rows = rows;
+  const nNew = rows.filter((r) => r.state === 'new').length, nChk = rows.length - nNew, people = new Set(rows.map((r) => r.pid)).size;
+  const bits = [nNew + ' new ' + (nNew === 1 ? 'entry' : 'entries') + ' for ' + people + ' ' + (people === 1 ? 'person' : 'people')];
+  if (nChk) bits.push('<b>' + nChk + ' to compare</b>: something else is already entered that day');
+  if (tally.dupe) bits.push(tally.dupe + ' already entered, skipped');
+  if (tally.hol) bits.push(tally.hol + ' holiday' + (tally.hol === 1 ? '' : 's') + ' left out');
+  if (outNames.length) bits.push(outNames.length + ' ' + (outNames.length === 1 ? 'person' : 'people') + ' in the file left out');
+  if (CT.file.bad) bits.push(CT.file.bad + ' row' + (CT.file.bad === 1 ? '' : 's') + ' couldn’t be read');
+  const notice = (r) => r.notice == null ? '' : r.notice > 0 ? ' · asked ' + r.notice + ' day' + (r.notice === 1 ? '' : 's') + ' ahead' : r.notice === 0 ? ' · asked the same day' : ' · asked ' + -r.notice + ' day' + (r.notice === -1 ? '' : 's') + ' after';
+  let last = null;
+  const body = rows.map((r, i) => {
+    const head = r.pid !== last ? '<tr class="ctperson"><th colspan="5" style="background:var(--panel2,var(--bg));font-size:13px">' + esc(r.pname) + '</th></tr>' : ''; last = r.pid;
+    const company = (r.kind === 'absent' ? 'Absent' : 'Scheduled') + ' · ' + esc(r.earning || 'time off') + '<span class="muted">' + notice(r) + '</span>';
+    if (r.state === 'check') return head + '<tr id="ctr' + i + '"><td class="chk"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + company + '<span class="tag warn" id="ctt' + i + '">' + ctPickLabel(r) + '</span></td><td class="num">' + hrs(r.hours) + '</td><td><button class="btn" style="height:32px" data-act="ctCompare" data-i="' + i + '">Compare</button></td></tr>' +
+      '<tr id="ctc' + i + '" hidden><td></td><td colspan="4">' + ctCompareBox(r, i) + '</td></tr>';
+    return head + '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="ctOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + esc(r.pname) + ', ' + fmt(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + company + '</td><td class="num">' + hrs(r.hours) + '</td>' +
+      '<td><label class="sr" for="ctk' + i + '">Add as</label><select id="ctk' + i + '" data-change="ctCat" data-i="' + i + '" style="height:32px"><option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent · ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned · ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip">Don’t track</option></select></td></tr>';
+  }).join('');
+  modal('<h2>Review company data</h2><p class="sub" style="font-size:13px">' + bits.join('. ') + '.</p>' +
+    (rows.length ? '<div class="scroll" style="max-height:52vh;overflow:auto;margin:10px -24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><table><thead><tr><th class="chk"><span class="sr">Include</span></th><th>Date</th><th>From the company data</th><th class="num">Hours</th><th>Add as</th></tr></thead><tbody>' + body + '</tbody></table></div>'
+      : '<div class="banner info" style="margin:12px 0">Nothing new: everything in this file is already in Crewdesk.</div>') +
+    '<div class="err"></div><div class="acts">' + '<button class="btn" data-act="ctBack" style="margin-right:auto">Change who’s who</button>' + '<button class="btn" data-act="closeModal">' + (rows.length ? 'Cancel' : 'Close') + '</button>' + (rows.length ? '<button class="btn primary" data-act="ctAdd" id="ctAdd"></button>' : '') + '</div>', true);
+  ctCount();
+}
+ACT.ctBack = () => ctMatch();
+function ctPickLabel(r) { return r.pick === 'add' ? 'adding it too' : r.pick === 'replace' ? 'replacing what’s there' : 'to compare: keeping what’s there'; }
+function ctCompareBox(r, i) {
+  const one = r.day.length === 1, card = (title, inner) => '<div style="flex:1;min-width:200px;border:1px solid var(--line);border-radius:10px;padding:10px 12px"><div class="sub" style="font-size:12px;margin-bottom:4px">' + title + '</div>' + inner + '</div>';
+  const mine = r.day.map((e) => '<div style="font-size:13px"><b>' + hrs(e.hours) + ' hrs</b> ' + ctLabel(e.cat, e.type) + (e.note ? '<div class="muted" style="font-size:12px">' + esc(e.note) + '</div>' : '') + '</div>').join('');
+  const theirs = '<div style="font-size:13px"><b>' + hrs(r.hours) + ' hrs</b> ' + ctLabel(r.cat, r.type) + '<div class="muted" style="font-size:12px">' + (r.kind === 'absent' ? 'Absent' : 'Scheduled') + ' · ' + esc(r.earning || 'time off') + '</div></div>';
+  const opt = (v, l, dis) => '<label style="display:flex;gap:8px;align-items:center;font-size:13px' + (dis ? ';color:var(--faint)' : '') + '"><input type="radio" style="height:auto;width:auto;margin:0" name="ctp' + i + '" value="' + v + '" data-change="ctPick" data-i="' + i + '"' + (r.pick === v ? ' checked' : '') + (dis ? ' disabled' : '') + '>' + l + '</label>';
+  return '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 8px">' + card('In Crewdesk, ' + nice(parse(r.date)), mine) + card('From the company data', theirs) + '</div>' +
+    '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:6px">' + opt('keep', 'Keep what’s in Crewdesk') + opt('add', 'Add the company’s entry too') + opt('replace', 'Replace it with the company’s' + (one ? '' : ' (only when there’s one entry that day)'), !one) + '</div>';
+}
+ACT.ctCompare = (b) => { const tr = $('#ctc' + b.dataset.i); tr.hidden = !tr.hidden; b.textContent = tr.hidden ? 'Compare' : 'Done'; };
+CHANGE.ctPick = (el) => { const r = CT.rows[+el.dataset.i]; r.pick = el.value; $('#ctt' + el.dataset.i).textContent = ctPickLabel(r); ctCount(); };
+CHANGE.ctOn = (el) => { const r = CT.rows[+el.dataset.i]; if (el.checked && r.cat === 'skip') { el.checked = false; toast('Choose Absent or Pre-planned for that row first.'); return; } r.on = el.checked; el.closest('tr').style.color = el.checked ? '' : 'var(--faint)'; ctCount(); };
+CHANGE.ctCat = (el) => {
+  const r = CT.rows[+el.dataset.i], v = el.value;
+  if (v !== 'skip' && v !== r.cat) r.type = v === 'absent' ? 'UPTO' : 'PTO';
+  r.cat = v; r.on = v !== 'skip';
+  const tr = el.closest('tr'); tr.querySelector('input').checked = r.on; tr.style.color = r.on ? '' : 'var(--faint)'; ctCount();
+};
+function ctPlan() {
+  const add = CT.rows.filter((r) => (r.state === 'new' && r.on && r.cat !== 'skip') || (r.state === 'check' && r.pick === 'add'));
+  const rep = CT.rows.filter((r) => r.state === 'check' && r.pick === 'replace' && r.day.length === 1);
+  return { add, rep };
+}
+function ctCount() {
+  const { add, rep } = ctPlan(), b = $('#ctAdd'); if (!b) return;
+  b.textContent = add.length || rep.length ? [add.length ? 'Add ' + add.length + ' ' + (add.length === 1 ? 'entry' : 'entries') : '', rep.length ? (add.length ? 'replace ' : 'Replace ') + rep.length : ''].filter(Boolean).join(', ') : 'Nothing to add';
+  b.disabled = !add.length && !rep.length;
+}
+const ctEntry = (r) => ({ date: r.date, hours: r.hours, cat: r.cat, type: r.type, note: 'From company data' + (r.earning ? ': ' + r.earning : '') });
+ACT.ctAdd = async (b) => {
+  const { add, rep } = ctPlan(); if (!add.length && !rep.length) return; b.disabled = true;
+  const made = [], was = [];
+  try {
+    const by = new Map(); add.forEach((r) => { if (!by.has(r.pid)) by.set(r.pid, []); by.get(r.pid).push(ctEntry(r)); });
+    for (const [pid, list] of by) for (let i = 0; i < list.length; i += 60) made.push(...(await api('POST', '/api/people/' + pid + '/entries/bulk', { entries: list.slice(i, i + 60) })).ids);
+    for (const r of rep) { const e = r.day[0]; await api('PATCH', '/api/entries/' + e.id, ctEntry(r)); was.push({ id: e.id, date: e.date, hours: e.hours, cat: e.cat, type: e.type, note: e.note || '' }); }
+  } catch (e) { b.disabled = false; $('#modalBody .err').textContent = e.message + (made.length || was.length ? ' Some entries were already saved; importing the file again skips them.' : ''); return; }
+  closeModal(); route();
+  toast([add.length ? 'Added ' + add.length + ' ' + (add.length === 1 ? 'entry' : 'entries') : '', rep.length ? (add.length ? 'replaced ' : 'Replaced ') + rep.length : ''].filter(Boolean).join(', ') + ' from company data.', { label: 'Undo', fn: async () => {
+    for (const id of made) await api('DELETE', '/api/entries/' + id);
+    for (const e of was) await api('PATCH', '/api/entries/' + e.id, { date: e.date, hours: e.hours, cat: e.cat, type: e.type, note: e.note });
+    toast('Company data import undone.'); route();
+  } });
+};
+
 // history wording
 const when = (t) => { const d = zd(t), td = todayD(); const day = d >= td ? 'Today' : d >= addDays(td, -1) ? 'Yesterday' : MON[d.getMonth()] + ' ' + d.getDate(); return day + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
 const entryText = (e) => e ? MON[parse(e.date).getMonth()] + ' ' + parse(e.date).getDate() + ' · ' + hrs(e.hours) + ' hrs · ' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' · ' + esc(e.type) : '';
@@ -589,12 +702,14 @@ function describe(h) {
 // ---------- import (CSV or backup) ----------
 ACT.importTeam = (b) => {
   S.importTeam = +b.dataset.id;
-  modal('<h2>Import into this team</h2><p class="sub">Choose a CSV (a single person’s export, or a sheet with a Name column) or a backup file from the earlier versions of the tracker. Entries that already exist are skipped.</p>' +
+  modal('<h2>Import into this team</h2><p class="sub">Choose a CSV (a single person’s export, or a sheet with a Name column), a backup file from the earlier versions of the tracker, or the company’s <b>Time Off Requests</b> file for the whole team. Entries that already exist are skipped.</p>' +
+    '<details class="sub" style="font-size:13px;margin-top:8px"><summary style="cursor:pointer">Getting the company’s file for the whole team</summary><ol style="margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:4px"><li>In the company’s reports, open the <b>Absence Rate</b> report.</li><li>Under <b>Employee</b>, choose everyone on your team (or leave it on all) and click <b>Run</b>.</li><li>At the bottom of the page, switch to the <b>Time Off Requests</b> tab.</li><li>Click <b>Export ▾</b> at the top right of the table, choose <b>CSV</b>, and choose that file below.</li></ol></details>' +
     '<label class="f" style="margin-top:12px">File<input type="file" accept=".csv,.json,.txt" data-change="importFile" style="height:auto;padding:8px"></label><div id="importPreview"></div>');
 };
 CHANGE.importFile = (el) => {
   const f = el.files[0]; if (!f) return;
-  f.text().then((text) => {
+  f.text().then(async (text) => {
+    if (/^\W*[^\n]*emp_name[^\n]*date_requested/i.test(text)) return ctStart(text);   // the company's Time Off Requests file
     let people, note = '';
     try { const r = /\.json$/i.test(f.name) || /^\s*\{/.test(text) ? parseBackup(text) : parseCsv(text); people = r.people; note = r.note || ''; }
     catch (e) { $('#importPreview').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; return; }
