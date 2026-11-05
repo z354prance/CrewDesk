@@ -79,31 +79,33 @@ test('website builds', async (t) => {
     assert.strictEqual((await W.lani.post(base + '/' + b1 + '/resume')).status, 200);
   });
 
+  let BK = 3 * H;
   await t.test('working time counts only working hours', async () => {
     const all = Array(7).fill([0, 1440]);
     assert.strictEqual((await W.lani.put(base + '/hours', { userId: 0, days: all })).status, 403);
     assert.strictEqual((await W.tay.put(base + '/hours', { userId: 0, days: all })).status, 200);
     const d = (await W.tay.get(base + '/' + b1)).json, start = d.timeline.find((e) => e.kind === 'start');
-    // the manager moves the start back 3 hours; the pause and resume happened just now, so about 3 hours have run
-    assert.strictEqual((await W.tay.patch(base + '/' + b1 + '/timeline/' + start.id, { at: start.at - 3 * H })).status, 200);
-    let x = (await W.tay.get(base + '/' + b1)).json; assert.ok(Math.abs(x.workMs - 3 * H) < 5 * 60e3, String(x.workMs));
+    // the manager moves the start back 3 hours (less just after midnight: new hours count from today); about that much has run
+    const mid = new Date(); mid.setHours(0, 0, 0, 0); BK = Math.min(3 * H, Date.now() - mid.getTime() - 5 * 60e3);
+    assert.strictEqual((await W.tay.patch(base + '/' + b1 + '/timeline/' + start.id, { at: start.at - BK })).status, 200);
+    let x = (await W.tay.get(base + '/' + b1)).json; assert.ok(Math.abs(x.workMs - BK) < 5 * 60e3, String(x.workMs));
     assert.ok(x.timeline.find((e) => e.kind === 'start').edited, 'the edit is marked');
     assert.ok((await W.lani.get(base + '/' + b1)).json.timeline.find((e) => e.kind === 'start').edited, 'and the agent sees it');
     // a schedule with no working hours at all: no time counts
     await W.tay.put(base + '/hours', { userId: W.ids.lani, days: Array(7).fill(null) });
     x = (await W.tay.get(base + '/' + b1)).json; assert.strictEqual(x.workMs, 0);
     await W.tay.put(base + '/hours', { userId: W.ids.lani, days: null });   // back to the team's
-    x = (await W.tay.get(base + '/' + b1)).json; assert.ok(x.workMs > 2 * H);
-    // the manager adds a forgotten pause: an hour off
+    x = (await W.tay.get(base + '/' + b1)).json; assert.ok(x.workMs > BK * 2 / 3);
+    // the manager adds a forgotten pause: a third of it off
     const s = x.timeline.find((e) => e.kind === 'start').at;
-    assert.strictEqual((await W.tay.post(base + '/' + b1 + '/timeline', { pauseAt: s + H, resumeAt: s + 2 * H })).status, 200);
-    x = (await W.tay.get(base + '/' + b1)).json; assert.ok(Math.abs(x.workMs - 2 * H) < 5 * 60e3, String(x.workMs));
+    assert.strictEqual((await W.tay.post(base + '/' + b1 + '/timeline', { pauseAt: s + BK / 3, resumeAt: s + 2 * BK / 3 })).status, 200);
+    x = (await W.tay.get(base + '/' + b1)).json; assert.ok(Math.abs(x.workMs - 2 * BK / 3) < 5 * 60e3, String(x.workMs));
     // out of order is refused; agents can't fix times; undo puts it back
-    assert.match((await W.tay.post(base + '/' + b1 + '/timeline', { pauseAt: s + 1.5 * H })).json.error, /out of order/);
+    assert.match((await W.tay.post(base + '/' + b1 + '/timeline', { pauseAt: s + BK / 2 })).json.error, /out of order/);
     const added = x.timeline.find((e) => e.added && e.kind === 'pause');
     assert.strictEqual((await W.lani.post(base + '/' + b1 + '/timeline/' + added.id + '/undo')).status, 403);
     assert.strictEqual((await W.tay.post(base + '/' + b1 + '/timeline/' + added.id + '/undo')).status, 200, 'its resume goes with it');
-    x = (await W.tay.get(base + '/' + b1)).json; assert.ok(Math.abs(x.workMs - 3 * H) < 5 * 60e3);
+    x = (await W.tay.get(base + '/' + b1)).json; assert.ok(Math.abs(x.workMs - BK) < 5 * 60e3);
   });
 
   await t.test('a hand-off: the first agent loses it, the new one gets a note on Home', async () => {
@@ -115,7 +117,7 @@ test('website builds', async (t) => {
     const n = (await W.jake.get('/api/builds/notices')).json.handed; assert.strictEqual(n.length, 1); assert.strictEqual(n[0].from, 'Lani K'); assert.strictEqual(n[0].reason, 'out sick tomorrow');
     await W.jake.post('/api/builds/notices/seen', { ids: [n[0].id] }); assert.strictEqual((await W.jake.get('/api/builds/notices')).json.handed.length, 0);
     await W.jake.post(base + '/' + b1 + '/resume');
-    const per = (await W.tay.get(base + '/' + b1)).json.perAgent; assert.ok(per.find((p) => p.name === 'Lani K').ms > 2 * H);
+    const per = (await W.tay.get(base + '/' + b1)).json.perAgent; assert.ok(per.find((p) => p.name === 'Lani K').ms > BK * 2 / 3);
   });
 
   await t.test('the manager reassigns', async () => {

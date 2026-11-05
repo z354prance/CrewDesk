@@ -25,7 +25,7 @@ ACT.teamModules = async (el) => {
   return m;
 };
 // one module's switch for one team; Department files is the director's, so its manager sees it locked
-const modRow = (x, tid, tname) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + (x.locked ? (x.needed ? ' Stays on while ' + esc(x.needed) + ' is on.' : x.gate ? ' Your director or an admin turns this on for the teams that need it. Files comes with it.' : ' Your director turns this on or off.') : '') + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamModule" data-team="' + tid + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + (x.locked ? ' disabled' : '') + ' aria-label="' + esc(x.name) + (tname ? ' for ' + esc(tname) : '') + '"></label></div>';
+const modRow = (x, tid, tname) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + (x.locked ? (x.needed ? ' Stays on while ' + esc(x.needed) + ' is on.' : x.gate ? ' Your director or an admin turns this on for the teams that need it. Files comes with it.' : ' Your director turns this on or off.') : '') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="teamModule" data-team="' + tid + '" data-mod="' + x.id + '"' + (x.on ? ' checked' : '') + (x.locked ? ' disabled' : '') + ' aria-label="' + esc(x.name) + (tname ? ' for ' + esc(tname) : '') + '"></label></div>';
 CHANGE.teamModule = async (el) => {
   try { await api('PUT', '/api/teams/' + el.dataset.team + '/modules', { [el.dataset.mod]: el.checked }); await loadNav(); route(); toast(el.checked ? 'Turned on for the team.' : 'Turned off. Everything in it is kept.'); }
   catch (e) { el.checked = !el.checked; toast(e.message); }

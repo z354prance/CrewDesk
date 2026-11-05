@@ -46,9 +46,8 @@ function paintUserRows() {
 function usersSignin() {
   $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
-    '<section class="card pad" id="ssoAdmin"></section>' +
-    '<section class="card pad" id="modAdmin"></section>';
-  ssoAdminPaint(); modAdminPaint();
+    '<section class="card pad" id="ssoAdmin"></section>';
+  ssoAdminPaint();
 }
 ACT.uTab = (b) => { S.utab = b.dataset.v; route(); };
 CHANGE.uStatus = (el) => { S.ustatus = el.value; paintUserRows(); };
@@ -119,10 +118,10 @@ ACT.ssoOff = async () => { if (!(await ask('Turn off single sign-on? People sign
 ACT.filter = (b) => { S.filter = b.dataset.v; usersPeople(); };
 async function modAdminPaint() {
   const box = $('#modAdmin'); if (!box) return; const r = await api('GET', '/api/admin/modules');
-  box.innerHTML = '<h2>Team modules</h2><p class="sub" style="font-size:13px">Extra features each team’s manager can turn on for their team. Untick one to turn it off for every team; what’s in it is kept. You see how many teams use each, never what’s in it.</p>' +
-    '<div class="lookrows" style="margin-top:10px">' + r.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + ' · ' + (x.teams === 1 ? '1 team uses it' : x.teams + ' teams use it') + '</p></div><label class="lookcb"><input type="checkbox" data-change="modAllow" data-mod="' + x.id + '"' + (x.allowed ? ' checked' : '') + ' aria-label="Offer ' + esc(x.name) + '"></label></div>').join('') + '</div>';
+  box.innerHTML = '<h2>Team modules for everyone</h2><p class="sub" style="font-size:13px">Which modules teams can use at all. Switch them for one team above, in the team’s <b>Modules for this team</b>. Switch one off here to turn it off for every team; what’s in it is kept. You see how many teams use each, never what’s in it.</p>' +
+    '<div class="lookrows" style="margin-top:10px">' + r.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + ' · ' + (x.teams === 1 ? '1 team uses it' : x.teams + ' teams use it') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="modAllow" data-mod="' + x.id + '"' + (x.allowed ? ' checked' : '') + ' aria-label="Offer ' + esc(x.name) + '"></label></div>').join('') + '</div>';
 }
-CHANGE.modAllow = async (el) => { await api('PUT', '/api/admin/modules', { module: el.dataset.mod, allowed: el.checked }); toast(el.checked ? 'Managers can turn it on for their teams.' : 'Turned off for every team. Nothing in it was deleted.'); };
+CHANGE.modAllow = async (el) => { await api('PUT', '/api/admin/modules', { module: el.dataset.mod, allowed: el.checked }); toast(el.checked ? 'Managers can turn it on for their teams.' : 'Turned off for every team. Nothing in it was deleted.'); if (S.selTeam && $('#teamGated')) paintTeamGated(S.selTeam); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
 CHANGE.role = async (el) => { try { await api('PATCH', '/api/admin/users/' + el.dataset.id, { role: el.value }); toast(uname(el.dataset.id) + ' is now ' + (el.value === 'admin' ? 'an admin' : 'a ' + el.value) + '.'); } catch (e) { toast(e.message); } route(); };
@@ -163,9 +162,11 @@ async function viewTeams(sel) {
       '<div class="card pad" id="teamGated" data-team="' + t.id + '" hidden></div>' +
       '<div class="card"><div class="cardhead"><h2>People on this team</h2></div>' + (t.people.length ? t.people.map((p) => moveRow(p, at.teams.filter((x) => x.id !== t.id), true, false)).join('') : '<p class="empty">No one yet.</p>') + '</div>' +
     '</section></div>' : '<div class="card pad"><p class="sub">No teams yet. Create the first one.</p></div>') +
-    (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false, false)).join('') + '</div>' : ''));
+    (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false, false)).join('') + '</div>' : '') +
+    '<section class="card pad" id="modAdmin"></section>');   // which modules are offered to teams at all
   S.selTeam = t && t.id;
   if (t) paintTeamGated(t.id);
+  modAdminPaint();
 }
 // the team's modules: a switch for each, as the team's manager and director have under Modules › Choose modules. Never what's in them.
 async function paintTeamGated(tid) {
@@ -173,8 +174,8 @@ async function paintTeamGated(tid) {
   const r = await api('GET', '/api/admin/teams/' + tid + '/modules').catch(() => ({ modules: [] })); if (!$('#teamGated')) return;
   const ms = r.modules.filter((m) => m.allowed), off = r.modules.filter((m) => !m.allowed);
   box.innerHTML = '<h2>Modules for this team</h2><p class="sub" style="font-size:13px;margin:4px 0 10px">Extra features this team uses. The team’s manager runs them' + (ms.some((m) => !m.gate) ? ', and can switch most of them too' : '') + '. Turning one off hides it and keeps everything in it. You never see what’s in them.</p>' +
-    (ms.length ? '<div class="lookrows">' + ms.map((m) => '<div class="lookrow"><div><b>' + esc(m.name) + '</b>' + (m.gate ? ' <span class="pill">Admin or director</span>' : '') + '<p class="sub">' + esc(m.about) + (m.locked ? ' <b>Stays on while ' + esc(m.needed) + ' is on.</b>' : '') + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamGated" data-team="' + tid + '" data-mod="' + m.id + '"' + (m.on ? ' checked' : '') + (m.locked ? ' disabled' : '') + ' aria-label="' + esc(m.name) + '"></label></div>').join('') + '</div>' : '') +
-    (off.length ? '<p class="sub" style="font-size:12.5px;margin:10px 0 0">Turned off for everyone: ' + off.map((m) => esc(m.name)).join(', ') + '. Turn them back on under <a href="#/admin/users">Users &amp; roles › Sign-in options</a>.</p>' : '');
+    (ms.length ? '<div class="lookrows">' + ms.map((m) => '<div class="lookrow"><div><b>' + esc(m.name) + '</b>' + (m.gate ? ' <span class="pill">Admin or director</span>' : '') + '<p class="sub">' + esc(m.about) + (m.locked ? ' <b>Stays on while ' + esc(m.needed) + ' is on.</b>' : '') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="teamGated" data-team="' + tid + '" data-mod="' + m.id + '"' + (m.on ? ' checked' : '') + (m.locked ? ' disabled' : '') + ' aria-label="' + esc(m.name) + '"></label></div>').join('') + '</div>' : '') +
+    (off.length ? '<p class="sub" style="font-size:12.5px;margin:10px 0 0">Turned off for everyone: ' + off.map((m) => esc(m.name)).join(', ') + '. Turn them back on under <b>Team modules for everyone</b> at the bottom of this page.</p>' : '');
   box.hidden = false;
 }
 CHANGE.teamGated = async (el) => { try { await api('PUT', '/api/admin/teams/' + el.dataset.team + '/modules', { module: el.dataset.mod, on: el.checked }); toast(el.checked ? 'Turned on for this team.' : 'Turned off. Everything in it is kept.'); paintTeamGated(el.dataset.team); } catch (e) { el.checked = !el.checked; toast(e.message); } };
@@ -300,7 +301,7 @@ async function viewStorage() {
 // Files: limits, blocked file types and how much each space uses (sizes only, never names or contents)
 async function filesAdminPaint() {
   const box = $('#filesAdmin'); if (!box) return; const r = await api('GET', '/api/admin/files'), G = 1024 ** 3, M = 1024 ** 2;
-  box.innerHTML = '<h2>Files</h2><p class="sub" style="font-size:13px">' + (r.on ? 'On. Teams turn it on under Modules; people turn on My files under Account.' : 'Off for everyone. Turn it on under Users &amp; roles › Sign-in options › Team modules.') + ' Stored files use ' + fileSize(r.onDisk) + '. You see sizes only, never names or contents.</p>' +
+  box.innerHTML = '<h2>Files</h2><p class="sub" style="font-size:13px">' + (r.on ? 'On. Teams turn it on under Modules; people turn on My files under Account.' : 'Off for everyone. Turn it on under Teams &amp; access › Team modules.') + ' Stored files use ' + fileSize(r.onDisk) + '. You see sizes only, never names or contents.</p>' +
     '<form data-form="filesAdmin" class="flagrid"><label class="f">Largest file (MB)<input name="maxFile" type="number" min="1" max="10240" value="' + Math.round(r.maxFile / M) + '"></label>' +
       '<label class="f">My files, each person (GB)<input name="userQuota" type="number" min="0.01" step="0.01" value="' + +(r.userQuota / G).toFixed(2) + '"></label>' +
       '<label class="f">Each team (GB)<input name="teamQuota" type="number" min="0.1" step="0.1" value="' + +(r.teamQuota / G).toFixed(2) + '"></label>' +

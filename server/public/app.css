@@ -1221,7 +1221,7 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 /* the page: light pooling in two corners */
 body{background:radial-gradient(1100px 620px at 108% -12%,var(--glow1),transparent 62%),radial-gradient(900px 560px at -8% 112%,var(--glow2),transparent 60%),var(--bg);background-attachment:fixed}
 /* the sidebar: a deep gradient with a glow behind the logo; the open page is lit in the theme's colors */
-nav.side,.auth .brand{background:radial-gradient(380px 260px at 12% -4%,color-mix(in srgb,var(--brand1) 26%,transparent),transparent 72%),radial-gradient(320px 300px at 100% 108%,color-mix(in srgb,var(--brand2) 16%,transparent),transparent 70%),linear-gradient(180deg,var(--nav),var(--navg))}
+nav.side{background:radial-gradient(380px 260px at 12% -4%,color-mix(in srgb,var(--brand1) 26%,transparent),transparent 72%),radial-gradient(320px 300px at 100% 108%,color-mix(in srgb,var(--brand2) 16%,transparent),transparent 70%),linear-gradient(180deg,var(--nav),var(--navg))}
 nav.side a.on{background:linear-gradient(90deg,color-mix(in srgb,var(--brand1) 26%,var(--nav2)),color-mix(in srgb,var(--brand1) 8%,var(--nav2)));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand1) 22%,transparent)}
 nav.side a:hover{background:color-mix(in srgb,var(--brand1) 10%,transparent)}
 nav.side a .ico{color:color-mix(in srgb,var(--brand1) 45%,#CBD5E1)}
@@ -1256,3 +1256,10 @@ nav.side .melinks a,nav.side .melinks a.on,nav.side .melinks a:hover{background:
 html:root[data-palette=slate] .btn.primary{background-image:linear-gradient(135deg,color-mix(in srgb,var(--accent) 85%,#fff),color-mix(in srgb,var(--accent) 80%,#000))}
 html:root[data-palette=slate][data-theme=dark] .btn.primary{background-image:linear-gradient(135deg,#52525B,#3F3F46);color:#fff}
 html:root[data-palette=slate][data-theme=dark] .btn.primary:hover{background-image:linear-gradient(135deg,#63636D,#4B4B54)}
+/* on/off switches (team modules) */
+html:root .tgl input[type=checkbox]{appearance:none;-webkit-appearance:none;margin:0;flex:none;width:42px;height:24px;border-radius:999px;cursor:pointer;border:0;
+  background:radial-gradient(circle,#fff 0 9px,transparent 9.5px) no-repeat left 1px center/24px 24px,var(--input);box-shadow:inset 0 1px 2px rgba(15,23,42,.15);transition:background-position .16s ease,background-color .16s ease}
+html:root .tgl input[type=checkbox]:checked{background:radial-gradient(circle,#fff 0 9px,transparent 9.5px) no-repeat right 1px center/24px 24px,var(--accent)}
+:root[data-theme=dark] html:root .tgl input[type=checkbox]:checked{background:radial-gradient(circle,#fff 0 9px,transparent 9.5px) no-repeat right 1px center/24px 24px,var(--primary)}
+html:root .tgl input[type=checkbox]:disabled{opacity:.55;cursor:not-allowed}
+html:root .tgl input[type=checkbox]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

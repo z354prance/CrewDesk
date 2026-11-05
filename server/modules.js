@@ -94,7 +94,7 @@ module.exports = function setupModules(x) {
   route('PUT', '/api/admin/teams/:id/modules', ({ user, params, body }) => {   // { module, on }
     requireAdmin(user); const t = q('SELECT id FROM teams WHERE id=?').get(+params.id); if (!t) deny();
     const m = ADMIN_MODS.find((g) => g.id === (body && body.module)); if (!m) bad('That module isn’t switched here.');
-    if (body.on && !allowed(m.id)) bad('That module is turned off for everyone. Turn it on under Users & roles › Sign-in options › Team modules first.');
+    if (body.on && !allowed(m.id)) bad('That module is turned off for everyone. Turn it on under Team modules for everyone, at the bottom of Teams & access, first.');
     if (!body.on && neededBy(t.id, m.id)) bad(stays(t.id, m.id));
     if (body.on) turnOn(t.id, m.id, user.id);   // Website builds brings Files with it, Schedules brings Team status
     else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, m.id);
