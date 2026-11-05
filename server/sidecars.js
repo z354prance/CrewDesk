@@ -10,14 +10,20 @@ module.exports = function setupSidecars(x) {
   const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), { spawn, spawnSync } = require('node:child_process');
   const which = (names) => { for (const n of names) { if (n.includes('/') ? fs.existsSync(n) : spawnSync('sh', ['-c', 'command -v ' + n], { encoding: 'utf8' }).stdout.trim()) return n.includes('/') ? n : spawnSync('sh', ['-c', 'command -v ' + n], { encoding: 'utf8' }).stdout.trim(); } return null; };
   const procs = {};
+  // virus scanning runs at the lowest CPU priority: it still uses every spare moment (a big upload keeps it busy until it's
+  // done), but Crewdesk itself always goes first. Started through `nice`, so every thread it makes inherits it.
+  const LOW = 19, NICE = which(['/usr/bin/nice', '/bin/nice', 'nice']);
+  const lowly = (cmd, args) => (NICE ? [NICE, ['-n', String(LOW), cmd, ...args]] : [cmd, args]);
   // run a helper and keep it running: restarts with a growing pause if it stops, until stop() is called
-  function keep(name, cmd, args, env, onLine) {
+  function keep(name, cmd, args, env, onLine, low) {
     const st = procs[name] = procs[name] || { name, wanted: true, tries: 0, child: null, state: 'starting', msg: '' };
     st.wanted = true;
     const run = () => {
       if (!st.wanted) return;
       st.state = 'starting';
-      const child = st.child = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const [c, a] = low ? lowly(cmd, args) : [cmd, args];
+      const child = st.child = spawn(c, a, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      if (low && !NICE) try { require('node:os').setPriority(child.pid, LOW); } catch {}   // no nice: lower it right after it starts
       const lines = (d) => String(d).split('\n').filter(Boolean).forEach((l) => { if (onLine) onLine(l, st); if (/error|fail|warn/i.test(l)) console.log('[' + name + '] ' + l.slice(0, 300)); });
       child.stdout.on('data', lines); child.stderr.on('data', lines);
       child.on('error', (e) => { st.state = 'error'; st.msg = e.message; });
@@ -67,13 +73,13 @@ module.exports = function setupSidecars(x) {
     if (!clamd() || !freshclam()) { procs.clamd = { state: 'missing', msg: 'ClamAV isn’t installed with this copy of Crewdesk. Use the Crewdesk Docker image, which includes it.' }; return; }
     avConfigs();
     const startAll = () => {
-      keep('freshclam', freshclam(), ['--config-file=' + path.join(AV_DIR, 'freshclam.conf'), '--daemon', '--foreground'], {});   // keeps the definitions current
-      if (!(procs.clamd && procs.clamd.child)) keep('clamd', clamd(), ['--config-file=' + path.join(AV_DIR, 'clamd.conf')], {}, (l, st) => { if (/listening|Self checking|TCP: Bound/i.test(l)) { st.state = 'ready'; st.tries = 0; st.msg = ''; } });
+      keep('freshclam', freshclam(), ['--config-file=' + path.join(AV_DIR, 'freshclam.conf'), '--daemon', '--foreground'], {}, null, true);   // keeps the definitions current
+      if (!(procs.clamd && procs.clamd.child)) keep('clamd', clamd(), ['--config-file=' + path.join(AV_DIR, 'clamd.conf')], {}, (l, st) => { if (/listening|Self checking|TCP: Bound/i.test(l)) { st.state = 'ready'; st.tries = 0; st.msg = ''; } }, true);
     };
     if (haveDefs()) return startAll();
     if (firstDownload) return;
     procs.clamd = { state: 'downloading', msg: 'Downloading the virus definitions (about 300 MB) the first time. This takes a few minutes.' };
-    firstDownload = spawn(freshclam(), ['--config-file=' + path.join(AV_DIR, 'freshclam.conf')], { stdio: 'ignore' });
+    firstDownload = spawn(...lowly(freshclam(), ['--config-file=' + path.join(AV_DIR, 'freshclam.conf')]), { stdio: 'ignore' });
     firstDownload.on('exit', (code) => {
       firstDownload = null;
       if (getSetting('files_clamav_builtin', '0') !== '1') return;
