@@ -115,15 +115,21 @@ anything structural; this file is the short list of rules.
   `lunch`, `offline`) always exist and can't be renamed or removed. Signing in sets Offline, and so does signing out or 10 minutes
   without a check-in (`/api/status/ping`); it stays Offline until the agent picks a status (a check-in never picks one). With Website builds on,
   every status change goes through `set()`, which pauses running builds on Away/Break/Lunch/Offline (reason `status:<name>`) and
-  resumes only those on the way back (`BUILDS.statusPause/statusResume`). `status.*` audit entries are hidden from the admin's log.
+  resumes only those on the way back (`BUILDS.statusPause/statusResume`). A status the manager added pauses too when its `st_types.pauses`
+  is ticked (never the team's build status); it's read at each change, so a change to it applies from each agent's next status change. `status.*` audit entries are hidden from the admin's log.
 - **Schedules** (`server/schedules.js`, front end `public/schedules.js`; team module `schedules`, which keeps `status` on): the team's
-  manager edits a draft (`sc_days` layer `draft`) and publishes it (layer `pub`); the director reads everything; an agent only ever
-  gets their own published days (never the team's plan or a draft). Blocks use the team's Team status types. Spread breaks
+  manager edits a draft (`sc_days` layer `draft`) and publishes it (layer `pub`); the director reads everything; an agent gets their own
+  published days, and everyone's published days only when the manager turns on `sc_settings.team_view` (never a draft; time off
+  there is pre-planned type and hours, anything else just Off, never notes). Blocks use the team's Team status types. Spread breaks
   (`/schedule/spread`) changes the draft only and returns the days as they were, for Undo (`/schedule/restore`). Publishing notes the
   changed days per agent (`sc_notices`) and rewrites their "Work schedule" Calendar events (`cal_events.source = schedule:<team>`).
   Published shifts are Website builds' working hours (`SCHED.shift` in `hoursFor`). `/api/people/:id/shifts` gives a shift's hours (lunch
   not counted) for logging time off, to the agent, the team's manager and its director only (never a share). On the Team status board, `scheduled` is sent
   only to the manager, the director and the person themselves. `schedule.*` audit entries are hidden from the admin's log.
+  Floating breaks and lunch (`sc_settings.floating`, team-wide, manager only): a shift of 6+ hours gets lunch and `float_breaks` breaks, 3–6 hours
+  one break; lunch has a window (`lunch_after`/`lunch_before` minutes from the shift's ends). While it's on, planned Break and Lunch blocks are kept
+  but ignored (now, Calendar, adherence, Spread breaks refused), and `breaksToday()` shows what's been taken to the same people as `scheduled`.
+  Team status' default lunch is 30 minutes (teams still on 60 were moved once, marker `st_lunch30` in `app_settings`).
   Times: a team plans in its own zone (`sc_settings.tz`, default the server's `TZ`); stored minutes are clock times there. Each
   person's zone is `userTz()` (Account choice, else what their device last reported, else the server's). Anything shown to
   someone is converted to their zone; Website builds' hours stay in the server's zone (`atZ`/`wallZ`). Shifts go into the agent's

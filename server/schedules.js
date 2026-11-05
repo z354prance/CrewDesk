@@ -24,6 +24,8 @@ module.exports = function setupSchedules(x) {
     start INTEGER NOT NULL, end INTEGER NOT NULL, blocks TEXT NOT NULL DEFAULT '[]', created_by INTEGER, created_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS sc_settings(team_id INTEGER PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE, tz TEXT);
   `);
+  // floating breaks and lunch (team-wide): breaks per full shift, and lunch not in the first `lunch_after` or last `lunch_before` minutes of a shift
+  for (const [col, def] of [['floating', 0], ['float_breaks', 2], ['lunch_after', 120], ['lunch_before', 120], ['team_view', 0]]) if (!q('PRAGMA table_info(sc_settings)').all().some((c) => c.name === col)) db.exec('ALTER TABLE sc_settings ADD COLUMN ' + col + ' INTEGER NOT NULL DEFAULT ' + def);
   if (!q('PRAGMA table_info(cal_events)').all().some((c) => c.name === 'source')) db.exec('ALTER TABLE cal_events ADD COLUMN source TEXT');   // "schedule:<team>" for shifts Schedules puts in a Calendar
   const pad = (n) => String(n).padStart(2, '0'), dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -45,6 +47,35 @@ module.exports = function setupSchedules(x) {
     let ms = guess - offAt(guess); ms = guess - offAt(ms); return ms; };
   const tzOf = (teamId) => { const r = q('SELECT tz FROM sc_settings WHERE team_id=?').get(teamId); return r && validZone(r.tz) ? r.tz : HOME_TZ; };
   const hmAt = (tz, ms) => hm(wallZ(tz, ms).min);
+
+  // ---------- floating breaks and lunch: agents take them when they need to, within an allowance for each shift ----------
+  const floatOf = (teamId) => { const r = q('SELECT floating, float_breaks, lunch_after, lunch_before FROM sc_settings WHERE team_id=?').get(teamId);
+    return r ? { on: !!r.floating, breaks: r.float_breaks, lunchAfter: r.lunch_after, lunchBefore: r.lunch_before } : { on: false, breaks: 2, lunchAfter: 120, lunchBefore: 120 }; };
+  const lengths = (teamId) => (STATUS() && STATUS().limits ? STATUS().limits(teamId) : { break: 15, lunch: 30 });
+  // a shift's allowance (minutes in the team's zone): lunch on shifts of 6 hours or more, one break on a shift under 6 hours, none under 3
+  function allowance(teamId, start, end, F) {
+    F = F || floatOf(teamId); const len = end - start, L = lengths(teamId), lunch = len >= 360;
+    let from = start + F.lunchAfter, to = end - F.lunchBefore; if (to - from < (L.lunch || 30)) { from = start; to = end; }   // a window too small for lunch: the whole shift
+    return { breaks: len >= 360 ? F.breaks : len >= 180 ? Math.min(1, F.breaks) : 0, lunch, breakMin: L.break, lunchMin: L.lunch, from: lunch ? from : null, to: lunch ? to : null };
+  }
+  const offTypes = (teamId) => { const m = new Map(); for (const t of q("SELECT id, base FROM st_types WHERE team_id=? AND base IN ('break','lunch')").all(teamId)) m.set(t.id, t.base); return m; };
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  // today's published shift with floating on: the allowance and what's been taken, with labels in the viewer's zone. null otherwise.
+  function breaksToday(teamId, uid, viewer) {
+    if (!MODS.isOn(teamId, 'schedules') || !STATUS() || !STATUS().segments) return null;
+    const F = floatOf(teamId); if (!F.on) return null;
+    const tz = tzOf(teamId), day = wallZ(tz, now()).day, r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day);
+    if (!r || r.start == null) return null;
+    const A = allowance(teamId, r.start, Math.min(r.end, 1440), F); if (!A.breaks && !A.lunch) return null;
+    const vz = viewer ? userTz(viewer) : tz, T = (min) => hmAt(vz, atZ(tz, day, min)), OT = offTypes(teamId);
+    const segs = STATUS().segments(teamId, uid, atZ(tz, day, r.start), atZ(tz, day, Math.min(r.end, 1440))).filter((g) => OT.has(g.type));
+    const used = segs.filter((g) => OT.get(g.type) === 'break').length, lunches = segs.filter((g) => OT.get(g.type) === 'lunch');
+    const w0 = A.lunch ? atZ(tz, day, A.from) : 0, w1 = A.lunch ? atZ(tz, day, A.to) : 0, outside = lunches.some((g) => g.from < w0 || g.to > w1);
+    const bl = Math.max(0, A.breaks - used), ll = A.lunch && !lunches.length, parts = [bl ? plural(bl, 'break') : '', ll ? 'lunch' : ''].filter(Boolean);
+    return { breaks: A.breaks, used, lunch: A.lunch, lunchTaken: !!lunches.length, outside, window: A.lunch ? T(A.from) + '–' + T(A.to) : null,
+      left: parts.length ? parts.join(' and ') + ' left' : A.breaks ? 'All breaks' + (A.lunch ? ' and lunch' : '') + ' taken' : 'Lunch taken',
+      label: (A.breaks ? used + ' of ' + plural(A.breaks, 'break') : '') + (A.lunch ? (A.breaks ? ', ' : '') + (lunches.length ? 'lunch taken' + (outside ? ' outside ' + T(A.from) + '–' + T(A.to) : '') : 'lunch left') : '') };
+  }
 
   // ---------- who ----------
   const agentsOf = (teamId) => q("SELECT u.id, u.name, u.person_id, u.prefs FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(teamId);
@@ -92,6 +123,20 @@ module.exports = function setupSchedules(x) {
     return out; };
   const isAgent = (teamId, uid) => agentsOf(teamId).some((a) => a.id === +uid);
 
+  // ---------- the team can see the schedule (the manager's choice): agents get everyone's published week ----------
+  const teamView = (teamId) => !!(q('SELECT team_view FROM sc_settings WHERE team_id=?').get(teamId) || {}).team_view;
+  // the published days of everyone on the team, and their time off: pre-planned with its type and hours, anything
+  // else just "Off". Never notes, never the draft.
+  function wholeTeam(teamId, days) {
+    const ags = agentsOf(teamId), pub = layerOf(teamId, 'pub', days, ags.map((g) => g.id)), off = {};
+    for (const g of ags) {
+      if (!g.person_id) continue;
+      for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date, id').all(g.person_id, days[0], days[days.length - 1]))
+        ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e.cat === 'planned' ? { planned: true, type: e.type, hours: e.hours } : { off: true });
+    }
+    return { agents: ags.map((g) => ({ id: g.id, name: g.name })), pub, timeoff: off };
+  }
+
   // ---------- the week ----------
   route('GET', '/api/teams/:id/schedule', ({ user, params, url }) => {
     const a = need(user, params.id), wk = mondayOf(url.searchParams.get('week')), days = weekDays(wk), types = activities(a.team.id);
@@ -99,16 +144,17 @@ module.exports = function setupSchedules(x) {
     if (a.role === 'agent') {   // their own published days, nothing else; a day either side too, since in their own time zone the week can start or end a day off
       const mine = layerOf(a.team.id, 'pub', [addDays(days[0], -1), addDays(days[6], 1)], [user.id])[user.id] || {};
       const n = q("SELECT days FROM sc_notices WHERE user_id=? AND team_id=? AND week=? AND kind='changed' ORDER BY at DESC LIMIT 1").get(user.id, a.team.id, wk);
-      return { role: 'agent', team: a.team, week: wk, days, types, published, mine, tz, myTz: userTz(user), changed: n ? JSON.parse(n.days) : [], publishedAt: w ? w.published_at : null };
+      return { role: 'agent', team: a.team, week: wk, days, types, published, mine, tz, myTz: userTz(user), changed: n ? JSON.parse(n.days) : [], publishedAt: w ? w.published_at : null,
+        floating: floatOf(a.team.id), breakLengths: lengths(a.team.id), breaks: breaksToday(a.team.id, user.id, user), whole: teamView(a.team.id) ? wholeTeam(a.team.id, days) : null };
     }
-    const ags = agentsOf(a.team.id), uids = ags.map((g) => g.id), draft = layerOf(a.team.id, 'draft', days, uids), pub = layerOf(a.team.id, 'pub', days, uids);
+    const ags = agentsOf(a.team.id), uids = ags.map((g) => g.id), draft = layerOf(a.team.id, 'draft', days, uids), pub = layerOf(a.team.id, 'pub', days, uids), teamViewOn = teamView(a.team.id);
     let dirty = false; for (const g of ags) for (const d of days) if (!same((draft[g.id] || {})[d], (pub[g.id] || {})[d])) dirty = true;
     // time off already in Crewdesk, on each agent's days
     const off = {}; for (const g of ags) { if (!g.person_id) continue; for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ?').all(g.person_id, days[0], days[6])) ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e); }
     const defaults = new Set(q('SELECT DISTINCT user_id FROM sc_defaults WHERE team_id=?').all(a.team.id).map((r) => r.user_id));
     return { role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g) })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
-      breakLengths: STATUS() && STATUS().limits ? STATUS().limits(a.team.id) : { break: 15, lunch: 60 },
-      published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
+      breakLengths: lengths(a.team.id), floating: floatOf(a.team.id),
+      teamView: teamViewOn, published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
   });
   route('PUT', '/api/teams/:id/schedule/day', ({ user, params, body }) => {   // { userId, day, start, end, blocks, off } in the draft
     const a = need(user, params.id, 'edit'), B = body || {};
@@ -160,9 +206,30 @@ module.exports = function setupSchedules(x) {
   route('PUT', '/api/teams/:id/schedule/tz', ({ user, params, body }) => {
     const a = need(user, params.id, 'edit'), tz = body && body.tz; if (!validZone(tz)) bad('Choose a time zone from the list.');
     q('INSERT INTO sc_settings(team_id,tz) VALUES(?,?) ON CONFLICT(team_id) DO UPDATE SET tz=excluded.tz').run(a.team.id, tz);
-    for (const r of q("SELECT DISTINCT user_id, week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.layer='pub' AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.team_id=? AND d.day>=?").all(a.team.id, addDays(dayOf(new Date(now())), -7))) calendarSync(a.team.id, r.user_id, weekDays(r.week));
+    syncUpcoming(a.team.id);
     audit(user.id, 'schedule.timezone', { team: a.team.id, detail: { tz } });
     return { ok: true, tz };
+  });
+  const syncUpcoming = (teamId) => { for (const r of q("SELECT DISTINCT user_id, week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.layer='pub' AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.team_id=? AND d.day>=?").all(teamId, addDays(dayOf(new Date(now())), -7))) calendarSync(teamId, r.user_id, weekDays(r.week)); };
+  // the team can see the schedule: { on }. Agents then see everyone's published week (never the draft).
+  route('PUT', '/api/teams/:id/schedule/teamview', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), on = !!(body && body.on);
+    q('INSERT INTO sc_settings(team_id,tz,team_view) VALUES(?,NULL,?) ON CONFLICT(team_id) DO UPDATE SET team_view=excluded.team_view').run(a.team.id, on ? 1 : 0);
+    audit(user.id, 'schedule.teamview', { team: a.team.id, detail: { on } });
+    return { teamView: on };
+  });
+  // floating breaks and lunch, team-wide: { on, breaks, lunchAfter, lunchBefore } (any of them). Planned Break and Lunch blocks are kept, just not used while it's on.
+  route('PUT', '/api/teams/:id/schedule/floating', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), B = body || {}, F = floatOf(a.team.id);
+    const mins = (k, n) => { if (B[k] === undefined) return F[k]; const m = Math.round(+B[k]); if (!(m >= 0 && m <= 240) || m % 15) bad(n + ' has to be 0 to 4 hours, in 15-minute steps.'); return m; };
+    const on = B.on !== undefined ? !!B.on : F.on, breaks = B.breaks !== undefined ? Math.round(+B.breaks) : F.breaks;
+    if (!(breaks >= 0 && breaks <= 3)) bad('Choose 0 to 3 breaks.');
+    const after = mins('lunchAfter', 'The start of the lunch window'), before = mins('lunchBefore', 'The end of the lunch window');
+    if (on && !(STATUS() && q("SELECT 1 FROM st_types WHERE team_id=? AND base='lunch' AND retired=0").get(a.team.id))) bad('Team status needs its Break and Lunch statuses for this.');
+    q("INSERT INTO sc_settings(team_id,tz,floating,float_breaks,lunch_after,lunch_before) VALUES(?,NULL,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET floating=excluded.floating, float_breaks=excluded.float_breaks, lunch_after=excluded.lunch_after, lunch_before=excluded.lunch_before")
+      .run(a.team.id, on ? 1 : 0, breaks, after, before);
+    if (on !== F.on) { syncUpcoming(a.team.id); audit(user.id, 'schedule.floating', { team: a.team.id, detail: { on } }); }
+    return { floating: floatOf(a.team.id) };
   });
   // fill the week's draft: from last week, or from each agent's default week. Days that already have something are kept unless replace.
   route('POST', '/api/teams/:id/schedule/fill', ({ user, params, body }) => {
@@ -220,7 +287,7 @@ module.exports = function setupSchedules(x) {
     try {
       let cat = categories(uid).find((c) => c.slug === 'work-schedule');
       if (!cat) { try { cat = addCategory(uid, 'Work schedule', '#0E7490', 'work-schedule'); } catch { cat = categories(uid)[0]; } }
-      const names = new Map(q('SELECT id, name FROM st_types WHERE team_id=?').all(teamId).map((t) => [t.id, t.name]));
+      const names = new Map(q('SELECT id, name FROM st_types WHERE team_id=?').all(teamId).map((t) => [t.id, t.name])), F = floatOf(teamId), OT = offTypes(teamId);
       tx(() => {
         // each shift's event is tagged with its team and schedule day, so a shift that lands on another date in Crewdesk's time zone is still found
         q("DELETE FROM cal_events WHERE user_id=? AND source=? AND date BETWEEN ? AND ?").run(uid, 'schedule:' + teamId, days[0], days[6]);   // from before shifts were tagged by day
@@ -228,10 +295,12 @@ module.exports = function setupSchedules(x) {
         const tz = tzOf(teamId), mine = userTz(q('SELECT prefs FROM users WHERE id=?').get(uid) || {});
         for (const r of q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day BETWEEN ? AND ? AND start IS NOT NULL").all(teamId, uid, days[0], days[6])) {
           // in the agent's own time zone: that's how their Calendar shows it, and phones get the zone with it
-          const blocks = JSON.parse(r.blocks || '[]'), s = wallZ(mine, atZ(tz, r.day, r.start)), e = wallZ(mine, atZ(tz, r.day, r.end) - 60e3);
+          const blocks = JSON.parse(r.blocks || '[]').filter((k) => !(F.on && OT.has(k.type))), s = wallZ(mine, atZ(tz, r.day, r.start)), e = wallZ(mine, atZ(tz, r.day, r.end) - 60e3);
+          const A = F.on ? allowance(teamId, r.start, Math.min(r.end, 1440), F) : null;   // floating: say what they get instead of when
+          const floatLine = A && (A.breaks || A.lunch) ? [A.breaks ? plural(A.breaks, 'break') : '', A.lunch ? 'lunch (between ' + hmAt(mine, atZ(tz, r.day, A.from)) + ' and ' + hmAt(mine, atZ(tz, r.day, A.to)) + ')' : ''].filter(Boolean).join(' and ') + ', when you need them' : '';
           const endMin = e.min + 1, over = e.day !== s.day && !(endMin < s.min && e.day === addDays(s.day, 1));
           const id = insertEvent(uid, { category_id: cat.id, title: 'Work shift', date: s.day, end_date: over ? e.day : null, start_time: hhmm(s.min), end_time: endMin >= 1440 ? '23:59' : hhmm(endMin), color: 'blue', repeat: 'none', interval: 1, weekdays: '[]', until: null, exceptions: '[]', alerts: '[]', tz: mine === HOME_TZ ? null : mine,
-            details: blocks.map((k) => hmAt(mine, atZ(tz, r.day, k.start)) + '–' + hmAt(mine, atZ(tz, r.day, k.end)) + ' ' + (names.get(k.type) || '')).join('\n').slice(0, 2000) });
+            details: blocks.map((k) => hmAt(mine, atZ(tz, r.day, k.start)) + '–' + hmAt(mine, atZ(tz, r.day, k.end)) + ' ' + (names.get(k.type) || '')).concat(floatLine ? [floatLine.charAt(0).toUpperCase() + floatLine.slice(1)] : []).join('\n').slice(0, 2000) });
           q('UPDATE cal_events SET source=? WHERE id=?').run('schedule:' + teamId + ':' + r.day, id);
         }
       });
@@ -296,6 +365,7 @@ module.exports = function setupSchedules(x) {
   route('POST', '/api/teams/:id/schedule/spread', ({ user, params, body }) => {   // { week, days: [...], lunch, brk, breaks, replace }
     const a = need(user, params.id, 'edit'), B = body || {}, days = weekDays(mondayOf(B.week)), pick = (Array.isArray(B.days) ? B.days : days).filter((d) => days.includes(d));
     if (!pick.length) bad('Choose at least one day.');
+    if (floatOf(a.team.id).on) bad('Floating breaks and lunch are on, so agents take their own. Turn it off to plan them here.');
     const len = (v, n, max) => { const m = Math.round(+v); if (!(m >= 0 && m <= max) || m % 5) bad(n + ' has to be in minutes, like 30.'); return m; };
     const o = { lunch: len(B.lunch, 'Lunch', 120), brk: len(B.brk, 'A break', 60), breaks: Math.max(0, Math.min(2, Math.round(+B.breaks) || 0)), replace: !!B.replace };
     if (!o.lunch && !(o.brk && o.breaks)) bad('Choose a lunch or breaks to spread.');
@@ -329,10 +399,11 @@ module.exports = function setupSchedules(x) {
     if (!isDay(from) || !isDay(to) || to < from || to > addDays(from, 62)) bad('Choose the days.');
     const u = q("SELECT id FROM users WHERE person_id=? AND role='agent' AND disabled=0").get(p.id), role = p.team_id ? roleOn(user, p.team_id) : null;
     if (!u || !p.team_id || !MODS.isOn(p.team_id, 'schedules') || !(own || role === 'manager' || role === 'director')) return { days: {} };
-    const lunch = new Set(q("SELECT id FROM st_types WHERE team_id=? AND base='lunch'").all(p.team_id).map((t) => t.id)), days = {};
+    const lunch = new Set(q("SELECT id FROM st_types WHERE team_id=? AND base='lunch'").all(p.team_id).map((t) => t.id)), days = {}, F = floatOf(p.team_id);
     for (const r of q("SELECT day, start, end, blocks FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day BETWEEN ? AND ?").all(p.team_id, u.id, from, to)) {
       if (r.start == null) { days[r.day] = 0; continue; }
-      const off = JSON.parse(r.blocks || '[]').filter((k) => lunch.has(k.type)).reduce((n, k) => n + (k.end - k.start), 0);
+      const off = F.on ? (allowance(p.team_id, r.start, Math.min(r.end, 1440), F).lunch ? lengths(p.team_id).lunch : 0)   // floating: the lunch they get
+        : JSON.parse(r.blocks || '[]').filter((k) => lunch.has(k.type)).reduce((n, k) => n + (k.end - k.start), 0);
       days[r.day] = Math.max(0, Math.round((Math.min(r.end, 1440) - r.start - off) / 60 * 100) / 100);
     }
     return { days };
@@ -361,7 +432,8 @@ module.exports = function setupSchedules(x) {
     const tz = tzOf(teamId), vz = viewer ? userTz(viewer) : tz, w = wallZ(tz, now()), day = w.day, m = w.min, T = (min) => hmAt(vz, atZ(tz, day, min));
     const r = q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day); if (!r) return null;
     if (r.start == null || m < r.start || m >= r.end) return { off: true, label: r.start == null ? 'Day off' : m < r.start ? 'Starts ' + T(r.start) : 'Shift over' };
-    const k = JSON.parse(r.blocks || '[]').find((b) => b.start <= m && m < b.end); if (!k) return { label: 'On shift until ' + T(r.end) };
+    const F = floatOf(teamId), OT = F.on ? offTypes(teamId) : null;   // floating: planned Break and Lunch blocks aren't used
+    const k = JSON.parse(r.blocks || '[]').find((b) => b.start <= m && m < b.end && !(OT && OT.has(b.type))); if (!k) return { label: 'On shift until ' + T(r.end) };
     const t = q('SELECT name, color FROM st_types WHERE id=?').get(k.type);
     return t ? { name: t.name, color: t.color, until: T(k.end), label: t.name + ' until ' + T(k.end) } : null;
   }
@@ -371,24 +443,31 @@ module.exports = function setupSchedules(x) {
     const a = need(user, params.id, 'lead'), range = url.searchParams.get('range') === 'day' ? 'day' : 'week';
     const tz = tzOf(a.team.id), at = (d, m) => atZ(tz, d, m);
     const day = isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : wallZ(tz, now()).day, days = range === 'day' ? [day] : weekDays(mondayOf(day));
-    const types = activities(a.team.id), T = new Map(types.map((t) => [t.id, t])), end = now();
+    const types = activities(a.team.id), T = new Map(types.map((t) => [t.id, t])), end = now(), F = floatOf(a.team.id), OT = offTypes(a.team.id), L = lengths(a.team.id);
     const people = agentsOf(a.team.id).map((g) => {
       const sched = {}, act = {}; let planned = 0, onPlan = 0;
       for (const r of q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day BETWEEN ? AND ? AND start IS NOT NULL").all(a.team.id, g.id, days[0], days[days.length - 1])) {
         const segs = STATUS().segments(a.team.id, g.id, at(r.day, r.start), Math.min(at(r.day, r.end), end));
-        for (const k of JSON.parse(r.blocks || '[]')) {
+        const blocks = JSON.parse(r.blocks || '[]').filter((k) => !(F.on && OT.has(k.type)));   // floating: planned Break and Lunch aren't used
+        const credit = { break: 0, lunch: 0 };
+        for (const k of blocks) {
           const s = at(r.day, k.start), e = Math.min(at(r.day, k.end), end); if (e <= s) continue;   // only what's happened so far
           sched[k.type] = (sched[k.type] || 0) + (e - s); planned += e - s;
-          for (const sg of segs) if (sg.type === k.type) onPlan += Math.max(0, Math.min(e, sg.to) - Math.max(s, sg.from));
+          for (const sg of segs) { const o = Math.max(0, Math.min(e, sg.to) - Math.max(s, sg.from)); if (sg.type === k.type) onPlan += o; else if (F.on && OT.has(sg.type)) credit[OT.get(sg.type)] += o; }
+        }
+        if (F.on) {   // breaks and lunch taken within the allowance count as on plan
+          const A = allowance(a.team.id, r.start, Math.min(r.end, 1440), F), cap = (n, lim) => (lim ? n * lim * 60e3 : Infinity);
+          onPlan += Math.min(credit.break, A.breaks ? cap(A.breaks, L.break) : 0) + Math.min(credit.lunch, A.lunch ? cap(1, L.lunch) : 0);
         }
       }
       for (const sg of STATUS().segments(a.team.id, g.id, at(days[0], 0), Math.min(at(days[days.length - 1], 1440), end))) if (T.has(sg.type)) act[sg.type] = (act[sg.type] || 0) + (sg.to - sg.from);
       const by = types.map((t) => ({ id: t.id, scheduled: sched[t.id] || 0, actual: act[t.id] || 0 })).filter((x) => x.scheduled || x.actual);
       const over = STATUS().overMs ? STATUS().overMs(a.team.id, g.id, at(days[0], 0), Math.min(at(days[days.length - 1], 1440), end)) : 0;   // Break and Lunch past their limits
+      onPlan = Math.min(onPlan, planned);
       return { id: g.id, name: g.name, planned, onPlan, pct: planned ? Math.round(onPlan / planned * 100) : null, by, overMs: over };
     });
     const P = people.reduce((n, p) => n + p.planned, 0), O = people.reduce((n, p) => n + p.onPlan, 0);
-    return { range, days, types, people, team: { planned: P, onPlan: O, pct: P ? Math.round(O / P * 100) : null }, statusOn: MODS.isOn(a.team.id, 'status') };
+    return { range, days, types, people, team: { planned: P, onPlan: O, pct: P ? Math.round(O / P * 100) : null }, statusOn: MODS.isOn(a.team.id, 'status'), floating: F.on };
   });
 
   // ---------- Home, for the manager and director: who was due to start and is still Offline ----------
@@ -434,7 +513,7 @@ module.exports = function setupSchedules(x) {
     const blocks = (j) => JSON.parse(j || '[]').map((k) => ({ ...k, type: tn.get(k.type) || null })).filter((k) => k.type);
     const days = q('SELECT * FROM sc_days WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), day: r.day, layer: r.layer, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user);
     if (!days.length && !MODS.isOn(t.id, 'schedules')) return null;
-    return { on: MODS.isOn(t.id, 'schedules'), tz: tzOf(t.id), days, weeks: q('SELECT week, published_at FROM sc_weeks WHERE team_id=?').all(t.id),
+    return { on: MODS.isOn(t.id, 'schedules'), tz: tzOf(t.id), floating: floatOf(t.id), teamView: teamView(t.id), days, weeks: q('SELECT week, published_at FROM sc_weeks WHERE team_id=?').all(t.id),
       defaults: q('SELECT * FROM sc_defaults WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), dow: r.dow, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user) };
   }
   function importSchedules(user, t, data, apply) {
@@ -448,7 +527,10 @@ module.exports = function setupSchedules(x) {
     for (const r of plan) putRow(t.id, r.u, r.day, r.layer, { start: r.start == null ? null : +r.start, end: r.end == null ? null : +r.end, blocks: blocks(r.blocks) }, user.id);
     for (const w of Array.isArray(data.weeks) ? data.weeks : []) if (w && isDay(w.week)) q('INSERT OR IGNORE INTO sc_weeks(team_id,week,published_at,published_by) VALUES(?,?,?,?)').run(t.id, w.week, +w.published_at || null, user.id);
     for (const r of Array.isArray(data.defaults) ? data.defaults : []) { const u = r && uid(r.user); if (u && r.dow >= 0 && r.dow <= 6) q('INSERT OR IGNORE INTO sc_defaults(team_id,user_id,dow,start,end,blocks) VALUES(?,?,?,?,?,?)').run(t.id, u, +r.dow, r.start, r.end, JSON.stringify(blocks(r.blocks))); }
-    if (validZone(data.tz) && !q('SELECT 1 FROM sc_settings WHERE team_id=?').get(t.id)) q('INSERT INTO sc_settings(team_id,tz) VALUES(?,?)').run(t.id, data.tz);
+    if (!q('SELECT 1 FROM sc_settings WHERE team_id=?').get(t.id) && (validZone(data.tz) || data.floating || data.teamView)) {   // settings only when the team has none yet
+      const F = data.floating || {}, n = (v, lo, hi, d) => { const m = Math.round(+v); return m >= lo && m <= hi ? m : d; };
+      q('INSERT INTO sc_settings(team_id,tz,floating,float_breaks,lunch_after,lunch_before,team_view) VALUES(?,?,?,?,?,?,?)').run(t.id, validZone(data.tz) ? data.tz : null, F.on ? 1 : 0, n(F.breaks, 0, 3, 2), n(F.lunchAfter, 0, 240, 120), n(F.lunchBefore, 0, 240, 120), data.teamView ? 1 : 0);
+    }
     if (data.on && MODS.allowed('schedules')) MODS.turnOn(t.id, 'schedules', user.id);
     return res;
   }
@@ -457,5 +539,5 @@ module.exports = function setupSchedules(x) {
     try { for (const r of q("SELECT DISTINCT d.team_id, w.week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.user_id=? AND d.layer='pub' AND d.day>=?").all(uid, addDays(dayOf(new Date(now())), -7))) calendarSync(r.team_id, uid, weekDays(r.week)); }
     catch (e) { console.error('schedule resync', e); }
   }
-  return { teams, shift, nowFor, resync, exportSchedules, importSchedules, _test: { cleanDay, mondayOf, atZ, wallZ, spreadDay } };
+  return { teams, shift, nowFor, breaksToday, resync, exportSchedules, importSchedules, _test: { cleanDay, mondayOf, atZ, wallZ, spreadDay, allowance } };
 };

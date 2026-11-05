@@ -1686,3 +1686,19 @@ a.mgfile:hover{border-color:var(--accent-line);background:var(--accent-soft)}
   .mgback{display:inline-grid;place-items:center;width:32px;padding:0;font-size:18px;line-height:1}
 }
 @media (max-width:760px){.mgwrap{height:calc(100dvh - 170px);min-height:380px}}
+/* floating breaks and lunch (Schedules) */
+.scfloat,.scallow,.scleft,.stmleft,.stmine,.scfloated{display:flex;gap:8px;align-items:flex-start;margin:0;font-size:13px;color:var(--muted)}
+.scfloat .ic,.scallow .ic,.stmleft .ic,.stmine .ic,.scfloated .ic{flex:0 0 auto;width:16px;height:16px;margin-top:1px;color:var(--accent)}
+.scfloat{padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--accent-soft);color:var(--ink)}
+.scallow{font-size:12.5px}
+.scleft{padding-top:6px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--ink)}
+.stmleft{margin:0 8px 8px;padding:8px 10px;border-radius:8px;background:var(--accent-soft);color:var(--ink);font-size:12.5px;line-height:1.4}
+.stmine{color:var(--ink)}
+.scfloated{margin:-2px 0 10px;font-size:12.5px}
+/* custom statuses that pause Website builds */
+.wbtypes.withpause .strow{grid-template-columns:38px minmax(0,1fr) auto auto auto auto auto}
+.stpause{display:flex;gap:6px;align-items:center;min-width:128px;font-size:13px;color:var(--muted);white-space:nowrap}
+.stpause input{margin:0}
+/* the team's published week, for agents when the manager allows it */
+.sccell.ro{cursor:default}.sccell.ro:hover{border-color:var(--line)}
+.scgrid tr.scme th{background:var(--accent-soft)}

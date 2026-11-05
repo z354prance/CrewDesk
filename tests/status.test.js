@@ -87,7 +87,7 @@ test('team status', async (t) => {
   });
 
   await t.test('break and lunch limits: the manager sets them, the board shows them', async () => {
-    assert.deepStrictEqual((await W.tay.get(base)).json.limits, { break: 15, lunch: 60 }, 'starts at 15 and 60 minutes');
+    assert.deepStrictEqual((await W.tay.get(base)).json.limits, { break: 15, lunch: 30 }, 'starts at 15 and 30 minutes');
     assert.strictEqual((await W.lani.put(base + '/options', { breakLimit: 20 })).status, 403);
     assert.strictEqual((await W.tay.put(base + '/options', { breakLimit: 500 })).status, 400);
     assert.strictEqual((await W.tay.put(base + '/options', { breakLimit: 20, lunchLimit: 0 })).status, 200);
