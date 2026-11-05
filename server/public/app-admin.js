@@ -167,15 +167,17 @@ async function viewTeams(sel) {
   S.selTeam = t && t.id;
   if (t) paintTeamGated(t.id);
 }
-// modules only an admin or the team's director turns on (Website builds): a switch per team, never what's in it
+// the team's modules: a switch for each, as the team's manager and director have under Modules › Choose modules. Never what's in them.
 async function paintTeamGated(tid) {
   const box = $('#teamGated'); if (!box) return;
-  const r = await api('GET', '/api/admin/teams/' + tid + '/modules').catch(() => ({ modules: [] })), ms = r.modules.filter((m) => m.allowed); if (!ms.length || !$('#teamGated')) return;
-  box.innerHTML = '<h2>Modules for this team</h2><p class="sub" style="font-size:13px;margin:4px 0 10px">Only for the teams that need them. You or the department’s director turn these on; the team’s manager runs them. You never see what’s in them.</p><div class="lookrows">' +
-    ms.map((m) => '<div class="lookrow"><div><b>' + esc(m.name) + '</b><p class="sub">' + esc(m.about) + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamGated" data-team="' + tid + '" data-mod="' + m.id + '"' + (m.on ? ' checked' : '') + ' aria-label="' + esc(m.name) + '"></label></div>').join('') + '</div>';
+  const r = await api('GET', '/api/admin/teams/' + tid + '/modules').catch(() => ({ modules: [] })); if (!$('#teamGated')) return;
+  const ms = r.modules.filter((m) => m.allowed), off = r.modules.filter((m) => !m.allowed);
+  box.innerHTML = '<h2>Modules for this team</h2><p class="sub" style="font-size:13px;margin:4px 0 10px">Extra features this team uses. The team’s manager runs them' + (ms.some((m) => !m.gate) ? ', and can switch most of them too' : '') + '. Turning one off hides it and keeps everything in it. You never see what’s in them.</p>' +
+    (ms.length ? '<div class="lookrows">' + ms.map((m) => '<div class="lookrow"><div><b>' + esc(m.name) + '</b>' + (m.gate ? ' <span class="pill">Admin or director</span>' : '') + '<p class="sub">' + esc(m.about) + (m.locked ? ' <b>Stays on while ' + esc(m.needed) + ' is on.</b>' : '') + '</p></div><label class="lookcb"><input type="checkbox" data-change="teamGated" data-team="' + tid + '" data-mod="' + m.id + '"' + (m.on ? ' checked' : '') + (m.locked ? ' disabled' : '') + ' aria-label="' + esc(m.name) + '"></label></div>').join('') + '</div>' : '') +
+    (off.length ? '<p class="sub" style="font-size:12.5px;margin:10px 0 0">Turned off for everyone: ' + off.map((m) => esc(m.name)).join(', ') + '. Turn them back on under <a href="#/admin/users">Users &amp; roles › Sign-in options</a>.</p>' : '');
   box.hidden = false;
 }
-CHANGE.teamGated = async (el) => { try { await api('PUT', '/api/admin/teams/' + el.dataset.team + '/modules', { module: el.dataset.mod, on: el.checked }); toast(el.checked ? 'Turned on for this team.' : 'Turned off. Everything in it is kept.'); } catch (e) { el.checked = !el.checked; toast(e.message); } };
+CHANGE.teamGated = async (el) => { try { await api('PUT', '/api/admin/teams/' + el.dataset.team + '/modules', { module: el.dataset.mod, on: el.checked }); toast(el.checked ? 'Turned on for this team.' : 'Turned off. Everything in it is kept.'); paintTeamGated(el.dataset.team); } catch (e) { el.checked = !el.checked; toast(e.message); } };
 const moveRow = (p, teams, canUnassign, link) => '<div class="between" style="align-items:center;padding:10px 20px;border-top:1px solid var(--line2)"><span>' + (link ? '<a href="#/person/' + p.id + '" style="color:inherit;text-decoration:none;font-weight:600">' + esc(p.name) + '</a>' : '<b>' + esc(p.name) + '</b>') + (p.username ? ' <span class="muted" style="font-size:12px">' + esc(p.username) + '</span>' : '') + '</span>' +
   '<span class="row" style="gap:14px;align-items:center"><button type="button" class="linkbtn" style="font-size:13px;font-weight:500" data-act="mergeAdmin" data-id="' + p.id + '" data-name="' + esc(p.name) + '">Merge a duplicate in…</button>' +
   '<label style="display:flex;gap:8px;align-items:center;font-size:13px" class="muted">' + (canUnassign ? 'Move to' : 'Add to') + '<select data-change="move" data-id="' + p.id + '" style="height:34px"><option value="">Choose a team…</option>' + teams.map((x) => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('') + (canUnassign ? '<option value="none">No team</option>' : '') + '</select></label></span></div>';

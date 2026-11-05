@@ -30,7 +30,16 @@ test('website builds', async (t) => {
     await W.dina.put('/api/teams/' + A + '/modules', { builds: false });
     assert.strictEqual((await W.tay.put('/api/admin/teams/' + A + '/modules', { module: 'builds', on: true })).status, 403);
     assert.strictEqual((await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'builds', on: true })).status, 200);
-    assert.strictEqual((await W.admin.get('/api/admin/teams/' + A + '/modules')).json.modules[0].on, true);
+    assert.strictEqual((await W.admin.get('/api/admin/teams/' + A + '/modules')).json.modules.find((m) => m.id === 'builds').on, true);
+    // admins switch the team's other modules in Teams & access too, never Department files, and never what's needed
+    const am = (await W.admin.get('/api/admin/teams/' + A + '/modules')).json.modules;
+    assert.ok(am.some((m) => m.id === 'sharednotes') && !am.some((m) => m.id === 'deptfiles'));
+    assert.ok(am.find((m) => m.id === 'files').locked, 'Files stays on while Website builds is');
+    assert.strictEqual((await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'files', on: false })).status, 400);
+    assert.strictEqual((await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'deptfiles', on: true })).status, 400);
+    assert.strictEqual((await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'sharednotes', on: true })).status, 200);
+    assert.ok((await W.tay.get('/api/teams/' + A + '/modules')).json.modules.find((m) => m.id === 'sharednotes').on, 'the manager sees it on');
+    await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'sharednotes', on: false });
     assert.deepStrictEqual((await W.lani.get('/api/builds')).json.teams.map((x) => x.role), ['agent']);
     assert.deepStrictEqual((await W.olive.get('/api/builds')).json.teams, []);
   });

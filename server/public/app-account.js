@@ -34,7 +34,8 @@ CHANGE.myFiles = async (el) => { try { await api('POST', '/api/files/me/enable',
 // Theme ids match PALETTES in server.js and the color themes in app.css. sw = [light accent, dark accent, sidebar].
 const PALETTES = [['crewdesk', 'Crewdesk', '#2F5BEA', '#7B96FF', '#0F172A'], ['ocean', 'Ocean', '#0369A1', '#38BDF8', '#0B1E2D'], ['lagoon', 'Lagoon', '#0F766E', '#2DD4BF', '#0A1F1E'],
   ['grove', 'Grove', '#15803D', '#4ADE80', '#0D1F14'], ['ember', 'Ember', '#C2410C', '#FB923C', '#1F130D'], ['iris', 'Iris', '#6D28D9', '#A78BFA', '#1A1230'],
-  ['orchid', 'Orchid', '#BE185D', '#F472B6', '#22101A'], ['slate', 'Slate', '#334155', '#CBD5E1', '#18181B']];
+  ['orchid', 'Orchid', '#BE185D', '#F472B6', '#22101A'], ['slate', 'Slate', '#334155', '#CBD5E1', '#18181B'],
+  ['aurora', 'Aurora', '#0E7490', '#22D3EE', '#0B1426'], ['sunset', 'Sunset', '#BE123C', '#FB7185', '#24111A']];
 const TEXT_SIZES = [[90, 'Smaller'], [100, 'Standard'], [110, 'Larger'], [125, 'Largest']];
 // what the account says, with anything unset falling back to Crewdesk Light
 const myLook = () => { const p = (S.me && S.me.prefs) || {}; return { scheme: p.scheme || 'light', palette: p.palette || null, size: p.size || 100, cb: !!p.cb }; };

@@ -154,8 +154,8 @@ window.CREWDESK_GUIDE = {
       tips: ['Files is a team module: turn it off for everyone under **Users & roles › Sign-in options › Team modules**.', 'Nightly backups include files. An unchanged file costs no extra room in later backups.', 'A deleted team’s files move to its department’s files, in a folder named after the team. Without a department they wait 30 days in a recycle bin.', 'Under **Where files are kept**, connect Nextcloud to keep the files’ contents there instead. Every file moves in the background and is checked; this server keeps its copies 30 more days. **Move files back to this server** brings them home the same way.', 'Turn on **Virus scanning** to check every upload with ClamAV, which comes with Crewdesk. The first time, it downloads its definitions (a few minutes). Anything it flags is set aside (you see when, what was found and the size, never the name). It needs about 1 to 1.5 GB of memory.', 'Turn on **Website snapshots** for Website builds to take a picture of each finished website, and try it with **Take a test picture**. It comes with Crewdesk too.'] },
     { id: 'admin-modules', area: 'Running Crewdesk', title: 'Team modules', roles: ['admin'],
       intro: 'Modules are extra features each team’s manager can turn on. You decide which ones are offered at all.',
-      steps: ['Open **Users & roles**, then **Sign-in options**.', 'Under **Team modules**, untick a module to turn it off for every team.'],
-      tips: ['You see how many teams use a module, never what’s in it.', 'Turning a module off keeps everything in it.', '**Website builds** is only for the teams that need it: turn it on for a team under **Teams & access** (open the team, then **Modules for this team**). The department’s director can too. You never see the builds.'] },
+      steps: ['To switch modules for one team: open **Teams & access**, click the team, and use **Modules for this team**.', 'To offer a module to nobody: open **Users & roles**, then **Sign-in options**, and under **Team modules** untick it. That turns it off for every team.'],
+      tips: ['The team’s manager and director have the same switches under **Modules › Choose modules**, except **Website builds**, which only you or the department’s director turn on.', '**Department files** is the director’s to switch, so it isn’t in Teams & access.', 'Some modules need another: Website builds keeps Files on, and Schedules keeps Team status on.', 'You see how many teams use a module, never what’s in it.', 'Turning a module off keeps everything in it.'] },
 
     // ---------- planner ----------
     { id: 'calendar', area: 'Planner', title: 'Your calendar', roles: ['agent', 'manager', 'director', 'admin'],
@@ -216,7 +216,7 @@ window.CREWDESK_GUIDE = {
       tips: ['**Disable** signs someone out everywhere and can be undone. **Delete** can’t, and asks you to type the username.', 'Deleting an agent keeps their attendance record on the team unless you choose to erase it.', 'The last admin can’t be disabled, demoted or deleted.', 'Managers give their own agents temporary passwords, and directors their department’s agents and managers. Directors and admins get theirs here.', 'Admins who forget their password use a recovery code on the sign-in page. [Recovery codes](#/guide/admin-recovery)'] },
     { id: 'admin-teams', area: 'Running Crewdesk', title: 'Teams and departments', roles: ['admin'],
       intro: 'Set up teams, give each one a manager, and group teams into departments with a director.',
-      steps: ['Open **Teams & access**. Click **New team** or **New department**.', 'Click a team to set its department and manager, rename or delete it, and move people.', 'Pick a department’s director from the menu next to it.'],
+      steps: ['Open **Teams & access**. Click **New team** or **New department**.', 'Click a team to set its department and manager, rename or delete it, and move people.', 'Pick a department’s director from the menu next to it.', 'In a team, **Modules for this team** turns its modules on and off.'],
       tips: ['Departments and directors are optional.', 'Deleting a department keeps its teams but deletes its meeting notes.', 'Use **Merge** when the same person has two records.'] },
     { id: 'admin-signin', area: 'Running Crewdesk', title: 'Sign-in options', roles: ['admin'],
       intro: 'Choose whether people can create their own accounts, and set up company single sign-on.',
@@ -240,6 +240,8 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-04', roles: ['admin'], text: 'Every team module can be switched for a team in **Teams & access** (open the team, then **Modules for this team**).' },
+    { date: '2026-11-04', roles: ['agent', 'manager', 'director', 'admin'], text: 'The color themes are richer: each one tints the page and lights up the sidebar. Two new ones, **Aurora** and **Sunset**, are in **Account › Personalization**.' },
     { date: '2026-11-04', roles: ['agent', 'manager', 'director', 'admin'], text: 'Your **Calendar** and Home now show times in your own time zone (**Account › Time zone**).' },
     { date: '2026-11-04', roles: ['manager', 'director', 'agent'], needs: ['module:schedules'], text: '**Schedules** has time zones: managers choose the zone they plan in, and agents see their shifts in their own. Pick yours under **Account › Time zone**.' },
     { date: '2026-11-04', roles: ['manager', 'director', 'agent'], needs: ['module:schedules'], text: '**Schedules**: managers plan each agent’s week and publish it; agents see their own under **My schedule** and in their Calendar.' },

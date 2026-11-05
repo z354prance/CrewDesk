@@ -63,8 +63,9 @@ anything structural; this file is the short list of rules.
 - **Department notes** (`/api/departments/:id/notes`, in `teamnotes.js`): every manager who owns a team in the
   department and its director read and write them (header and imports too); agents on its teams read them; nobody
   else, never admins. Audit entries `dept.notes.*` are hidden from the admin's log.
-- **Team modules and Shared notes** (`server/modules.js`): only a team's manager or its director turns a module on
-  (`/api/teams/:id/modules`); an admin can only turn a module off for everyone and sees counts, never contents. Shared
+- **Team modules and Shared notes** (`server/modules.js`): a team's manager or its director turns a module on
+  (`/api/teams/:id/modules`), and so can an admin, one team at a time in Teams & access (`/api/admin/teams/:id/modules`; never
+  Department files); an admin can also turn a module off for everyone, and sees counts, never contents. Shared
   notes are read by the team's agents, its manager, its director (read-only) and managers it's shared with; written by
   the manager, agents they choose and full-cover shares. Off means hidden, never deleted. Audit entries `snotes.*`
   hold no titles or text and are hidden from the admin's log. Route parameters are numbers only (`route()`), so module ids go in the body.

@@ -36,6 +36,7 @@ module.exports = function setupModules(x) {
   const neededBy = (teamId, id) => Object.keys(NEEDS).find((k) => NEEDS[k] === id && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, k));
   q("INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) SELECT team_id,'files',on_by,on_at FROM team_modules WHERE module='builds'").run();
   q("INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) SELECT team_id,'status',on_by,on_at FROM team_modules WHERE module='schedules'").run();   // teams that turned builds on before this rule
+  const stays = (teamId, id) => { const by = neededBy(teamId, id); return MODULES.find((m) => m.id === id).name + ' stays on while ' + MODULES.find((m) => m.id === by).name + ' is on' + (by === 'builds' ? ': it keeps the builds’ zips.' : ': it uses it.'); };
   const allowed = (id) => getSetting('module.' + id, '1') === '1';   // the admin's switch for everyone
   const isOn = (teamId, id) => allowed(id) && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, id);
 
@@ -67,7 +68,7 @@ module.exports = function setupModules(x) {
         if (teamLevel(user, t.id) !== 'director') throw new HttpError(403, 'Only the department’s director turns department files on or off for a team.');
       }
       if (MODULES.find((m) => m.id === id).gate && teamLevel(user, t.id) !== 'director') throw new HttpError(403, 'Your director or an admin turns ' + MODULES.find((m) => m.id === id).name + ' on or off for a team.');
-      if (!on && neededBy(t.id, id)) bad(MODULES.find((m) => m.id === id).name + ' stays on while ' + MODULES.find((m) => m.id === neededBy(t.id, id)).name + ' is on: it keeps the builds’ zips.');
+      if (!on && neededBy(t.id, id)) bad(stays(t.id, id));
       if (on) turnOn(t.id, id, user.id);
       else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, id);
       audit(user.id, on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: id } });
@@ -83,16 +84,19 @@ module.exports = function setupModules(x) {
     return { ok: true };
   });
 
-  // admins: the modules only they or a director turn on (Website builds), one team at a time. Never what's in them.
-  const GATED = MODULES.filter((m) => m.gate);
+  // admins, in Teams & access: every team module for one team (not Department files, which is the director's), switched on and off
+  // there as well as by the team's manager or director. Never what's in them.
+  const ADMIN_MODS = MODULES.filter((m) => !m.dept);
   route('GET', '/api/admin/teams/:id/modules', ({ user, params }) => {
     requireAdmin(user); const t = q('SELECT id FROM teams WHERE id=?').get(+params.id); if (!t) deny();
-    return { modules: GATED.map((m) => ({ id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), on: !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(t.id, m.id) })) };
+    return { modules: ADMIN_MODS.map((m) => { const by = neededBy(t.id, m.id); return { id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), gate: !!m.gate, on: !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(t.id, m.id), ...(by ? { locked: true, needed: MODULES.find((x) => x.id === by).name } : {}) }; }) };
   });
   route('PUT', '/api/admin/teams/:id/modules', ({ user, params, body }) => {   // { module, on }
     requireAdmin(user); const t = q('SELECT id FROM teams WHERE id=?').get(+params.id); if (!t) deny();
-    const m = GATED.find((g) => g.id === (body && body.module)); if (!m) bad('That module isn’t turned on by admins.');
-    if (body.on) turnOn(t.id, m.id, user.id);   // Website builds brings Files with it
+    const m = ADMIN_MODS.find((g) => g.id === (body && body.module)); if (!m) bad('That module isn’t switched here.');
+    if (body.on && !allowed(m.id)) bad('That module is turned off for everyone. Turn it on under Users & roles › Sign-in options › Team modules first.');
+    if (!body.on && neededBy(t.id, m.id)) bad(stays(t.id, m.id));
+    if (body.on) turnOn(t.id, m.id, user.id);   // Website builds brings Files with it, Schedules brings Team status
     else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, m.id);
     audit(user.id, body.on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: m.id } });
     return { ok: true };

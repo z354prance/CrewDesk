@@ -43,7 +43,7 @@ test('the theme list is the same in the server, the page and the stylesheet', ()
   const ids = JSON.parse(server.match(/const PALETTES = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
   const appIds = [...app.match(/const PALETTES = \[([\s\S]*?)\];\n/)[1].matchAll(/\['([a-z]+)'/g)].map((m) => m[1]);
   assert.deepStrictEqual(appIds, ids);
-  assert.ok(ids.length >= 6 && ids.length <= 9);
+  assert.ok(ids.length >= 6 && ids.length <= 12);
   for (const id of ids.slice(1)) {
     assert.ok(css.includes(':root[data-palette=' + id + ']{'), id + ' light');
     assert.ok(css.includes(':root[data-palette=' + id + '][data-theme=dark]{'), id + ' dark');

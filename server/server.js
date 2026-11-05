@@ -258,7 +258,7 @@ function getSession(req, res) {
   return { s, u };
 }
 // look and feel, chosen under Account › Personalization (stored per account, so it follows people between devices)
-const PALETTES = ['crewdesk', 'ocean', 'lagoon', 'grove', 'ember', 'iris', 'orchid', 'slate'], TEXT_SIZES = [90, 100, 110, 125];
+const PALETTES = ['crewdesk', 'ocean', 'lagoon', 'grove', 'ember', 'iris', 'orchid', 'slate', 'aurora', 'sunset'], TEXT_SIZES = [90, 100, 110, 125];
 const companyPalette = () => 'crewdesk';   // everyone starts on Crewdesk Light; people pick their own under Account
 // time zones: a person's own choice, else the one their device last reported, else Crewdesk's (the server's TZ)
 const validZone = (tz) => { if (typeof tz !== 'string' || !tz || tz.length > 64) return false; try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };

@@ -19,6 +19,10 @@
 :root[data-palette=orchid][data-theme=dark]{--accent:#F472B6;--accent-h:#F9A8D4;--primary:#DB2777;--primary-h:#EC4899;--nav:#14080F;--nav2:#3A1528;--brand1:#F472B6;--brand2:#C084FC}
 :root[data-palette=slate]{--accent:#334155;--accent-h:#1E293B;--primary:#334155;--primary-h:#1E293B;--nav:#18181B;--nav2:#27272A;--navlink:#D4D4D8;--navlink-h:#F4F4F5;--brand1:#A1A1AA;--brand2:#E4E4E7}
 :root[data-palette=slate][data-theme=dark]{--accent:#CBD5E1;--accent-h:#F1F5F9;--primary:#475569;--primary-h:#64748B;--nav:#09090B;--nav2:#27272A;--brand1:#A1A1AA;--brand2:#E4E4E7}
+:root[data-palette=aurora]{--accent:#0E7490;--accent-h:#155E75;--primary:#0E7490;--primary-h:#155E75;--nav:#0B1426;--nav2:#1A2742;--navlink:#67E8F9;--navlink-h:#A5F3FC;--brand1:#22D3EE;--brand2:#A78BFA}
+:root[data-palette=aurora][data-theme=dark]{--accent:#22D3EE;--accent-h:#67E8F9;--primary:#0891B2;--primary-h:#06B6D4;--nav:#050A16;--nav2:#16223B;--brand1:#22D3EE;--brand2:#A78BFA}
+:root[data-palette=sunset]{--accent:#BE123C;--accent-h:#9F1239;--primary:#BE123C;--primary-h:#9F1239;--nav:#24111A;--nav2:#3F1D2B;--navlink:#FDA4AF;--navlink-h:#FECDD3;--brand1:#FB7185;--brand2:#FBBF24}
+:root[data-palette=sunset][data-theme=dark]{--accent:#FB7185;--accent-h:#FDA4AF;--primary:#E11D48;--primary-h:#F43F5E;--nav:#14080D;--nav2:#3A1724;--brand1:#FB7185;--brand2:#FBBF24}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",Inter,system-ui,-apple-system,Helvetica,Arial,sans-serif}
 a{color:var(--accent)}a:hover{color:var(--accent-h)}
@@ -988,8 +992,8 @@ a.filelink{font-weight:600}
 
 /* Themes reach the whole page, not just buttons and links: the page, cards and lines take a light tint of the theme's
    color, and in dark mode a near-black tinted toward it, so the sidebar and the page match. Crewdesk keeps its own. */
-:root[data-palette]:not([data-palette=crewdesk]){--bg:color-mix(in srgb,var(--accent) 4%,#F5F6F7);--panel2:color-mix(in srgb,var(--accent) 3%,#F9FAFA);--line:color-mix(in srgb,var(--accent) 9%,#E3E5E8);--line2:color-mix(in srgb,var(--accent) 5%,#F0F1F3);--input:color-mix(in srgb,var(--accent) 12%,#CBCFD5)}
-:root[data-palette]:not([data-palette=crewdesk])[data-theme=dark]{--bg:color-mix(in srgb,var(--accent) 5%,#0A0C10);--panel:color-mix(in srgb,var(--accent) 7%,#12151B);--panel2:color-mix(in srgb,var(--accent) 9%,#171A21);--line:color-mix(in srgb,var(--accent) 14%,#252A32);--line2:color-mix(in srgb,var(--accent) 10%,#1C1F26);--input:color-mix(in srgb,var(--accent) 18%,#353B45);--ink:#E8EAED;--muted:color-mix(in srgb,var(--accent) 12%,#A4AAB4);--faint:color-mix(in srgb,var(--accent) 12%,#878E99)}
+:root[data-palette]:not([data-palette=crewdesk]){--bg:var(--tbg-l,color-mix(in srgb,var(--accent) 4%,#F5F6F7));--panel2:color-mix(in srgb,var(--accent) 3%,#F9FAFA);--line:color-mix(in srgb,var(--accent) 9%,#E3E5E8);--line2:color-mix(in srgb,var(--accent) 5%,#F0F1F3);--input:color-mix(in srgb,var(--accent) 12%,#CBCFD5)}
+:root[data-palette]:not([data-palette=crewdesk])[data-theme=dark]{--bg:var(--tbg-d,color-mix(in srgb,var(--accent) 5%,#0A0C10));--panel:color-mix(in srgb,var(--accent) 7%,#12151B);--panel2:color-mix(in srgb,var(--accent) 9%,#171A21);--line:color-mix(in srgb,var(--accent) 14%,#252A32);--line2:color-mix(in srgb,var(--accent) 10%,#1C1F26);--input:color-mix(in srgb,var(--accent) 18%,#353B45);--ink:#E8EAED;--muted:color-mix(in srgb,var(--accent) 12%,#A4AAB4);--faint:color-mix(in srgb,var(--accent) 12%,#878E99)}
 /* dark mode accents are light, so things filled with them use the deeper --primary to keep white text readable */
 :root[data-theme=dark] .calcell.today .n,:root[data-theme=dark] .wdpick button.on,:root[data-theme=dark] .new-flag{background:var(--primary);border-color:var(--primary)}
 /* admin: Health */
@@ -1195,3 +1199,60 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .sctz{font-size:13px;color:var(--muted);margin:6px 0 0}.sctz select{height:32px;margin-left:6px;max-width:230px;font-size:13px}
 .sctzn{display:block;font-size:11.5px;color:var(--faint);margin:1px 0 0 34px}
 .sctzline{font-size:12.5px;margin:-6px 0 12px}.sclocal{font-size:12.5px;margin:-4px 0 10px;color:var(--accent-deep)}.sclocal:empty{display:none}
+
+/* ---------- themes, with some atmosphere: each one tints the page, lights the sidebar and warms the buttons ----------
+   --tbg-l/--tbg-d: the page color for the theme (light/dark); --glow1/--glow2: soft light in the corners; --navg: where the
+   sidebar's gradient ends. Crewdesk (the default) gets the same treatment in its own blues. */
+:root{--tbg-l:#F3F5FA;--glow1:rgba(107,140,255,.13);--glow2:rgba(45,212,191,.10);--navg:#131C36}
+:root[data-theme=dark]{--glow1:rgba(107,140,255,.16);--glow2:rgba(45,212,191,.08);--navg:#0C1430}
+:root[data-palette=crewdesk]{--bg:#F3F5FA}:root[data-palette=crewdesk][data-theme=dark]{--bg:#0A101D}
+:root[data-palette=ocean]{--tbg-l:#EDF4FA;--tbg-d:#06121C;--glow1:rgba(56,189,248,.16);--glow2:rgba(34,211,238,.10);--navg:#0E2A40}
+:root[data-palette=lagoon]{--tbg-l:#EDF6F3;--tbg-d:#051412;--glow1:rgba(45,212,191,.16);--glow2:rgba(163,230,53,.10);--navg:#0D2B28}
+:root[data-palette=grove]{--tbg-l:#F0F5EC;--tbg-d:#07110A;--glow1:rgba(74,222,128,.14);--glow2:rgba(250,204,21,.10);--navg:#12301C}
+:root[data-palette=ember]{--tbg-l:#FBF3EC;--tbg-d:#120A06;--glow1:rgba(251,146,60,.17);--glow2:rgba(250,204,21,.11);--navg:#341C10}
+:root[data-palette=iris]{--tbg-l:#F4F1FC;--tbg-d:#0C0917;--glow1:rgba(167,139,250,.18);--glow2:rgba(240,171,252,.12);--navg:#2A1B50}
+:root[data-palette=orchid]{--tbg-l:#FBF0F5;--tbg-d:#12070D;--glow1:rgba(244,114,182,.16);--glow2:rgba(192,132,252,.12);--navg:#3A1530}
+:root[data-palette=slate]{--tbg-l:#F1F1F2;--tbg-d:#0A0A0C;--glow1:rgba(161,161,170,.14);--glow2:rgba(228,228,231,.10);--navg:#26262B}
+:root[data-palette=aurora]{--tbg-l:#EEF3F9;--tbg-d:#060B17;--glow1:rgba(34,211,238,.15);--glow2:rgba(167,139,250,.15);--navg:#1C1C48}
+:root[data-palette=sunset]{--tbg-l:#FCF1F0;--tbg-d:#12080B;--glow1:rgba(251,113,133,.17);--glow2:rgba(251,191,36,.14);--navg:#40182A}
+:root[data-theme=dark][data-palette=ocean]{--navg:#0A2236}:root[data-theme=dark][data-palette=lagoon]{--navg:#0A2421}:root[data-theme=dark][data-palette=grove]{--navg:#0E2716}
+:root[data-theme=dark][data-palette=ember]{--navg:#2A160B}:root[data-theme=dark][data-palette=iris]{--navg:#1F1540}:root[data-theme=dark][data-palette=orchid]{--navg:#2E1026}
+:root[data-theme=dark][data-palette=slate]{--navg:#1C1C20}:root[data-theme=dark][data-palette=aurora]{--navg:#15153A}:root[data-theme=dark][data-palette=sunset]{--navg:#331220}
+/* the page: light pooling in two corners */
+body{background:radial-gradient(1100px 620px at 108% -12%,var(--glow1),transparent 62%),radial-gradient(900px 560px at -8% 112%,var(--glow2),transparent 60%),var(--bg);background-attachment:fixed}
+/* the sidebar: a deep gradient with a glow behind the logo; the open page is lit in the theme's colors */
+nav.side,.auth .brand{background:radial-gradient(380px 260px at 12% -4%,color-mix(in srgb,var(--brand1) 26%,transparent),transparent 72%),radial-gradient(320px 300px at 100% 108%,color-mix(in srgb,var(--brand2) 16%,transparent),transparent 70%),linear-gradient(180deg,var(--nav),var(--navg))}
+nav.side a.on{background:linear-gradient(90deg,color-mix(in srgb,var(--brand1) 26%,var(--nav2)),color-mix(in srgb,var(--brand1) 8%,var(--nav2)));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand1) 22%,transparent)}
+nav.side a:hover{background:color-mix(in srgb,var(--brand1) 10%,transparent)}
+nav.side a .ico{color:color-mix(in srgb,var(--brand1) 45%,#CBD5E1)}
+nav.side .grp p{color:color-mix(in srgb,var(--brand1) 35%,#7C8AA5)}
+/* buttons and cards */
+html:root .btn.primary{background-image:linear-gradient(135deg,color-mix(in srgb,var(--accent) 92%,#fff),color-mix(in srgb,var(--accent) 78%,var(--brand2)));box-shadow:0 1px 0 rgba(255,255,255,.18) inset,0 6px 16px -8px var(--accent)}
+html:root .btn.primary:hover{background-image:linear-gradient(135deg,var(--accent-h),color-mix(in srgb,var(--accent-h) 80%,var(--brand2)))}
+html:root[data-theme=dark] .btn.primary{background-image:linear-gradient(135deg,var(--primary),color-mix(in srgb,var(--primary) 75%,var(--brand2)));box-shadow:0 1px 0 rgba(255,255,255,.14) inset,0 8px 20px -10px var(--primary)}
+html:root[data-theme=dark] .btn.primary:hover{background-image:linear-gradient(135deg,var(--primary-h),color-mix(in srgb,var(--primary-h) 75%,var(--brand2)))}
+html:root .btn.primary:disabled{box-shadow:none}
+.card{box-shadow:0 1px 2px rgba(15,23,42,.04),0 10px 30px -18px color-mix(in srgb,var(--accent) 40%,transparent)}
+:root[data-theme=dark] .card{box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 14px 34px -20px rgba(0,0,0,.7)}
+/* page titles pick up the theme */
+main h1{background:linear-gradient(90deg,var(--ink) 0%,color-mix(in srgb,var(--accent) 55%,var(--ink)) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+/* Home's welcome card: a wash of the theme's colors behind the greeting */
+.dhero{background:radial-gradient(700px 260px at 0% 0%,color-mix(in srgb,var(--brand1) 13%,transparent),transparent 70%),radial-gradient(520px 240px at 100% 0%,color-mix(in srgb,var(--brand2) 10%,transparent),transparent 70%),var(--panel)}
+.dhero::before{height:4px}
+.dnext{background:color-mix(in srgb,var(--accent) 5%,var(--panel2))}
+:root[data-theme=dark] .dhero{background:radial-gradient(700px 260px at 0% 0%,color-mix(in srgb,var(--brand1) 18%,transparent),transparent 70%),radial-gradient(520px 240px at 100% 0%,color-mix(in srgb,var(--brand2) 12%,transparent),transparent 70%),var(--panel)}
+:root[data-theme=dark]{--glow1:rgba(107,140,255,.22);--glow2:rgba(45,212,191,.12)}
+:root[data-theme=dark][data-palette=ocean]{--glow1:rgba(56,189,248,.20);--glow2:rgba(34,211,238,.12)}
+:root[data-theme=dark][data-palette=lagoon]{--glow1:rgba(45,212,191,.20);--glow2:rgba(163,230,53,.10)}
+:root[data-theme=dark][data-palette=grove]{--glow1:rgba(74,222,128,.17);--glow2:rgba(250,204,21,.10)}
+:root[data-theme=dark][data-palette=ember]{--glow1:rgba(251,146,60,.20);--glow2:rgba(250,204,21,.10)}
+:root[data-theme=dark][data-palette=iris]{--glow1:rgba(167,139,250,.24);--glow2:rgba(240,171,252,.13)}
+:root[data-theme=dark][data-palette=orchid]{--glow1:rgba(244,114,182,.20);--glow2:rgba(192,132,252,.13)}
+:root[data-theme=dark][data-palette=slate]{--glow1:rgba(161,161,170,.12);--glow2:rgba(228,228,231,.06)}
+:root[data-theme=dark][data-palette=aurora]{--glow1:rgba(34,211,238,.20);--glow2:rgba(167,139,250,.20)}
+:root[data-theme=dark][data-palette=sunset]{--glow1:rgba(251,113,133,.22);--glow2:rgba(251,191,36,.12)}
+nav.side .melinks a,nav.side .melinks a.on,nav.side .melinks a:hover{background:none;box-shadow:none}
+/* Slate stays monochrome: its buttons darken instead of picking up a second color */
+html:root[data-palette=slate] .btn.primary{background-image:linear-gradient(135deg,color-mix(in srgb,var(--accent) 85%,#fff),color-mix(in srgb,var(--accent) 80%,#000))}
+html:root[data-palette=slate][data-theme=dark] .btn.primary{background-image:linear-gradient(135deg,#52525B,#3F3F46);color:#fff}
+html:root[data-palette=slate][data-theme=dark] .btn.primary:hover{background-image:linear-gradient(135deg,#63636D,#4B4B54)}
