@@ -157,12 +157,17 @@ function calRange() {
   const first = PL.month, start = addDays(first, -first.getDay());
   return [start, addDays(start, 41)];
 }
+// which time zone the calendar's times are in, when it isn't Crewdesk's own
+function calZoneNote() {
+  const Z = window.CDSCHED, p = (S.me && S.me.prefs) || {}; if (!Z) return '';
+  const tz = p.tz || Z.DEVICE_TZ || S.me.homeTz; return tz && tz !== S.me.homeTz ? ' Times are in ' + esc(Z.tzName(tz)) + ' (change it in <a href="#/account">Account</a>).' : '';
+}
 async function viewCalendar() {
   flushNote();
   if (!PL.month) { const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); }
   const [a, b] = calRange();
   PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories;
-  shell('calendar', '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.</p></div>' +
+  shell('calendar', '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.' + calZoneNote() + '</p></div>' +
     '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
     '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">+ Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button></div></header>' +
     alertSettings() + catBar() +

@@ -40,7 +40,7 @@ const TEXT_SIZES = [[90, 'Smaller'], [100, 'Standard'], [110, 'Larger'], [125, '
 const myLook = () => { const p = (S.me && S.me.prefs) || {}; return { scheme: p.scheme || 'light', palette: p.palette || null, size: p.size || 100, cb: !!p.cb }; };
 const applyLook = () => { if (window.AT_THEME) AT_THEME.use(myLook()); };
 async function saveLook(change) {
-  const before = S.me.prefs; S.me.prefs = Object.assign({}, myLook(), change); applyLook(); lookPaint(); refreshThemeBtns();
+  const before = S.me.prefs; S.me.prefs = Object.assign({}, S.me.prefs, myLook(), change); applyLook(); lookPaint(); refreshThemeBtns();
   try { S.me.prefs = (await api('PUT', '/api/me/prefs', change)).prefs; } catch (e) { S.me.prefs = before; applyLook(); lookPaint(); refreshThemeBtns(); toast(e.message); }
 }
 const swatch = (p) => ['lt', 'dk'].map((m, i) => '<span class="pwin ' + m + ' ' + p[0] + '" style="--a:' + p[2 + i] + ';--n:' + p[4] + '"><i></i><span><b></b><u></u><s></s></span></span>').reduce((a, b) => a + b, '<span class="pswatch">') + '</span>';
@@ -54,8 +54,16 @@ function lookPaint() {
     '<h3 class="lookh">Readability</h3><div class="lookrows">' +
       '<div class="lookrow"><div><b>Text size</b><p class="sub">Makes text and spacing larger or smaller everywhere.</p></div><select data-change="lookSize" aria-label="Text size">' + TEXT_SIZES.map((t) => '<option value="' + t[0] + '"' + (t[0] === L.size ? ' selected' : '') + '>' + t[1] + ' (' + t[0] + '%)</option>').join('') + '</select></div>' +
       '<div class="lookrow"><div><b>Colorblind-friendly status colors</b><p class="sub">Shows on-track and over-the-line in blue and orange instead of green and red.</p></div><label class="lookcb"><span class="cbdots"><i style="background:#0072B2"></i><i style="background:#E69F00"></i></span><input type="checkbox" data-change="lookCb"' + (L.cb ? ' checked' : '') + ' aria-label="Colorblind-friendly status colors"></label></div>' +
-    '</div><div style="margin-top:14px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
+    '</div>' + tzRow() + '<div style="margin-top:14px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
 }
+// your time zone: schedules (and anything else that shows times for you) use it; Automatic follows the device you're on
+function tzRow() {
+  const Z = window.CDSCHED; if (!Z) return '';
+  const p = (S.me && S.me.prefs) || {}, dev = Z.DEVICE_TZ;
+  return '<h3 class="lookh">Time zone</h3><div class="lookrows"><div class="lookrow"><div><b>Your time zone</b><p class="sub">Your calendar and work schedule show in this time zone, and new events are made in it. Automatic uses the time zone of the device you’re on.</p></div><select data-change="lookTz" aria-label="Time zone" style="max-width:260px">' +
+    '<option value=""' + (p.tz ? '' : ' selected') + '>Automatic' + (dev ? ': ' + esc(Z.tzName(dev)) : '') + '</option>' + Z.tzOptions(p.tz || '') + '</select></div></div>';
+}
+CHANGE.lookTz = (el) => saveLook({ tz: el.value || null });
 ACT.lookScheme = (el) => saveLook({ scheme: el.dataset.v });
 ACT.lookPalette = (el) => saveLook({ palette: el.dataset.v === 'crewdesk' ? null : el.dataset.v });
 CHANGE.lookSize = (el) => saveLook({ size: +el.value });

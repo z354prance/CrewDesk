@@ -66,10 +66,10 @@ module.exports = function setupDav(x) {
   }
   // A VTIMEZONE block for the tracker's own zone (with its daylight-saving rules), built from Node's zone data.
   // Timed events name this zone; some calendar apps read times without a zone as UTC.
-  let tzCache = null;
-  function vtimezone() {
-    if (tzCache) return tzCache;
-    const tz = HOME_TZ, y = new Date().getUTCFullYear(), off = (ms) => zoneOffsetMs(tz, ms);
+  const tzCache = new Map();
+  function vtimezone(tz = HOME_TZ) {
+    if (tzCache.has(tz)) return tzCache.get(tz);
+    const y = new Date().getUTCFullYear(), off = (ms) => zoneOffsetMs(tz, ms);
     const fmtOff = (ms) => { const m = Math.round(ms / 60e3), a = Math.abs(m); return (m < 0 ? '-' : '+') + pad(Math.floor(a / 60)) + pad(a % 60); };
     const abbr = (ms) => { try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date(ms)).find((x) => x.type === 'timeZoneName').value; } catch { return tz; } };
     const changes = []; let prev = off(Date.UTC(y, 0, 1));
@@ -94,22 +94,23 @@ module.exports = function setupDav(x) {
         'TZNAME:' + abbr(c.at + 3600e3), 'RRULE:FREQ=YEARLY;BYMONTH=' + (mon + 1) + ';BYDAY=' + nth + WDC[wd], 'END:' + kind);
     }
     L.push('END:VTIMEZONE');
-    return (tzCache = L);
+    tzCache.set(tz, L); return L;
   }
-  const utcStamp = (date, time) => {   // local wall time in the home zone -> UTC "Z" stamp
+  const zoneOf = (ev) => (ev.tz && validZone(ev.tz) ? ev.tz : HOME_TZ);   // each event's clock times are in its own zone
+  const utcStamp = (date, time, tz = HOME_TZ) => {   // local wall time in a zone -> UTC "Z" stamp
     const wall = Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), +time.slice(0, 2), +time.slice(3, 5), +(time.slice(6, 8) || 0));
-    let ms = wall - zoneOffsetMs(HOME_TZ, wall); ms = wall - zoneOffsetMs(HOME_TZ, ms); return stamp(ms);
+    let ms = wall - zoneOffsetMs(tz, wall); ms = wall - zoneOffsetMs(tz, ms); return stamp(ms);
   };
-  function eventIcs(ev) { const L = eventLines(ev); return cal(ev.start_time ? [...vtimezone(), ...L] : L); }
+  function eventIcs(ev) { const L = eventLines(ev); return cal(ev.start_time ? [...vtimezone(zoneOf(ev)), ...L] : L); }
   // one downloadable calendar file with many events (Calendar › Export), for importing into Outlook, Google, Apple...
   function exportIcs(events, calName) {
     const L = ['X-WR-CALNAME:' + icsText(calName), 'METHOD:PUBLISH'];
-    if (events.some((e) => e.start_time)) L.push(...vtimezone());
+    for (const z of new Set(events.filter((e) => e.start_time).map(zoneOf))) L.push(...vtimezone(z));
     for (const e of events) { const v = eventLines(e); if (e.categoryName) v.splice(v.length - 1, 0, 'CATEGORIES:' + icsText(e.categoryName)); L.push(...v); }
     return cal(L);
   }
   function eventLines(ev) {
-    const allDay = !ev.start_time, dt = (date, time) => (allDay ? ';VALUE=DATE:' + compact(date) : ';TZID=' + HOME_TZ + ':' + compact(date) + 'T' + time.replace(':', '') + '00');
+    const allDay = !ev.start_time, Z = zoneOf(ev), dt = (date, time) => (allDay ? ';VALUE=DATE:' + compact(date) : ';TZID=' + Z + ':' + compact(date) + 'T' + time.replace(':', '') + '00');
     const L = ['BEGIN:VEVENT', 'UID:' + ev.uid, 'DTSTAMP:' + stamp(ev.updated_at), 'CREATED:' + stamp(ev.created_at), 'LAST-MODIFIED:' + stamp(ev.updated_at),
       'SUMMARY:' + icsText(ev.title), 'DTSTART' + dt(ev.date, ev.start_time)];
     if (allDay) L.push('DTEND;VALUE=DATE:' + compact(addDays(ev.end_date || ev.date, 1)));
@@ -118,9 +119,9 @@ module.exports = function setupDav(x) {
       let r = 'RRULE:FREQ=' + ev.repeat.toUpperCase();
       if (ev.interval > 1) r += ';INTERVAL=' + ev.interval;
       if ((ev.repeat === 'weekly' || ev.repeat === 'daily') && ev.weekdays.length) r += ';BYDAY=' + ev.weekdays.map((i) => WDC[i]).join(',');
-      if (ev.until) r += ';UNTIL=' + (allDay ? compact(ev.until) : utcStamp(ev.until, '23:59:59'));   // with a zone, UNTIL must be UTC
+      if (ev.until) r += ';UNTIL=' + (allDay ? compact(ev.until) : utcStamp(ev.until, '23:59:59', Z));   // with a zone, UNTIL must be UTC
       L.push(r);
-      if (ev.exceptions.length) L.push('EXDATE' + (allDay ? ';VALUE=DATE:' + ev.exceptions.map(compact).join(',') : ';TZID=' + HOME_TZ + ':' + ev.exceptions.map((d) => compact(d) + 'T' + ev.start_time.replace(':', '') + '00').join(',')));
+      if (ev.exceptions.length) L.push('EXDATE' + (allDay ? ';VALUE=DATE:' + ev.exceptions.map(compact).join(',') : ';TZID=' + Z + ':' + ev.exceptions.map((d) => compact(d) + 'T' + ev.start_time.replace(':', '') + '00').join(',')));
     }
     if (ev.details) L.push('DESCRIPTION:' + icsText(ev.details));
     for (const a of ev.alerts) {   // all-day alerts ring at 9:00 AM, i.e. 9 hours after the start of the day

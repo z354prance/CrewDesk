@@ -100,7 +100,7 @@ module.exports = function setupBuilds(x) {
     let t = 0; const d = new Date(a); d.setHours(0, 0, 0, 0);
     for (let i = 0; d.getTime() < b && i < 3700; i++) {
       const w = H(agentId, dayOf(d))[d.getDay()];
-      if (w) { const s = new Date(d), e = new Date(d); s.setHours(0, w[0], 0, 0); e.setHours(0, w[1], 0, 0); t += Math.max(0, Math.min(b, e.getTime()) - Math.max(a, s.getTime())); }
+      if (w) for (const sp of Array.isArray(w[0]) ? w : [w]) { const s = new Date(d), e = new Date(d); s.setHours(0, sp[0], 0, 0); e.setHours(0, sp[1], 0, 0); t += Math.max(0, Math.min(b, e.getTime()) - Math.max(a, s.getTime())); }   // a list when Schedules splits a day
       d.setDate(d.getDate() + 1);
     }
     return t;

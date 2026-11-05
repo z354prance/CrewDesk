@@ -18,6 +18,24 @@ const dot = (c) => '<span class="stdot" style="--st:' + esc(c) + '" aria-hidden=
 const today = () => dayOf(new Date());
 const typeOf = (id) => (SC.d.types || []).find((t) => t.id === id) || { name: '?', color: '#94A3B8' };
 const base = () => '/api/teams/' + SC.team + '/schedule';
+// ---------- time zones: the team plans in one zone; each person sees their own times in theirs ----------
+const DEVICE_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return null; } })();
+const myTz = () => (S.me && S.me.prefs && S.me.prefs.tz) || DEVICE_TZ || (S.me && S.me.homeTz) || 'America/Chicago';
+const fmts = new Map(), fmtZ = (tz) => { if (!fmts.has(tz)) fmts.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })); return fmts.get(tz); };
+const wallZ = (tz, ms) => { const p = {}; for (const x of fmtZ(tz).formatToParts(new Date(ms))) p[x.type] = x.value; return { day: p.year + '-' + p.month + '-' + p.day, min: (+p.hour % 24) * 60 + +p.minute }; };
+const atZ = (tz, day, min) => { const [y, m, d] = day.split('-').map(Number), guess = Date.UTC(y, m - 1, d, 0, min);
+  const offAt = (ms) => { const w = wallZ(tz, ms), [a, b, c] = w.day.split('-').map(Number); return Date.UTC(a, b - 1, c, 0, w.min) - Math.floor(ms / 60e3) * 60e3; };
+  let ms = guess - offAt(guess); ms = guess - offAt(ms); return ms; };
+// "Pacific Time", and the city when two zones would read the same
+const tzName = (tz) => { let g = ''; try { g = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find((x) => x.type === 'timeZoneName').value; } catch {}
+  const city = String(tz).split('/').pop().replace(/_/g, ' '); return g && !/^GMT/.test(g) ? g + ' (' + city + ')' : city; };
+const COMMON_TZ = ['America/Los_Angeles', 'America/Denver', 'America/Phoenix', 'America/Chicago', 'America/New_York', 'America/Anchorage', 'Pacific/Honolulu', 'America/Puerto_Rico'];
+const tzOptions = (sel) => { let all = []; try { all = Intl.supportedValuesOf('timeZone'); } catch {} const rest = all.filter((z) => !COMMON_TZ.includes(z)); if (sel && !COMMON_TZ.includes(sel) && !rest.includes(sel)) rest.unshift(sel);
+  const o = (z) => '<option value="' + esc(z) + '"' + (z === sel ? ' selected' : '') + '>' + esc(z === 'UTC' ? 'UTC' : tzName(z)) + '</option>';
+  return '<optgroup label="United States">' + COMMON_TZ.map(o).join('') + '</optgroup><optgroup label="Everywhere">' + rest.map(o).join('') + '</optgroup>'; };
+// a team-zone clock time (day + minutes) as a clock time somewhere else
+const inZone = (from, to, day, min) => wallZ(to, atZ(from, day, min));
+const hmIn = (from, to, day, min) => hm(inZone(from, to, day, min).min);
 // a day's blocks as a little bar across its shift
 const miniBar = (d) => (d.blocks.length ? '<span class="scmini">' + d.blocks.map((k) => '<i style="--st:' + esc(typeOf(k.type).color) + ';left:' + ((k.start - d.start) / (d.end - d.start) * 100) + '%;width:' + ((k.end - k.start) / (d.end - d.start) * 100) + '%"></i>').join('') + '</span>' : '');
 
@@ -32,7 +50,8 @@ async function viewSchedule(tid, week, tab) {
   const range = MON[parseDay(SC.week).getMonth()] + ' ' + parseDay(SC.week).getDate() + ' – ' + (parseDay(last).getMonth() !== parseDay(SC.week).getMonth() ? MON[parseDay(last).getMonth()] + ' ' : '') + parseDay(last).getDate();
   const state = d.published ? (d.dirty ? '<span class="pill warn">Changes not published</span>' : '<span class="pill ok">Published</span>') : '<span class="pill">Draft</span>';
   const tb = (k, l) => '<a href="' + href(SC.week, k) + '" class="' + (SC.tab === k ? 'on' : '') + '"' + (SC.tab === k ? ' aria-current="page"' : '') + '>' + l + '</a>';
-  shell('schedules', '<header class="between"><div><h1>Schedule' + helpLink('schedules-manager') + '</h1><p class="sub">' + (E ? 'Plan each agent’s week for <b>' + esc(team.name) + '</b>. Agents see their own once you publish it.' : 'The schedule for <b>' + esc(team.name) + '</b>. You can read everything here.') + '</p></div>' +
+  shell('schedules', '<header class="between"><div><h1>Schedule' + helpLink('schedules-manager') + '</h1><p class="sub">' + (E ? 'Plan each agent’s week for <b>' + esc(team.name) + '</b>. Agents see their own once you publish it, in their own time zone.' : 'The schedule for <b>' + esc(team.name) + '</b>. You can read everything here.') + '</p>' +
+      '<p class="sctz">' + (E ? '<label>Times in <select data-change="scTz" aria-label="The time zone this schedule is planned in">' + tzOptions(d.tz) + '</select></label>' : 'Times are in ' + esc(tzName(d.tz)) + '.') + '</p></div>' +
       (ts.length > 1 ? '<select data-change="scTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') + '</header>' +
     '<div class="scbar"><div class="scweek"><a class="btn sm" href="' + href(addDays(SC.week, -7), SC.tab) + '" aria-label="Previous week">‹</a><b>' + range + '</b><a class="btn sm" href="' + href(addDays(SC.week, 7), SC.tab) + '" aria-label="Next week">›</a>' + (SC.week !== mondayOf(today()) ? '<a class="linkbtn" href="' + href(mondayOf(today()), SC.tab) + '">This week</a>' : '') + state +
       (d.published ? '<span class="sub" style="font-size:12.5px">' + 'Published ' + window.CD.when(d.publishedAt).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + (d.publishedBy ? ' by ' + esc(d.publishedBy) : '') + '</span>' : '') + '</div>' +
@@ -41,6 +60,11 @@ async function viewSchedule(tid, week, tab) {
     '<nav class="wbtabs" aria-label="Schedule">' + tb('week', 'Week') + tb('coverage', 'Coverage') + tb('adherence', 'Scheduled vs actual') + '</nav><div id="scBody" class="stbody"></div>');
   if (SC.tab === 'week') paintGrid(); else if (SC.tab === 'coverage') paintCoverage(); else await paintAdherence();
 }
+CHANGE.scTz = async (el) => {
+  const tz = el.value, was = SC.d.tz;
+  if (!(await ask('Plan this team’s schedule in ' + tzName(tz) + '? Shifts keep their clock times (8am stays 8am, now ' + tzName(tz) + '). Agents always see their shifts in their own time zone.', 'Use ' + tzName(tz).replace(/ \(.*/, '')))) { el.value = was; return; }
+  try { await api('PUT', base() + '/tz', { tz }); toast('This schedule is planned in ' + tzName(tz) + ' now.'); window.CD.route(); } catch (e) { el.value = was; toast(e.message); }
+};
 CHANGE.scTeam = (el) => { location.hash = '#/schedule/' + el.value + '/' + SC.week; };
 ACT.scFillMenu = () => { const m = $('#scFill'); m.hidden = !m.hidden; };
 document.addEventListener('click', (e) => { const m = $('#scFill'); if (m && !m.hidden && !e.target.closest('.flmenu')) m.hidden = true; });
@@ -55,12 +79,17 @@ function paintGrid() {
     const over = x && !x.off && planned.reduce((n, e) => n + e.hours, 0) >= 4;
     const tags = planned.map((e) => '<span class="sctag pto" title="' + esc(e.type) + '">' + esc(e.type) + ' ' + e.hours + 'h</span>').join('') + absent.map((e) => '<span class="sctag abs" title="' + esc(e.type) + '">Absent ' + e.hours + 'h</span>').join('');
     const inner = !x ? (E ? '<span class="scadd">+</span>' : '<span class="muted">–</span>') : x.off ? '<span class="scoff">Off</span>' : '<b>' + hm(x.start) + '–' + hm(x.end) + '</b>' + miniBar(x);
-    return '<td class="' + (day === td ? 'sctoday' : '') + '"><button class="sccell' + (x && !x.off ? ' on' : '') + (changed ? ' changed' : '') + (over ? ' warn' : '') + '"' + (E ? ' data-act="scEdit" data-u="' + g.id + '" data-day="' + day + '"' : ' disabled') + ' aria-label="' + esc(g.name) + ', ' + nice(day) + '">' + inner + tags + (over ? '<span class="sctag warn">Scheduled over time off</span>' : '') + (changed ? '<span class="scchg" title="Not published yet"></span>' : '') + '</button></td>';
+    return '<td class="' + (day === td ? 'sctoday' : '') + '"><button class="sccell' + (x && !x.off ? ' on' : '') + (changed ? ' changed' : '') + (over ? ' warn' : '') + '"' + (E ? ' data-act="scEdit" data-u="' + g.id + '" data-day="' + day + '"' : ' disabled') + ' aria-label="' + esc(g.name) + ', ' + nice(day) + '"' + (x && !x.off && g.tz && g.tz !== d.tz ? ' title="For ' + esc(g.name) + ': ' + localRange(g.tz, day, x) + '"' : '') + '>' + inner + tags + (over ? '<span class="sctag warn">Scheduled over time off</span>' : '') + (changed ? '<span class="scchg" title="Not published yet"></span>' : '') + '</button></td>';
   };
   $('#scBody').innerHTML = d.agents.length ? '<section class="card scgridcard"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
-    d.agents.map((g) => '<tr><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm') + '<span>' + esc(g.name) + '</span></span>' + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
+    d.agents.map((g) => '<tr><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm') + '<span>' + esc(g.name) + '</span></span>' + (g.tz && g.tz !== d.tz ? '<span class="sctzn" title="' + esc(g.name) + ' sees their shifts in ' + esc(tzName(g.tz)) + '">' + esc(String(g.tz).split('/').pop().replace(/_/g, ' ')) + ' time' + '</span>' : '') + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
     '<p class="sub" style="font-size:12.5px">' + (E ? 'Click a day to plan it. ' : '') + 'Time off already in Crewdesk shows on each day. ' + (d.published ? 'A dot means a change you haven’t published yet.' : 'Nothing here is seen by agents until you publish.') + '</p>'
     : '<div class="card pad"><p class="sub">No agents on this team yet.</p></div>';
+}
+// a shift as someone in another zone sees it: "10pm Mon – 7am Tue (Eastern Time)"
+function localRange(tz, day, x) {
+  const s = inZone(SC.d.tz, tz, day, x.start), e = inZone(SC.d.tz, tz, day, x.end), d1 = s.day !== day, d2 = e.day !== s.day;
+  return hm(s.min) + (d1 || d2 ? ' ' + nice(s.day).replace(/,.*/, '') : '') + ' – ' + hm(e.min) + (d1 || d2 ? ' ' + nice(e.day).replace(/,.*/, '') : '') + ' ' + tzName(tz).replace(/ \(.*/, '');
 }
 ACT.scFill = async (el) => {
   const from = el.dataset.from, any = Object.keys(SC.d.draft).length;
@@ -83,10 +112,10 @@ ACT.scEdit = (el) => {
 };
 function paintEditor() {
   const E = SC.ed, off = (SC.d.timeoff[E.g.id] || {})[E.day] || [], others = SC.d.days.filter((x) => x !== E.day);
-  modal('<div id="scEd"' + (E.dirty ? ' data-dirty="1"' : '') + '><h2>' + esc(E.g.name) + ' · ' + nice(E.day) + '</h2>' +
+  modal('<div id="scEd"' + (E.dirty ? ' data-dirty="1"' : '') + '><h2>' + esc(E.g.name) + ' · ' + nice(E.day) + '</h2><p class="sub sctzline">Times in ' + esc(tzName(SC.d.tz)) + '</p>' +
     (off.length ? '<div class="banner info" style="margin-bottom:10px">Already in Crewdesk: ' + off.map((e) => (e.cat === 'planned' ? 'Pre-planned ' : 'Absent ') + esc(e.type) + ' ' + e.hours + 'h').join(', ') + '.</div>' : '') +
     '<div class="row scshift"><label class="f">Shift starts<input type="time" step="300" id="scS" value="' + (E.start == null ? '' : toT(E.start)) + '"' + (E.off ? ' disabled' : '') + '></label><label class="f">Ends<input type="time" step="300" id="scE" value="' + (E.end == null ? '' : toT(E.end % 1440)) + '"' + (E.off ? ' disabled' : '') + '></label>' +
-      '<label class="scoffcb"><input type="checkbox" id="scOff"' + (E.off ? ' checked' : '') + ' data-change="scOff"> Day off</label></div>' +
+      '<label class="scoffcb"><input type="checkbox" id="scOff"' + (E.off ? ' checked' : '') + ' data-change="scOff"> Day off</label></div><p class="sub sclocal" id="scLocal"></p>' +
     (E.off ? '' : '<div id="scPlan"></div>') +
     '<details class="sccopy"><summary>Copy this day to other days</summary><div class="checklist">' + others.map((x) => '<label><input type="checkbox" name="scTo" value="' + x + '"> ' + nice(x) + '</label>').join('') + '</div></details>' +
     '<div class="err" id="scErr"></div><div class="acts" style="justify-content:space-between">' + (E.had ? '<button class="btn danger" data-act="scClear">Clear this day</button>' : '<span></span>') + '<span class="row" style="gap:8px"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="scSave">Save</button></span></div></div>', true);
@@ -104,7 +133,12 @@ function shiftChanged() {
 const dirty = () => { SC.ed.dirty = true; const x = $('#scEd'); if (x) x.dataset.dirty = '1'; };
 const sorted = () => SC.ed.blocks.sort((a, b) => a.start - b.start);
 const fits = (k) => ({ start: Math.max(k.start, SC.ed.start), end: Math.min(k.end, SC.ed.end) });
+function paintLocal() {
+  const E = SC.ed, el = $('#scLocal'); if (!el) return;
+  el.textContent = !E.off && E.start != null && E.g.tz && E.g.tz !== SC.d.tz ? 'For ' + E.g.name + ' that’s ' + localRange(E.g.tz, E.day, E) + '.' : '';
+}
 function paintBlocks() {
+  paintLocal();
   if (SC.ed.start == null) { $('#scPlan').innerHTML = '<p class="sub scnoshift">Fill in when the shift starts and ends, then add blocks for what they’re on.</p>'; return; }
   if (!$('#scTl')) $('#scPlan').innerHTML = '<div class="sctl" id="scTl"></div><div id="scBlocks" class="scblocks"></div><div class="row" style="gap:12px;margin-top:8px;align-items:center"><button type="button" class="btn sm" data-act="scAddBlock">+ Add a block</button><button type="button" class="linkbtn" data-act="scGaps">Fill the gaps with Available</button></div>';
   const E = SC.ed, span = Math.max(60, E.end - E.start), pos = (m) => ((m - E.start) / span * 100); sorted();
@@ -253,13 +287,25 @@ CHANGE.scRange = (el) => { SC.range = el.value; paintAdherence(); };
 
 // ---------- an agent's own week ----------
 function paintMine(ts) {
-  const d = SC.d, td = today(), last = addDays(SC.week, 6), href = (w) => '#/schedule/' + d.team.id + '/' + w;
+  const d = SC.d, tz = d.tz || myTz(), mz = myTz(), td = wallZ(mz, Date.now()).day, last = addDays(SC.week, 6), href = (w) => '#/schedule/' + d.team.id + '/' + w;
   const range = MON[parseDay(SC.week).getMonth()] + ' ' + parseDay(SC.week).getDate() + ' – ' + (parseDay(last).getMonth() !== parseDay(SC.week).getMonth() ? MON[parseDay(last).getMonth()] + ' ' : '') + parseDay(last).getDate();
-  const card = (day) => { const x = d.mine[day]; return '<div class="scday' + (day === td ? ' today' : '') + '"><div class="between"><b>' + nice(day) + '</b>' + (d.changed.includes(day) ? '<span class="tag warn">Changed</span>' : day === td ? '<span class="tag new">Today</span>' : '') + '</div>' +
-    (!x ? '<p class="sub">Not scheduled</p>' : x.off ? '<p class="scoff">Day off</p>' : '<p class="scshiftt">' + hm(x.start) + ' – ' + hm(x.end) + '</p>' + miniBar(x) + (x.blocks.length ? '<ul class="scbl">' + x.blocks.map((k) => '<li>' + dot(typeOf(k.type).color) + '<span>' + esc(typeOf(k.type).name) + '</span><span class="muted">' + hm(k.start) + '–' + hm(k.end) + '</span></li>').join('') + '</ul>' : '')) + '</div>'; };
-  shell('schedules', '<header class="between"><div><h1>My schedule' + helpLink('schedules-agent') + '</h1><p class="sub">Your week, as your manager published it. Your shifts are in your Calendar too.</p></div></header>' +
+  // the published days, moved into my own time zone: each shift goes on the day it starts for me (minutes past that day's midnight)
+  const local = {}, changed = new Set();
+  for (const [day, x] of Object.entries(d.mine || {})) {
+    if (x.off) { if (!local[day]) local[day] = { off: true }; if (d.changed.includes(day)) changed.add(day); continue; }
+    const s = inZone(tz, mz, day, x.start), m0 = atZ(mz, s.day, 0), rel = (min) => Math.round((atZ(tz, day, min) - m0) / 60e3);
+    const y = { start: rel(x.start), end: rel(x.end), blocks: x.blocks.map((k) => ({ ...k, start: rel(k.start), end: rel(k.end) })) };
+    if (local[s.day] && !local[s.day].off) local[s.day].more = (local[s.day].more || []).concat([y]); else local[s.day] = y;
+    if (d.changed.includes(day)) changed.add(s.day);
+  }
+  const t = (m) => hm(((m % 1440) + 1440) % 1440) + (m >= 1440 ? ' (next day)' : '');
+  const one = (x) => '<p class="scshiftt">' + t(x.start) + ' – ' + t(x.end) + '</p>' + miniBar(x) + (x.blocks.length ? '<ul class="scbl">' + x.blocks.map((k) => '<li>' + dot(typeOf(k.type).color) + '<span>' + esc(typeOf(k.type).name) + '</span><span class="muted">' + hm(((k.start % 1440) + 1440) % 1440) + '–' + hm(((k.end % 1440) + 1440) % 1440) + '</span></li>').join('') + '</ul>' : '');
+  const card = (day) => { const x = local[day]; return '<div class="scday' + (day === td ? ' today' : '') + '"><div class="between"><b>' + nice(day) + '</b>' + (changed.has(day) ? '<span class="tag warn">Changed</span>' : day === td ? '<span class="tag new">Today</span>' : '') + '</div>' +
+    (!x ? '<p class="sub">Not scheduled</p>' : x.off ? '<p class="scoff">Day off</p>' : one(x) + (x.more || []).map(one).join('')) + '</div>'; };
+  const zoneNote = tz !== mz ? ' Times are in your time zone, ' + esc(tzName(mz)) + '. Your manager plans in ' + esc(tzName(tz)) + '.' : '';
+  shell('schedules', '<header class="between"><div><h1>My schedule' + helpLink('schedules-agent') + '</h1><p class="sub">Your week, as your manager published it. Your shifts are in your Calendar too.' + zoneNote + '</p></div></header>' +
     '<div class="scbar"><div class="scweek"><a class="btn sm" href="' + href(addDays(SC.week, -7)) + '" aria-label="Previous week">‹</a><b>' + range + '</b><a class="btn sm" href="' + href(addDays(SC.week, 7)) + '" aria-label="Next week">›</a>' + (SC.week !== mondayOf(td) ? '<a class="linkbtn" href="' + href(mondayOf(td)) + '">This week</a>' : '') + '</div></div>' +
-    (d.published ? '<div class="scdays">' + d.days.map(card).join('') + '</div>' : '<div class="card pad"><p class="sub">Your schedule for this week isn’t out yet. You’ll get a note on Home when it is.</p></div>'));
+    (d.published || d.days.some((x) => local[x]) ? '<div class="scdays">' + d.days.map(card).join('') + '</div>' : '<div class="card pad"><p class="sub">Your schedule for this week isn’t out yet. You’ll get a note on Home when it is.</p></div>'));
   const n = (S.scNotices || []).filter((x) => x.week === SC.week).map((x) => x.id); if (n.length) api('POST', '/api/schedules/notices/seen', { ids: n }).catch(() => {});
 }
 
@@ -269,5 +315,5 @@ async function homeRows() {
   const r = await api('GET', '/api/schedules/notices').catch(() => ({ notices: [] })); S.scNotices = r.notices;
   return r.notices.map((n) => ({ icon: '🗓️', text: n.kind === 'new' ? 'Your schedule for the week of <b>' + nice(n.week).replace(/^\w+, /, '') + '</b> is out' : 'Your schedule changed: <b>' + n.days.map(nice).join(', ') + '</b>', acts: '<a class="btn sm" href="#/schedule/' + n.team + '/' + n.week + '">Open</a>' }));
 }
-window.CDSCHED = { viewSchedule, homeRows };
+window.CDSCHED = { viewSchedule, homeRows, tzOptions, tzName, DEVICE_TZ };
 })();

@@ -11,7 +11,7 @@ test('personalization', async (t) => {
   const W = await seed(srv.url);
 
   await t.test('starts at System, the company theme, standard text, no colorblind colors', async () => {
-    assert.deepStrictEqual((await W.lani.get('/api/me')).json.user.prefs, { scheme: null, palette: null, size: 100, cb: false });
+    assert.deepStrictEqual((await W.lani.get('/api/me')).json.user.prefs, { tz: null, devTz: null, scheme: null, palette: null, size: 100, cb: false });
     assert.strictEqual((await new Client(srv.url).get('/api/setup')).json.palette, 'crewdesk');
   });
 
@@ -19,7 +19,7 @@ test('personalization', async (t) => {
     const r = await W.lani.put('/api/me/prefs', { scheme: 'dark', palette: 'iris', size: 110, cb: true });
     assert.strictEqual(r.status, 200, r.text);
     const again = await new Client(srv.url).login('lani', W.PW);
-    assert.deepStrictEqual((await again.get('/api/me')).json.user.prefs, { scheme: 'dark', palette: 'iris', size: 110, cb: true });
+    assert.deepStrictEqual((await again.get('/api/me')).json.user.prefs, { tz: null, devTz: null, scheme: 'dark', palette: 'iris', size: 110, cb: true });
     assert.deepStrictEqual((await W.jake.get('/api/me')).json.user.prefs.palette, null, 'not anyone else’s');
     await W.lani.put('/api/me/prefs', { size: 125 });
     assert.strictEqual((await W.lani.get('/api/me')).json.user.prefs.palette, 'iris', 'a change keeps the rest');

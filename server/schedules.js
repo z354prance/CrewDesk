@@ -9,6 +9,7 @@
 // (published shifts are added to a "Work schedule" calendar, which syncs to phones).
 module.exports = function setupSchedules(x) {
   const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS, categories, addCategory, insertEvent } = x;
+  const validZone = x.validZone || (() => false), HOME_TZ = x.HOME_TZ || process.env.TZ || 'America/Chicago', userTz = x.userTz || (() => HOME_TZ);
   db.exec(`
   CREATE TABLE IF NOT EXISTS sc_days(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     day TEXT NOT NULL, layer TEXT NOT NULL CHECK(layer IN ('draft','pub')), start INTEGER, end INTEGER, blocks TEXT NOT NULL DEFAULT '[]',
@@ -19,6 +20,7 @@ module.exports = function setupSchedules(x) {
     dow INTEGER NOT NULL, start INTEGER, end INTEGER, blocks TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(team_id, user_id, dow));
   CREATE TABLE IF NOT EXISTS sc_notices(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, team_id INTEGER NOT NULL,
     week TEXT NOT NULL, days TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS sc_settings(team_id INTEGER PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE, tz TEXT);
   `);
   if (!q('PRAGMA table_info(cal_events)').all().some((c) => c.name === 'source')) db.exec('ALTER TABLE cal_events ADD COLUMN source TEXT');   // "schedule:<team>" for shifts Schedules puts in a Calendar
   const pad = (n) => String(n).padStart(2, '0'), dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -31,8 +33,19 @@ module.exports = function setupSchedules(x) {
   const hm = (m) => { const h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + (mm ? ':' + pad(mm) : '') + (h < 12 || h === 24 ? 'am' : 'pm'); };
   const hhmm = (m) => pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60);
 
+  // ---------- time zones: a team plans in its own zone (shift times are clock times there); everyone else sees them in theirs ----------
+  const fmts = new Map(), fmt = (tz) => { if (!fmts.has(tz)) fmts.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })); return fmts.get(tz); };
+  // a moment's clock date and minute in a zone
+  const wallZ = (tz, ms) => { const p = {}; for (const x of fmt(tz).formatToParts(new Date(ms))) p[x.type] = x.value; return { day: p.year + '-' + p.month + '-' + p.day, min: (+p.hour % 24) * 60 + +p.minute }; };
+  // the moment a clock time happens in a zone (min may be 1440: the end of the day)
+  const atZ = (tz, day, min) => { const [y, m, d] = day.split('-').map(Number), guess = Date.UTC(y, m - 1, d, 0, min);
+    const offAt = (ms) => { const w = wallZ(tz, ms), [a, b, c] = w.day.split('-').map(Number); return Date.UTC(a, b - 1, c, 0, w.min) - Math.floor(ms / 60e3) * 60e3; };
+    let ms = guess - offAt(guess); ms = guess - offAt(ms); return ms; };
+  const tzOf = (teamId) => { const r = q('SELECT tz FROM sc_settings WHERE team_id=?').get(teamId); return r && validZone(r.tz) ? r.tz : HOME_TZ; };
+  const hmAt = (tz, ms) => hm(wallZ(tz, ms).min);
+
   // ---------- who ----------
-  const agentsOf = (teamId) => q("SELECT u.id, u.name, u.person_id FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(teamId);
+  const agentsOf = (teamId) => q("SELECT u.id, u.name, u.person_id, u.prefs FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(teamId);
   const teamOf = (user) => (user.role === 'agent' && user.person_id ? (q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id) || {}).team_id || null : null);
   function roleOn(user, teamId) {
     if (!user || user.role === 'admin' || !teamId) return null;
@@ -80,18 +93,18 @@ module.exports = function setupSchedules(x) {
   // ---------- the week ----------
   route('GET', '/api/teams/:id/schedule', ({ user, params, url }) => {
     const a = need(user, params.id), wk = mondayOf(url.searchParams.get('week')), days = weekDays(wk), types = activities(a.team.id);
-    const w = q('SELECT * FROM sc_weeks WHERE team_id=? AND week=?').get(a.team.id, wk), published = !!(w && w.published_at);
-    if (a.role === 'agent') {   // their own published week, nothing else
-      const mine = published ? (layerOf(a.team.id, 'pub', days, [user.id])[user.id] || {}) : {};
+    const w = q('SELECT * FROM sc_weeks WHERE team_id=? AND week=?').get(a.team.id, wk), published = !!(w && w.published_at), tz = tzOf(a.team.id);
+    if (a.role === 'agent') {   // their own published days, nothing else; a day either side too, since in their own time zone the week can start or end a day off
+      const mine = layerOf(a.team.id, 'pub', [addDays(days[0], -1), addDays(days[6], 1)], [user.id])[user.id] || {};
       const n = q("SELECT days FROM sc_notices WHERE user_id=? AND team_id=? AND week=? AND kind='changed' ORDER BY at DESC LIMIT 1").get(user.id, a.team.id, wk);
-      return { role: 'agent', team: a.team, week: wk, days, types, published, mine, changed: n ? JSON.parse(n.days) : [], publishedAt: w ? w.published_at : null };
+      return { role: 'agent', team: a.team, week: wk, days, types, published, mine, tz, myTz: userTz(user), changed: n ? JSON.parse(n.days) : [], publishedAt: w ? w.published_at : null };
     }
     const ags = agentsOf(a.team.id), uids = ags.map((g) => g.id), draft = layerOf(a.team.id, 'draft', days, uids), pub = layerOf(a.team.id, 'pub', days, uids);
     let dirty = false; for (const g of ags) for (const d of days) if (!same((draft[g.id] || {})[d], (pub[g.id] || {})[d])) dirty = true;
     // time off already in Crewdesk, on each agent's days
     const off = {}; for (const g of ags) { if (!g.person_id) continue; for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ?').all(g.person_id, days[0], days[6])) ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e); }
     const defaults = new Set(q('SELECT DISTINCT user_id FROM sc_defaults WHERE team_id=?').all(a.team.id).map((r) => r.user_id));
-    return { role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id) })), draft, pub, timeoff: off,
+    return { role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g) })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ,
       published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
   });
   route('PUT', '/api/teams/:id/schedule/day', ({ user, params, body }) => {   // { userId, day, start, end, blocks, off } in the draft
@@ -103,6 +116,14 @@ module.exports = function setupSchedules(x) {
     // and copy it to other days, when asked
     for (const to of (Array.isArray(B.copyTo) ? B.copyTo : []).filter(isDay).slice(0, 13)) if (to !== B.day) { if (B.clear) q("DELETE FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='draft'").run(a.team.id, +B.userId, to); else putRow(a.team.id, +B.userId, to, 'draft', d, user.id); }
     return { ok: true };
+  });
+  // the time zone the team's schedule is planned in. Shifts keep their clock times (8am stays 8am, now in the new zone).
+  route('PUT', '/api/teams/:id/schedule/tz', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), tz = body && body.tz; if (!validZone(tz)) bad('Choose a time zone from the list.');
+    q('INSERT INTO sc_settings(team_id,tz) VALUES(?,?) ON CONFLICT(team_id) DO UPDATE SET tz=excluded.tz').run(a.team.id, tz);
+    for (const r of q("SELECT DISTINCT user_id, week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.layer='pub' AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.team_id=? AND d.day>=date('now','-7 days')").all(a.team.id)) calendarSync(a.team.id, r.user_id, weekDays(r.week));
+    audit(user.id, 'schedule.timezone', { team: a.team.id, detail: { tz } });
+    return { ok: true, tz };
   });
   // fill the week's draft: from last week, or from each agent's default week. Days that already have something are kept unless replace.
   route('POST', '/api/teams/:id/schedule/fill', ({ user, params, body }) => {
@@ -162,12 +183,17 @@ module.exports = function setupSchedules(x) {
       if (!cat) { try { cat = addCategory(uid, 'Work schedule', '#0E7490', 'work-schedule'); } catch { cat = categories(uid)[0]; } }
       const names = new Map(q('SELECT id, name FROM st_types WHERE team_id=?').all(teamId).map((t) => [t.id, t.name]));
       tx(() => {
-        q("DELETE FROM cal_events WHERE user_id=? AND source=? AND date BETWEEN ? AND ?").run(uid, 'schedule:' + teamId, days[0], days[6]);
+        // each shift's event is tagged with its team and schedule day, so a shift that lands on another date in Crewdesk's time zone is still found
+        q("DELETE FROM cal_events WHERE user_id=? AND source=? AND date BETWEEN ? AND ?").run(uid, 'schedule:' + teamId, days[0], days[6]);   // from before shifts were tagged by day
+        for (const d of days) q('DELETE FROM cal_events WHERE user_id=? AND source=?').run(uid, 'schedule:' + teamId + ':' + d);
+        const tz = tzOf(teamId), mine = userTz(q('SELECT prefs FROM users WHERE id=?').get(uid) || {});
         for (const r of q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day BETWEEN ? AND ? AND start IS NOT NULL").all(teamId, uid, days[0], days[6])) {
-          const blocks = JSON.parse(r.blocks || '[]');
-          const id = insertEvent(uid, { category_id: cat.id, title: 'Work shift', date: r.day, end_date: null, start_time: hhmm(r.start), end_time: r.end >= 1440 ? '23:59' : hhmm(r.end), color: 'blue', repeat: 'none', interval: 1, weekdays: '[]', until: null, exceptions: '[]', alerts: '[]',
-            details: blocks.map((k) => hm(k.start) + '–' + hm(k.end) + ' ' + (names.get(k.type) || '')).join('\n').slice(0, 2000) });
-          q('UPDATE cal_events SET source=? WHERE id=?').run('schedule:' + teamId, id);
+          // in the agent's own time zone: that's how their Calendar shows it, and phones get the zone with it
+          const blocks = JSON.parse(r.blocks || '[]'), s = wallZ(mine, atZ(tz, r.day, r.start)), e = wallZ(mine, atZ(tz, r.day, r.end) - 60e3);
+          const endMin = e.min + 1, over = e.day !== s.day && !(endMin < s.min && e.day === addDays(s.day, 1));
+          const id = insertEvent(uid, { category_id: cat.id, title: 'Work shift', date: s.day, end_date: over ? e.day : null, start_time: hhmm(s.min), end_time: endMin >= 1440 ? '23:59' : hhmm(endMin), color: 'blue', repeat: 'none', interval: 1, weekdays: '[]', until: null, exceptions: '[]', alerts: '[]', tz: mine === HOME_TZ ? null : mine,
+            details: blocks.map((k) => hmAt(mine, atZ(tz, r.day, k.start)) + '–' + hmAt(mine, atZ(tz, r.day, k.end)) + ' ' + (names.get(k.type) || '')).join('\n').slice(0, 2000) });
+          q('UPDATE cal_events SET source=? WHERE id=?').run('schedule:' + teamId + ':' + r.day, id);
         }
       });
     } catch (e) { console.error('schedule calendar', e); }
@@ -175,26 +201,37 @@ module.exports = function setupSchedules(x) {
 
   // ---------- for Team status and Website builds ----------
   // the published shift for a day: [start, end] minutes, null for a day off, undefined when there's no published schedule
+  // `day` is a day in Crewdesk's own time zone (the server's), so a team planning in another zone is converted. When a day holds
+  // pieces of two shifts, it's a list of [start, end].
   function shift(teamId, uid, day) {
     if (!MODS.isOn(teamId, 'schedules')) return undefined;
-    const r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day);
-    if (!r) return undefined; return r.start == null ? null : [r.start, Math.min(r.end, 1440)];
+    const tz = tzOf(teamId);
+    if (tz === HOME_TZ) { const r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day);
+      if (!r) return undefined; return r.start == null ? null : [r.start, Math.min(r.end, 1440)]; }
+    const rows = q("SELECT day, start, end FROM sc_days WHERE team_id=? AND user_id=? AND day BETWEEN ? AND ? AND layer='pub'").all(teamId, uid, addDays(day, -1), addDays(day, 1));
+    const d0 = atZ(HOME_TZ, day, 0), d1 = atZ(HOME_TZ, day, 1440), spans = [];
+    for (const r of rows) { if (r.start == null) continue; const s = Math.max(d0, atZ(tz, r.day, r.start)), e = Math.min(d1, atZ(tz, r.day, Math.min(r.end, 1440)));
+      if (e > s) spans.push([Math.round((s - d0) / 60e3), Math.round((e - d0) / 60e3)]); }
+    if (!spans.length) return rows.some((r) => r.day === day) ? null : undefined;
+    spans.sort((a, b) => a[0] - b[0]); return spans.length === 1 ? spans[0] : spans;
   }
   // what someone is scheduled for right now: { name, color, until } or { off: true } or null
-  function nowFor(teamId, uid) {
+  // times in the label are in the viewer's own time zone
+  function nowFor(teamId, uid, viewer) {
     if (!MODS.isOn(teamId, 'schedules')) return null;
-    const d = new Date(), day = dayOf(d), m = d.getHours() * 60 + d.getMinutes();
+    const tz = tzOf(teamId), vz = viewer ? userTz(viewer) : tz, w = wallZ(tz, now()), day = w.day, m = w.min, T = (min) => hmAt(vz, atZ(tz, day, min));
     const r = q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day); if (!r) return null;
-    if (r.start == null || m < r.start || m >= r.end) return { off: true, label: r.start == null ? 'Day off' : m < r.start ? 'Starts ' + hm(r.start) : 'Shift over' };
-    const k = JSON.parse(r.blocks || '[]').find((b) => b.start <= m && m < b.end); if (!k) return { label: 'On shift until ' + hm(r.end) };
+    if (r.start == null || m < r.start || m >= r.end) return { off: true, label: r.start == null ? 'Day off' : m < r.start ? 'Starts ' + T(r.start) : 'Shift over' };
+    const k = JSON.parse(r.blocks || '[]').find((b) => b.start <= m && m < b.end); if (!k) return { label: 'On shift until ' + T(r.end) };
     const t = q('SELECT name, color FROM st_types WHERE id=?').get(k.type);
-    return t ? { name: t.name, color: t.color, until: hm(k.end), label: t.name + ' until ' + hm(k.end) } : null;
+    return t ? { name: t.name, color: t.color, until: T(k.end), label: t.name + ' until ' + T(k.end) } : null;
   }
 
   // ---------- scheduled vs actual (managers and directors) ----------
   route('GET', '/api/teams/:id/schedule/adherence', ({ user, params, url }) => {
     const a = need(user, params.id, 'lead'), range = url.searchParams.get('range') === 'day' ? 'day' : 'week';
-    const day = isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : dayOf(new Date()), days = range === 'day' ? [day] : weekDays(mondayOf(day));
+    const tz = tzOf(a.team.id), at = (d, m) => atZ(tz, d, m);
+    const day = isDay(url.searchParams.get('day')) ? url.searchParams.get('day') : wallZ(tz, now()).day, days = range === 'day' ? [day] : weekDays(mondayOf(day));
     const types = activities(a.team.id), T = new Map(types.map((t) => [t.id, t])), end = now();
     const people = agentsOf(a.team.id).map((g) => {
       const sched = {}, act = {}; let planned = 0, onPlan = 0;
@@ -233,7 +270,7 @@ module.exports = function setupSchedules(x) {
     const blocks = (j) => JSON.parse(j || '[]').map((k) => ({ ...k, type: tn.get(k.type) || null })).filter((k) => k.type);
     const days = q('SELECT * FROM sc_days WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), day: r.day, layer: r.layer, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user);
     if (!days.length && !MODS.isOn(t.id, 'schedules')) return null;
-    return { on: MODS.isOn(t.id, 'schedules'), days, weeks: q('SELECT week, published_at FROM sc_weeks WHERE team_id=?').all(t.id),
+    return { on: MODS.isOn(t.id, 'schedules'), tz: tzOf(t.id), days, weeks: q('SELECT week, published_at FROM sc_weeks WHERE team_id=?').all(t.id),
       defaults: q('SELECT * FROM sc_defaults WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), dow: r.dow, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user) };
   }
   function importSchedules(user, t, data, apply) {
@@ -247,8 +284,14 @@ module.exports = function setupSchedules(x) {
     for (const r of plan) putRow(t.id, r.u, r.day, r.layer, { start: r.start == null ? null : +r.start, end: r.end == null ? null : +r.end, blocks: blocks(r.blocks) }, user.id);
     for (const w of Array.isArray(data.weeks) ? data.weeks : []) if (w && isDay(w.week)) q('INSERT OR IGNORE INTO sc_weeks(team_id,week,published_at,published_by) VALUES(?,?,?,?)').run(t.id, w.week, +w.published_at || null, user.id);
     for (const r of Array.isArray(data.defaults) ? data.defaults : []) { const u = r && uid(r.user); if (u && r.dow >= 0 && r.dow <= 6) q('INSERT OR IGNORE INTO sc_defaults(team_id,user_id,dow,start,end,blocks) VALUES(?,?,?,?,?,?)').run(t.id, u, +r.dow, r.start, r.end, JSON.stringify(blocks(r.blocks))); }
+    if (validZone(data.tz) && !q('SELECT 1 FROM sc_settings WHERE team_id=?').get(t.id)) q('INSERT INTO sc_settings(team_id,tz) VALUES(?,?)').run(t.id, data.tz);
     if (data.on && MODS.allowed('schedules')) MODS.turnOn(t.id, 'schedules', user.id);
     return res;
   }
-  return { teams, shift, nowFor, exportSchedules, importSchedules, _test: { cleanDay, mondayOf } };
+  // someone's time zone changed: rewrite their upcoming shifts in their Calendar (the block times in each are in their zone)
+  function resync(uid) {
+    try { for (const r of q("SELECT DISTINCT d.team_id, w.week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.user_id=? AND d.layer='pub' AND d.day>=date('now','-7 days')").all(uid)) calendarSync(r.team_id, uid, weekDays(r.week)); }
+    catch (e) { console.error('schedule resync', e); }
+  }
+  return { teams, shift, nowFor, resync, exportSchedules, importSchedules, _test: { cleanDay, mondayOf, atZ, wallZ } };
 };

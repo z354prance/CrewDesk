@@ -46,6 +46,10 @@ anything structural; this file is the short list of rules.
   (read-only). Only the thread's manager writes. Admins never see 1x1s. 1x1 contents never go into the audit log
   (log the action only, with no names or text).
 - **Planner data** (personal calendar, notes, connected calendars) is visible only to its owner.
+- **Planner time zones:** each event's clock times are in its own zone (`cal_events.tz`; null is the server's `TZ`, as before zones).
+  `/api/cal` moves every event into the viewer's zone (`zoneView`/`viewOccurrences` in `server.js`; repeating events one occurrence at
+  a time); saving from the app stores it in the person's zone. CalDAV and calendar files name each event's own zone; events coming in
+  from phones and files are stored in the server's zone.
 - **Single sign-on** (`server/sso.js`) only proves who someone is; roles stay in Crewdesk. It never links to an admin
   account automatically (admins link from Account), keeps password sign-in working, and must keep checking the
   id_token's signature, issuer, audience, expiry and nonce, plus state and PKCE.
@@ -113,6 +117,10 @@ anything structural; this file is the short list of rules.
   changed days per agent (`sc_notices`) and rewrites their "Work schedule" Calendar events (`cal_events.source = schedule:<team>`).
   Published shifts are Website builds' working hours (`SCHED.shift` in `hoursFor`). On the Team status board, `scheduled` is sent
   only to the manager, the director and the person themselves. `schedule.*` audit entries are hidden from the admin's log.
+  Times: a team plans in its own zone (`sc_settings.tz`, default the server's `TZ`); stored minutes are clock times there. Each
+  person's zone is `userTz()` (Account choice, else what their device last reported, else the server's). Anything shown to
+  someone is converted to their zone; Website builds' hours stay in the server's zone (`atZ`/`wallZ`). Shifts go into the agent's
+  Calendar in their own zone (`SCHED.resync` when it changes).
 - **Search** (`/api/search` in `server.js`, with `searchIn` in `teamnotes.js`, `searchShared` in `modules.js`, `searchNames` in
   `files.js`): each kind of result comes only from what the page itself would show that person (the same team, department,
   1x1 and Files rules); planner results are the person's own. Admins get no team data. Add new content types here too.

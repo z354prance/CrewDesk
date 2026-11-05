@@ -260,8 +260,18 @@ function getSession(req, res) {
 // look and feel, chosen under Account › Personalization (stored per account, so it follows people between devices)
 const PALETTES = ['crewdesk', 'ocean', 'lagoon', 'grove', 'ember', 'iris', 'orchid', 'slate'], TEXT_SIZES = [90, 100, 110, 125];
 const companyPalette = () => 'crewdesk';   // everyone starts on Crewdesk Light; people pick their own under Account
-function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
-const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, dav: !!u.dav_hash, davCreated: u.dav_created || null, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
+// time zones: a person's own choice, else the one their device last reported, else Crewdesk's (the server's TZ)
+const validZone = (tz) => { if (typeof tz !== 'string' || !tz || tz.length > 64) return false; try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
+const HOME_TZ = validZone(process.env.TZ || '') ? process.env.TZ : 'America/Chicago';
+const userTz = (u) => { const p = readPrefs(u); return p.tz || p.devTz || HOME_TZ; };
+// clock time <-> moment in a zone
+const zFmts = new Map(), zFmt = (tz) => { if (!zFmts.has(tz)) zFmts.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })); return zFmts.get(tz); };
+const wallZ = (tz, ms) => { const p = {}; for (const x of zFmt(tz).formatToParts(new Date(ms))) p[x.type] = x.value; return { day: p.year + '-' + p.month + '-' + p.day, min: (+p.hour % 24) * 60 + +p.minute }; };
+const atZ = (tz, day, min) => { const [y, m, d] = day.split('-').map(Number), guess = Date.UTC(y, m - 1, d, 0, min);
+  const offAt = (ms) => { const w = wallZ(tz, ms), [a, b, c] = w.day.split('-').map(Number); return Date.UTC(a, b - 1, c, 0, w.min) - Math.floor(ms / 60e3) * 60e3; };
+  let ms = guess - offAt(guess); ms = guess - offAt(ms); return ms; };
+function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
+const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -502,7 +512,10 @@ route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
   if (b.palette !== undefined) { if (b.palette !== null && !PALETTES.includes(b.palette)) throw new HttpError(400, 'Choose one of the themes in the list.'); next.palette = b.palette; }
   if (b.size !== undefined) { if (!TEXT_SIZES.includes(b.size)) throw new HttpError(400, 'Choose a text size from the list.'); next.size = b.size; }
   if (b.cb !== undefined) next.cb = !!b.cb;
+  if (b.tz !== undefined) { if (b.tz !== null && !validZone(b.tz)) throw new HttpError(400, 'Choose a time zone from the list.'); next.tz = b.tz; }
+  if (b.devTz !== undefined && validZone(b.devTz)) next.devTz = b.devTz;   // what this device says, kept for when nothing's chosen
   q('UPDATE users SET prefs=? WHERE id=?').run(JSON.stringify(next), user.id);
+  if ((cur.tz || cur.devTz) !== (next.tz || next.devTz) && SCHED) SCHED.resync(user.id);   // their shifts in the Calendar follow their zone
   return { prefs: next };
 });
 route('POST', '/api/me/password', { allowMustChange: true }, ({ user, body, sess, res }) => {
@@ -1133,6 +1146,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS cal_categories(
   name TEXT NOT NULL, color TEXT NOT NULL, slug TEXT NOT NULL, sort INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS cal_categories_slug ON cal_categories(user_id, slug);`);
 addCol('cal_events', 'category_id', 'INTEGER');
+addCol('cal_events', 'tz', 'TEXT');
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const CAT_COLORS = ['#2F5BEA', '#15803D', '#B91C1C', '#C2410C', '#7C3AED', '#0E7490', '#BE185D', '#64748B'];
 function categories(userId) {   // every person always has at least one category
@@ -1188,9 +1202,10 @@ function cleanEvent(b) {
     return { minutes: m, sound: SOUNDS.includes(a.sound) ? a.sound : bad('Choose an alert sound.') };
   }));
   e.details = String(b.details ?? '').slice(0, 10000);
+  e.tz = validZone(b.tz) ? b.tz : null;   // the time zone its clock times are in (none: Crewdesk's own)
   return e;
 }
-const EV_COLS = ['category_id', 'title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details'];
+const EV_COLS = ['category_id', 'title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details', 'tz'];
 const eventOut = (r) => ({ ...r, weekdays: jsonArr(r.weekdays), exceptions: jsonArr(r.exceptions), alerts: jsonArr(r.alerts) });
 // dates are handled as UTC midnight so daylight-saving changes never shift a day
 const D = (s) => new Date(s + 'T00:00:00Z'), ds = (d) => d.toISOString().slice(0, 10);
@@ -1198,6 +1213,43 @@ const plusDays = (d, n) => new Date(d.getTime() + n * 86400e3);
 function plusMonths(d, n) {
   const y = d.getUTCFullYear(), m = d.getUTCMonth() + n, last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
   return new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), last)));
+}
+// ---------- time zones in the planner ----------
+// Each event's clock times are in its own zone (cal_events.tz; none means Crewdesk's own, HOME_TZ). Everyone sees their calendar in
+// their own zone (userTz): an event made in another zone is moved for them. Saving an event puts it in the person's zone.
+const tmin = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5), thhmm = (m) => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const dayDiff = (a, b) => Math.round((D(a) - D(b)) / 86400e3);
+// one clock time (day + "HH:MM") from one zone to another
+const moveTime = (from, to, day, time) => { const w = wallZ(to, atZ(from, day, tmin(time))); return { day: w.day, time: thhmm(w.min) }; };
+// the event as someone in zone `vz` sees it (a new object; the same one when nothing moves)
+function zoneView(ev, vz) {
+  const ez = ev.tz || HOME_TZ; if (!ev.start_time || ez === vz) return ev;
+  const s = moveTime(ez, vz, ev.date, ev.start_time), dd = dayDiff(s.day, ev.date), out = { ...ev, tz: vz, tzFrom: ez, date: s.day, start_time: s.time };
+  if (ev.end_time) {
+    const endDay = ev.end_date || (ev.end_time < ev.start_time ? ds(plusDays(D(ev.date), 1)) : ev.date), e = moveTime(ez, vz, endDay, ev.end_time);
+    out.end_time = e.time; const over = dayDiff(e.day, s.day);
+    out.end_date = ev.repeat !== 'none' || over === 0 || (over === 1 && e.time < s.time) ? null : e.day;
+  } else if (ev.end_date) out.end_date = ds(plusDays(D(ev.end_date), dd));
+  if (dd) {
+    out.exceptions = ev.exceptions.map((x) => ds(plusDays(D(x), dd)));
+    out.until = ev.until ? ds(plusDays(D(ev.until), dd)) : null;
+    out.weekdays = ev.weekdays.map((w) => (((w + dd) % 7) + 7) % 7).sort();
+  }
+  return out;
+}
+// an event's occurrences between two days, as someone in zone `vz` sees them
+function viewOccurrences(ev, from, to, vz) {
+  const v = zoneView(ev, vz); if (v === ev) return occurrences(ev, from, to).map((d) => ({ ...ev, occurs: d }));
+  if (ev.repeat === 'none') return occurrences(v, from, to).map((d) => ({ ...v, occurs: d }));
+  // repeating: each one moves on its own (daylight saving can differ between the two zones)
+  const out = [], ez = ev.tz || HOME_TZ;
+  for (const d of occurrences(ev, ds(plusDays(D(from), -1)), ds(plusDays(D(to), 1)))) {
+    const s = moveTime(ez, vz, d, ev.start_time); if (s.day < from || s.day > to) continue;
+    const o = { ...v, occurs: s.day, start_time: s.time };
+    if (ev.end_time) o.end_time = moveTime(ez, vz, ev.end_time < ev.start_time ? ds(plusDays(D(d), 1)) : d, ev.end_time).time;
+    out.push(o);
+  }
+  return out;
 }
 function occurrences(ev, from, to) {
   const first = D(ev.date), skip = new Set(ev.exceptions), out = [];
@@ -1230,11 +1282,9 @@ route('GET', '/api/cal', ({ user, url }) => {
   const from = url.searchParams.get('from'), to = url.searchParams.get('to');
   if (!isDate(from) || !isDate(to) || to < from) bad('Choose a date range.');
   if ((D(to) - D(from)) / 86400e3 > 400) bad('That range is too long.');
-  const cats = categories(user.id), events = [];
-  for (const r of q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR COALESCE(end_date,date)>=?)").all(user.id, to, from)) {
-    const ev = eventOut(r); for (const d of occurrences(ev, from, to)) events.push({ ...ev, occurs: d });
-  }
-  if (EXT) events.push(...EXT.eventsFor(user, from, to, occurrences));   // their company calendars, read-only
+  const cats = categories(user.id), events = [], vz = userTz(user), wide = (d, n) => ds(plusDays(D(d), n));
+  for (const r of q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR COALESCE(end_date,date)>=?)").all(user.id, wide(to, 1), wide(from, -1))) events.push(...viewOccurrences(eventOut(r), from, to, vz));
+  if (EXT) events.push(...EXT.eventsFor(user, from, to, (ev, f, t) => viewOccurrences(ev, f, t, vz)));   // their company calendars, read-only
   events.sort((a, b) => (a.occurs + (a.start_time || '') + a.title).localeCompare(b.occurs + (b.start_time || '') + b.title));
   // the person's own absence entries, read-only
   const absences = user.person_id ? q('SELECT id, date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date').all(user.person_id, from, to) : [];
@@ -1371,21 +1421,23 @@ route('POST', '/api/me/import', { stream: true }, async ({ user, req, url }) => 
 const ownCat = (userId, id) => { const list = categories(userId); return (list.find((c) => c.id === +id) || list[0]).id; };
 function insertEvent(userId, e, uid, href) {
   uid = uid || crypto.randomUUID(); e = { ...e, category_id: ownCat(userId, e.category_id) };
-  const r = q(`INSERT INTO cal_events(user_id,uid,href,${EV_COLS.join(',')},created_at,updated_at) VALUES(?,?,?,${EV_COLS.map(() => '?').join(',')},?,?)`).run(userId, uid, href || uid + '.ics', ...EV_COLS.map((k) => e[k]), now(), now());
+  const r = q(`INSERT INTO cal_events(user_id,uid,href,${EV_COLS.join(',')},created_at,updated_at) VALUES(?,?,?,${EV_COLS.map(() => '?').join(',')},?,?)`).run(userId, uid, href || uid + '.ics', ...EV_COLS.map((k) => e[k] ?? null), now(), now());
   return r.lastInsertRowid;
 }
 function updateEvent(userId, id, e) {
   e = { ...e, category_id: ownCat(userId, e.category_id) };
-  q(`UPDATE cal_events SET ${EV_COLS.map((k) => k + '=?').join(',')}, updated_at=? WHERE id=? AND user_id=?`).run(...EV_COLS.map((k) => e[k]), now(), id, userId);
+  q(`UPDATE cal_events SET ${EV_COLS.map((k) => k + '=?').join(',')}, updated_at=? WHERE id=? AND user_id=?`).run(...EV_COLS.map((k) => e[k] ?? null), now(), id, userId);
 }
+// times typed in the app are in the person's own zone; HOME_TZ is stored as none, like events from before zones
+const myZone = (user) => { const z = userTz(user); return z === HOME_TZ ? null : z; };
 route('POST', '/api/cal/events', ({ user, body }) => {
-  const id = insertEvent(user.id, cleanEvent(body));
-  return { event: eventOut(q('SELECT * FROM cal_events WHERE id=?').get(id)) };
+  const id = insertEvent(user.id, { ...cleanEvent(body), tz: myZone(user) });
+  return { event: zoneView(eventOut(q('SELECT * FROM cal_events WHERE id=?').get(id)), userTz(user)) };
 });
 route('PATCH', '/api/cal/events/:id', ({ user, params, body }) => {
-  const old = eventOut(ownEvent(user, params.id));
-  updateEvent(user.id, old.id, cleanEvent({ ...old, ...body }));
-  return { event: eventOut(q('SELECT * FROM cal_events WHERE id=?').get(old.id)) };
+  const old = eventOut(ownEvent(user, params.id)), vz = userTz(user);   // changing it moves it into their zone, as they see it
+  updateEvent(user.id, old.id, { ...cleanEvent({ ...zoneView(old, vz), ...body }), tz: myZone(user) });
+  return { event: zoneView(eventOut(q('SELECT * FROM cal_events WHERE id=?').get(old.id)), vz) };
 });
 route('DELETE', '/api/cal/events/:id', ({ user, params }) => {
   const ev = ownEvent(user, params.id); q('DELETE FROM cal_events WHERE id=? AND user_id=?').run(ev.id, user.id); return { ok: true };
@@ -1506,7 +1558,7 @@ OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE });   // the website snapshot helper (Website builds)
 BUILDS = require('./builds.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
 STATUS = require('./status.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
-SCHED = require('./schedules.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent });   // Schedules (a team module)
+SCHED = require('./schedules.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies });
 

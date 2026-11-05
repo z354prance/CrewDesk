@@ -2,7 +2,9 @@
 // Routing, team modules, shared notes and the User guide; then start-up. Loaded last.
 // Part of the front end; shares names with the other app*.js files (see app.js).
 // ---------- routing ----------
-async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; applyLook(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
+// the device's time zone, kept on the account for when the person hasn't chosen one (so others see their shifts in their time)
+async function recordDeviceZone() { let z = null; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {} if (z && S.me && S.me.prefs && S.me.prefs.devTz !== z) await api('PUT', '/api/me/prefs', { devTz: z }).then((r) => { if (S.me) S.me.prefs = r.prefs; }).catch(() => {}); }
+async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; applyLook(); await recordDeviceZone(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
 let routing = 0;
 // soft gray placeholders shown while a page's information loads
 function skeleton(h) {

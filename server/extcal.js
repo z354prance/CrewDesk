@@ -319,10 +319,10 @@ module.exports = function setupExtCal(x) {
   // events for /api/cal: read-only, one entry per day they touch, shaped like the person's own events
   function eventsFor(user, from, to, occurrences) {
     const out = [];
-    for (const r of q(`SELECT e.*, c.name AS cal, c.color FROM ext_events e JOIN ext_cals c ON c.id=e.cal_id WHERE c.user_id=? AND c.enabled=1 AND e.date<=? AND COALESCE(e.end_date,e.date)>=?`).all(user.id, to, from)) {
+    for (const r of q(`SELECT e.*, c.name AS cal, c.color FROM ext_events e JOIN ext_cals c ON c.id=e.cal_id WHERE c.user_id=? AND c.enabled=1 AND e.date<=date(?, '+1 day') AND COALESCE(e.end_date,e.date)>=date(?, '-1 day')`).all(user.id, to, from)) {
       const ev = { id: 'x' + r.id, ext: true, cal: r.cal, color: r.color, title: r.title, date: r.date, end_date: r.end_date, start_time: r.start_time, end_time: r.end_time, details: [r.location ? 'Location: ' + r.location : '', r.details].filter(Boolean).join('\n'),
         repeat: 'none', interval: 1, weekdays: [], until: null, exceptions: [], alerts: [], category_id: null };
-      for (const d of occurrences(ev, from, to)) out.push({ ...ev, occurs: d });
+      out.push(...occurrences(ev, from, to));   // already in the viewer's own time zone
     }
     return out;
   }

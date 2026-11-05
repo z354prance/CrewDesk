@@ -115,7 +115,7 @@ module.exports = function setupStatus(x) {
       const c = q('SELECT * FROM st_current WHERE user_id=? AND team_id=?').get(p.id, a.team.id), t = c && byId.get(c.type_id);
       const off = !t || t.base === 'offline';
       // their schedule right now: only for the manager, the director and themselves
-      const sc = SCHED() && (a.role !== 'agent' || p.id === user.id) ? SCHED().nowFor(a.team.id, p.id) : null;
+      const sc = SCHED() && (a.role !== 'agent' || p.id === user.id) ? SCHED().nowFor(a.team.id, p.id, user) : null;
       return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off, scheduled: sc };
     }).sort((x, y) => (x.off - y.off) || x.name.localeCompare(y.name));
     const counts = ts.filter((t) => !t.retired).map((t) => ({ ...typeOut(t), count: people.filter((p) => p.status.id === t.id).length }));
