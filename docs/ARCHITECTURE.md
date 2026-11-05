@@ -31,7 +31,7 @@ server/public/
   theme.js             sets light/dark before first paint
   paycom.js            reads a Paycom timesheet (PDF text or paste) in the browser
   noteimport.js        reads .docx/.doc/.htm/.txt notes for the team-notes and 1x1 importers
-  messages.js          Messages page, sidebar badge, Home card and the live stream (wrapped, window.CDMSG)
+  messages.js          Messages page, sidebar badge and the live stream (wrapped, window.CDMSG)
 Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production
 tests/                 node --test suite (no dependencies)
 ```

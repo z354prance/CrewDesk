@@ -1612,8 +1612,6 @@ body.wall .content{padding:28px 36px}body.wall .page{max-width:none}
 .mgpeople{display:flex;flex-direction:column;margin-top:10px;max-height:320px;overflow-y:auto}
 .mghome{padding:8px 6px;margin:0 -6px}
 .mghome .av{width:30px;height:30px}
-@media (max-width:1000px){.mgwrap{grid-template-columns:240px 1fr}.mgpins{width:240px}}
-@media (max-width:760px){.mgwrap{grid-template-columns:1fr;height:auto}.mglist{max-height:40vh}}
 .mgrename{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-top:14px}.mgrename .btn{height:40px}
 /* Messages, phase 2: team channels and @mentions */
 .mgsec{margin:10px 10px 4px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--faint)}
@@ -1650,3 +1648,41 @@ a.mgfile:hover{border-color:var(--accent-line);background:var(--accent-soft)}
 .mgmuted .ic{width:14px;height:14px}
 .nbadge.mute{background:var(--line);color:var(--muted);box-shadow:none}
 .mgrow.muted .mgrlast{color:var(--faint)}
+/* Messages: fits the space the page has (main.content is a size container), not just the window: half a screen works too */
+.mglhead h1{white-space:nowrap;display:flex;align-items:center;gap:6px}
+.mglhead .btn{flex:none;white-space:nowrap}
+.mghbtns{display:flex;flex:none;gap:6px;margin-left:auto}
+.mghbtns .btn{white-space:nowrap}
+.mghname{flex:1}
+.mgback{display:none}
+.mgbodywrap{position:relative}
+@container (max-width:1000px){
+  .mgwrap{grid-template-columns:250px 1fr}
+  .mglhead .mgbl{display:none}
+  .mglhead .btn{padding:0 9px}
+  .mgpins{position:absolute;top:0;right:0;bottom:0;width:min(300px,88%);z-index:6;box-shadow:-12px 0 28px -18px rgba(15,23,42,.5)}
+}
+@container (max-width:820px){
+  .mgwrap{grid-template-columns:220px 1fr}
+  .mgbl{display:none}
+  .mglhead .btn,.mghbtns .btn{padding:0 9px}
+  .mglhead{padding:14px 10px 8px}.mglhead h1{font-size:18px}
+  .mgfind{margin:0 10px 8px}
+  .mgconvs{padding:0 6px 10px}
+  .mghead{padding:10px 12px;gap:10px}
+  .mgmsg{padding-left:12px;padding-right:12px}
+  .mgday,.mgnew{margin-left:12px;margin-right:12px}
+  .mgcompose{padding:8px 12px 10px}
+  .mghint{display:none}
+  .mgstart{padding:16px 14px 6px}
+  .mgatpop{left:12px;bottom:62px}
+}
+/* narrow: one column; the list, or the open chat with a way back */
+@container (max-width:560px){
+  .mgwrap{grid-template-columns:1fr}
+  .mgwrap.hasconv .mglist{display:none}
+  .mgwrap:not(.hasconv) .mgchat{display:none}
+  .mglist{border-right:0}
+  .mgback{display:inline-grid;place-items:center;width:32px;padding:0;font-size:18px;line-height:1}
+}
+@media (max-width:760px){.mgwrap{height:calc(100dvh - 170px);min-height:380px}}

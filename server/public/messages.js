@@ -1,6 +1,6 @@
 'use strict';
-// Messages (department-wide chat): the Messages page (chats on the left, the open chat on the right), the sidebar badge, the
-// Home card and the live stream. The server (server/messages.js) decides who sees what; this page shows what it's given.
+// Messages (department-wide chat): the Messages page (chats on the left, the open chat on the right), the sidebar badge and the
+// live stream. There's no Home card: the badge is the notice. The server (server/messages.js) decides who sees what; this page shows what it's given.
 // Live: one event stream while the tab is in use; after sleep, a dropped connection or a hidden tab it catches up with
 // /changes?since=, so nothing is missed or shown twice. Messages show the moment they're sent and are matched up after.
 (() => {
@@ -76,7 +76,7 @@ async function viewMessages(id) {
   const was = M.cur; M.cur = id ? +id : null;
   if (was !== M.cur) { M.d = null; M.pend = []; M.editing = null; M.pinsOpen = false; }
   await refreshList();
-  shell('messages', '<div class="mgwrap card"><aside class="mglist" aria-label="Chats"><div class="mglhead"><h1>Messages' + helpLink('messages') + '</h1><button class="btn sm primary" data-act="mgNew">' + ic('pencil') + ' New message</button></div>' +
+  shell('messages', '<div class="mgwrap card' + (M.cur ? ' hasconv' : '') + '"><aside class="mglist" aria-label="Chats"><div class="mglhead"><h1>Messages' + helpLink('messages') + '</h1><button class="btn sm primary" data-act="mgNew" title="New message" aria-label="New message">' + ic('pencil') + '<span class="mgbl"> New message</span></button></div>' +
     '<input type="search" class="mgfind" id="mgFind" placeholder="Find a chat" aria-label="Find a chat" value="' + esc(M.find) + '" autocomplete="off"><div class="mgconvs" id="mgConvs"></div></aside>' +
     '<section class="mgchat" id="mgChat" aria-label="Chat"></section></div>');
   paintList();
@@ -105,8 +105,8 @@ function paintChat() {
   if (!M.cur || !M.d) { box.innerHTML = M.cur ? '<div class="mgempty"><p class="sub">Loading…</p></div>' : '<div class="mgempty emptyc"><span class="emptyart">' + ic('chat') + '</span><p class="sub">' + (M.convs.length ? 'Choose a chat on the left, or start a new one.' : 'Message anyone in your department. Start with <b>New message</b> and type a name.') + '</p><button class="btn primary" data-act="mgNew">New message</button></div>'; return; }
   const c = M.d.conv, o = otherOf(c), np = M.d.pins.length;
   const sub = o ? (o.status ? o.status.name : 'Direct message') : c.kind === 'team' ? 'Team channel · ' + c.members.length + ' people' : c.members.length + ' people: ' + c.members.map((p) => (p.me ? 'you' : p.name.split(' ')[0])).join(', ');
-  box.innerHTML = '<header class="mghead">' + convAv(c, 'mgav') + '<div class="mghname"><h2>' + (o ? dot(o.status) : '') + esc(c.name) + (c.muted ? ' <span class="mgmuted" title="Muted: new messages don’t add to your count">' + ic('belloff') + '</span>' : '') + '</h2><span class="sub">' + esc(sub) + '</span></div>' +
-    '<span class="row" style="gap:6px;margin-left:auto"><button class="btn sm' + (M.pinsOpen ? ' on' : '') + '" data-act="mgPins" aria-pressed="' + M.pinsOpen + '">' + ic('pin') + ' Pinned' + (np ? ' <span class="mgcount">' + np + '</span>' : '') + '</button><button class="btn sm" data-act="mgPeople">' + ic('users') + ' ' + (c.kind === 'direct' ? 'Options' : 'People') + '</button></span></header>' +
+  box.innerHTML = '<header class="mghead"><a class="btn sm mgback" href="#/messages" title="All chats" aria-label="All chats">‹</a>' + convAv(c, 'mgav') + '<div class="mghname"><h2>' + (o ? dot(o.status) : '') + esc(c.name) + (c.muted ? ' <span class="mgmuted" title="Muted: new messages don’t add to your count">' + ic('belloff') + '</span>' : '') + '</h2><span class="sub">' + esc(sub) + '</span></div>' +
+    '<span class="mghbtns"><button class="btn sm' + (M.pinsOpen ? ' on' : '') + '" data-act="mgPins" aria-pressed="' + M.pinsOpen + '" title="Pinned messages" aria-label="Pinned messages">' + ic('pin') + '<span class="mgbl"> Pinned</span>' + (np ? ' <span class="mgcount">' + np + '</span>' : '') + '</button><button class="btn sm" data-act="mgPeople" title="' + (c.kind === 'direct' ? 'Options' : 'People') + '" aria-label="' + (c.kind === 'direct' ? 'Options' : 'People') + '">' + ic('users') + '<span class="mgbl"> ' + (c.kind === 'direct' ? 'Options' : 'People') + '</span></button></span></header>' +
     '<div class="mgbodywrap"><div class="mgmain"><div class="mgscroll" id="mgScroll"><div class="mglistm" id="mgMsgs">' + msgsHtml() + '</div></div>' +
     '<button type="button" class="mgjump" id="mgJump" data-act="mgJump" hidden>New messages ↓</button>' +
     '<div class="mgattach" id="mgAttach"></div><form class="mgcompose" data-form="mgSend">' + (S.nav.files ? '<button type="button" class="btn mgclip" data-act="mgAttach" title="Attach from Files" aria-label="Attach from Files">' + ic('clip') + '</button>' : '') + '<textarea id="mgText" name="body" rows="1" maxlength="4000" placeholder="Message ' + esc(o ? o.name.split(' ')[0] : c.name) + '" aria-label="Write a message"></textarea><button class="btn primary" type="submit" aria-label="Send">Send</button></form>' +
@@ -332,7 +332,7 @@ function pinsHtml() {
       : '<p class="sub">Nothing pinned yet. ' + (M.d.conv.kind === 'team' ? 'The team’s manager and director pin messages here to keep them past the 30 days.' : 'Pin a message to keep it here, and past the 30 days. Anyone in the chat can pin.') + '</p>') + '</aside>';
 }
 const paintPins = () => { const el = $('#mgPins'); if (el && M.d) el.outerHTML = pinsHtml(); };
-const paintChatHead = () => { const b = document.querySelector('[data-act=mgPins].btn'); if (b && M.d) { const n = M.d.pins.length; b.innerHTML = ic('pin') + ' Pinned' + (n ? ' <span class="mgcount">' + n + '</span>' : ''); } };
+const paintChatHead = () => { const b = document.querySelector('[data-act=mgPins].btn'); if (b && M.d) { const n = M.d.pins.length; b.innerHTML = ic('pin') + '<span class="mgbl"> Pinned</span>' + (n ? ' <span class="mgcount">' + n + '</span>' : ''); } };
 ACT.mgPins = () => { M.pinsOpen = !M.pinsOpen; repaintAll(); };
 ACT.mgShow = (b) => { const el = $('#mg' + b.dataset.id); if (!el) return toast('That one is further back. Scroll up in the chat to find it.'); el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); };
 
@@ -461,16 +461,5 @@ document.addEventListener('visibilitychange', () => {
 });
 { const out = ACT.logout; ACT.logout = async () => { stop(); Object.assign(M, { on: false, convs: [], unread: 0, cur: null, d: null, pend: [], rev: 0 }); return out(); }; }
 
-// ---------- Home: unread chats first, then the latest ones ----------
-async function homeCard() {
-  if (!M.on) return '';
-  await refreshList();
-  const un = M.convs.filter((c) => (c.unread && !c.muted) || c.mentions), list = (un.length ? un : M.convs).slice(0, 4);
-  const row = (c) => '<a class="mghome" href="#/messages/' + c.id + '">' + convAv(c, 'sm') + '<span class="mgrtext"><span class="mgrtop"><b>' + esc(c.name) + '</b><time>' + (c.last ? listTime(c.last.at) : '') + '</time></span><span class="mgrlast">' + esc(c.last ? (c.last.mine ? 'You: ' : '') + c.last.body : '') + '</span></span>' + (c.mentions ? '<span class="nbadge at">@</span>' : '') + (c.unread ? '<span class="nbadge">' + c.unread + '</span>' : '') + '</a>';
-  return '<section class="card pad dash"><div class="between"><h2>Messages</h2><a href="#/messages" class="dashlink">Open messages</a></div>' +
-    (un.length ? '<p class="dsub2">' + (M.unread ? M.unread + ' unread in ' : 'New in ') + un.length + ' chat' + (un.length === 1 ? '' : 's') + (M.mentions ? ', and you’re mentioned' + (M.mentions > 1 ? ' ' + M.mentions + ' times' : '') : '') + '</p>' : M.convs.length ? '<p class="dsub2">No unread messages. Your latest chats:</p>' : '') +
-    (list.length ? list.map(row).join('') : '<p class="muted">No chats yet. <a href="#/messages">Start one</a> with anyone in your department.</p>') + '</section>';
-}
-
-window.CDMSG = { load, viewMessages, homeCard, unread: () => M.unread, on: () => M.on, jump: (id) => { M.jump = +id; if (M.d) M.d = null; } };
+window.CDMSG = { load, viewMessages, unread: () => M.unread, on: () => M.on, jump: (id) => { M.jump = +id; if (M.d) M.d = null; } };
 })();

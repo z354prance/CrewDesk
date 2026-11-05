@@ -166,7 +166,6 @@ async function viewDashboard() {
     files: S.nav.files ? api('GET', '/api/files/updates').catch(() => null) : null,
     builds: window.CDBUILDS ? window.CDBUILDS.homeRows().catch(() => []) : null,
     status: window.CDSTATUS ? window.CDSTATUS.homeCard().catch(() => '') : null,
-    msg: window.CDMSG && window.CDMSG.on() ? window.CDMSG.homeCard().catch(() => '') : null,
     sched: window.CDSCHED ? window.CDSCHED.homeRows().catch(() => []) : null,
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
@@ -369,7 +368,7 @@ async function viewDashboard() {
     back = '<section class="card pad dback"><span class="aic" aria-hidden="true">' + ic('sparkle') + '</span><div><b>Welcome back!</b><p>While you were out (' + rangeTxt(streak.from, streak.to) + ')' + (bits.length ? ': ' + bits.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : ', nothing new was posted.') + '</p></div><button class="linkbtn" data-act="backDone" data-k="' + streak.to + '">Dismiss</button></section>';
   }
   // the rest of Home is tiles each person can arrange (Edit layout): order, half or full width, hidden
-  const wkS = weekSummary(R), setup = setupTile(R.setup), tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention }, R.msg && { k: 'messages', label: 'Messages', html: R.msg },
+  const wkS = weekSummary(R), setup = setupTile(R.setup), tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
     R.status && { k: 'status', label: 'Team status', html: R.status }, wkS && { k: 'week', label: 'Last week', html: wkS }, ...sections].filter(Boolean);
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><span class="dhr"><span class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</span>' + (R.cal ? link('#/calendar', 'Open calendar') : '') +
     '<button type="button" class="linkbtn dedit" data-act="homeEdit">' + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></span></div>' +
