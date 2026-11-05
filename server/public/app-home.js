@@ -155,6 +155,7 @@ async function viewDashboard() {
   const t = todayD(), first = S.me.name.split(' ')[0], hello = nowZ().getHours() < 12 ? 'Good morning' : nowZ().getHours() < 17 ? 'Good afternoon' : 'Good evening';
   const jobs = {
     mine: S.me.personId && !isMgr() && !isAdmin() ? api('GET', '/api/people/' + S.me.personId).catch(() => null) : null,   // managers' own attendance isn't tracked
+    setup: S.me.role === 'manager' && lsGet('at.setup.' + S.me.id, '') !== 'hide' ? setupSteps().catch(() => null) : null,
     teams: isMgr() ? api('GET', '/api/teams').then(async (r) => Promise.all(r.teams.slice(0, isDir() ? 24 : 6).map(async (tm) => ({ tm, d: await api('GET', '/api/teams/' + tm.id).catch(() => null) })))).catch(() => []) : null,
     cal: api('GET', '/api/cal?from=' + iso(addDays(t, -1)) + '&to=' + iso(addDays(t, 8))).catch(() => null),   // yesterday too: last night's shift may still be going
     pins: api('GET', '/api/notes').then((r) => r.notes.filter((n) => n.pinned)).catch(() => []),
@@ -228,6 +229,9 @@ async function viewDashboard() {
   }
   (R.builds || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
   (R.sched || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
+  // a sign-up that looks like someone already on the roster (a nickname, a first name only)
+  for (const u of (R.un && R.un.people) || []) for (const mt of u.matches || []) if (lsGet('at.dupno.' + u.id + '.' + mt.id, '') !== '1')
+    arow(aic('userplus'), '<b>' + esc(u.name) + '</b> signed up' + (u.username ? ' as <b>' + esc(u.username) + '</b>' : '') + '. Is that <b>' + esc(mt.name) + '</b> on ' + esc(mt.teamName) + '?', '<span class="row" style="gap:6px"><button class="btn sm primary" data-act="dupLink" data-id="' + u.id + '" data-into="' + mt.id + '" data-name="' + esc(mt.name) + '">Same person</button><button class="btn sm" data-act="dupNo" data-id="' + u.id + '" data-into="' + mt.id + '">Not them</button></span>');
   const waiting = R.un && R.un.people ? R.un.people.length : 0;
   if (waiting) arow(aic('userplus'), '<b>' + waiting + ' ' + (waiting === 1 ? 'person signed up and is' : 'people signed up and are') + ' waiting for a team</b>', '<a class="btn sm" href="#/attendance">Add to a team</a>');
   const attention = '<section class="card pad dash dattn"><div class="between"><h2>Needs your attention</h2>' + (att.length ? '<span class="acount">' + att.length + '</span>' : '') + '</div>' +
@@ -362,7 +366,7 @@ async function viewDashboard() {
     back = '<section class="card pad dback"><span class="aic" aria-hidden="true">' + ic('sparkle') + '</span><div><b>Welcome back!</b><p>While you were out (' + rangeTxt(streak.from, streak.to) + ')' + (bits.length ? ': ' + bits.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : ', nothing new was posted.') + '</p></div><button class="linkbtn" data-act="backDone" data-k="' + streak.to + '">Dismiss</button></section>';
   }
   // the rest of Home is tiles each person can arrange (Edit layout): order, half or full width, hidden
-  const wkS = weekSummary(R), tiles = [rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
+  const wkS = weekSummary(R), setup = setupTile(R.setup), tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
     R.status && { k: 'status', label: 'Team status', html: R.status }, wkS && { k: 'week', label: 'Last week', html: wkS }, ...sections].filter(Boolean);
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero"><div class="dhead"><h1>' + hello + ', ' + esc(first) + '</h1><span class="dhr"><span class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</span>' + (R.cal ? link('#/calendar', 'Open calendar') : '') +
     '<button type="button" class="linkbtn dedit" data-act="homeEdit">' + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></span></div>' +
@@ -380,7 +384,7 @@ async function viewDashboard() {
   DASHT = tick;
 }
 // ---------- Home layout: each person's own arrangement, kept on their account ----------
-const HOME_FULL = new Set(['reminders', 'managers', 'team', 'admin', 'me']);   // full width unless someone makes them half
+const HOME_FULL = new Set(['setup', 'reminders', 'managers', 'team', 'admin', 'me']);   // full width unless someone makes them half
 const homeLayout = () => { const h = (S.me && S.me.prefs && S.me.prefs.home) || {}; return { order: h.order || [], hidden: h.hidden || [], half: h.half || [], full: h.full || [] }; };
 function homeTiles(tiles) {
   const L = homeLayout(), pos = (k) => { const i = L.order.indexOf(k); return i < 0 ? 1000 + tiles.findIndex((x) => x.k === k) : i; };
@@ -410,6 +414,28 @@ document.addEventListener('dragend', () => { dragTile = null; document.querySele
 document.addEventListener('dragover', (e) => { if (!dragTile) return; const t = e.target.closest('.dtile'); if (!t || t.dataset.tile === dragTile) return; e.preventDefault(); const r = t.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2; document.querySelectorAll('.dtile.dropb,.dtile.dropa').forEach((x) => x.classList.remove('dropb', 'dropa')); t.classList.add(after ? 'dropa' : 'dropb'); });
 document.addEventListener('drop', (e) => { if (!dragTile) return; const t = e.target.closest('.dtile'); if (!t || t.dataset.tile === dragTile) return; e.preventDefault(); const r = t.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
   const o = tileOrder().filter((k) => k !== dragTile), i = o.indexOf(t.dataset.tile); o.splice(after ? i + 1 : i, 0, dragTile); const L = homeLayout(); L.order = o; dragTile = null; saveHome(L); });
+// ---------- a new manager's first steps: ticks itself off, and goes away when it's all done (or hidden) ----------
+async function setupSteps() {
+  const T = (await api('GET', '/api/teams')).teams.filter((t) => t.level === 'owner'); if (!T.length) return null;
+  const t = T[0], d = await api('GET', '/api/teams/' + t.id).catch(() => null), on = (k) => (S.nav[k] || []).some((x) => x.id === t.id);
+  const mods = on('snotes') || on('status') || on('schedules') || on('builds') || (S.nav.files && !!S.nav.files);
+  const steps = [{ k: 'agents', t: 'Add your agents', sub: 'People who sign up show up for you to add, or use <b>Add person</b>.', done: !!(d && d.people && d.people.length), href: '#/attendance' },
+    { k: 'modules', t: 'Turn on the modules your team uses', sub: 'Team status, Schedules, Files, Shared notes…', done: !!mods, href: '#/modules' }];
+  if (on('status')) { const st = await api('GET', '/api/teams/' + t.id + '/status/settings').catch(() => null); steps.push({ k: 'statuses', t: 'Add what your team works on', sub: 'Statuses like Builds, Email or Callbacks, under Team status › Settings.', done: !!(st && st.types.some((x) => !x.base)), href: '#/status/' + t.id + '/settings' }); }
+  if (on('schedules')) { const wk = mondayOf(todayD()), a = await api('GET', '/api/teams/' + t.id + '/schedule?week=' + iso(wk)).catch(() => null), b = a && !a.published ? await api('GET', '/api/teams/' + t.id + '/schedule?week=' + iso(addDays(wk, 7))).catch(() => null) : null;
+    steps.push({ k: 'schedule', t: 'Plan and publish a week', sub: 'Your agents see their shifts as soon as you publish.', done: !!((a && a.published) || (b && b.published)), href: '#/schedule/' + t.id }); }
+  steps.push({ k: 'photo', t: 'Add a profile picture', sub: 'People see it next to your name.', done: !!photoOf(S.me.name, S.me.id), href: '#/account', optional: true });
+  return { team: t, steps };
+}
+function setupTile(X) {
+  if (!X) return '';
+  const need = X.steps.filter((x) => !x.optional), left = need.filter((x) => !x.done).length; if (!left) return '';
+  return '<section class="card pad dsetup"><div class="between"><h2>Getting ' + esc(X.team.name) + ' set up</h2><span class="row" style="gap:10px;align-items:center"><span class="muted" style="font-size:12.5px">' + (need.length - left) + ' of ' + need.length + ' done</span><button class="linkbtn" style="font-size:12.5px" data-act="setupHide">Hide</button></span></div>' +
+    '<div class="dsbar"><i style="width:' + ((need.length - left) / need.length * 100) + '%"></i></div><ol class="dsteps">' + X.steps.map((x) => '<li class="' + (x.done ? 'done' : '') + '"><span class="dsck" aria-hidden="true">' + (x.done ? ic('checkc') : '') + '</span><div><a href="' + x.href + '"><b>' + x.t + '</b></a>' + (x.optional ? ' <span class="muted">(optional)</span>' : '') + '<p>' + x.sub + '</p></div></li>').join('') + '</ol></section>';
+}
+ACT.setupHide = () => { lsSet('at.setup.' + S.me.id, 'hide'); route(); };
+ACT.dupLink = async (b) => { try { await api('POST', '/api/people/' + b.dataset.into + '/link', { fromId: +b.dataset.id }); toast('Linked. They sign in to ' + b.dataset.name + '’s record now, with its history.'); route(); } catch (e) { toast(e.message); } };
+ACT.dupNo = (b) => { lsSet('at.dupno.' + b.dataset.id + '.' + b.dataset.into, '1'); route(); };
 ACT.ooSkip = async (b) => { try { await api('POST', '/api/oneones/' + b.dataset.id + '/skip', { skip: b.dataset.skip === '1', week: iso(mondayOf(todayD())) }); toast(b.dataset.skip === '1' ? 'Skipped for this week.' : 'Back on for this week.'); route(); } catch (e) { toast(e.message); } };
 ACT.ooStartQ = async (b) => { try { const r = await api('POST', '/api/oneones', { agentId: +b.dataset.agent }); S.nav.oneones = true; location.hash = '#/oneones/' + r.id; } catch (e) { toast(e.message); } };
 ACT.backDone = (b) => { lsSet('at.back.' + S.me.id + '.' + b.dataset.k, '1'); b.closest('.dback').remove(); };

@@ -3,7 +3,7 @@
 // published week. The server (server/schedules.js) decides who sees what; this page shows what it's given.
 (() => {
 const { ACT, CHANGE, FORM, $, modal, closeModal, toast, api, esc, shell, ask, S, helpLink } = window.CD;
-const SC = { team: null, week: null, tab: 'week', d: null, cov: 0, covLayer: 'draft', range: 'week', ed: null };
+const SC = { team: null, week: null, tab: 'week', d: null, cov: 0, covLayer: 'draft', range: 'week', ed: null, picking: false, sel: new Set() };
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n) => String(n).padStart(2, '0');
 const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -80,13 +80,45 @@ function paintGrid() {
     const over = x && !x.off && planned.reduce((n, e) => n + e.hours, 0) >= 4;
     const tags = planned.map((e) => '<span class="sctag pto" title="' + esc(e.type) + '">' + esc(e.type) + ' ' + e.hours + 'h</span>').join('') + absent.map((e) => '<span class="sctag abs" title="' + esc(e.type) + '">Absent ' + e.hours + 'h</span>').join('');
     const inner = !x ? (E ? '<span class="scadd">+</span>' : '<span class="muted">–</span>') : x.off ? '<span class="scoff">Off</span>' : '<b>' + hm(x.start) + '–' + hm(x.end) + '</b>' + miniBar(x);
-    return '<td class="' + (day === td ? 'sctoday' : '') + '"><button class="sccell' + (x && !x.off ? ' on' : '') + (changed ? ' changed' : '') + (over ? ' warn' : '') + '"' + (E ? ' data-act="scEdit" data-u="' + g.id + '" data-day="' + day + '"' : ' disabled') + ' aria-label="' + esc(g.name) + ', ' + nice(day) + '"' + (x && !x.off && g.tz && g.tz !== d.tz ? ' title="For ' + esc(g.name) + ': ' + localRange(g.tz, day, x) + '"' : '') + '>' + inner + tags + (over ? '<span class="sctag warn">Scheduled over time off</span>' : '') + (changed ? '<span class="scchg" title="Not published yet"></span>' : '') + '</button></td>';
+    return '<td class="' + (day === td ? 'sctoday' : '') + '"><button class="sccell' + (SC.picking && SC.sel.has(g.id + '|' + day) ? ' picked' : '') + (x && !x.off ? ' on' : '') + (changed ? ' changed' : '') + (over ? ' warn' : '') + '"' + (E ? ' data-act="' + (SC.picking ? 'scPick' : 'scEdit') + '" data-u="' + g.id + '" data-day="' + day + '"' + (SC.picking ? ' aria-pressed="' + SC.sel.has(g.id + '|' + day) + '"' : '') : ' disabled') + ' aria-label="' + esc(g.name) + ', ' + nice(day) + '"' + (x && !x.off && g.tz && g.tz !== d.tz ? ' title="For ' + esc(g.name) + ': ' + localRange(g.tz, day, x) + '"' : '') + '>' + inner + tags + (over ? '<span class="sctag warn">Scheduled over time off</span>' : '') + (changed ? '<span class="scchg" title="Not published yet"></span>' : '') + '</button></td>';
   };
-  $('#scBody').innerHTML = d.agents.length ? '<section class="card scgridcard"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
-    d.agents.map((g) => '<tr><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + '</span></span>' + (g.tz && g.tz !== d.tz ? '<span class="sctzn" title="' + esc(g.name) + ' sees their shifts in ' + esc(tzName(g.tz)) + '">' + esc(String(g.tz).split('/').pop().replace(/_/g, ' ')) + ' time' + '</span>' : '') + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
+  const T = d.templates || [], n = SC.sel.size;
+  const tools = !E || !d.agents.length ? '' : SC.picking
+    ? '<div class="scpickbar"><b>' + (n ? n + ' day' + (n === 1 ? '' : 's') + ' picked' : 'Click days to pick them') + '</b>' +
+      (n ? '<label class="row" style="gap:6px;align-items:center">Put in<select id="scPickT"><option value="">a template…</option>' + T.map((t) => '<option value="' + t.id + '">' + esc(t.name) + ' (' + hm(t.start) + '–' + hm(t.end) + ')</option>').join('') + '</select></label><button class="btn sm" data-act="scPickApply">Apply</button><button class="btn sm" data-act="scPickOff">Day off</button><button class="btn sm" data-act="scPickClear">Clear</button>' : '') +
+      '<span style="margin-left:auto" class="row"><button class="linkbtn" data-act="scPickAll">Pick all weekdays</button><button class="btn sm primary" data-act="scPickDone">Done</button></span></div>'
+    : '<div class="scgridtools"><button class="btn sm" data-act="scPickStart">' + ic('checkc') + ' Pick several days</button><button class="btn sm" data-act="scTemplates">' + ic('list') + ' Shift templates' + (T.length ? ' (' + T.length + ')' : '') + '</button></div>';
+  $('#scBody').innerHTML = tools + (d.agents.length ? '<section class="card scgridcard' + (SC.picking ? ' picking' : '') + '"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
+    d.agents.map((g) => '<tr><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + '</span></span>' + (g.tz && g.tz !== d.tz ? '<span class="sctzn" title="' + esc(g.name) + ' sees their shifts in ' + esc(tzName(g.tz)) + '">' + esc(String(g.tz).split('/').pop().replace(/_/g, ' ')) + ' time' + '</span>' : '') + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button><button class="linkbtn scdef" data-act="scCopyWeek" data-u="' + g.id + '">Copy week to…</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
     '<p class="sub" style="font-size:12.5px">' + (E ? 'Click a day to plan it. ' : '') + 'Time off already in Crewdesk shows on each day. ' + (d.published ? 'A dot means a change you haven’t published yet.' : 'Nothing here is seen by agents until you publish.') + '</p>'
-    : '<div class="card pad"><p class="sub">No agents on this team yet.</p></div>';
+    : '<div class="card pad"><p class="sub">No agents on this team yet.</p></div>');
 }
+// ---------- picking several days, and templates ----------
+ACT.scPickStart = () => { SC.picking = true; SC.sel = new Set(); paintGrid(); };
+ACT.scPickDone = () => { SC.picking = false; SC.sel = new Set(); paintGrid(); };
+ACT.scPick = (el) => { const k = el.dataset.u + '|' + el.dataset.day; if (SC.sel.has(k)) SC.sel.delete(k); else SC.sel.add(k); paintGrid(); };
+ACT.scPickAll = () => { for (const g of SC.d.agents) SC.d.days.slice(0, 5).forEach((day) => SC.sel.add(g.id + '|' + day)); paintGrid(); };
+async function pickApply(body, what) {
+  const cells = [...SC.sel].map((k) => { const [u, day] = k.split('|'); return { userId: +u, day }; });
+  try { const r = await api('POST', base() + '/apply', { ...body, cells }); toast(what + ' on ' + r.changed + ' day' + (r.changed === 1 ? '' : 's') + '. Publish when it’s ready.'); SC.picking = false; SC.sel = new Set(); window.CD.route(); } catch (e) { toast(e.message); }
+}
+ACT.scPickApply = () => { const t = $('#scPickT') && $('#scPickT').value; if (!t) return toast('Choose a template first.'); const tt = SC.d.templates.find((x) => x.id === +t); pickApply({ template: +t }, (tt ? tt.name : 'Template') + ' put in'); };
+ACT.scPickOff = () => pickApply({ off: true }, 'Day off set');
+ACT.scPickClear = () => pickApply({ clear: true }, 'Cleared');
+ACT.scTemplates = () => {
+  const T = SC.d.templates || [];
+  modal('<h2>Shift templates</h2><p class="sub" style="font-size:13px;margin:-4px 0 12px">Named shifts, with their blocks, to put in with one click: in a day’s window, or on several days with <b>Pick several days</b>. To make one, plan a day, then click <b>Save as template</b> in its window.</p>' +
+    (T.length ? '<div class="sctpls">' + T.map((t) => '<div class="sctpl"><div><b>' + esc(t.name) + '</b><span class="muted"> ' + hm(t.start) + '–' + hm(t.end) + '</span>' + miniBar(t) + '</div><button class="btn sm" data-act="scTplDel" data-id="' + t.id + '">Remove</button></div>').join('') + '</div>' : '<p class="empty">No templates yet.</p>') +
+    '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+};
+ACT.scTplDel = async (el) => { const t = SC.d.templates.find((x) => x.id === +el.dataset.id); try { const r = await api('DELETE', base() + '/templates/' + el.dataset.id); SC.d.templates = r.templates; ACT.scTemplates(); paintGrid(); toast('Template removed.', { label: 'Undo', fn: async () => { const x = await api('POST', base() + '/templates', { name: t.name, start: t.start, end: t.end, blocks: t.blocks }); SC.d.templates = x.templates; paintGrid(); toast('Put back.'); } }); } catch (e) { toast(e.message); } };
+// copy someone's week to other agents
+ACT.scCopyWeek = (el) => {
+  const g = SC.d.agents.find((a) => a.id === +el.dataset.u), others = SC.d.agents.filter((a) => a.id !== g.id);
+  modal('<h2>Copy ' + esc(g.name) + '’s week</h2><p class="sub" style="font-size:13px;margin:-4px 0 12px">Their whole week (in your draft) replaces the week of the people you tick.</p><div class="checklist">' + others.map((a) => '<label><input type="checkbox" name="scCw" value="' + a.id + '"> ' + esc(a.name) + '</label>').join('') + '</div>' +
+    '<div class="err" id="scCwErr"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="scCopyWeekGo" data-u="' + g.id + '">Copy</button></div>');
+};
+ACT.scCopyWeekGo = async (el) => { const to = [...document.querySelectorAll('input[name=scCw]:checked')].map((x) => +x.value); try { const r = await api('POST', base() + '/copyweek', { from: +el.dataset.u, to, week: SC.week }); closeModal(); toast('Copied to ' + r.copied + (r.copied === 1 ? ' person' : ' people') + '. Publish when it’s ready.'); window.CD.route(); } catch (e) { $('#scCwErr').textContent = e.message; } };
 // a shift as someone in another zone sees it: "10pm Mon – 7am Tue (Eastern Time)"
 function localRange(tz, day, x) {
   const s = inZone(SC.d.tz, tz, day, x.start), e = inZone(SC.d.tz, tz, day, x.end), d1 = s.day !== day, d2 = e.day !== s.day;
@@ -116,10 +148,12 @@ function paintEditor() {
   modal('<div id="scEd"' + (E.dirty ? ' data-dirty="1"' : '') + '><h2>' + esc(E.g.name) + ' · ' + nice(E.day) + '</h2><p class="sub sctzline">Times in ' + esc(tzName(SC.d.tz)) + '</p>' +
     (off.length ? '<div class="banner info" style="margin-bottom:10px">Already in Crewdesk: ' + off.map((e) => (e.cat === 'planned' ? 'Pre-planned ' : 'Absent ') + esc(e.type) + ' ' + e.hours + 'h').join(', ') + '.</div>' : '') +
     '<div class="row scshift"><label class="f">Shift starts<input type="time" step="300" id="scS" value="' + (E.start == null ? '' : toT(E.start)) + '"' + (E.off ? ' disabled' : '') + '></label><label class="f">Ends<input type="time" step="300" id="scE" value="' + (E.end == null ? '' : toT(E.end % 1440)) + '"' + (E.off ? ' disabled' : '') + '></label>' +
-      '<label class="scoffcb"><input type="checkbox" id="scOff"' + (E.off ? ' checked' : '') + ' data-change="scOff"> Day off</label></div><p class="sub sclocal" id="scLocal"></p>' +
+      '<label class="scoffcb"><input type="checkbox" id="scOff"' + (E.off ? ' checked' : '') + ' data-change="scOff"> Day off</label>' +
+      ((SC.d.templates || []).length && !E.off ? '<label class="f sctplpick">Template<select data-change="scUseTpl"><option value="">Use a template…</option>' + SC.d.templates.map((t) => '<option value="' + t.id + '">' + esc(t.name) + ' (' + hm(t.start) + '–' + hm(t.end) + ')</option>').join('') + '</select></label>' : '') +
+      '</div><p class="sub sclocal" id="scLocal"></p>' +
     (E.off ? '' : '<div id="scPlan"></div>') +
     '<details class="sccopy"><summary>Copy this day to other days</summary><div class="checklist">' + others.map((x) => '<label><input type="checkbox" name="scTo" value="' + x + '"> ' + nice(x) + '</label>').join('') + '</div></details>' +
-    '<div class="err" id="scErr"></div><div class="acts" style="justify-content:space-between">' + (E.had ? '<button class="btn danger" data-act="scClear">Clear this day</button>' : '<span></span>') + '<span class="row" style="gap:8px"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="scSave">Save</button></span></div></div>', true);
+    '<div class="err" id="scErr"></div><div class="acts" style="justify-content:space-between"><span class="row" style="gap:8px">' + (E.had ? '<button class="btn danger" data-act="scClear">Clear this day</button>' : '') + (!E.off ? '<button class="btn" data-act="scSaveTpl">Save as template</button>' : '') + '</span>' + '<span class="row" style="gap:8px"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="scSave">Save</button></span></div></div>', true);
   if (!E.off) { $('#scS').addEventListener('change', shiftChanged); $('#scE').addEventListener('change', shiftChanged); paintBlocks(); }
   if (E.start == null && !E.off) $('#scS').focus();
 }
@@ -156,6 +190,17 @@ function paintBlocks() {
       (outside ? '<p class="sub scwarn">Parts outside the shift are trimmed when you save.</p>' : '')
     : '<p class="sub" style="font-size:13px">No blocks yet: the whole shift is just a shift. Add blocks for what they’re on.</p>';
 }
+CHANGE.scUseTpl = (el) => { const t = SC.d.templates.find((x) => x.id === +el.value); if (!t) return; const ok = new Set(SC.d.types.map((x) => x.id));
+  Object.assign(SC.ed, { start: t.start, end: t.end, blocks: t.blocks.filter((k) => ok.has(k.type)).map((k) => ({ ...k })), off: false, dirty: true }); paintEditor(); };
+ACT.scSaveTpl = async () => {
+  const E = SC.ed; if (E.start == null) { $('#scErr').textContent = 'Fill in when the shift starts and ends first.'; return; }
+  const box = $('#scErr'); box.innerHTML = '<span class="row" style="gap:8px;align-items:center;color:var(--ink)">Name it <input id="scTplName" maxlength="40" placeholder="Early, Late, Mid…" style="height:34px;width:180px"><button class="btn sm primary" data-act="scSaveTplGo">Save template</button></span>'; $('#scTplName').focus();
+};
+ACT.scSaveTplGo = async () => {
+  const E = SC.ed, n = ($('#scTplName').value || '').trim(); if (!n) return;
+  try { const r = await api('POST', base() + '/templates', { name: n, start: E.start, end: E.end, blocks: E.blocks.map((k) => ({ ...k, ...fits(k) })).filter((k) => k.end > k.start) }); SC.d.templates = r.templates; toast('Saved as the “' + n + '” template.'); paintEditor(); }
+  catch (e) { $('#scErr').textContent = e.message; }
+};
 CHANGE.scOff = (el) => { SC.ed.off = el.checked; SC.ed.dirty = true; paintEditor(); };
 ACT.scDelBlock = (el) => { SC.ed.blocks.splice(+el.dataset.i, 1); dirty(); paintBlocks(); };
 // ▲▼ swap a block with its neighbour; each keeps its length, and any gap between them stays where it was
@@ -279,9 +324,9 @@ async function paintAdherence() {
   const used = a.types.filter((t) => a.people.some((p) => p.by.some((x) => x.id === t.id)));
   const pct = (p) => (p.pct == null ? '–' : '<b class="' + (p.pct >= 85 ? 'scgood' : p.pct >= 60 ? 'scok' : 'scbad') + '">' + p.pct + '%</b>');
   $('#scBody').innerHTML = '<section class="card"><div class="cardhead"><h2>Scheduled vs actual</h2><select data-change="scRange" aria-label="Period" style="height:34px"><option value="day"' + (a.range === 'day' ? ' selected' : '') + '>' + (day === today() ? 'Today' : nice(day)) + '</option><option value="week"' + (a.range === 'week' ? ' selected' : '') + '>This week</option></select></div>' +
-    (a.people.some((p) => p.planned) ? '<div class="scroll"><table><thead><tr><th>Agent</th><th class="num">Scheduled so far</th><th class="num" title="Time they were on the status they were scheduled for">On schedule</th>' + used.map((t) => '<th class="num">' + dot(t.color) + esc(t.name) + '<br><span class="muted" style="font-weight:400">plan / actual</span></th>').join('') + '</tr></thead><tbody>' +
-      a.people.map((p) => '<tr><td>' + esc(p.name) + '</td><td class="num">' + dur(p.planned) + '</td><td class="num">' + pct(p) + '</td>' + used.map((t) => { const x = p.by.find((y) => y.id === t.id); return '<td class="num">' + (x ? dur(x.scheduled) + ' / ' + dur(x.actual) : '–') + '</td>'; }).join('') + '</tr>').join('') +
-      '<tr class="wbtot"><td><b>Team</b></td><td class="num">' + dur(a.team.planned) + '</td><td class="num">' + pct(a.team) + '</td>' + used.map(() => '<td></td>').join('') + '</tr></tbody></table></div>' : '<p class="empty">Nothing published is scheduled for this period yet.</p>') +
+    (a.people.some((p) => p.planned) ? '<div class="scroll"><table><thead><tr><th>Agent</th><th class="num">Scheduled so far</th><th class="num" title="Time they were on the status they were scheduled for">On schedule</th><th class="num" title="Time on Break or Lunch past the team’s limits">Over break/lunch</th>' + used.map((t) => '<th class="num">' + dot(t.color) + esc(t.name) + '<br><span class="muted" style="font-weight:400">plan / actual</span></th>').join('') + '</tr></thead><tbody>' +
+      a.people.map((p) => '<tr><td>' + esc(p.name) + '</td><td class="num">' + dur(p.planned) + '</td><td class="num">' + pct(p) + '</td><td class="num">' + (p.overMs >= 60e3 ? '<b class="scbad">' + dur(p.overMs) + '</b>' : '–') + '</td>' + used.map((t) => { const x = p.by.find((y) => y.id === t.id); return '<td class="num">' + (x ? dur(x.scheduled) + ' / ' + dur(x.actual) : '–') + '</td>'; }).join('') + '</tr>').join('') +
+      '<tr class="wbtot"><td><b>Team</b></td><td class="num">' + dur(a.team.planned) + '</td><td class="num">' + pct(a.team) + '</td><td class="num">' + (a.people.reduce((n, p) => n + (p.overMs || 0), 0) >= 60e3 ? dur(a.people.reduce((n, p) => n + (p.overMs || 0), 0)) : '–') + '</td>' + used.map(() => '<td></td>').join('') + '</tr></tbody></table></div>' : '<p class="empty">Nothing published is scheduled for this period yet.</p>') +
     '<p class="sub" style="font-size:12.5px;padding:0 20px 14px">Only time that has already happened counts. “On schedule” is the share of scheduled time someone spent on the status they were scheduled for, from Team status.</p></section>';
 }
 CHANGE.scRange = (el) => { SC.range = el.value; paintAdherence(); };
@@ -320,5 +365,59 @@ async function homeRows() {
   const r = await api('GET', '/api/schedules/notices').catch(() => ({ notices: [] })); S.scNotices = r.notices;
   return r.notices.map((n) => ({ icon: 'schedules', text: n.kind === 'new' ? 'Your schedule for the week of <b>' + nice(n.week).replace(/^\w+, /, '') + '</b> is out' : 'Your schedule changed: <b>' + n.days.map(nice).join(', ') + '</b>', acts: '<a class="btn sm" href="#/schedule/' + n.team + '/' + n.week + '">Open</a>' }));
 }
-window.CDSCHED = { viewSchedule, homeRows, tzOptions, tzName, DEVICE_TZ };
+// ---------- Today: one screen for leads (live status, today's schedule, who's off, where coverage is short); a wallboard too ----------
+let TODAY_T = null;
+async function viewToday(tid, wall) {
+  const ts = (S.nav.status || []).filter((t) => t.role !== 'agent');
+  if (!ts.length) return shell('today', '<h1>Today</h1><div class="card pad emptyc"><span class="emptyart">' + ic('activity') + '</span><p class="sub">Today needs Team status on one of your teams. Turn it on under <b>Modules › Choose modules</b>.</p></div>');
+  const team = ts.find((t) => t.id === +tid) || ts[0], schedOn = (S.nav.schedules || []).some((t) => t.id === team.id);
+  const [st, sc, late] = await Promise.all([api('GET', '/api/teams/' + team.id + '/status'), schedOn ? api('GET', '/api/teams/' + team.id + '/schedule?week=' + mondayOf(today())).catch(() => null) : null,
+    schedOn ? api('GET', '/api/schedules/late').catch(() => ({ late: [] })) : { late: [] }]);
+  const tz = (sc && sc.tz) || myTz(), mz = myTz(), nowMs = st.now || Date.now(), w = wallZ(tz, nowMs), day = w.day, m = w.min;
+  const T = new Map(((sc && sc.types) || []).map((t) => [t.id, t])), lateIds = new Set(late.late.filter((x) => x.team === team.id).map((x) => x.userId));
+  const rows = st.people.map((p) => {
+    const x = sc && (sc.pub[p.id] || {})[day], blk = x && !x.off && x.start <= m && m < x.end ? (x.blocks.find((k) => k.start <= m && m < k.end) || { type: null }) : null;
+    const off = sc && ((sc.timeoff[p.id] || {})[day] || []);
+    return { p, x, blk, off: off || [], late: lateIds.has(p.id), brk: breakInfo2(p, st) };
+  });
+  const live = (t) => rows.filter((r) => r.p.status.id === t).length, plan = (t) => rows.filter((r) => r.blk && r.blk.type === t).length;
+  const typeIds = [...new Set(rows.flatMap((r) => [r.blk && r.blk.type, r.p.status.base === 'offline' ? null : r.p.status.id]).filter(Boolean))];
+  const nameOf = (id) => (T.get(id) || st.counts.find((c) => c.id === id) || { name: '?' }).name, colorOf = (id) => (T.get(id) || st.counts.find((c) => c.id === id) || { color: '#94A3B8' }).color;
+  const working = rows.filter((r) => !r.p.off && !['away', 'offline'].includes(r.p.status.base)).length, onBreak = rows.filter((r) => r.brk), over = rows.filter((r) => r.brk && r.brk.over > 0);
+  const offToday = rows.filter((r) => (r.x && r.x.off) || r.off.length), dueNow = rows.filter((r) => r.blk).length;
+  const kpi = (n, l, sub, cls) => '<div class="tdk' + (cls ? ' ' + cls : '') + '"><b>' + n + '</b><span>' + l + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+  const cov = typeIds.map((id) => { const p = plan(id), l = live(id), short = sc ? p - l : 0;
+    return '<div class="tdcov' + (short > 0 ? ' short' : '') + '"><span class="tdcovn">' + dot(colorOf(id)) + esc(nameOf(id)) + '</span><span class="tdcovbar"><i style="--st:' + esc(colorOf(id)) + ';width:' + Math.min(100, (l / Math.max(1, p, l)) * 100) + '%"></i>' + (sc ? '<em style="left:' + Math.min(100, (p / Math.max(1, p, l)) * 100) + '%"></em>' : '') + '</span><span class="tdcovv"><b>' + l + '</b>' + (sc ? ' of ' + p + ' planned' + (short > 0 ? ' · <b class="scbad">' + short + ' short</b>' : '') : ' on it') + '</span></div>'; }).join('');
+  // planned people on shift, hour by hour (in the team's time zone, labeled in yours)
+  const shifts = sc ? rows.map((r) => r.x).filter((x) => x && !x.off) : [], h0 = shifts.length ? Math.floor(Math.min(...shifts.map((x) => x.start)) / 60) : 8, h1 = shifts.length ? Math.ceil(Math.max(...shifts.map((x) => x.end)) / 60) : 17;
+  const hrs = []; for (let h = h0; h < h1; h++) hrs.push(h); const per = (h) => shifts.filter((x) => x.start < (h + 1) * 60 && x.end > h * 60).length, mx = Math.max(1, ...hrs.map(per));
+  const strip = sc && shifts.length ? '<div class="tdstrip">' + hrs.map((h) => '<div class="tdh' + (Math.floor(m / 60) === h ? ' now' : h * 60 + 60 <= m ? ' past' : '') + '"><i style="height:' + (per(h) / mx * 100) + '%"></i><b>' + per(h) + '</b><span>' + hmIn(tz, mz, day, h * 60).replace(':00', '') + '</span></div>').join('') + '</div>' : '';
+  const shiftTxt = (x) => (!x ? (sc ? '<span class="muted">Not scheduled</span>' : '') : x.off ? '<span class="muted">Day off</span>' : hmIn(tz, mz, day, x.start) + '–' + hmIn(tz, mz, day, x.end));
+  const person = (r) => '<tr class="' + (r.late ? 'tdlate' : r.brk && r.brk.over > 0 ? 'tdover' : '') + '"><td><span class="scname">' + window.CD.av(r.p.name, 'sm', r.p.id) + '<span>' + esc(r.p.name) + '</span></span></td>' +
+    '<td>' + dot(r.p.status.color) + esc(r.p.status.name) + (r.brk ? ' <span class="' + (r.brk.over > 0 ? 'stover' : 'muted') + '">' + r.brk.m + ' min' + (r.brk.over > 0 ? ', ' + r.brk.over + ' over' : '') + '</span>' : '') + (r.late ? ' <span class="pill warn">Not started</span>' : '') + '</td>' +
+    (sc ? '<td>' + (r.blk ? (r.blk.type ? dot(colorOf(r.blk.type)) + esc(nameOf(r.blk.type)) : 'On shift') : '<span class="muted">–</span>') + (r.blk && r.blk.type && r.blk.type !== r.p.status.id && !r.p.off ? ' <span class="tddiff">differs</span>' : '') + '</td><td class="num">' + shiftTxt(r.x) + '</td>' : '') +
+    '<td>' + r.off.map((e) => '<span class="sctag ' + (e.cat === 'planned' ? 'pto' : 'abs') + '">' + esc(e.type) + ' ' + e.hours + 'h</span>').join(' ') + '</td></tr>';
+  const order = rows.slice().sort((a, b) => (b.late - a.late) || ((b.brk && b.brk.over > 0) - (a.brk && a.brk.over > 0)) || (a.p.off - b.p.off) || a.p.name.localeCompare(b.p.name));
+  const body = '<div class="tdkpis">' + kpi(working, 'working now', sc ? dueNow + ' scheduled now' : '') + kpi(onBreak.length, 'on break or lunch', over.length ? over.length + ' over the limit' : '', over.length ? 'warn' : '') +
+      (sc ? kpi(lateIds.size, 'not started', lateIds.size ? 'due 10+ minutes ago' : 'everyone due is in', lateIds.size ? 'bad' : 'ok') : '') + kpi(offToday.length, 'off today', '') + '</div>' +
+    '<div class="tdcols"><section class="card pad"><div class="between"><h2>Coverage right now</h2><span class="muted" style="font-size:12px">' + (sc ? 'live, against the published schedule' : 'live') + '</span></div>' + (cov || '<p class="empty">Nobody is on anything right now.</p>') + (strip ? '<h3 class="tdsub">On shift today, hour by hour</h3>' + strip : '') + '</section>' +
+    '<section class="card"><div class="cardhead"><h2>' + esc(team.name) + '</h2><span class="muted" style="font-size:12px">' + rows.length + ' agents</span></div><div class="scroll"><table><thead><tr><th>Agent</th><th>Now</th>' + (sc ? '<th>Scheduled for</th><th class="num">Shift today</th>' : '') + '<th>Time off</th></tr></thead><tbody>' + order.map(person).join('') + '</tbody></table></div></section></div>';
+  const clock = (() => { const z = wallZ(mz, nowMs); return hm(z.min); })();
+  if (wall) {
+    document.body.classList.add('wall');
+    shell('today', '<div class="tdwall"><header class="between"><div><h1>' + esc(team.name) + ' · Today</h1><p class="sub">' + nice(day) + ' · updated ' + clock + '</p></div><button class="btn" data-act="tdWallOff">Exit wallboard</button></header>' + body + '</div>');
+  } else {
+    document.body.classList.remove('wall');
+    shell('today', '<header class="between"><div><h1>Today' + helpLink('today') + '</h1><p class="sub">' + nice(day) + ' for <b>' + esc(team.name) + '</b>: who’s on what, against the plan. Updates every minute.</p></div><div class="row">' +
+      (ts.length > 1 ? '<select data-change="tdTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
+      '<button class="btn" data-act="tdWall" data-team="' + team.id + '">' + ic('expand') + ' Wallboard</button></div></header>' + body);
+  }
+  clearInterval(TODAY_T); const h = location.hash;
+  TODAY_T = setInterval(() => { if (location.hash !== h) { clearInterval(TODAY_T); document.body.classList.remove('wall'); return; } if (!document.hidden) viewToday(team.id, wall).catch(() => {}); }, 60e3);
+}
+const breakInfo2 = (p, st) => { const b = p.status.base, lim = st.limits && (b === 'break' ? st.limits.break : b === 'lunch' ? st.limits.lunch : 0); if (!p.since || (b !== 'break' && b !== 'lunch')) return null; const mm = Math.max(0, Math.floor(((st.now || Date.now()) - p.since) / 60e3)); return { m: mm, over: lim ? mm - lim : 0 }; };
+CHANGE.tdTeam = (el) => { location.hash = '#/today/' + el.value; };
+ACT.tdWall = (el) => { try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); } catch {} location.hash = '#/today/' + el.dataset.team + '/wall'; };
+ACT.tdWallOff = () => { try { if (document.fullscreenElement) document.exitFullscreen(); } catch {} document.body.classList.remove('wall'); location.hash = location.hash.replace(/\/wall$/, ''); };
+window.CDSCHED = { viewSchedule, viewToday, homeRows, tzOptions, tzName, DEVICE_TZ };
 })();

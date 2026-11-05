@@ -112,7 +112,9 @@ async function openBuild(id) {
   $('#modal').classList.add('wbdrawer'); if (document.activeElement && document.activeElement.classList.contains('wbdx')) document.activeElement.blur();   // no focus ring on × when it opens
   const h = '#/builds/' + WB.team + '/' + WB.tab + '/b/' + b.id; if (location.hash !== h) history.replaceState(null, '', h);
 }
-const reload = async (keepOpen) => { const id = WB.open && WB.open.id; await viewBuilds(WB.team, WB.tab); if (keepOpen && id) await openBuild(id); };
+// starting or resuming a build can change the agent's own status (to Builds): the pill in the sidebar catches up
+const stRefresh = () => (window.CDSTATUS && window.CDSTATUS.refresh ? window.CDSTATUS.refresh().catch(() => {}) : null);
+const reload = async (keepOpen) => { const id = WB.open && WB.open.id; stRefresh(); await viewBuilds(WB.team, WB.tab); if (keepOpen && id) await openBuild(id); };
 ACT.wbOpen = (el) => openBuild(+el.dataset.id);
 ACT.wbClose = () => closeModal();
 // however the window closes (Close, Escape or a click outside it), the address goes back to the list
@@ -191,7 +193,7 @@ function watchSite(cur) {
   inp.addEventListener('input', () => { clearTimeout(tmo); tmo = setTimeout(look, 350); }); look();
 }
 ACT.wbNew = () => { modal('<h2>New build</h2><p class="sub">The clock starts when you save. Pause it whenever you step away.</p>' + buildForm('wbNew')); watchSite(null); };
-FORM.wbNew = async (v) => { const r = await api('POST', base(), { site: v.site, typeId: +v.typeId, note: v.note, linkId: v.linkId ? +v.linkId : null }); toast('Started. The clock is running.'); WB.open = { id: r.id }; WB.tab = 'active'; location.hash = '#/builds/' + WB.team + '/active/b/' + r.id; };
+FORM.wbNew = async (v) => { const r = await api('POST', base(), { site: v.site, typeId: +v.typeId, note: v.note, linkId: v.linkId ? +v.linkId : null }); toast('Started. The clock is running.'); stRefresh(); WB.open = { id: r.id }; WB.tab = 'active'; location.hash = '#/builds/' + WB.team + '/active/b/' + r.id; };
 ACT.wbEdit = () => { const b = WB.open; modal('<h2>Edit build</h2>' + buildForm('wbEdit', b)); watchSite(b); };
 FORM.wbEdit = async (v) => { await api('PATCH', base() + '/' + WB.open.id, { site: v.site, typeId: +v.typeId, note: v.note, linkId: v.linkId !== undefined ? (v.linkId ? +v.linkId : null) : undefined }); toast('Saved.'); await reload(true); };
 // the manager fixes the timeline

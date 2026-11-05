@@ -86,6 +86,16 @@ test('team status', async (t) => {
     const j = await new Client(srv.url).login('jake', W.PW); assert.strictEqual((await me(j)).current.name, 'Offline', 'signing in starts Offline');
   });
 
+  await t.test('break and lunch limits: the manager sets them, the board shows them', async () => {
+    assert.deepStrictEqual((await W.tay.get(base)).json.limits, { break: 15, lunch: 60 }, 'starts at 15 and 60 minutes');
+    assert.strictEqual((await W.lani.put(base + '/options', { breakLimit: 20 })).status, 403);
+    assert.strictEqual((await W.tay.put(base + '/options', { breakLimit: 500 })).status, 400);
+    assert.strictEqual((await W.tay.put(base + '/options', { breakLimit: 20, lunchLimit: 0 })).status, 200);
+    assert.deepStrictEqual((await W.lani.get(base)).json.limits, { break: 20, lunch: 0 });
+    assert.deepStrictEqual((await W.tay.get(base + '/settings')).json.limits, { break: 20, lunch: 0 });
+    assert.ok((await W.tay.get(base)).json.now > 0, 'the board says what time it is, for the counters');
+  });
+
   await t.test('Home can count Break and Lunch across the whole department (counts only)', async () => {
     const B = W.teams.B; await W.max.put('/api/teams/' + B + '/modules', { status: true });
     assert.match((await W.max.put('/api/teams/' + B + '/status/options', { deptBreaks: true })).json.error, /department/, 'team B has no department yet');

@@ -58,6 +58,12 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('change', (e) => { const el = e.target.closest('[data-change]'); if (el && CHANGE[el.dataset.change]) CHANGE[el.dataset.change](el, e); });
 
+// ---------- scripts only some pages need: loaded the first time they're used (same ?v= as the page) ----------
+const SCRIPT_V = (() => { const el = document.querySelector('script[src*="/app.js"]'); const m = el && /[?&]v=([\w.-]+)/.exec(el.src); return m ? m[1] : ''; })();
+const loadedJs = new Map();
+const needJs = (name) => { if (!loadedJs.has(name)) loadedJs.set(name, new Promise((ok, no) => { const el = document.createElement('script'); el.src = '/' + name + '.js?v=' + SCRIPT_V; el.onload = () => ok(); el.onerror = () => { loadedJs.delete(name); no(new Error('Couldn’t load part of Crewdesk. Check your connection and try again.')); }; document.head.appendChild(el); })); return loadedJs.get(name); };
+// buttons handled by a script that isn't loaded yet: load it, then hand the click to it
+const lazyHandlers = (file, map) => { for (const [kind, names] of Object.entries(map)) { const H = kind === 'ACT' ? ACT : CHANGE; for (const n of names) { const stub = async (...a) => { await needJs(file); if (H[n] !== stub) return H[n](...a); }; H[n] = stub; } } };
 // ---------- dates & the absenteeism calculation ----------
 const pad = (n) => (n < 10 ? '0' : '') + n;
 const iso = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());

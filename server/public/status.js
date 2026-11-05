@@ -13,7 +13,7 @@ const dot = (c) => '<span class="stdot" style="--st:' + esc(c) + '" aria-hidden=
 async function load() { try { ST.me = await api('GET', '/api/status/me'); } catch { ST.me = { on: false }; } return ST.me; }
 function pill() {
   const m = ST.me; if (!m || !m.on) return '';
-  return '<div class="stpill noprint" style="--st:' + esc(m.current.color) + '"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" aria-label="Your status: ' + esc(m.current.name) + '. Change it">' +
+  return '<div class="stpill noprint" style="--st:' + esc(m.current.color) + '"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" title="Your status: ' + esc(m.current.name) + '" aria-label="Your status: ' + esc(m.current.name) + '. Change it">' +
       '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + esc(m.current.name) + '</b><small>' + since(m.current.since) + '</small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
     '<div class="stmenu" id="stMenu" hidden role="menu"><p class="stmhead">Set your status</p>' + m.types.map((t) => '<button type="button" role="menuitemradio" aria-checked="' + (t.id === m.current.id) + '" class="' + (t.id === m.current.id ? 'on' : '') + '" data-act="stSet" data-id="' + t.id + '">' + dot(t.color) + '<span>' + esc(t.name) + '</span>' + (t.id === m.current.id ? '<span class="stcheck" aria-hidden="true">✓</span>' : t.pauses && m.builds ? '<small>pauses builds</small>' : '') + '</button>').join('') + '</div></div>';
 }
@@ -49,10 +49,13 @@ async function viewStatus(tid, tab) {
   else if (ST.tab === 'history') await paintHistory(); else await paintSettings();
 }
 CHANGE.stTeam = (el) => { location.hash = '#/status/' + el.value + '/' + ST.tab; };
+// Break and Lunch: how long, and whether it's past the team's limit
+const breakInfo = (p, d) => { const b = p.status.base, lim = d.limits && (b === 'break' ? d.limits.break : b === 'lunch' ? d.limits.lunch : 0); if (!p.since || (b !== 'break' && b !== 'lunch')) return null;
+  const m = Math.max(0, Math.floor(((d.now || Date.now()) - p.since) / 60e3)); return { m, over: lim ? m - lim : 0, lim }; };
 const board = (d, small) => {
   const counts = d.counts.filter((c) => c.count).map((c) => '<span class="stcount">' + dot(c.color) + '<b>' + c.count + '</b> ' + esc(c.name) + '</span>').join('');
   return '<div class="stcounts">' + (counts || '<span class="sub">Nobody has a status yet.</span>') + '</div>' +
-    (d.people.length ? '<div class="stgrid' + (small ? ' small' : '') + '">' + d.people.map((p) => '<div class="stperson' + (p.off ? ' off' : '') + (p.me ? ' me' : '') + '" style="--st:' + esc(p.status.color) + '">' + window.CD.av(p.name, 'sm', p.id) + '<div><b>' + esc(p.name) + (p.me ? ' <span class="muted">(you)</span>' : '') + '</b><span>' + dot(p.status.color) + esc(p.status.name) + (p.since && !p.off ? ' · ' + since(p.since) : '') + '</span>' + (p.scheduled ? '<span class="stsched' + (p.scheduled.name && p.scheduled.name !== p.status.name && !p.off ? ' diff' : '') + '">Scheduled: ' + esc(p.scheduled.label) + '</span>' : '') + '</div></div>').join('') + '</div>' : '<p class="empty">No agents on this team yet.</p>');
+    (d.people.length ? '<div class="stgrid' + (small ? ' small' : '') + '">' + d.people.map((p) => '<div class="stperson' + (p.off ? ' off' : '') + (p.me ? ' me' : '') + ((breakInfo(p, d) || {}).over > 0 ? ' over' : '') + '" style="--st:' + esc(p.status.color) + '">' + window.CD.av(p.name, 'sm', p.id) + '<div><b>' + esc(p.name) + (p.me ? ' <span class="muted">(you)</span>' : '') + '</b><span>' + dot(p.status.color) + esc(p.status.name) + (p.since && !p.off ? ' · ' + (breakInfo(p, d) ? (breakInfo(p, d).over > 0 ? '<b class="stover">' + breakInfo(p, d).m + ' min, ' + breakInfo(p, d).over + ' over</b>' : breakInfo(p, d).m + ' min' + (breakInfo(p, d).lim ? ' of ' + breakInfo(p, d).lim : '')) : since(p.since)) : '') + '</span>' + (p.scheduled ? '<span class="stsched' + (p.scheduled.name && p.scheduled.name !== p.status.name && !p.off ? ' diff' : '') + '">Scheduled: ' + esc(p.scheduled.label) + '</span>' : '') + '</div></div>').join('') + '</div>' : '<p class="empty">No agents on this team yet.</p>');
 };
 async function paintBoard() { const d = await api('GET', '/api/teams/' + ST.team + '/status'); const box = $('#stBody'); if (box) box.innerHTML = '<section class="card pad">' + board(d) + '</section>'; }
 async function paintHistory() {
@@ -85,6 +88,8 @@ async function paintSettings() {
       '<div class="wbtypes">' + list.map(row).join('') + '</div>' +
       (E ? '<form class="row" data-form="stAdd" style="margin-top:12px"><input type="color" name="color" value="#2F5BEA" class="stcolor" aria-label="Color"><input name="name" placeholder="New status, like Builds" maxlength="30" required style="flex:1 1 200px"><button class="btn primary">Add status</button></form>' : '') +
       (gone.length ? '<p class="sub" style="font-size:12.5px;margin-top:10px">Removed (kept in history): ' + gone.map((t) => esc(t.name)).join(', ') + '</p>' : '') + '</section>' +
+    '<section class="card pad"><h2>Break and lunch</h2><p class="sub" style="font-size:13px;margin:4px 0 12px">The board shows how long someone has been on Break or Lunch, and turns their card amber when they go past these limits. Time over shows in Schedule › Scheduled vs actual. Use 0 for no limit.</p>' +
+      '<div class="row" style="gap:14px"><label class="f" style="max-width:160px">Break (minutes)<input type="number" min="0" max="240" step="1" value="' + st.limits.break + '" data-change="stLimit" data-k="breakLimit"' + (E ? '' : ' disabled') + '></label><label class="f" style="max-width:160px">Lunch (minutes)<input type="number" min="0" max="240" step="1" value="' + st.limits.lunch + '" data-change="stLimit" data-k="lunchLimit"' + (E ? '' : ' disabled') + '></label></div></section>' +
     '<section class="card pad"><h2>On Home</h2><label class="wbopt"><input type="checkbox" data-change="stDeptBreaks"' + (st.deptBreaks ? ' checked' : '') + (E && st.department ? '' : ' disabled') + '><span><b>Count Break and Lunch across the whole department</b><br><span class="sub" style="font-size:13px">' +
       (st.department ? 'Everyone on the team sees, on Home, how many people in ' + esc(st.department) + ' are on Break and on Lunch (counts only, no names), so they can plan theirs. The other statuses, and the Team status page, stay just your team.' : 'This team isn’t in a department.') + '</span></span></label></section>' +
     (st.builds ? '<section class="card pad"><h2>Website builds</h2><p class="sub" style="font-size:13px;margin:4px 0 12px">Starting or resuming a build puts the agent on this status. Away, Break, Lunch and Offline pause their running builds, and coming back starts them again.</p>' +
@@ -96,6 +101,7 @@ ACT.stRename = async (el) => { try { await api('PATCH', '/api/teams/' + ST.team 
 CHANGE.stColor = async (el) => { try { await api('PATCH', '/api/teams/' + ST.team + '/status/types/' + el.dataset.tid, { color: el.value }); await load(); repaint(); } catch (e) { toast(e.message); } };
 ACT.stRemove = async (el) => { const t = ST.st.types.find((x) => x.id === +el.dataset.tid); const tm = ST.team; await api('PATCH', '/api/teams/' + tm + '/status/types/' + t.id, { retired: true }); await paintSettings(); toast(t.name + ' removed. Anyone on it went to Available.', { label: 'Undo', fn: async () => { await api('PATCH', '/api/teams/' + tm + '/status/types/' + t.id, { retired: false }); toast(t.name + ' is back.'); await paintSettings(); } }); };
 ACT.stMove = async (el) => { try { const ids = ST.st.types.filter((t) => !t.retired).map((t) => t.id), i = +el.dataset.i, j = i + +el.dataset.d; [ids[i], ids[j]] = [ids[j], ids[i]]; await api('PUT', '/api/teams/' + ST.team + '/status/types/order', { ids }); await paintSettings(); await load(); repaint(); } catch (e) { toast(e.message); } };
+CHANGE.stLimit = async (el) => { try { await api('PUT', '/api/teams/' + ST.team + '/status/options', { [el.dataset.k]: +el.value }); toast(+el.value ? (el.dataset.k === 'breakLimit' ? 'Break' : 'Lunch') + ' limit: ' + el.value + ' minutes.' : 'No limit for ' + (el.dataset.k === 'breakLimit' ? 'Break.' : 'Lunch.')); } catch (e) { toast(e.message); } };
 CHANGE.stDeptBreaks = async (el) => { try { await api('PUT', '/api/teams/' + ST.team + '/status/options', { deptBreaks: el.checked }); toast(el.checked ? 'Home now counts Break and Lunch for the whole department.' : 'Home counts just your team again.'); } catch (e) { el.checked = !el.checked; toast(e.message); } };
 CHANGE.stBuildType = async (el) => { try { await api('PUT', '/api/teams/' + ST.team + '/status/options', { buildType: el.value ? +el.value : null }); toast(el.value ? 'Building now sets that status.' : 'Building no longer changes anyone’s status.'); } catch (e) { toast(e.message); } };
 
@@ -118,5 +124,5 @@ async function homeCard() {
   }));
   return parts.join('');
 }
-window.CDSTATUS = { viewStatus, pill, load, homeCard, me: () => ST.me };
+window.CDSTATUS = { viewStatus, pill, load, homeCard, me: () => ST.me, refresh: async () => { await load(); repaint(); } };
 })();

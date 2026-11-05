@@ -192,6 +192,7 @@ function guideFits(x, role) {
 }
 const guideRole = () => (S.guideAs && isMgr() ? 'agent' : S.me.role);
 async function viewGuide(id) {
+  if (!window.CREWDESK_GUIDE) await needJs('guide');   // the guide's text loads the first time it's opened
   if (!S.nav.depts && !isAdmin()) S.nav.depts = (await api('GET', '/api/dept-notes').catch(() => ({ departments: [] }))).departments;
   const G = GUIDE(), role = guideRole(), q = (S.guideQ || '').trim().toLowerCase();
   const topics = G.topics.filter((x) => guideFits(x, role)), news = G.news.filter((x) => guideFits(x, role));
@@ -226,6 +227,7 @@ async function route() {
   if (!S.me) return;
   if (S.me.mustChange) return viewChangePassword();
   const m = (re) => h.match(re);
+  if (!/^#\/today\/\d+\/wall$/.test(h)) document.body.classList.remove('wall');   // the wallboard hides the sidebar only while it's open
   if (!$('#main')) shell('', skeleton(h));   // first paint: the layout right away
   setTimeout(() => { if (n === routing && S.painted !== n && $('#main .page')) $('#main .page').innerHTML = skeleton(h); }, 160);
   try {
@@ -244,6 +246,7 @@ async function route() {
     else if (h === '#/notes') await viewNotes();
     else if (isMgr() && h === '#/modules') await viewModules();
     else if ((r = m(/^#\/files(?:\/(\d+|shared)(?:\/f\/(\d+)|\/(bin))?)?$/))) await window.CDFILES.viewFiles(r[1], r[2], r[3]);
+    else if ((r = m(/^#\/today(?:\/(\d+))?(\/wall)?$/))) await window.CDSCHED.viewToday(r[1], !!r[2]);
     else if ((r = m(/^#\/schedule(?:\/(\d+))?(?:\/(\d{4}-\d{2}-\d{2}))?(?:\/(week|coverage|adherence))?$/))) await window.CDSCHED.viewSchedule(r[1], r[2], r[3]);
     else if ((r = m(/^#\/status(?:\/(\d+))?(?:\/(board|history|settings))?$/))) await window.CDSTATUS.viewStatus(r[1], r[2]);
     else if ((r = m(/^#\/builds(?:\/(\d+))?(?:\/(active|done|dash|settings))?(?:\/b\/(\d+))?$/))) await window.CDBUILDS.viewBuilds(r[1], r[2], r[3]);
@@ -276,5 +279,6 @@ async function boot() {
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use
+lazyHandlers('noteimport', { ACT: ['niGo', 'niGuess', 'niPasted', 'niPeek', 'niReopen', 'ooImport', 'snImport', 'tnImport'], CHANGE: ['niDate', 'niFile', 'niOn'] });   // importing notes: loaded when first used
 window.CD = Object.freeze({ av, smallestPicture, ACT, CHANGE, FORM, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays, shell, ask, S, loadNav, when, helpLink, md });
 boot();

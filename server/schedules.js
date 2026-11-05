@@ -20,6 +20,8 @@ module.exports = function setupSchedules(x) {
     dow INTEGER NOT NULL, start INTEGER, end INTEGER, blocks TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(team_id, user_id, dow));
   CREATE TABLE IF NOT EXISTS sc_notices(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, team_id INTEGER NOT NULL,
     week TEXT NOT NULL, days TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS sc_templates(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, name TEXT NOT NULL,
+    start INTEGER NOT NULL, end INTEGER NOT NULL, blocks TEXT NOT NULL DEFAULT '[]', created_by INTEGER, created_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS sc_settings(team_id INTEGER PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE, tz TEXT);
   `);
   if (!q('PRAGMA table_info(cal_events)').all().some((c) => c.name === 'source')) db.exec('ALTER TABLE cal_events ADD COLUMN source TEXT');   // "schedule:<team>" for shifts Schedules puts in a Calendar
@@ -104,7 +106,7 @@ module.exports = function setupSchedules(x) {
     // time off already in Crewdesk, on each agent's days
     const off = {}; for (const g of ags) { if (!g.person_id) continue; for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ?').all(g.person_id, days[0], days[6])) ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e); }
     const defaults = new Set(q('SELECT DISTINCT user_id FROM sc_defaults WHERE team_id=?').all(a.team.id).map((r) => r.user_id));
-    return { role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g) })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ,
+    return { role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g) })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
       published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
   });
   route('PUT', '/api/teams/:id/schedule/day', ({ user, params, body }) => {   // { userId, day, start, end, blocks, off } in the draft
@@ -116,6 +118,42 @@ module.exports = function setupSchedules(x) {
     // and copy it to other days, when asked
     for (const to of (Array.isArray(B.copyTo) ? B.copyTo : []).filter(isDay).slice(0, 13)) if (to !== B.day) { if (B.clear) q("DELETE FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='draft'").run(a.team.id, +B.userId, to); else putRow(a.team.id, +B.userId, to, 'draft', d, user.id); }
     return { ok: true };
+  });
+  // ---------- shift templates: named shifts (with blocks) to apply in one click ----------
+  const templatesOf = (teamId) => q('SELECT id, name, start, end, blocks FROM sc_templates WHERE team_id=? ORDER BY start, name COLLATE NOCASE').all(teamId).map((t) => ({ ...t, blocks: JSON.parse(t.blocks || '[]') }));
+  route('POST', '/api/teams/:id/schedule/templates', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), B = body || {}, name = String(B.name || '').trim().slice(0, 40); if (!name) bad('Give the template a name, like Early or Late.');
+    const d = cleanDay(a.team.id, B); if (d.start == null) bad('Fill in when the shift starts and ends.');
+    if (q('SELECT COUNT(*) c FROM sc_templates WHERE team_id=?').get(a.team.id).c >= 40) bad('That’s a lot of templates. Remove one first.');
+    const dup = q('SELECT id FROM sc_templates WHERE team_id=? AND lower(name)=lower(?)').get(a.team.id, name);
+    if (dup) q('UPDATE sc_templates SET start=?, end=?, blocks=? WHERE id=?').run(d.start, d.end, JSON.stringify(d.blocks), dup.id);
+    else q('INSERT INTO sc_templates(team_id,name,start,end,blocks,created_by,created_at) VALUES(?,?,?,?,?,?,?)').run(a.team.id, name, d.start, d.end, JSON.stringify(d.blocks), user.id, now());
+    return { templates: templatesOf(a.team.id) };
+  });
+  route('DELETE', '/api/teams/:id/schedule/templates/:tid', ({ user, params }) => {
+    const a = need(user, params.id, 'edit'); q('DELETE FROM sc_templates WHERE id=? AND team_id=?').run(+params.tid, a.team.id); return { templates: templatesOf(a.team.id) };
+  });
+  // many days at once (picked in the grid): a template, a day off, or cleared. cells: [{ userId, day }]
+  route('POST', '/api/teams/:id/schedule/apply', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), B = body || {}, cells = Array.isArray(B.cells) ? B.cells.slice(0, 400) : [];
+    const ags = new Set(agentsOf(a.team.id).map((g) => g.id));
+    let d = null;
+    if (B.template) { const t = templatesOf(a.team.id).find((x) => x.id === +B.template); if (!t) bad('That template is gone.'); const ok = new Set(activities(a.team.id).map((x) => x.id)); d = cleanDay(a.team.id, { ...t, blocks: t.blocks.filter((k) => ok.has(k.type)) }); }
+    else if (B.off) d = { start: null, end: null, blocks: [] };
+    else if (!B.clear) bad('Choose what to put on those days.');
+    let n = 0;
+    tx(() => { for (const c of cells) { if (!c || !ags.has(+c.userId) || !isDay(c.day)) continue;
+      if (B.clear) q("DELETE FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='draft'").run(a.team.id, +c.userId, c.day); else putRow(a.team.id, +c.userId, c.day, 'draft', d, user.id); n++; } });
+    return { changed: n };
+  });
+  // copy one agent's week (the draft) to other agents
+  route('POST', '/api/teams/:id/schedule/copyweek', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), B = body || {}, ags = new Set(agentsOf(a.team.id).map((g) => g.id)), days = weekDays(mondayOf(B.week));
+    if (!ags.has(+B.from)) bad('Choose whose week to copy.');
+    const to = (Array.isArray(B.to) ? B.to : []).map(Number).filter((x) => ags.has(x) && x !== +B.from); if (!to.length) bad('Choose who to copy it to.');
+    const src = layerOf(a.team.id, 'draft', days, [+B.from])[+B.from] || {};
+    tx(() => { for (const u of to) for (const day of days) { if (src[day]) putRow(a.team.id, u, day, 'draft', { start: src[day].start, end: src[day].end, blocks: src[day].blocks }, user.id); else q("DELETE FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='draft'").run(a.team.id, u, day); } });
+    return { copied: to.length };
   });
   // the time zone the team's schedule is planned in. Shifts keep their clock times (8am stays 8am, now in the new zone).
   route('PUT', '/api/teams/:id/schedule/tz', ({ user, params, body }) => {
@@ -245,7 +283,8 @@ module.exports = function setupSchedules(x) {
       }
       for (const sg of STATUS().segments(a.team.id, g.id, at(days[0], 0), Math.min(at(days[days.length - 1], 1440), end))) if (T.has(sg.type)) act[sg.type] = (act[sg.type] || 0) + (sg.to - sg.from);
       const by = types.map((t) => ({ id: t.id, scheduled: sched[t.id] || 0, actual: act[t.id] || 0 })).filter((x) => x.scheduled || x.actual);
-      return { id: g.id, name: g.name, planned, onPlan, pct: planned ? Math.round(onPlan / planned * 100) : null, by };
+      const over = STATUS().overMs ? STATUS().overMs(a.team.id, g.id, at(days[0], 0), Math.min(at(days[days.length - 1], 1440), end)) : 0;   // Break and Lunch past their limits
+      return { id: g.id, name: g.name, planned, onPlan, pct: planned ? Math.round(onPlan / planned * 100) : null, by, overMs: over };
     });
     const P = people.reduce((n, p) => n + p.planned, 0), O = people.reduce((n, p) => n + p.onPlan, 0);
     return { range, days, types, people, team: { planned: P, onPlan: O, pct: P ? Math.round(O / P * 100) : null }, statusOn: MODS.isOn(a.team.id, 'status') };

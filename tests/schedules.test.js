@@ -138,6 +138,24 @@ test('schedules', async (t) => {
     assert.strictEqual((await W.lani.put('/api/me/prefs', { tz: 'Nope/Zone' })).status, 400);
   });
 
+  await t.test('shift templates, several days at once, and copying a week', async () => {
+    const wk2 = dayN(28), d = (n) => dayN(28 + n);
+    assert.strictEqual((await W.lani.post(base + '/templates', { name: 'Early', start: 360, end: 870, blocks: [] })).status, 403);
+    assert.match((await W.tay.post(base + '/templates', { name: '', start: 360, end: 870 })).json.error, /name/);
+    let TP = (await W.tay.post(base + '/templates', { name: 'Early', start: 360, end: 870, blocks: [{ type: T('Builds'), start: 360, end: 600 }, { type: T('Lunch'), start: 600, end: 630 }] })).json.templates;
+    assert.strictEqual(TP.length, 1); assert.strictEqual(TP[0].blocks.length, 2);
+    TP = (await W.tay.post(base + '/templates', { name: 'early', start: 420, end: 900, blocks: [] })).json.templates; assert.strictEqual(TP.length, 1, 'same name: replaced'); assert.strictEqual(TP[0].start, 420);
+    const cells = [0, 1, 2].map((n) => ({ userId: W.ids.lani, day: d(n) })).concat([{ userId: W.ids.olive, day: d(0) }]);
+    assert.strictEqual((await W.tay.post(base + '/apply', { template: TP[0].id, cells })).json.changed, 3, 'only agents on the team');
+    let m = (await W.tay.get(base + '?week=' + wk2)).json; assert.strictEqual(m.draft[W.ids.lani][d(2)].start, 420);
+    assert.strictEqual((await W.tay.post(base + '/apply', { off: true, cells: [{ userId: W.ids.lani, day: d(2) }] })).json.changed, 1);
+    assert.strictEqual((await W.tay.post(base + '/copyweek', { from: W.ids.lani, to: [W.ids.jake], week: wk2 })).json.copied, 1);
+    m = (await W.tay.get(base + '?week=' + wk2)).json; assert.strictEqual(m.draft[W.ids.jake][d(0)].start, 420); assert.strictEqual(m.draft[W.ids.jake][d(2)].off, true);
+    assert.strictEqual((await W.tay.post(base + '/apply', { clear: true, cells: [{ userId: W.ids.jake, day: d(0) }] })).json.changed, 1);
+    assert.ok(!(await W.tay.get(base + '?week=' + wk2)).json.draft[W.ids.jake][d(0)]);
+    assert.deepStrictEqual((await W.tay.del(base + '/templates/' + TP[0].id)).json.templates, []);
+  });
+
   await t.test('the admin’s log never shows schedules', async () => {
     assert.ok(!JSON.stringify((await W.admin.get('/api/admin/audit')).json.history).includes('schedule.'));
   });

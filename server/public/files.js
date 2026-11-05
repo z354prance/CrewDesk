@@ -194,7 +194,7 @@ async function previewInto(body, it, ver, alive) {
     try { const buf = await (await fetch(raw)).arrayBuffer(); if (!alive()) return; const book = await readXlsx(buf); if (body.id === 'flvBody') { V.book = book; V.sheet = 0; paintBook(); } else body.innerHTML = sheetHtml(book[0].rows); }
     catch (e) { body.innerHTML = '<p class="sub" style="padding:20px">This spreadsheet couldn’t be shown (' + esc(e.message) + '). Download it to open it in Excel.</p>'; }
   } else if (k === 'docx') {
-    try { const buf = await (await fetch(raw)).arrayBuffer(); if (!alive()) return; const html = window.CDDOCX ? await window.CDDOCX(buf) : ''; body.innerHTML = '<p class="flvnote">A preview of the document. To change it, download it and open it in Word.</p><div class="flvdoc rich">' + (html || '<p class="sub">This document is empty.</p>') + '</div>'; }
+    try { const buf = await (await fetch(raw)).arrayBuffer(); if (!alive()) return; await needJs('noteimport'); const html = window.CDDOCX ? await window.CDDOCX(buf) : ''; body.innerHTML = '<p class="flvnote">A preview of the document. To change it, download it and open it in Word.</p><div class="flvdoc rich">' + (html || '<p class="sub">This document is empty.</p>') + '</div>'; }
     catch { body.innerHTML = '<p class="sub" style="padding:20px">This document couldn’t be shown. Download it to open it in Word.</p>'; }
   } else body.innerHTML = '<div class="flvnone"><span class="flbig">' + ICON(it) + '</span><p>There’s no preview for this kind of file.</p><a class="btn primary" href="/api/files/node/' + it.id + '/download">Download it</a></div>';
 }
@@ -230,7 +230,7 @@ function sheetHtml(rows) {
 }
 // .xlsx: every sheet's values (what Excel last calculated), read in the browser; changes are made in Excel
 async function readXlsx(buf) {
-  const z = await window.CDUNZIP(buf), dom = (t) => new DOMParser().parseFromString(t || '', 'application/xml'), all = (d, tag) => [...d.getElementsByTagNameNS('*', tag)];
+  await needJs('noteimport'); const z = await window.CDUNZIP(buf), dom = (t) => new DOMParser().parseFromString(t || '', 'application/xml'), all = (d, tag) => [...d.getElementsByTagNameNS('*', tag)];
   const shared = all(dom(await z.read('xl/sharedStrings.xml', true)), 'si').map((si) => all(si, 't').map((t) => t.textContent).join(''));
   const rels = {}; all(dom(await z.read('xl/_rels/workbook.xml.rels', true)), 'Relationship').forEach((r) => { rels[r.getAttribute('Id')] = r.getAttribute('Target'); });
   const sheets = all(dom(await z.read('xl/workbook.xml', true)), 'sheet').slice(0, 30);

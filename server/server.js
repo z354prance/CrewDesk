@@ -272,7 +272,9 @@ const atZ = (tz, day, min) => { const [y, m, d] = day.split('-').map(Number), gu
 // Home's layout: which tiles, in what order, half or full width, hidden (short keys only)
 const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const keys = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && /^[a-z]{2,20}$/.test(k)))].slice(0, 30) : []);
   return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full) }; };
-function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
+const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
+  return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5) }; };
+function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
 const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
@@ -403,10 +405,53 @@ route('PATCH', '/api/admin/settings', ({ user, body }) => {
   if (body.signup != null) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
   return { signup: signupOpen() };
 });
+// ---------- someone signed up who's probably already on a roster (a nickname, a first name only) ----------
+const NICK = [['jacob', 'jake', 'jay'], ['michael', 'mike', 'mikey'], ['william', 'will', 'bill', 'billy', 'liam'], ['robert', 'rob', 'bob', 'bobby', 'robbie'], ['richard', 'rick', 'rich', 'ricky'],
+  ['james', 'jim', 'jimmy', 'jamie'], ['john', 'johnny', 'jack'], ['joseph', 'joe', 'joey'], ['thomas', 'tom', 'tommy'], ['christopher', 'chris', 'topher'], ['christina', 'chris', 'tina', 'christy'],
+  ['daniel', 'dan', 'danny'], ['matthew', 'matt'], ['anthony', 'tony'], ['andrew', 'andy', 'drew'], ['joshua', 'josh'], ['nicholas', 'nick', 'nicky'], ['benjamin', 'ben', 'benny'], ['samuel', 'sam', 'sammy'],
+  ['alexander', 'alex', 'al'], ['alexandra', 'alex', 'lexi', 'sandra'], ['jonathan', 'jon', 'jonny'], ['steven', 'steve'], ['stephen', 'steve'], ['edward', 'ed', 'eddie', 'ted'], ['timothy', 'tim', 'timmy'],
+  ['kenneth', 'ken', 'kenny'], ['kevin', 'kev'], ['gregory', 'greg'], ['patrick', 'pat'], ['patricia', 'pat', 'patty', 'trish'], ['elizabeth', 'liz', 'beth', 'lizzy', 'eliza', 'betty'], ['jennifer', 'jen', 'jenny'],
+  ['katherine', 'kate', 'kat', 'katie', 'kathy'], ['catherine', 'cat', 'cathy', 'kate'], ['kaylee', 'kay'], ['margaret', 'maggie', 'meg', 'peggy'], ['rebecca', 'becky', 'becca'], ['jessica', 'jess', 'jessie'],
+  ['samantha', 'sam', 'sammy'], ['victoria', 'vicky', 'tori'], ['abigail', 'abby'], ['deborah', 'deb', 'debbie'], ['susan', 'sue', 'suzy'], ['emily', 'em', 'emmy'], ['jeffrey', 'jeff'], ['geoffrey', 'jeff'],
+  ['zachary', 'zach', 'zack'], ['nathaniel', 'nate', 'nathan'], ['nathan', 'nate'], ['raymond', 'ray'], ['ronald', 'ron', 'ronnie'], ['donald', 'don', 'donnie'], ['charles', 'charlie', 'chuck'],
+  ['frederick', 'fred', 'freddie'], ['gabriel', 'gabe'], ['gabriela', 'gabby'], ['isabella', 'bella', 'izzy'], ['jacqueline', 'jackie'], ['leonard', 'leo', 'len'], ['vincent', 'vince'], ['quinton', 'quin', 'quinn'],
+  ['quincy', 'quin', 'quinn'], ['brian', 'bri'], ['briana', 'bri'], ['eleanor', 'ellie', 'nora'], ['elaine', 'lainey']];
+const nameKey = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z\s'-]/g, ' ').split(/\s+/).filter(Boolean);
+const sameFirst = (a, b) => a === b || NICK.some((g) => g.includes(a) && g.includes(b)) || (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a)));
+const editDist = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
+// how alike two names are: 0 (not at all) to 3 (surely the same)
+function nameLike(x, y) {
+  const a = nameKey(x), b = nameKey(y); if (!a.length || !b.length) return 0;
+  const fa = a[0], fb = b[0], la = a.length > 1 ? a[a.length - 1] : null, lb = b.length > 1 ? b[b.length - 1] : null;
+  if (la && lb) { if (la === lb && sameFirst(fa, fb)) return 3; if (la === lb && fa[0] === fb[0]) return 2; if (editDist(a.join(' '), b.join(' ')) <= 2) return 2; return 0; }
+  return sameFirst(fa, fb) ? 2 : 0;   // only a first name on one side
+}
 route('GET', '/api/unassigned', ({ user }) => {
   if (user.role === 'agent') deny();
-  return { people: q(`SELECT p.id, p.name, p.created_at, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id AND u.disabled=0
-    WHERE p.team_id IS NULL AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.created_at DESC`).all() };
+  const people = q(`SELECT p.id, p.name, p.created_at, u.username, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id=p.id AND u.disabled=0
+    WHERE p.team_id IS NULL AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.created_at DESC`).all();
+  // records on this person's own teams with no sign-in yet: a sign-up that looks like one of them is probably that person
+  const mine = q('SELECT id, name FROM teams').all().filter((t) => canManageTeam(teamLevel(user, t.id)));
+  const roster = mine.length ? q(`SELECT p.id, p.name, p.team_id FROM people p WHERE p.deleted=0 AND p.team_id IN (${mine.map(() => '?').join(',')}) AND NOT EXISTS (SELECT 1 FROM users u WHERE u.person_id=p.id)`).all(...mine.map((t) => t.id)) : [];
+  const tname = new Map(mine.map((t) => [t.id, t.name]));
+  for (const p of people) { if (!p.user_id) continue;
+    p.matches = roster.map((r) => ({ id: r.id, name: r.name, team: r.team_id, teamName: tname.get(r.team_id), score: nameLike(p.name, r.name) })).filter((m) => m.score >= 2).sort((a, b) => b.score - a.score).slice(0, 3); }
+  return { people: people.map(({ user_id, ...p }) => ({ ...p, hasSignIn: !!user_id })) };
+});
+// the manager says a sign-up is the same person as a record on their team: the sign-in moves onto that record (with its history),
+// and what they'd logged on their own comes along. Their name stays the record's.
+route('POST', '/api/people/:id/link', ({ user, params, body }) => {
+  if (user.role === 'agent') deny();
+  const into = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+params.id), from = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+(body && body.fromId));
+  if (!into || !from || into.id === from.id) bad('Choose the two records.');
+  if (!into.team_id || !canManageTeam(teamLevel(user, into.team_id))) deny();
+  if (from.team_id != null) bad('That person is already on a team.');
+  const fu = q("SELECT id FROM users WHERE person_id=? AND role='agent' AND disabled=0").get(from.id); if (!fu) bad('That sign-up has no sign-in to link.');
+  if (q('SELECT 1 FROM users WHERE person_id=?').get(into.id)) bad('That record already has its own sign-in.');
+  const r = mergePeople(into, from);
+  q('UPDATE users SET name=? WHERE id=?').run(into.name, fu.id);
+  audit(user.id, 'person.linked', { person: into.id, team: into.team_id, detail: { from: from.name, fromId: from.id, moved: r.moved } });
+  return r;
 });
 route('POST', '/api/people/:id/claim', ({ user, params, body }) => {
   if (user.role === 'agent') deny();
@@ -541,6 +586,7 @@ route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
   if (b.size !== undefined) { if (!TEXT_SIZES.includes(b.size)) throw new HttpError(400, 'Choose a text size from the list.'); next.size = b.size; }
   if (b.cb !== undefined) next.cb = !!b.cb;
   if (b.home !== undefined) next.home = cleanHome(b.home);
+  if (b.att !== undefined) next.att = cleanAtt(b.att);   // Team attendance: sort, who to show, columns
   if (b.density !== undefined) next.density = b.density === 'compact' ? 'compact' : null;   // Compact: tighter spacing everywhere
   if (b.nav !== undefined) next.nav = b.nav === 'rail' ? 'rail' : null;   // the sidebar folded down to icons
   if (b.tz !== undefined) { if (b.tz !== null && !validZone(b.tz)) throw new HttpError(400, 'Choose a time zone from the list.'); next.tz = b.tz; }
@@ -673,7 +719,14 @@ route('POST', '/api/people/:id/merge', ({ user, params, body }) => {
   if (!into || !from) bad('Choose the duplicate record.'); if (into.id === from.id) bad('Choose a different record.');
   const iu = q('SELECT id FROM users WHERE person_id=?').get(into.id), fu = q('SELECT id FROM users WHERE person_id=?').get(from.id);
   if (iu && fu) bad('Both records have their own sign-in. Disable one of the accounts first, then merge.');
-  const res = tx(() => {
+  const res = mergePeople(into, from);
+  audit(user.id, 'person.merged', { person: into.id, team: into.team_id, detail: { from: from.name, fromId: from.id, moved: res.moved, dup: res.dup } });
+  return res;
+});
+// one record into another: entries move (repeats dropped), the sign-in follows, the empty one is removed
+function mergePeople(into, from) {
+  const fu = q('SELECT id FROM users WHERE person_id=?').get(from.id);
+  return tx(() => {
     const have = new Set(q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0').all(into.id).map((e) => [e.date, e.hours, e.cat, e.type].join('|')));
     let moved = 0, dup = 0;
     for (const e of q('SELECT * FROM entries WHERE person_id=? AND deleted=0').all(from.id)) {
@@ -683,11 +736,9 @@ route('POST', '/api/people/:id/merge', ({ user, params, body }) => {
     if (fu) q('UPDATE users SET person_id=? WHERE id=?').run(into.id, fu.id);
     if (into.team_id == null && from.team_id != null) q('UPDATE people SET team_id=? WHERE id=?').run(from.team_id, into.id);
     q('UPDATE people SET deleted=1 WHERE id=?').run(from.id);
-    audit(user.id, 'person.merged', { person: into.id, team: into.team_id, detail: { from: from.name, fromId: from.id, moved, dup } });
     return { moved, dup };
   });
-  return res;
-});
+}
 function entryAccess(user, id) {
   const e = q('SELECT * FROM entries WHERE id=?').get(+id); if (!e) deny();
   const a = personAccess(user, e.person_id); if (!a.edit) deny();
@@ -1613,11 +1664,12 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
+// files asked for with ?v= never change under that version, so the browser keeps them for good (index.html always rechecks)
 function serveStatic(req, res, url) {
   let p = decodeURIComponent(url.pathname); if (p === '/' || !path.extname(p)) p = '/index.html';
   const file = path.join(PUBLIC_DIR, path.normalize(p).replace(/^(\.\.[/\\])+/, ''));
   if (!file.startsWith(PUBLIC_DIR) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404, SEC_HEADERS); return res.end('Not found'); }
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': p === '/index.html' ? 'no-cache' : p.endsWith('.woff2') ? 'public, max-age=2592000' : 'public, max-age=300', ...SEC_HEADERS });
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': p === '/index.html' ? 'no-cache' : url.searchParams.has('v') || p.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : 'public, max-age=300', ...SEC_HEADERS });
   fs.createReadStream(file).pipe(res);
 }
 const server = http.createServer(async (req, res) => {

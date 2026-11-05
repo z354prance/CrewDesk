@@ -21,6 +21,7 @@ module.exports = function setupStatus(x) {
   CREATE INDEX IF NOT EXISTS st_log_team ON st_log(team_id, from_at);
   CREATE INDEX IF NOT EXISTS st_log_user ON st_log(user_id, from_at);
   `);
+  for (const [col, def] of [['break_limit', 15], ['lunch_limit', 60]]) if (!q('PRAGMA table_info(st_settings)').all().some((c) => c.name === col)) db.exec('ALTER TABLE st_settings ADD COLUMN ' + col + ' INTEGER NOT NULL DEFAULT ' + def);   // minutes; 0 = no limit
   if (!q('PRAGMA table_info(st_settings)').all().some((c) => c.name === 'dept_breaks')) db.exec('ALTER TABLE st_settings ADD COLUMN dept_breaks INTEGER NOT NULL DEFAULT 0');   // Home: Break and Lunch for the whole department
   const BASE = [['available', 'Available', '#16A34A'], ['away', 'Away', '#D97706'], ['break', 'Break', '#0891B2'], ['lunch', 'Lunch', '#7C3AED'], ['offline', 'Offline', '#64748B']];
   const PAUSES = new Set(['away', 'break', 'lunch', 'offline']);   // these stop the clock on Website builds
@@ -119,8 +120,10 @@ module.exports = function setupStatus(x) {
       return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off, scheduled: sc };
     }).sort((x, y) => (x.off - y.off) || x.name.localeCompare(y.name));
     const counts = ts.filter((t) => !t.retired).map((t) => ({ ...typeOut(t), count: people.filter((p) => p.status.id === t.id).length }));
-    return { team: a.team, role: a.role, people, counts, canHistory: a.role !== 'agent', dept: deptBreaks(a.team.id) };
+    return { team: a.team, role: a.role, people, counts, canHistory: a.role !== 'agent', dept: deptBreaks(a.team.id), limits: limits(a.team.id), now: now() };
   });
+  // how long Break and Lunch should last (minutes; 0 = no limit): the board marks anyone who's over
+  const limits = (teamId) => { const s = q('SELECT break_limit b, lunch_limit l FROM st_settings WHERE team_id=?').get(teamId); return { break: s ? s.b : 15, lunch: s ? s.l : 60 }; };
   // the manager's choice: Home shows how many are on Break and Lunch across the whole department (counts only, no names)
   function deptBreaks(teamId) {
     const on = (q('SELECT dept_breaks FROM st_settings WHERE team_id=?').get(teamId) || {}).dept_breaks;
@@ -161,7 +164,7 @@ module.exports = function setupStatus(x) {
     const a = need(user, params.id); if (a.role === 'agent') deny();
     const bt = buildType(a.team.id);
     const set_ = q('SELECT dept_breaks FROM st_settings WHERE team_id=?').get(a.team.id), dept = q('SELECT d.name FROM teams t JOIN departments d ON d.id=t.department_id WHERE t.id=?').get(a.team.id);
-    return { deptBreaks: !!(set_ && set_.dept_breaks), department: dept ? dept.name : null, types: types(a.team.id).map((t) => ({ ...typeOut(t), used: q('SELECT COUNT(*) c FROM st_log WHERE type_id=?').get(t.id).c })), buildType: bt ? bt.id : null, builds: !!BUILDS() && MODS.isOn(a.team.id, 'builds'), canEdit: a.role === 'manager' };
+    return { limits: limits(a.team.id), deptBreaks: !!(set_ && set_.dept_breaks), department: dept ? dept.name : null, types: types(a.team.id).map((t) => ({ ...typeOut(t), used: q('SELECT COUNT(*) c FROM st_log WHERE type_id=?').get(t.id).c })), buildType: bt ? bt.id : null, builds: !!BUILDS() && MODS.isOn(a.team.id, 'builds'), canEdit: a.role === 'manager' };
   });
   const mgr = (user, id) => { const a = need(user, id); if (a.role !== 'manager') throw new HttpError(403, 'Only the team’s manager changes the statuses.'); return a; };
   const cleanName = (teamId, v, except) => { const n = String(v || '').trim().slice(0, 30); if (!n) bad('Give the status a name.'); if (q('SELECT 1 FROM st_types WHERE team_id=? AND name=? COLLATE NOCASE AND id<>? AND retired=0').get(teamId, n, except || 0)) bad('There’s already a status called “' + n + '”.'); return n; };
@@ -202,7 +205,9 @@ module.exports = function setupStatus(x) {
     if (B.buildType !== undefined && v && !q('SELECT 1 FROM st_types WHERE id=? AND team_id=? AND base IS NULL AND retired=0').get(v, a.team.id)) bad('Choose one of the statuses you added.');
     const db_ = B.deptBreaks !== undefined ? (B.deptBreaks ? 1 : 0) : cur.dept_breaks || 0;
     if (db_ && !q('SELECT department_id d FROM teams WHERE id=?').get(a.team.id).d) bad('This team isn’t in a department.');
-    q('INSERT INTO st_settings(team_id,build_type,dept_breaks,set_by,set_at) VALUES(?,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET build_type=excluded.build_type, dept_breaks=excluded.dept_breaks, set_by=excluded.set_by, set_at=excluded.set_at').run(a.team.id, v, db_, user.id, now());
+    const lim = (k, was) => { if (B[k] === undefined) return was; const m = Math.round(+B[k]); if (!(m >= 0 && m <= 240)) bad('Limits are 0 to 240 minutes (0 means no limit).'); return m; };
+    const L = limits(a.team.id), bl = lim('breakLimit', L.break), ll = lim('lunchLimit', L.lunch);
+    q('INSERT INTO st_settings(team_id,build_type,dept_breaks,break_limit,lunch_limit,set_by,set_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET build_type=excluded.build_type, dept_breaks=excluded.dept_breaks, break_limit=excluded.break_limit, lunch_limit=excluded.lunch_limit, set_by=excluded.set_by, set_at=excluded.set_at').run(a.team.id, v, db_, bl, ll, user.id, now());
     return { ok: true };
   });
 
@@ -255,5 +260,14 @@ module.exports = function setupStatus(x) {
     .map((r) => ({ type: r.type_id, from: Math.max(r.from_at, from), to: Math.min(r.to_at || now(), to) })).filter((r) => r.to > r.from);
   // someone's status now: { base, name, since } or null
   const current = (userId) => { const c = curOf(userId); return c ? { base: c.base, name: c.name, since: c.since, team: c.team_id } : null; };
-  return { onBuildWork, signedIn, signedOut, current, teams, exportStatus, importStatus, sweep, segments, _test: { set, curOf } };
+  // time someone spent on Break or Lunch past the limit, between two moments (each break counted on its own)
+  function overMs(teamId, userId, from, to) {
+    const L = limits(teamId), base = new Map(q('SELECT id, base FROM st_types WHERE team_id=?').all(teamId).map((t) => [t.id, t.base])); let n = 0;
+    for (const r of q('SELECT type_id, from_at, to_at FROM st_log WHERE team_id=? AND user_id=? AND from_at<? AND COALESCE(to_at, ?)>?').all(teamId, userId, to, now(), from)) {
+      const b = base.get(r.type_id), lim = b === 'break' ? L.break : b === 'lunch' ? L.lunch : 0; if (!lim) continue;
+      const end = Math.min(r.to_at || now(), to), v = end - Math.max(from, r.from_at + lim * 60e3); if (v > 0) n += v;
+    }
+    return n;
+  }
+  return { onBuildWork, signedIn, signedOut, current, limits, overMs, teams, exportStatus, importStatus, sweep, segments, _test: { set, curOf } };
 };
