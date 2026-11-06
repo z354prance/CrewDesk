@@ -288,9 +288,46 @@ module.exports = function setupSchedules(x) {
     tx(() => { q('DELETE FROM sc_defaults WHERE team_id=? AND user_id=?').run(a.team.id, +B.userId); days.forEach((day, i) => { const d = mine[day]; if (d) q('INSERT INTO sc_defaults(team_id,user_id,dow,start,end,blocks) VALUES(?,?,?,?,?,?)').run(a.team.id, +B.userId, i, d.start, d.end, JSON.stringify(d.blocks)); }); });
     return { ok: true };
   });
+  const coverageOf = (id) => { const r = q('SELECT coverage_min,coverage_start,coverage_end FROM sc_settings WHERE team_id=?').get(id); return { minimum: r ? r.coverage_min : 0, start: r ? r.coverage_start : 480, end: r ? r.coverage_end : 1020 }; };
+  for (const [col, def] of [['coverage_min',0],['coverage_start',480],['coverage_end',1020]]) if (!q('PRAGMA table_info(sc_settings)').all().some((c)=>c.name===col)) db.exec('ALTER TABLE sc_settings ADD COLUMN '+col+' INTEGER NOT NULL DEFAULT '+def);
+  route('GET','/api/teams/:id/schedule/coverage-settings',({user,params})=>{ const a=need(user,params.id,'edit');return coverageOf(a.team.id); });
+  route('PUT','/api/teams/:id/schedule/coverage-settings',({user,params,body})=>{
+    const a=need(user,params.id,'edit'), {minimum,start,end}=body;
+    if(!Number.isInteger(minimum)||minimum<0||minimum>1000||!Number.isInteger(start)||!Number.isInteger(end)||start<0||end>1440||end<=start)bad('Choose a minimum from 0 to 1000 and valid coverage hours.');
+    q('INSERT OR IGNORE INTO sc_settings(team_id) VALUES(?)').run(a.team.id);
+    q('UPDATE sc_settings SET coverage_min=?,coverage_start=?,coverage_end=? WHERE team_id=?').run(minimum,start,end,a.team.id);return coverageOf(a.team.id);
+  });
+  // A preview is read-only. Its token includes everything reviewed, so a later edit requires a fresh review.
+  function publishPreview(teamId, wk) {
+    const days = weekDays(wk), agents = agentsOf(teamId), uids = agents.map((g) => g.id);
+    const draft = layerOf(teamId, 'draft', days, uids), pub = layerOf(teamId, 'pub', days, uids);
+    const week = q('SELECT published_at FROM sc_weeks WHERE team_id=? AND week=?').get(teamId, wk);
+    const changes = [], warnings = [], timeoff = [];
+    for (const g of agents) {
+      if (g.person_id) for (const e of q('SELECT date, hours FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date, id').all(g.person_id, days[0], days[6])) {
+        timeoff.push([g.id, e.date, e.hours]);
+      }
+      for (const day of days) {
+        const before = (pub[g.id] || {})[day], after = (draft[g.id] || {})[day];
+        if (!same(before, after)) changes.push({ userId: g.id, name: g.name, day, before: before || null, after: after || null });
+        const hours = timeoff.filter((e) => e[0] === g.id && e[1] === day).reduce((n, e) => n + e[2], 0);
+        if (after && after.start !== null && hours > 0) warnings.push({ userId: g.id, name: g.name, day, hours });
+      }
+    }
+    const coverage=coverageOf(teamId), coverageWarnings=[];
+    if(coverage.minimum)for(const day of days){if([0,6].includes(parseDay(day).getDay()))continue;for(let minute=coverage.start;minute<coverage.end;minute+=30){const count=agents.filter((g)=>{const d=(draft[g.id]||{})[day];return d&&d.start!==null&&d.start<=minute&&d.end>=Math.min(minute+30,coverage.end);}).length;if(count<coverage.minimum)coverageWarnings.push({day,start:minute,end:Math.min(minute+30,coverage.end),count,minimum:coverage.minimum});}}
+    const tz = tzOf(teamId), floating = floatOf(teamId), breakLengths = lengths(teamId);
+    const token = require('node:crypto').createHash('sha256').update(JSON.stringify({ teamId, wk, agents, draft, pub, week: week || null, timeoff, tz, floating, breakLengths, coverage, activities: activities(teamId) })).digest('hex');
+    return { coverage, coverageWarnings, week: wk, tz, token, first: !(week && week.published_at), people: new Set(changes.map((c) => c.userId)).size, days: changes.length, changes, warnings };
+  }
+  route('GET', '/api/teams/:id/schedule/preview', ({ user, params, url }) => {
+    const a = need(user, params.id, 'edit');
+    return publishPreview(a.team.id, mondayOf(url.searchParams.get('week')));
+  });
   // publish: the draft becomes what agents see; whoever's days changed gets a note on Home, and their Calendar is updated
   route('POST', '/api/teams/:id/schedule/publish', ({ user, params, body }) => {
     const a = need(user, params.id, 'edit'), wk = mondayOf(body && body.week), days = weekDays(wk), ags = agentsOf(a.team.id), uids = ags.map((g) => g.id);
+    if (body && body.previewToken !== undefined && body.previewToken !== publishPreview(a.team.id, wk).token) throw new HttpError(409, 'The schedule or time off changed after your review. Close this window and review it again before publishing.');
     const first = !(q('SELECT published_at FROM sc_weeks WHERE team_id=? AND week=?').get(a.team.id, wk) || {}).published_at;
     const draft = layerOf(a.team.id, 'draft', days, uids), pub = layerOf(a.team.id, 'pub', days, uids), changes = new Map();
     tx(() => {
@@ -555,7 +592,7 @@ module.exports = function setupSchedules(x) {
     const blocks = (j) => JSON.parse(j || '[]').map((k) => ({ ...k, type: tn.get(k.type) || null })).filter((k) => k.type);
     const days = q('SELECT * FROM sc_days WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), day: r.day, layer: r.layer, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user);
     if (!days.length && !MODS.isOn(t.id, 'schedules')) return null;
-    return { on: MODS.isOn(t.id, 'schedules'), tz: tzOf(t.id), floating: floatOf(t.id), teamView: teamView(t.id), days, weeks: q('SELECT week, published_at FROM sc_weeks WHERE team_id=?').all(t.id),
+    return { on: MODS.isOn(t.id, 'schedules'), tz: tzOf(t.id), floating: floatOf(t.id), teamView: teamView(t.id), coverage: coverageOf(t.id), days, weeks: q('SELECT week, published_at FROM sc_weeks WHERE team_id=?').all(t.id),
       defaults: q('SELECT * FROM sc_defaults WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), dow: r.dow, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user) };
   }
   function importSchedules(user, t, data, apply) {
@@ -569,9 +606,10 @@ module.exports = function setupSchedules(x) {
     for (const r of plan) putRow(t.id, r.u, r.day, r.layer, { start: r.start == null ? null : +r.start, end: r.end == null ? null : +r.end, blocks: blocks(r.blocks) }, user.id);
     for (const w of Array.isArray(data.weeks) ? data.weeks : []) if (w && isDay(w.week)) q('INSERT OR IGNORE INTO sc_weeks(team_id,week,published_at,published_by) VALUES(?,?,?,?)').run(t.id, w.week, +w.published_at || null, user.id);
     for (const r of Array.isArray(data.defaults) ? data.defaults : []) { const u = r && uid(r.user); if (u && r.dow >= 0 && r.dow <= 6) q('INSERT OR IGNORE INTO sc_defaults(team_id,user_id,dow,start,end,blocks) VALUES(?,?,?,?,?,?)').run(t.id, u, +r.dow, r.start, r.end, JSON.stringify(blocks(r.blocks))); }
-    if (!q('SELECT 1 FROM sc_settings WHERE team_id=?').get(t.id) && (validZone(data.tz) || data.floating || data.teamView)) {   // settings only when the team has none yet
+    if (!q('SELECT 1 FROM sc_settings WHERE team_id=?').get(t.id) && (validZone(data.tz) || data.floating || data.teamView || data.coverage)) {   // settings only when the team has none yet
       const F = data.floating || {}, n = (v, lo, hi, d) => { const m = Math.round(+v); return m >= lo && m <= hi ? m : d; };
       q('INSERT INTO sc_settings(team_id,tz,floating,float_breaks,lunch_after,lunch_before,team_view) VALUES(?,?,?,?,?,?,?)').run(t.id, validZone(data.tz) ? data.tz : null, F.on ? 1 : 0, n(F.breaks, 0, 3, 2), n(F.lunchAfter, 0, 240, 120), n(F.lunchBefore, 0, 240, 120), data.teamView ? 1 : 0);
+      const C=data.coverage; if(C && Number.isInteger(C.minimum) && C.minimum>=0 && C.minimum<=1000 && Number.isInteger(C.start) && Number.isInteger(C.end) && C.start>=0 && C.end<=1440 && C.end>C.start) q('UPDATE sc_settings SET coverage_min=?,coverage_start=?,coverage_end=? WHERE team_id=?').run(C.minimum,C.start,C.end,t.id);
     }
     if (data.on && MODS.allowed('schedules')) MODS.turnOn(t.id, 'schedules', user.id);
     return res;

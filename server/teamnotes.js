@@ -37,6 +37,7 @@ module.exports = function setupTeamNotes(x) {
     return rows;
   }
   function access(user, teamId) {
+    if (user.role === 'admin') return { read: false };
     const team = q('SELECT id, name, owner_id FROM teams WHERE id=?').get(+teamId); if (!team) return { read: false };
     const lvl = teamLevel(user, team.id);
     const member = !!user.person_id && personTeams(user.person_id).includes(team.id);   // their home team or an extra team
@@ -53,7 +54,8 @@ module.exports = function setupTeamNotes(x) {
     const a = shareFor(mine.owner_id, teamId); return !!(a && a.agents);
   }
   const need = (user, teamId, what) => { const a = access(user, teamId); if (!a[what]) deny(); return a; };
-  function noteTeams(user) {   // teams whose notes this person can read; "shared" marks the ones that reach them through sharing
+  function noteTeams(user) {
+    if (user.role === 'admin') return [];   // teams whose notes this person can read; "shared" marks the ones that reach them through sharing
     const ids = new Map(), today = localToday();
     visibleTeams(user).forEach((t) => ids.set(t.id, t.level === 'view' || t.level === 'edit'));   // managers' and directors' teams (admins run the back end only)
     for (const id of personTeams(user.person_id)) ids.set(id, false);   // home team and extra teams
@@ -464,7 +466,8 @@ module.exports = function setupTeamNotes(x) {
   const directorOf = (agentId) => { const r = q('SELECT t.director_id FROM users u JOIN people p ON p.id=u.person_id AND p.deleted=0 JOIN teams t ON t.id=p.team_id WHERE u.id=?').get(agentId); return r ? r.director_id : null; };
   const isDirectorFor = (user, t) => user.role === 'director' && t.manager_id !== user.id && t.agent_id !== user.id && directorOf(t.agent_id) === user.id;
   // only the two people, plus the agent's director; never admins or anyone else
-  const threadFor = (user, id) => { const t = q('SELECT * FROM oneone_threads WHERE id=?').get(+id); if (!t || (t.manager_id !== user.id && t.agent_id !== user.id && !isDirectorFor(user, t))) deny(); return t; };
+  const threadFor = (user, id) => { if (user.role === 'admin') deny(); const t = q('SELECT * FROM oneone_threads WHERE id=?').get(+id); if (!t || (t.manager_id !== user.id && t.agent_id !== user.id && !isDirectorFor(user, t))) deny(); return t; };
+  const personalThreads = (user) => user.role === 'admin' ? [] : q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id);
   const canWriteThread = (user, t) => t.manager_id === user.id;   // only the manager writes; the agent and the director read
   const openFollowups = (threadId) => q('SELECT COUNT(*) c FROM oneone_followups WHERE thread_id=? AND done_at IS NULL AND deleted_at IS NULL').get(threadId).c;
   // open ones, then the last 30 days of ticked-off ones
@@ -483,9 +486,15 @@ module.exports = function setupTeamNotes(x) {
     const prep = t.manager_id === user.id && last ? q("SELECT text FROM oneone_entries WHERE thread_id=? AND date=?").get(t.id, last.date) : null;
     return { id: t.id, role: t.manager_id === user.id ? 'manager' : 'agent', with: other, last: last ? last.date : null, unread, followups: openFollowups(t.id), skipWeek: t.manager_id === user.id ? t.skip_week || null : undefined, lastText: prep ? String(prep.text || '').replace(/\s*\n+\s*/g, ' · ').replace(/[ \t]+/g, ' ').trim().slice(0, 220) : undefined };
   }
-  function oneoneUnread(user) { return q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).reduce((n, t) => n + threadSummary(t, user).unread, 0); }
+  function threadVisibility(t) {
+    const ids = [...new Set([t.manager_id, t.agent_id, directorOf(t.agent_id)].filter(Boolean))];
+    return ids.map((id) => q('SELECT id, name, role, disabled FROM users WHERE id=?').get(id))
+      .filter((u) => u && !u.disabled && u.role !== 'admin' && (u.id === t.manager_id || u.id === t.agent_id || isDirectorFor(u, t)))
+      .map((u) => ({ id: u.id, name: u.name, canWrite: u.id === t.manager_id }));
+  }
+  function oneoneUnread(user) { return personalThreads(user).reduce((n, t) => n + threadSummary(t, user).unread, 0); }
   route('GET', '/api/oneones', ({ user }) => ({
-    threads: q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).map((t) => threadSummary(t, user)).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.with.name.localeCompare(b.with.name)),
+    threads: personalThreads(user).map((t) => threadSummary(t, user)).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.with.name.localeCompare(b.with.name)),
     canStart: myAgents(user).map((a) => ({ id: a.id, name: a.name, username: a.username, team: a.team })),
   }));
   // a director's view of how their teams are keeping up: this week's 1x1s (done / skipped / due) and team notes
@@ -508,6 +517,7 @@ module.exports = function setupTeamNotes(x) {
     return { week: wk, today, teams };
   });
   route('GET', '/api/oneones/with/:uid', ({ user, params }) => {
+    if (user.role === 'admin') return { threads: [] };
     const rows = q('SELECT * FROM oneone_threads WHERE agent_id=?').all(+params.uid).filter((t) => t.manager_id === user.id || isDirectorFor(user, t));
     return { threads: rows.map((t) => threadSummary(t, user)) };
   });
@@ -525,7 +535,7 @@ module.exports = function setupTeamNotes(x) {
     const t = threadFor(user, params.id), sq = (url.searchParams.get('q') || '').trim().slice(0, 100);
     const rows = sq ? q("SELECT * FROM oneone_entries WHERE thread_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60").all(t.id, '%' + sq.replace(/[\\%_]/g, (c) => '\\' + c) + '%')
       : q("SELECT * FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 60").all(t.id);
-    return { thread: threadSummary(t, user), today: localToday(), entries: rows.filter((r) => r.html).map((e) => entryOut(e, user)), followups: followupsOf(t.id) };
+    return { thread: threadSummary(t, user), visibility: threadVisibility(t), today: localToday(), entries: rows.filter((r) => r.html).map((e) => entryOut(e, user)), followups: followupsOf(t.id) };
   });
   route('GET', '/api/oneones/:id/day', ({ user, params, url }) => {
     const t = threadFor(user, params.id); if (!canWriteThread(user, t)) deny();   // only the manager writes; the agent reads
@@ -823,9 +833,10 @@ module.exports = function setupTeamNotes(x) {
   // search across everything (/api/search, in server.js): only what this person can already read, by the same rules as each page
   function searchIn(user, like, take) {
     const out = { teamNotes: [], deptNotes: [], oneones: [] };
+    if (user.role === 'admin') return out;
     for (const t of noteTeams(user)) for (const n of q("SELECT id, date, text FROM team_notes WHERE team_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(t.id, like, take)) out.teamNotes.push({ team: t.id, where: t.name, date: n.date, text: n.text });
     for (const d of myDepts(user)) for (const n of q("SELECT id, date, text FROM dept_notes WHERE department_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(d.id, like, take)) out.deptNotes.push({ dept: d.id, where: d.name, date: n.date, text: n.text });
-    const threads = q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id).concat(user.role === 'director' ? q('SELECT * FROM oneone_threads WHERE manager_id<>? AND agent_id<>?').all(user.id, user.id).filter((t) => isDirectorFor(user, t)) : []);
+    const threads = personalThreads(user).concat(user.role === 'director' ? q('SELECT * FROM oneone_threads WHERE manager_id<>? AND agent_id<>?').all(user.id, user.id).filter((t) => isDirectorFor(user, t)) : []);
     for (const t of threads) {
       const names = q('SELECT id, name FROM users WHERE id IN (?,?)').all(t.manager_id, t.agent_id), nm = (id) => (names.find((u) => u.id === id) || {}).name || '';
       const where = t.manager_id === user.id ? nm(t.agent_id) : t.agent_id === user.id ? nm(t.manager_id) : nm(t.manager_id) + ' and ' + nm(t.agent_id);

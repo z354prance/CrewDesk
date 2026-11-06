@@ -209,9 +209,29 @@ ACT.scFill = async (el) => {
   try { const r = await api('POST', base() + '/fill', { week: SC.week, from, replace }); toast(r.filled ? 'Filled ' + r.filled + ' day' + (r.filled === 1 ? '' : 's') + '. Publish when it’s ready.' : from === 'default' ? 'Nothing to fill: save someone’s week as their default first.' : 'Nothing to copy from last week.'); window.CD.route(); } catch (e) { toast(e.message); }
 };
 ACT.scDefault = async (el) => { const g = SC.d.agents.find((a) => a.id === +el.dataset.u); try { await api('POST', base() + '/default', { userId: g.id, week: SC.week }); toast('This week is ' + g.name + '’s default week now.'); window.CD.route(); } catch (e) { toast(e.message); } };
+ACT.scCoverageSettings = async () => {try {const c=await api('GET',base()+'/coverage-settings');modal('<h2>Coverage minimum</h2><p>Warn before publishing when scheduled headcount falls below this minimum, Monday–Friday in the team’s time zone. This counts shifts, not availability during breaks or time off.</p><form data-form="scCoverageSettings"><label class="f">Minimum agents (0 turns warnings off)<input name="minimum" type="number" min="0" max="1000" value="'+c.minimum+'" required></label><label class="f">Start<input name="start" type="time" value="'+toT(c.start)+'" required></label><label class="f">End<input name="end" type="time" value="'+toT(c.end)+'" required></label><div class="err"></div><button class="btn primary" type="submit">Save minimum</button></form>');}catch(e){toast(e.message);}};
+FORM.scCoverageSettings=async(v)=>{await api('PUT',base()+'/coverage-settings',{minimum:+v.minimum,start:fromT(v.start),end:fromT(v.end)||1440});closeModal();toast('Coverage minimum saved.');};
 ACT.scPublish = async () => {
-  if (!(await ask(SC.d.published ? 'Publish your changes? Agents whose days changed get a note on Home, and their calendars update.' : 'Publish this week? Each agent sees their own schedule, gets a note on Home, and their shifts go into their calendar.', SC.d.published ? 'Publish changes' : 'Publish'))) return;
-  try { const r = await api('POST', base() + '/publish', { week: SC.week }); toast(SC.d.published ? 'Published. ' + r.changed + ' ' + (r.changed === 1 ? 'person was' : 'people were') + ' told about their changes.' : 'Published. Agents can see their week.'); window.CD.route(); } catch (e) { toast(e.message); }
+  const team = SC.team, week = SC.week;
+  try {
+    const p = await api('GET', base() + '/preview?week=' + week);
+    if (team !== SC.team || week !== SC.week) return;
+    SC.preview = { ...p, team };
+    const shift = (d) => !d ? 'Not planned' : d.start === null ? 'Off' : hm(d.start) + '–' + hm(d.end) + (d.blocks.length ? ' · ' + d.blocks.map((b) => { const t = typeOf(b.type); return t.name + ' ' + hm(b.start) + '–' + hm(b.end); }).join(', ') : '');
+    modal('<h2>Review schedule</h2><button class="linkbtn" data-act="scCoverageSettings">Set coverage minimum</button><p class="sub">' + p.people + (p.people === 1 ? ' person affected · ' : ' people affected · ') + p.days + (p.days === 1 ? ' changed day. All times are in ' : ' changed days. All times are in ') + esc(p.tz) + '. Publishing updates their calendars and schedule notices.</p>' +
+      (p.coverageWarnings.length ? '<details><summary>'+p.coverageWarnings.length+' periods below the coverage minimum</summary><ul>'+p.coverageWarnings.map((w)=>'<li>'+nice(w.day)+' '+hm(w.start)+'–'+hm(w.end)+': '+w.count+' scheduled; minimum '+w.minimum+'</li>').join('')+'</ul></details>' : '') +
+      (p.warnings.length ? '<div class="card pad"><h3>Check time off</h3><p>These shifts are on days with recorded time off. Review whether the hours need adjusting.</p><ul>' + p.warnings.map((w) => '<li>' + esc(w.name) + ' · ' + nice(w.day) + ': ' + w.hours + ' hours of time off</li>').join('') + '</ul></div>' : '') +
+      (p.changes.length ? '<div class="scroll"><table><thead><tr><th>Person / day</th><th>Published</th><th>Draft</th></tr></thead><tbody>' + p.changes.map((c) => '<tr><th>' + esc(c.name) + '<br>' + nice(c.day) + '</th><td>' + esc(shift(c.before)) + '</td><td>' + esc(shift(c.after)) + '</td></tr>').join('') + '</tbody></table></div>' : '<p>No changed days to publish.</p>') +
+      '<div class="acts"><button class="btn" data-act="closeModal">Keep editing</button><button class="btn primary" data-act="scPublishConfirm"' + (!p.changes.length && !p.first ? ' disabled' : '') + '>Publish schedule</button></div>', true);
+  } catch (e) { toast(e.message); }
+};
+ACT.scPublishConfirm = async (el) => {
+  const p = SC.preview; if (!p || p.team !== SC.team || p.week !== SC.week || SC.publishing) return;
+  SC.publishing = true; el.disabled = true;
+  try {
+    const r = await api('POST', '/api/teams/' + p.team + '/schedule/publish', { week: p.week, previewToken: p.token });
+    closeModal(); SC.preview = null; toast('Published. ' + r.changed + ' ' + (r.changed === 1 ? 'person’s schedule changed.' : 'people’s schedules changed.')); window.CD.route();
+  } catch (e) { toast(e.message); } finally { SC.publishing = false; if (el.isConnected) el.disabled = false; }
 };
 
 // ---------- the day editor ----------

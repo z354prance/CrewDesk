@@ -157,3 +157,13 @@ duplicate names across the files and the load order.
 4. Bump the `?v=` tags in `index.html`.
 5. Add tests in `tests/` (permissions first), then run `node --test` from the project folder.
 6. Update `README.md` (features), `DEPLOY.md` (settings or operations) and this file (structure), as needed.
+
+## Reliability checks
+
+GitHub Actions runs the Node 24 test suite on pushes and pull requests. See `docs/ROADMAP.md` for implemented improvements and remaining work. Password verification uses asynchronous scrypt with bounded concurrency; login reloads the account afterward to preserve concurrent lockout behavior. Password creation, resets and verification all use the same bounded asynchronous scrypt worker queue (at most eight operations in flight). No password derivation runs inside a SQLite transaction. After deriving a password, write routes recheck the signed-in actor, session, target account and applicable permissions; public setup/signup and recovery repeat their uniqueness and single-use checks before writing. The standalone recover-admin command remains a synchronous offline recovery tool.
+
+Backup downloads use `server/backup-integrity.js` for streamed checksums and a format-versioned inventory. Restore verifies manifest-bearing archives before copying payloads. The Health restore check asynchronously verifies local attachment bytes against database metadata; remote-only bytes and separately managed encryption keys remain external dependencies.
+
+Representative older schemas are in `tests/fixtures/upgrades/`. `tests/upgrade-restarts.test.js` checks upgrade plus two subsequent starts, preserved attendance and image bytes, access rules, indexes and foreign-key integrity. These fixtures contain synthetic data only.
+
+`public/workflows.js` wraps activity summaries, message-alert preferences, access explanations, recovery copies and safe update prompts in a private scope. Personal notes have an in-place revision column. Team coverage settings default to off, are manager-only, are included in preview tokens and travel with team exports. Home helpers are grouped under `S.homeHelpers`. The team attendance endpoint groups entries by person once instead of scanning the complete entry list for each person.

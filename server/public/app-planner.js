@@ -221,7 +221,7 @@ async function saveDayNote() {
   const k = ta.dataset.d, body = ta.value, list = PL.data.dayNotes, ex = list.find((n) => n.date === k);
   try {
     if (ex && !body.trim() && !ex.title) { await api('DELETE', '/api/notes/' + ex.id); list.splice(list.indexOf(ex), 1); }
-    else if (ex) { const r = await api('PATCH', '/api/notes/' + ex.id, { body }); Object.assign(ex, r.note); }
+    else if (ex) { const r = await api('PATCH', '/api/notes/' + ex.id, { body, version: ex.version }); Object.assign(ex, r.note); }
     else if (body.trim()) { const r = await api('POST', '/api/notes', { title: '', body, date: k }); list.unshift(r.note); }
     const st = $('#dayNoteState'); if (st && ta.dataset.d === k) st.textContent = 'Saved';
     renderCalGrid();
@@ -428,7 +428,7 @@ function renderEditor() {
 function flushNote() { if (PL.saveTimer) { clearTimeout(PL.saveTimer); saveNote(); } }
 async function saveNote(extra) {
   PL.saveTimer = null; const n = PL.cur; if (!n || !$('#nTitle')) return;
-  const body = { title: $('#nTitle').value, date: $('#nDate').value || null, body: $('#nBody') ? $('#nBody').value : n.body, ...(extra || {}) };
+  const body = { version: n.version, title: $('#nTitle').value, date: $('#nDate').value || null, body: $('#nBody') ? $('#nBody').value : n.body, ...(extra || {}) };
   try {
     const r = await api('PATCH', '/api/notes/' + n.id, body); Object.assign(n, r.note);
     const i = PL.notes.findIndex((x) => x.id === n.id); if (i >= 0) PL.notes[i] = n;

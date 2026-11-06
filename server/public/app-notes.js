@@ -325,15 +325,17 @@ function cpPill(show) {
 }
 function closeComposer(keepPill) { const el = $('#composer'); if (el) el.hidden = true; cpPill(!!keepPill && !!CP.scope); }
 function setComposerScope(scope) {   // called by the page; shows the pill only
-  if (CP.scope && CP.scope.key !== scope.key) { closeComposer(); CP.date = null; }
-  CP.scope = scope; cpPill(true);
+  if (CP.scope && CP.scope.key !== scope.key) { if (CP.dirty) saveDraft(); clearTimeout(CP.timer); CP.dirty = false; closeComposer(); CP.date = null; }
+  CP.scope = scope; CP.owner = S.me && S.me.id; cpPill(true);
 }
-function dropComposer() { CP.scope = null; closeComposer(); cpPill(false); }
-const draftKey = (date) => 'at.draft.' + CP.scope.key + '.' + date;
+function dropComposer() { if (CP.dirty) saveDraft(); clearTimeout(CP.timer); CP.dirty = false; CP.scope = null; closeComposer(); cpPill(false); }
+const draftKey = (date) => 'at.draft.user.' + CP.owner + '.' + CP.scope.key + '.' + date;
 async function openComposer(date) {
   const sc = CP.scope; if (!sc) return;
   date = date || CP.date || sc.today;
-  const el = composerShell(), r = await sc.load(date);
+  if (CP.dirty) saveDraft(); clearTimeout(CP.timer);
+  const owner = CP.owner, el = composerShell(), r = await sc.load(date);
+  if (CP.scope !== sc || CP.owner !== owner || !S.me || S.me.id !== owner) return;
   CP.date = date; CP.version = r.note ? r.note.version : null; CP.dirty = false; CP.previous = r.previous; CP.template = r.template || null; CP.canTemplate = !!r.canTemplate;
   let draft = null; try { draft = JSON.parse(lsGet(draftKey(date), 'null')); } catch {}
   el.innerHTML = '<header class="cph" data-drag="1">' + ic('pencil') + '<label class="sr" for="cpDate">Date</label><input type="date" id="cpDate" value="' + date + '" data-change="cpDate">' +
@@ -351,11 +353,18 @@ async function openComposer(date) {
   const pos = cpPos(); if (pos && window.innerWidth > 760) { el.style.left = Math.min(pos.x, window.innerWidth - 120) + 'px'; el.style.top = Math.min(pos.y, window.innerHeight - 80) + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
   el.hidden = false; cpPill(false); ED.cpEd.body.focus();
 }
-function saveDraft() { if (!CP.scope || !ED.cpEd) return; lsSet(draftKey(CP.date), JSON.stringify({ html: editorValue('cpEd'), base: CP.version, at: Date.now() })); const st = $('#cpState'); if (st) st.textContent = 'Draft saved on this device'; }
+function saveDraft() {
+  if (!CP.scope || !CP.dirty || !ED.cpEd || !S.me || S.me.id !== CP.owner) return false;
+  const key = draftKey(CP.date), value = JSON.stringify({ html: editorValue('cpEd'), base: CP.version, at: Date.now() });
+  lsSet(key, value);
+  const saved = lsGet(key, '') === value, st = $('#cpState');
+  if (st) st.textContent = saved ? 'Draft saved on this device' : 'Couldn’t save a draft on this device. Keep this window open and copy your text before leaving.';
+  return saved;
+}
 ACT.cpOpen = () => openComposer();
 ACT.cpMin = () => { saveDraft(); closeComposer(true); };
 ACT.cpCancel = () => { if (CP.dirty) saveDraft(); closeComposer(true); };
-ACT.cpDraft = () => { setEditorHtml('cpEd', CP.draft.html); CP.dirty = true; $('#cpWarn').hidden = true; };
+ACT.cpDraft = () => { setEditorHtml('cpEd', CP.draft.html); CP.version = CP.draft.base ?? null; CP.dirty = true; saveDraft(); $('#cpWarn').hidden = true; };
 ACT.cpDraftDrop = () => { lsSet(draftKey(CP.date), ''); $('#cpWarn').hidden = true; };
 CHANGE.cpDate = async (el) => { if (!el.value) return; if (CP.dirty) saveDraft(); await openComposer(el.value); };
 ACT.cpYesterday = async () => {
@@ -387,19 +396,24 @@ ACT.tnTemplate = async () => {
 ACT.tnTemplateSave = async () => { const html = editorValue('tplEd'); try { await saveTemplate(TN.base, html, TN.tpl); closeModal(); } catch (e) { toast(e.message); } };
 ACT.tnTemplateDel = async () => { try { await saveTemplate(TN.base, '', TN.tpl); closeModal(); } catch (e) { toast(e.message); } };
 ACT.cpSave = async (force) => {
-  const html = editorValue('cpEd');
+  if (CP.saving || !CP.scope) return;
+  const scope = CP.scope, date = CP.date, owner = CP.owner, key = draftKey(date), version = CP.version, html = editorValue('cpEd');
+  saveDraft(); CP.saving = true;
   try {
-    await CP.scope.save(CP.date, html, CP.version, force === true);
-    lsSet(draftKey(CP.date), ''); CP.dirty = false; closeComposer(true); toast('Saved.'); CP.scope.after && CP.scope.after(CP.date);
+    const result = await scope.save(date, html, version, force === true);
+    if (CP.scope !== scope || CP.date !== date || CP.owner !== owner) return;
+    if (editorValue('cpEd') !== html) { CP.version = (result.note || result.entry).version; saveDraft(); toast('Saved. Your newer edits are still in the editor.'); return; }
+    clearTimeout(CP.timer); lsSet(key, ''); CP.dirty = false; closeComposer(true); toast('Saved.'); CP.scope.after && CP.scope.after(CP.date);
   } catch (e) {
+    if (CP.scope !== scope || CP.date !== date || CP.owner !== owner) return;
     if (e.current) {   // someone else saved first
       CP.theirs = e.current; const w = $('#cpWarn'); w.hidden = false;
       w.innerHTML = esc(e.message) + ' <button class="linkbtn" data-act="cpTheirs">Load their version</button> · <button class="linkbtn" data-act="cpForce">Save mine over it</button>';
     } else toast(e.message);
-  }
+  } finally { CP.saving = false; }
 };
-ACT.cpTheirs = () => { saveDraft(); setEditorHtml('cpEd', CP.theirs.html); CP.version = CP.theirs.version; $('#cpWarn').innerHTML = 'Loaded ' + esc(CP.theirs.updated_by) + '’s version. Your text is kept as a draft on this device.'; };
-ACT.cpForce = () => ACT.cpSave(true);
+ACT.cpTheirs = () => { if (!saveDraft()) return toast('Couldn’t keep your draft. Copy your text before loading their version.'); clearTimeout(CP.timer); CP.dirty = false; setEditorHtml('cpEd', CP.theirs.html); CP.version = CP.theirs.version; $('#cpWarn').innerHTML = 'Loaded ' + esc(CP.theirs.updated_by) + '’s version. Your text is kept as a draft on this device.'; };
+ACT.cpForce = async () => { if (await ask('Replace their saved notes? Your text will replace the latest saved version for everyone who can read this day.', 'Replace notes', true)) await ACT.cpSave(true); };
 // drag the composer by its header
 document.addEventListener('pointerdown', (e) => {
   const h = e.target.closest('#composer [data-drag]'); if (!h || e.target.closest('button,input') || window.innerWidth <= 760) return;
@@ -478,7 +492,7 @@ async function viewTeamNotes(teamId, extra) {
   if (extra && extra.print) return printMonth(d, extra.print);
   const A = d.access, today = d.today;
   const sh = A.shared;
-  shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : team.shared ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← ' + (own.length ? 'Your team’s notes' : 'Team notes') + '</a>' : notesSwitch('team')) + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + helpLink(isDir() ? 'team-notes-director' : team.shared ? 'covering' : isMgr() ? 'writing-team-notes' : 'reading-team-notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>.' + (team.shared ? '' : ' Only people on this team' + (A.shareAdmin ? ' and anyone you share it with' : '') + ' can see them.') + '</p></div>' +
+  shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : team.shared ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← ' + (own.length ? 'Your team’s notes' : 'Team notes') + '</a>' : notesSwitch('team')) + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + helpLink(isDir() ? 'team-notes-director' : team.shared ? 'covering' : isMgr() ? 'writing-team-notes' : 'reading-team-notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>.' + ' <button class="linkbtn" data-act="tnPrivacy">Who can see team notes?</button>' + '</p></div>' +
     '<div class="row noprint">' + (!isDir() && others.length && !team.shared ? '<button class="btn" data-act="tnOthers">Other teams <span class="muted">' + others.length + '</span></button>' : '') + (A.shareAdmin ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Sharing</button>' : '') + (A.manage ? '<button class="btn" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="btn" data-act="tnHeader">Edit team header</button><button class="btn" data-act="tnTemplate">Daily template</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
     (sh ? '<p class="banner info noprint" style="margin:0">' + (sh.readOnly ? 'Shared with your manager' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + '. You can read these notes.' : 'Shared with you' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[sh.level]) + (sh.until ? ' until ' + nice(parse(sh.until)) : ', ongoing') + '. You can read and write the notes.') + '</p>' : '') +
@@ -714,7 +728,7 @@ async function viewOneOnes(threadId) {
   const solo = isMgr();   // managers and directors: one 1x1 at a time, with the picker one click back
   if (solo && !t) { location.replace('#/oneones'); return; }
   shell('oneones', solo ? (t.role === 'director' ? '' : '<a href="#/oneones" class="noprint" style="font-size:13px;text-decoration:none">← All ' + (isDir() ? 'managers' : 'agents') + '</a>') +
-    '<div class="oosolo"><section class="oothread">' + ooThreadHtml(t, th, other) + '</section></div>' : '<header class="between"><div><h1>1x1s' + helpLink(isDir() ? 'oneones-director' : isMgr() ? 'oneones-manager' : 'oneones-agent') + '</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. To read an agent’s 1x1s with their manager, open the agent from their team. Admins can’t see any 1x1s.' : L.canStart.length ? 'Private notes you keep for each of your agents. Only you, that agent and your director can see them (read-only for the agent); admins can’t.' : 'Notes from your 1x1s with your manager. Only the two of you can see them.') + '</p></div>' +
+    '<div class="oosolo"><section class="oothread">' + ooThreadHtml(t, th, other) + '</section></div>' : '<header class="between"><div><h1>1x1s' + helpLink(isDir() ? 'oneones-director' : isMgr() ? 'oneones-manager' : 'oneones-agent') + '</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. To read an agent’s 1x1s with their manager, open the agent from their team. Admins can’t see any 1x1s.' : L.canStart.length ? 'Private notes you keep for each of your agents. Only you, that agent and your director can see them (read-only for the agent); admins can’t.' : 'Notes from your 1x1s with your manager. Your department’s director may also read agent 1x1s. Admins cannot read them.') + '</p></div>' +
     (L.canStart.length ? '<form data-form="ooStart" class="row noprint" style="gap:8px"><label class="sr" for="ooWho">Start a 1x1 with</label><select id="ooWho" name="agentId"><option value="">Start a 1x1 with…</option>' +
       L.canStart.filter((a) => !L.threads.some((x) => x.role === 'manager' && x.with.id === a.id)).map((a) => '<option value="' + a.id + '">' + esc(a.name) + ' (' + esc(a.team) + ')</option>').join('') + '</select><button class="btn primary" type="submit">Start</button></form>' : '') + '</header>' +
     (L.threads.length || t ? '<div class="oogrid"><section class="card oolist" aria-label="Your 1x1s">' + (L.threads.length ? '' : '<p class="sub" style="padding:14px 16px;margin:0">No 1x1s of your own yet.</p>') + L.threads.map((x) => '<button class="ooitem' + (x.id === id ? ' on' : '') + '" data-act="ooOpen" data-id="' + x.id + '">' + av(x.with.name, 'lg') + '<span class="ootxt"><b>' + esc(x.with.name) + (x.role === 'director' && x.manager ? '<span class="oomgr">with ' + esc(x.manager.name) + '</span>' : '') + (x.unread ? ' <span class="nbadge">' + x.unread + '</span>' : '') + '</b><span class="muted">' + (x.role === 'manager' ? (isDir() ? 'Your manager' : 'Your agent') : x.role === 'director' ? 'On your team' : x.with.role === 'director' ? 'Your director' : 'Your manager') + (x.last ? ' · last ' + fmt(x.last) : ' · no notes yet') + '</span></span></button>').join('') + '</section>' +
@@ -749,9 +763,18 @@ ACT.ooFuDel = async (b) => {
   const id = b.dataset.id, tid = OO.th.thread.id;
   try { const r = await api('PATCH', '/api/oneones/' + tid + '/followups/' + id, { removed: true }); ooFuPaint(r.followups); toast('Follow-up removed.', { label: 'Undo', fn: async () => { const x = await api('PATCH', '/api/oneones/' + tid + '/followups/' + id, { removed: false }); ooFuPaint(x.followups); } }); } catch (e) { toast(e.message); }
 };
+ACT.tnPrivacy = () => modal('<h2>Who can see team notes?</h2><p>The team’s agents, including extra-team members, its manager and its department director can read the notes.</p><p>Team sharing can also give other managers access. If the share includes their agents, those agents have read-only access. A share ends on its end date or when it is stopped.</p><p>The team’s manager and director, chosen note takers and managers with a team-notes share can write. Admins cannot read team notes. Team sharing never grants access to 1x1s.</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+ACT.ooPrivacy = async () => {
+  if (!OO.th || !OO.th.thread) return;
+  try {
+    const r = await api('GET', '/api/oneones/' + OO.th.thread.id);
+    modal('<h2>Who can see this 1x1?</h2><p>Only the people listed below can open this 1x1 in Crewdesk. Admins cannot read 1x1s.</p><ul>' + r.visibility.map((p) => '<li><b>' + esc(p.name) + '</b> · ' + (p.canWrite ? 'Can write notes and follow-ups' : 'Read-only')).join('') + '</ul><p class="sub">This reflects current accounts and department assignments. Team sharing does not grant access to 1x1s.</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+  } catch (e) { toast(e.message); }
+};
 function ooThreadHtml(t, th, other) {
   if (th) OO.th = th;
   return (t && t.role === 'director' && t.personId ? '<a href="#/person/' + t.personId + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(other.name) + '’s record</a>' : '') + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'director' ? '<span class="pill">Director view · read-only</span>' : '<span class="pill">Read-only</span>') + '</span></div>' +
+        '<p class="noprint"><button class="linkbtn" data-act="ooPrivacy">Who can see this 1x1?</button></p>' +
         (OO.q ? '' : ooFollowHtml(t, th.followups || [])) +
         (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen ? '<span class="new-flag">New</span>' : '') + '</div>' +
           '<article class="card tn-post"><div class="tn-meta"><span class="whoav">' + av(e.contributors[0] || '?', 'sm') + '<span><b>' + esc(e.contributors.join(' & ')) + '</b>' + (e.updated_by ? ' · last edited by ' + esc(e.updated_by) + ' ' + when(e.updated_at) : '') + '</span></span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">' + ic('checkc') + ' Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +

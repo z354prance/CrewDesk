@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const BACKUP_INTEGRITY = require('./backup-integrity.js');
 
 const PORT = +(process.env.PORT || 8080);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
@@ -151,19 +152,39 @@ const now = () => Date.now();
 const tx = (fn) => { db.exec('BEGIN'); try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } };
 
 // ---------- crypto helpers ----------
-function hashPassword(pw) {
-  const salt = crypto.randomBytes(16);
-  const h = crypto.scryptSync(pw, salt, 64, { N: 16384, r: 8, p: 1 });
+let passwordJobs = 0;
+async function passwordKey(pw, salt) {
+  if (passwordJobs >= 8) throw new HttpError(503, 'Password processing is busy. Wait a moment and try again.');
+  passwordJobs++;
+  try {
+    return await new Promise((resolve, reject) => crypto.scrypt(String(pw), salt, 64, { N: 16384, r: 8, p: 1 }, (err, key) => err ? reject(err) : resolve(key)));
+  } finally { passwordJobs--; }
+}
+async function hashPassword(pw) {
+  const salt = crypto.randomBytes(16), h = await passwordKey(pw, salt);
   return 'scrypt$' + salt.toString('base64') + '$' + h.toString('base64');
 }
-function checkPassword(pw, stored) {
-  const [k, s, h] = String(stored).split('$');
+async function checkPassword(pw, stored) {
+  const [k, salt, h] = String(stored).split('$');
   if (k !== 'scrypt') return false;
   const want = Buffer.from(h, 'base64');
-  const got = crypto.scryptSync(String(pw), Buffer.from(s, 'base64'), want.length, { N: 16384, r: 8, p: 1 });
-  return crypto.timingSafeEqual(want, got);
+  if (want.length !== 64) return false;
+  const got = await passwordKey(pw, Buffer.from(salt, 'base64'));
+  return crypto.timingSafeEqual(want, got) && !!q('SELECT 1 FROM users WHERE pass_hash=? AND disabled=0').get(stored);
 }
-const DUMMY_HASH = hashPassword(crypto.randomBytes(12).toString('hex'));
+// A random, impossible-to-know hash still does the same work for unknown usernames.
+const DUMMY_HASH = 'scrypt$' + crypto.randomBytes(16).toString('base64') + '$' + crypto.randomBytes(64).toString('base64');
+function currentPasswordActor(user, sess) {
+  const fresh = q('SELECT * FROM users WHERE id=?').get(user.id);
+  const session = sess && q('SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires>?').get(sess.s.token_hash, user.id, now());
+  if (!fresh || fresh.disabled || fresh.pass_hash !== user.pass_hash || fresh.role !== user.role || !session) throw new HttpError(401, 'Your account or sign-in changed. Please sign in again.');
+  return fresh;
+}
+function unchangedPasswordTarget(user) {
+  const fresh = q('SELECT * FROM users WHERE id=?').get(user.id);
+  if (!fresh || fresh.pass_hash !== user.pass_hash) throw new HttpError(409, 'This account changed while the password was being prepared. Check it before trying again.');
+  return fresh;
+}
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 function b32encode(buf) { let bits = '', out = ''; for (const b of buf) bits += b.toString(2).padStart(8, '0'); for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)]; return out; }
@@ -298,7 +319,7 @@ const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const k
   return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full) }; };
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5) }; };
-function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
+function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { activityAlerts: ['immediate','digest','mentions'].includes(p.activityAlerts) ? p.activityAlerts : 'immediate', home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
 const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
@@ -368,7 +389,7 @@ function nightly() {
   try { dir = backupNow(); } catch (e) { if (HEALTH) HEALTH.backupFailed(e); throw e; }
   if (HEALTH) HEALTH.backupDone(dir);
   pruneBackups();
-  if (HEALTH) { try { HEALTH.weekly(); } catch (e) { console.error('backup check failed', e); } }   // once a week: does the newest backup restore?
+  if (HEALTH) HEALTH.weekly().catch((e) => console.error('backup check failed', e));   // once a week: does the newest backup restore?
   if (OFFSITE) OFFSITE.run().catch((e) => console.error('off-site copy failed', e));   // then the off-site copy, in the background
 }
 let lastBackupDay = '';
@@ -401,8 +422,26 @@ const route = (method, pattern, opts, fn) => { if (typeof opts === 'function') {
 const getSetting = (k, d) => { const r = db.prepare('SELECT value FROM app_settings WHERE key=?').get(k); return r ? r.value : d; };
 const setSetting = (k, v) => db.prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
 const signupOpen = () => getSetting('signup', '1') === '1';
+route('GET', '/api/me/access-summary', ({ user }) => {
+  if (user.role === 'admin') return { teams: [] };
+  const ownTeams = user.person_id ? personTeams(user.person_id) : [];
+  const teams = q('SELECT id,name,owner_id,director_id FROM teams ORDER BY name').all().flatMap((t) => {
+    const share = user.role === 'manager' ? shareFor(user.id, t.id) : null;
+    const sources = [];
+    const home = user.person_id ? q('SELECT t.id,t.owner_id FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0').get(user.person_id) : null;
+    const through = user.role === 'agent' && home ? shareFor(home.owner_id,t.id) : null;
+    const viaManager = through && through.agents ? through : null;
+    if (ownTeams.includes(t.id)) sources.push(home && home.id === t.id ? 'Home team membership' : 'Extra team membership');
+    if (t.owner_id === user.id) sources.push('Team manager');
+    if (user.role === 'director' && t.director_id === user.id) sources.push('Department director');
+    if (viaManager) sources.push('Notes shared with your manager (read-only)');
+    if (share) sources.push('Temporary sharing: ' + share.level);
+    return sources.length ? [{ id: t.id, name: t.name, sources, until: share ? share.until : viaManager ? viaManager.until : null, oneones: false }] : [];
+  });
+  return { teams };
+});
 route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) c FROM users').get().c === 0, signup: signupOpen(), sso: SSO && SSO.ready() ? SSO.label() : null }));
-route('POST', '/api/signup', { auth: false }, ({ body, req, res }) => {
+route('POST', '/api/signup', { auth: false }, async ({ body, req, res }) => {
   if (!q('SELECT COUNT(*) c FROM users').get().c) bad('Set up the admin account first.');
   if (!signupOpen()) throw new HttpError(403, 'New accounts are turned off. Ask your manager or admin for one.');
   rateLimit('signup:' + clientIp(req), 60, 15 * 60e3);   // generous: a whole office may sign up from one address
@@ -414,9 +453,12 @@ route('POST', '/api/signup', { auth: false }, ({ body, req, res }) => {
   if (!/^[A-Za-z0-9._-]+$/.test(username)) bad('Usernames can use letters, numbers, dots, dashes and underscores.');
   if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
   const pp = pwProblem(body.password); if (pp) bad(pp);
+  const passHash = await hashPassword(body.password);
+  if (!signupOpen()) throw new HttpError(403, 'New accounts are turned off. Ask your manager or admin for one.');
+  if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
   const id = tx(() => {
     const pid = q('INSERT INTO people(team_id,name,settings,created_at) VALUES(NULL,?,?,?)').run(name, '{}', now()).lastInsertRowid;
-    const uid = q('INSERT INTO users(username,name,pass_hash,role,person_id,created_at,last_login) VALUES(?,?,?,?,?,?,?)').run(username, name, hashPassword(body.password), 'agent', pid, now(), now()).lastInsertRowid;
+    const uid = q('INSERT INTO users(username,name,pass_hash,role,person_id,created_at,last_login) VALUES(?,?,?,?,?,?,?)').run(username, name, passHash, 'agent', pid, now(), now()).lastInsertRowid;
     audit(uid, 'user.signed_up', { person: pid, detail: { username } });
     return uid;
   });
@@ -487,21 +529,24 @@ route('POST', '/api/people/:id/claim', ({ user, params, body }) => {
   audit(user.id, 'person.assigned', { person: p.id, team: t.id, detail: { name: p.name, team: t.name } });
   return { ok: true };
 });
-route('POST', '/api/setup', { auth: false }, ({ body, res }) => {
+route('POST', '/api/setup', { auth: false }, async ({ body, res }) => {
   if (q('SELECT COUNT(*) c FROM users').get().c) throw new HttpError(409, 'Setup is already done.');
   const pp = pwProblem(body.password); if (pp) bad(pp);
-  const r = q('INSERT INTO users(username,name,pass_hash,role,created_at,last_login) VALUES(?,?,?,?,?,?)').run(str(body.username, 40, 'Username'), str(body.name, 80, 'Name'), hashPassword(body.password), 'admin', now(), now());
+  const username = str(body.username, 40, 'Username'), name = str(body.name, 80, 'Name'), passHash = await hashPassword(body.password);
+  if (q('SELECT COUNT(*) c FROM users').get().c) throw new HttpError(409, 'Setup is already done.');
+  const r = q('INSERT INTO users(username,name,pass_hash,role,created_at,last_login) VALUES(?,?,?,?,?,?)').run(username, name, passHash, 'admin', now(), now());
   audit(r.lastInsertRowid, 'setup.admin_created');
   newSession(res, r.lastInsertRowid, 'full', false);
   return { ok: true };
 });
-route('POST', '/api/login', { auth: false }, ({ body, req, res }) => {
+route('POST', '/api/login', { auth: false }, async ({ body, req, res }) => {
   // a whole office can share one address, so only wrong sign-ins count against it (each account also locks after 5)
   const ipKey = 'loginfail:' + clientIp(req);
   if (rateFull(ipKey, 100, 15 * 60e3)) throw new HttpError(429, 'Too many wrong sign-ins from this network. Wait a few minutes and try again.');
   rateLimit('login:' + clientIp(req), 3000, 15 * 60e3);   // only a flood
-  const u = q('SELECT * FROM users WHERE username=?').get(String(body.username || '').trim());
-  const ok = checkPassword(body.password || '', u ? u.pass_hash : DUMMY_HASH);
+  let u = q('SELECT * FROM users WHERE username=?').get(String(body.username || '').trim());
+  const ok = await checkPassword(body.password || '', u ? u.pass_hash : DUMMY_HASH);
+  if (u) u = q('SELECT * FROM users WHERE id=?').get(u.id);
   const fail = 'That username and password don’t match.';
   if (!u || !ok) rateHit(ipKey);
   if (!u) throw new HttpError(401, fail);
@@ -553,15 +598,16 @@ route('GET', '/api/me/recovery', ({ user }) => {
   const r = q('SELECT MAX(created_at) at, COUNT(*) n FROM recovery_codes WHERE user_id=?').get(user.id);
   return { left: recoveryLeft(user.id), made: r.n ? r.at : null };
 });
-route('POST', '/api/me/recovery', ({ user, body }) => {   // new codes replace the old ones; asks for the password first
+route('POST', '/api/me/recovery', async ({ user, body, sess }) => {   // new codes replace the old ones; asks for the password first
   if (user.role !== 'admin') deny();
-  if (!checkPassword((body && body.password) || '', user.pass_hash)) bad('Your password is incorrect.');
+  if (!await checkPassword((body && body.password) || '', user.pass_hash)) bad('Your password is incorrect.');
+  currentPasswordActor(user, sess);
   const codes = Array.from({ length: 10 }, () => b32encode(crypto.randomBytes(8)).slice(0, 12).replace(/(.{4})(.{4})(.{4})/, '$1-$2-$3'));
   tx(() => { q('DELETE FROM recovery_codes WHERE user_id=?').run(user.id); for (const c of codes) q('INSERT INTO recovery_codes(user_id,code_hash,created_at) VALUES(?,?,?)').run(user.id, sha256(normCode(c)), now()); });
   audit(user.id, 'account.recovery_codes_made');
   return { codes };
 });
-route('POST', '/api/recover', { auth: false }, ({ body, req }) => {
+route('POST', '/api/recover', { auth: false }, async ({ body, req }) => {
   const ipKey = 'recoverfail:' + clientIp(req), b = body || {};
   if (rateFull(ipKey, 10, 15 * 60e3)) throw new HttpError(429, 'Too many tries from this network. Wait 15 minutes and try again.');
   const u = q("SELECT * FROM users WHERE username=? AND role='admin'").get(String(b.username || '').trim()), code = normCode(b.code);
@@ -569,9 +615,12 @@ route('POST', '/api/recover', { auth: false }, ({ body, req }) => {
   if (u && rateFull('recoverfail:u' + u.id, 5, 15 * 60e3)) throw new HttpError(429, 'Too many tries for this account. Wait 15 minutes and try again.');
   if (!row) { rateHit(ipKey); if (u) { rateHit('recoverfail:u' + u.id); audit(u.id, 'login.recovery_failed'); } throw new HttpError(401, 'That username and recovery code don’t match. Recovery codes only work for admin accounts.'); }
   const pp = pwProblem(b.password); if (pp) bad(pp);
+  const passHash = await hashPassword(b.password);
   tx(() => {
+    const fresh = unchangedPasswordTarget(u); if (fresh.role !== 'admin') deny();
+    if (!q('SELECT 1 FROM recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL').get(u.id, row.code_hash)) throw new HttpError(409, 'This recovery code was already used or replaced. Use an unused code.');
     q('UPDATE recovery_codes SET used_at=? WHERE user_id=? AND code_hash=?').run(now(), u.id, row.code_hash);
-    q('UPDATE users SET pass_hash=?, must_change=0, failed=0, locked_until=0, disabled=0 WHERE id=?').run(hashPassword(b.password), u.id);
+    q('UPDATE users SET pass_hash=?, must_change=0, failed=0, locked_until=0, disabled=0 WHERE id=?').run(passHash, u.id);
     if (b.twoStep) q("UPDATE users SET totp_enabled=0, totp_secret=NULL, backup_codes='[]' WHERE id=?").run(u.id);
     q('DELETE FROM sessions WHERE user_id=?').run(u.id);
   });
@@ -609,6 +658,7 @@ route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
   if (b.palette !== undefined) { if (b.palette !== null && !PALETTES.includes(b.palette)) throw new HttpError(400, 'Choose one of the themes in the list.'); next.palette = b.palette; }
   if (b.size !== undefined) { if (!TEXT_SIZES.includes(b.size)) throw new HttpError(400, 'Choose a text size from the list.'); next.size = b.size; }
   if (b.cb !== undefined) next.cb = !!b.cb;
+  if (b.activityAlerts !== undefined) { if (!['immediate','digest','mentions'].includes(b.activityAlerts)) bad('Choose an activity alert preference.'); next.activityAlerts = b.activityAlerts; }
   if (b.home !== undefined) next.home = cleanHome(b.home);
   if (b.att !== undefined) next.att = cleanAtt(b.att);   // Team attendance: sort, who to show, columns
   if (b.density !== undefined) next.density = b.density === 'compact' ? 'compact' : null;   // Compact: tighter spacing everywhere
@@ -619,12 +669,14 @@ route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
   if ((cur.tz || cur.devTz) !== (next.tz || next.devTz) && SCHED) SCHED.resync(user.id);   // their shifts in the Calendar follow their zone
   return { prefs: next };
 });
-route('POST', '/api/me/password', { allowMustChange: true }, ({ user, body, sess, res }) => {
+route('POST', '/api/me/password', { allowMustChange: true }, async ({ user, body, sess, res }) => {
   const hasPw = String(user.pass_hash).startsWith('scrypt$');   // accounts made by single sign-on start without one
-  if (hasPw && !checkPassword(body.current || '', user.pass_hash)) bad('Your current password is incorrect.');
+  if (hasPw && !await checkPassword(body.current || '', user.pass_hash)) bad('Your current password is incorrect.');
   const pp = pwProblem(body.password); if (pp) bad(pp);
   if (body.password === body.current) bad('Choose a password different from the current one.');
-  q('UPDATE users SET pass_hash=?, must_change=0 WHERE id=?').run(hashPassword(body.password), user.id);
+  const passHash = await hashPassword(body.password);
+  currentPasswordActor(user, sess);
+  q('UPDATE users SET pass_hash=?, must_change=0 WHERE id=?').run(passHash, user.id);
   q('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').run(user.id, sess.s.token_hash);  // sign out other devices
   audit(user.id, 'account.password_changed');
   return { ok: true };
@@ -644,8 +696,9 @@ route('POST', '/api/me/totp/confirm', ({ user, body }) => {
   audit(user.id, 'account.totp_on');
   return { backupCodes: codes };
 });
-route('POST', '/api/me/totp/disable', ({ user, body }) => {
-  if (!checkPassword(body.password || '', user.pass_hash)) bad('Your password is incorrect.');
+route('POST', '/api/me/totp/disable', async ({ user, body, sess }) => {
+  if (!await checkPassword(body.password || '', user.pass_hash)) bad('Your password is incorrect.');
+  currentPasswordActor(user, sess);
   q("UPDATE users SET totp_enabled=0, totp_secret=NULL, backup_codes='[]' WHERE id=?").run(user.id);
   audit(user.id, 'account.totp_off');
   return { ok: true };
@@ -670,12 +723,13 @@ route('GET', '/api/teams/:id', ({ user, params }) => {
   const t = q('SELECT * FROM teams WHERE id=?').get(+params.id);
   const people = q(`SELECT p.id, p.name, p.settings, u.username, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name`).all(t.id);   // managers' own records aren't tracked
   const ents = entriesFor(people.map((p) => p.id), sinceDate(38));
+  const byPerson = new Map(); for (const e of ents) { if (!byPerson.has(e.person_id)) byPerson.set(e.person_id, []); byPerson.get(e.person_id).push(e); }
   const extras = q(`SELECT p.id, p.name, h.name AS home FROM team_members m JOIN team_people tp ON tp.person_id=m.person_id AND tp.team_id=m.team_id AND tp.home=0 JOIN people p ON p.id=m.person_id JOIN teams h ON h.id=p.team_id
     LEFT JOIN users u ON u.person_id=p.id WHERE m.team_id=? AND (u.id IS NULL OR u.role='agent') ORDER BY p.name COLLATE NOCASE`).all(t.id);
   const extraCands = lvl === 'director' && t.department_id ? q(`SELECT p.id, p.name, h.name AS home FROM people p JOIN teams h ON h.id=p.team_id LEFT JOIN users u ON u.person_id=p.id
     WHERE p.deleted=0 AND h.department_id=? AND h.id<>? AND (u.id IS NULL OR u.role='agent') AND p.id NOT IN (SELECT person_id FROM team_members WHERE team_id=?)
       AND (SELECT COUNT(*) FROM team_members x WHERE x.person_id=p.id) < ? ORDER BY p.name COLLATE NOCASE`).all(t.department_id, t.id, t.id, MAX_EXTRA) : null;
-  return { extras, extraCands, team: { id: t.id, name: t.name, level: lvl, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null, ownerId: t.owner_id || null, canResetOwner: !!t.owner_id && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(t.owner_id)) }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: ents.filter((e) => e.person_id === p.id) })) };
+  return { extras, extraCands, team: { id: t.id, name: t.name, level: lvl, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null, ownerId: t.owner_id || null, canResetOwner: !!t.owner_id && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(t.owner_id)) }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: byPerson.get(p.id) || [] })) };
 });
 route('POST', '/api/teams/:id/people', ({ user, params, body }) => {
   const lvl = teamLevel(user, +params.id); if (!canManageTeam(lvl)) deny();
@@ -880,18 +934,22 @@ route('GET', '/api/admin/users', ({ user }) => {
       directs: u.role === 'director' ? q('SELECT name FROM departments WHERE director_id=? ORDER BY name').all(u.id).map((d) => d.name) : [],
       manages: LEADERS.includes(u.role) ? q('SELECT name FROM teams WHERE owner_id=? ORDER BY name').all(u.id).map((t) => t.name) : [] })) };
 });
-route('POST', '/api/admin/users', ({ user, body }) => {
+route('POST', '/api/admin/users', async ({ user, body, sess }) => {
   const role = ['agent', 'manager', 'director', 'admin'].includes(body.role) ? body.role : bad('Choose a role.');
   const teamId = body.teamId ? +body.teamId : null;
   if (user.role !== 'admin') { if (role !== 'agent' || !canManageTeam(teamLevel(user, teamId))) deny(); }
   const username = str(body.username, 40, 'Username'); if (!/^[A-Za-z0-9._-]+$/.test(username)) bad('Usernames can use letters, numbers, dots, dashes and underscores.');
   if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
   const name = str(body.name, 80, 'Name'), temp = tempPassword();
+  const passHash = await hashPassword(temp);
+  user = currentPasswordActor(user, sess);
+  if (user.role !== 'admin' && (role !== 'agent' || !canManageTeam(teamLevel(user, teamId)))) deny();
+  if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
   const id = tx(() => {
     let personId = body.personId ? +body.personId : null;
     if (personId && !personAccess(user, personId).p) bad('That person wasn’t found.');
     if (!personId && (role === 'agent' || body.createPerson)) personId = q('INSERT INTO people(team_id,name,settings,created_at) VALUES(?,?,?,?)').run(teamId, name, '{}', now()).lastInsertRowid;
-    const r = q('INSERT INTO users(username,name,pass_hash,role,must_change,person_id,created_at) VALUES(?,?,?,?,1,?,?)').run(username, name, hashPassword(temp), role, personId, now());
+    const r = q('INSERT INTO users(username,name,pass_hash,role,must_change,person_id,created_at) VALUES(?,?,?,?,1,?,?)').run(username, name, passHash, role, personId, now());
     audit(user.id, 'user.created', { person: personId, team: teamId, detail: { username, role } });
     return r.lastInsertRowid;
   });
@@ -963,11 +1021,13 @@ route('POST', '/api/admin/users/:id/delete', ({ user, params, body }) => {
   });
   return { ok: true, recordKept: !!plan.record && !eraseRecord };
 });
-route('POST', '/api/admin/users/:id/reset-password', ({ user, params }) => {
+route('POST', '/api/admin/users/:id/reset-password', async ({ user, params, sess }) => {
   requireAdmin(user);
-  const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) deny();
-  const temp = tempPassword();
-  q('UPDATE users SET pass_hash=?, must_change=1, failed=0, locked_until=0 WHERE id=?').run(hashPassword(temp), u.id);
+  let u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) deny();
+  const temp = tempPassword(), passHash = await hashPassword(temp);
+  user = currentPasswordActor(user, sess); u = unchangedPasswordTarget(u);
+  requireAdmin(user);
+  q('UPDATE users SET pass_hash=?, must_change=1, failed=0, locked_until=0 WHERE id=?').run(passHash, u.id);
   q('DELETE FROM sessions WHERE user_id=?').run(u.id);
   audit(user.id, 'user.password_reset', { detail: { user: u.username } });
   return { tempPassword: temp };
@@ -983,11 +1043,13 @@ function canResetPassword(user, u) {
   }
   return u.role === 'manager' && user.role === 'director' && !!q('SELECT 1 FROM teams WHERE owner_id=? AND director_id=?').get(u.id, user.id);
 }
-route('POST', '/api/users/:id/temp-password', ({ user, params }) => {
-  const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!canResetPassword(user, u)) deny();
+route('POST', '/api/users/:id/temp-password', async ({ user, params, sess }) => {
+  let u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!canResetPassword(user, u)) deny();
   rateLimit('tmppw:' + user.id, 30, 15 * 60e3);
-  const temp = tempPassword();
-  q('UPDATE users SET pass_hash=?, must_change=1, failed=0, locked_until=0 WHERE id=?').run(hashPassword(temp), u.id);
+  const temp = tempPassword(), passHash = await hashPassword(temp);
+  user = currentPasswordActor(user, sess); u = unchangedPasswordTarget(u);
+  if (!canResetPassword(user, u)) deny();
+  q('UPDATE users SET pass_hash=?, must_change=1, failed=0, locked_until=0 WHERE id=?').run(passHash, u.id);
   q('DELETE FROM sessions WHERE user_id=?').run(u.id);
   audit(user.id, 'user.password_reset', { detail: { user: u.username, by: user.role } });
   return { tempPassword: temp, name: u.name, username: u.username, twoStep: !!u.totp_enabled };
@@ -1237,8 +1299,19 @@ route('GET', '/api/admin/backup', { raw: true }, async ({ user, res }) => {
   const dir = backupNow(path.join(BACKUP_DIR, '.download-' + crypto.randomBytes(6).toString('hex')));
   audit(user.id, 'admin.backup_downloaded');
   try {
+    const files = ['crewdesk.db'].concat(fs.readdirSync(path.join(dir, 'images')).map((f) => 'images/' + f), fs.existsSync(path.join(dir, 'files')) ? fs.readdirSync(path.join(dir, 'files')).map((f) => 'files/' + f) : []);
+    const snap = new DatabaseSync(path.join(dir, 'crewdesk.db'), { readOnly: true }); let metadata;
+    try {
+      const tables = new Set(snap.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
+      const counts = {}; for (const table of ['users', 'people', 'entries', 'teams', 'team_notes', 'oneone_entries', 'cal_events', 'file_nodes']) if (tables.has(table)) counts[table] = snap.prepare('SELECT COUNT(*) n FROM ' + table).get().n;
+      const packed = new Set(files);
+      if (tables.has('file_blobs')) for (const row of snap.prepare('SELECT sha FROM file_blobs WHERE local=1').all()) if (!packed.has('files/' + row.sha)) throw new HttpError(409, 'A local file required by this backup is missing. Resolve storage errors before downloading.');
+      if (tables.has('note_images')) for (const row of snap.prepare('SELECT DISTINCT file FROM note_images WHERE file IS NOT NULL').all()) if (!packed.has('images/' + row.file)) throw new HttpError(409, 'A picture required by this backup is missing. Resolve storage errors before downloading.');
+      metadata = { appVersion: HEALTH ? HEALTH.VERSION : 'development copy', createdAt: now(), counts, dependencies: { encryptionKeyIncluded: false, encryptionKeyEnvironment: 'CALDAV_SECRET_KEY', remoteFiles: tables.has('file_blobs') ? snap.prepare('SELECT COUNT(*) n FROM file_blobs WHERE local=0 AND remote=1').get().n : 0 } };
+    } finally { snap.close(); }
+    try { await BACKUP_INTEGRITY.writeManifest(dir, files, metadata); } catch { throw new HttpError(409, 'Backup integrity could not be verified. Check storage and run the Health restore check before downloading again.'); }
     res.writeHead(200, { 'Content-Type': 'application/x-tar', 'Content-Disposition': 'attachment; filename="crewdesk-' + today() + '.tar"', 'Cache-Control': 'no-store' });
-    await sendTar(res, dir, ['crewdesk.db'].concat(fs.readdirSync(path.join(dir, 'images')).map((f) => 'images/' + f), fs.existsSync(path.join(dir, 'files')) ? fs.readdirSync(path.join(dir, 'files')).map((f) => 'files/' + f) : []));
+    await sendTar(res, dir, files.concat('manifest.json'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 route('GET', '/api/admin/storage', ({ user }) => {
@@ -1288,6 +1361,7 @@ addCol('cal_events', 'uid', 'TEXT');
 addCol('cal_events', 'href', 'TEXT');
 addCol('users', 'dav_hash', 'TEXT');
 addCol('users', 'prefs', 'TEXT');
+addCol('notes', 'version', 'INTEGER NOT NULL DEFAULT 1');
 addCol('notes', 'folder_id', 'INTEGER REFERENCES note_folders(id) ON DELETE SET NULL');   // Personal notes folders
 addCol('users', 'dav_created', 'INTEGER');
 for (const r of q('SELECT id FROM cal_events WHERE uid IS NULL OR href IS NULL').all()) {
@@ -1659,7 +1733,8 @@ route('POST', '/api/notes', ({ user, body }) => {
 });
 route('PATCH', '/api/notes/:id', ({ user, params, body }) => {
   const old = ownNote(user, params.id), n = cleanNote({ ...old, ...body }), fid = body && body.folderId !== undefined ? myFolder(user, body.folderId) : old.folder_id;
-  q('UPDATE notes SET title=?, body=?, date=?, pinned=?, folder_id=?, updated_at=? WHERE id=? AND user_id=?').run(n.title, n.body, n.date, n.pinned, fid, now(), old.id, user.id);
+  if (body.version !== undefined && body.version !== old.version) throw new HttpError(409, 'This note was saved in another tab. Your recovery copy is kept; reopen the note and compare before saving.');
+  q('UPDATE notes SET title=?, body=?, date=?, pinned=?, folder_id=?, updated_at=?, version=version+1 WHERE id=? AND user_id=?').run(n.title, n.body, n.date, n.pinned, fid, now(), old.id, user.id);
   return { note: q('SELECT * FROM notes WHERE id=?').get(old.id) };
 });
 route('DELETE', '/api/notes/:id', ({ user, params }) => {
@@ -1849,6 +1924,7 @@ async function restoreUpload(req, who, keep) {
     else {
       const ents = tarEntries(up), dbe = ents.find((e) => /(^|\/)(crewdesk|absence)\.db$/.test(e.name));
       if (!dbe) throw new HttpError(400, 'That file has no Crewdesk database in it. Use the file from “Download a backup”.');
+      try { await BACKUP_INTEGRITY.verifyArchive(up, ents); } catch (e) { throw new HttpError(400, e.message); }
       copyOut(up, dbe.offset, dbe.size, pending);
       fs.mkdirSync(IMG, { recursive: true });
       for (const e of ents) {
@@ -1876,7 +1952,9 @@ route('POST', '/api/admin/restore', { stream: true }, async ({ req, res, user, s
   if (restoring) throw new HttpError(409, 'An import is already running.');
   rateLimit('restore:' + user.id, 5, 15 * 60e3);
   let pw = ''; try { pw = Buffer.from(String(req.headers['x-confirm-password'] || ''), 'base64').toString('utf8'); } catch {}
-  if (!checkPassword(pw, q('SELECT pass_hash FROM users WHERE id=?').get(user.id).pass_hash)) throw new HttpError(403, 'That password isn’t right.');
+  if (!await checkPassword(pw, q('SELECT pass_hash FROM users WHERE id=?').get(user.id).pass_hash)) throw new HttpError(403, 'That password isn’t right.');
+  currentPasswordActor(user, sess);
+  if (restoring) throw new HttpError(409, 'An import is already running.');
   restoring = true;
   try {
     const me = q('SELECT * FROM users WHERE id=?').get(user.id), s0 = q('SELECT * FROM sessions WHERE token_hash=?').get(sess.s.token_hash);

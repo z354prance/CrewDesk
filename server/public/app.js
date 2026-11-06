@@ -8,19 +8,45 @@ const S = { me: null, holidays: [], teams: [], showTrue: false, filter: 'all', t
 const ACT = {}, FORM = {}, CHANGE = {};
 
 async function api(method, path, body) {
-  const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AbsenceTracker' }, body: body ? JSON.stringify(body) : undefined });
-  let j = {}; try { j = await r.json(); } catch {}
-  if (r.status === 401 && !/^\/api\/(login|setup)/.test(path)) { S.me = null; location.hash = '#/login'; throw new Error(j.error || 'Please sign in.'); }
-  if (!r.ok) { const err = new Error(j.error || 'Something went wrong.'); Object.assign(err, j, { message: j.error || 'Something went wrong.' }); throw err; }
-  return j;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), method === 'GET' ? 30000 : 120000);
+  try {
+    const r = await fetch(path, { method, signal: controller.signal, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AbsenceTracker' }, body: body ? JSON.stringify(body) : undefined });
+    let j = {}; try { j = await r.json(); } catch { if (r.ok && r.status !== 204) throw new Error('Crewdesk returned an incomplete response. Check the page before trying again.'); }
+    if (r.status === 401 && !/^\/api\/(login|setup)/.test(path)) { S.me = null; location.hash = '#/login'; throw new Error(j.error || 'Please sign in.'); }
+    if (!r.ok) { const err = new Error(j.error || 'Something went wrong.'); Object.assign(err, j, { message: j.error || 'Something went wrong.' }); throw err; }
+    return j;
+  } catch (err) {
+    if (controller.signal.aborted || err instanceof TypeError) throw new Error(method === 'GET' ? 'Couldn’t load this page. Check your connection and try again.' : 'The connection was interrupted. Your change may have been saved. Check the page before trying again.');
+    throw err;
+  } finally { clearTimeout(timer); }
 }
+let modalReturnFocus = null;
 let toastTimer;
 function toast(msg, action) {
   const t = $('#toast'); t.innerHTML = esc(msg) + (action ? ' <button class="linkbtn" style="color:#93C5FD;margin-left:10px" data-act="toastAction">' + esc(action.label) + '</button>' : '');
   ACT.toastAction = () => { t.hidden = true; action && action.fn(); };
   t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 7000 : 4000);
 }
-function modal(html, wide) { $('#modal').className = 'overlay'; $('#modal .modal').style.maxWidth = wide ? '820px' : ''; $('#modalBody').innerHTML = html; $('#modal').hidden = false; const f = $('#modalBody').querySelector('input,select,button'); if (f) f.focus(); }
+function dialogTab(e, root) {
+  if (e.key !== 'Tab') return;
+  const items = [...root.querySelectorAll('a[href],button,input,select,textarea,[tabindex]')].filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
+  const first = items[0], last = items[items.length - 1];
+  if (!first) { e.preventDefault(); root.focus(); }
+  else if (e.shiftKey && (document.activeElement === first || !root.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (document.activeElement === last || !root.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+}
+function modal(html, wide) {
+  if ($('#modal').hidden) modalReturnFocus = document.activeElement;
+  $('#modal').className = 'overlay';
+  const box = $('#modal .modal'); box.style.maxWidth = wide ? '820px' : ''; box.tabIndex = -1;
+  $('#modalBody').innerHTML = html; $('#modal').hidden = false;
+  const title = box.querySelector('h1,h2,h3');
+  if (title) { title.id = title.id || 'modalTitle'; box.setAttribute('aria-labelledby', title.id); box.removeAttribute('aria-label'); }
+  else { box.removeAttribute('aria-labelledby'); box.setAttribute('aria-label', 'Crewdesk dialog'); }
+  const focus = box.querySelector('input:not([type=hidden]):not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled)');
+  (focus || box).focus();
+}
 // a Crewdesk-styled "are you sure?" that sits on top of any open window; resolves true or false
 function ask(msg, okLabel, danger) {
   return new Promise((done) => {
@@ -30,15 +56,15 @@ function ask(msg, okLabel, danger) {
     el.innerHTML = '<div class="modal askbox"><h2 id="askT">' + esc(title) + '</h2>' + (body ? '<p>' + esc(body) + '</p>' : '') +
       '<div class="acts"><button class="btn" data-k="no">Cancel</button><button class="btn ' + (danger ? 'danger solid' : 'primary') + '" data-k="yes">' + esc(okLabel || 'OK') + '</button></div></div>';
     const finish = (v) => { document.removeEventListener('keydown', key, true); el.remove(); if (prev && prev.focus) prev.focus(); done(v); };
-    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(false); } };
+    const key = (e) => { dialogTab(e, el); if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); finish(false); } };
     el.addEventListener('click', (e) => { e.stopPropagation(); const k = e.target.closest('[data-k]'); if (k) finish(k.dataset.k === 'yes'); else if (e.target === el) finish(false); });
     document.addEventListener('keydown', key, true);
     document.body.appendChild(el); el.querySelector('[data-k=' + (danger ? 'no' : 'yes') + ']').focus();
   });
 }
-function closeModal() { const was = !$('#modal').hidden; $('#modal').hidden = true; $('#modalBody').innerHTML = ''; if (was) document.dispatchEvent(new Event('modalclosed')); }
+function closeModal() { const was = !$('#modal').hidden; $('#modal').hidden = true; $('#modalBody').innerHTML = ''; if (was) { if (modalReturnFocus && modalReturnFocus.isConnected) modalReturnFocus.focus(); modalReturnFocus = null; document.dispatchEvent(new Event('modalclosed')); } }
 ACT.closeModal = closeModal;
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
+document.addEventListener('keydown', (e) => { if (!$('#modal').hidden && !document.querySelector('.askov')) { dialogTab(e, $('#modal .modal')); if (e.key === 'Escape') closeModal(); } });
 // clicking outside the window closes it too, unless something was typed or changed in it (a stray click shouldn't lose that)
 let modalDown = null;
 document.addEventListener('mousedown', (e) => { modalDown = e.target; });

@@ -253,3 +253,12 @@ Node.js 24 or newer, no `npm install` needed:
 ```sh
 DATA_DIR=./data COOKIE_SECURE=false node server/server.js    # http://localhost:8080
 ```
+
+
+### Backup integrity inventory
+
+New **Download a backup** archives include `manifest.json` alongside `crewdesk.db`, pictures and locally stored file bytes. It records the backup format version, application version, creation time, record counts, and each included payload's byte size and SHA-256 checksum. Import verifies the entire inventory before installing archive payloads and rejects missing, changed, duplicate or unlisted files. These checks detect damage; the manifest is not a digital signature. Older tar archives and bare databases remain supported. Legacy content-addressed attachments are checked against their names when possible.
+
+The inventory explicitly states that the encryption key is **not included**, and counts files stored only on Nextcloud. Keep the existing `secret.key` or `CALDAV_SECRET_KEY` separately if saved calendar, SSO, storage and off-site credentials need to survive a move. Remote-only file bytes still require the original Nextcloud storage or a separate copy. Nightly/off-site archives retain their existing format; the new manifest currently accompanies the on-demand download.
+
+The Health restore check now checks the size and SHA-256 of locally referenced files and pictures against the snapshot's database, where that metadata is available. It reports counts and generic problems, never file names, content or people. Hashing streams bytes asynchronously so other requests can run. A successful check does not verify remote-only Nextcloud file bytes.

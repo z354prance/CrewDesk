@@ -33,7 +33,7 @@ module.exports = function setupHealth(x) {
   // Copies its database somewhere throwaway, opens it, runs SQLite's integrity check and makes sure the things people
   // use are there, and that every picture and file the backup's database lists is in the backup. Never touches live data.
   const TABLES = ['users', 'people', 'entries', 'teams', 'app_settings'];
-  function checkBackup(b) {
+  async function checkBackup(b) {
     const out = { at: now(), backup: b ? b.date : null, ok: false, problems: [], counts: {} };
     if (!b) { out.problems.push('There are no backups yet.'); return out; }
     if (!fs.statSync(b.full).isDirectory()) { out.problems.push('The newest backup is an old single-file backup; the next nightly one will be checked.'); return out; }
@@ -53,26 +53,46 @@ module.exports = function setupHealth(x) {
       // pictures and files the backup's database needs: each must be in the backup (hard links, so cheap to check)
       const imgDir = path.join(b.full, 'images'), imgs = fs.existsSync(imgDir) ? new Set(fs.readdirSync(imgDir)) : new Set();
       out.counts.pictures = imgs.size;
+      const { hashPart } = require('./backup-integrity.js');
+      if (have.has('note_images')) {
+        const cols = new Set(x.prepare('PRAGMA table_info(note_images)').all().map((r) => r.name));
+        if (['file', 'size', 'sha'].every((c) => cols.has(c))) {
+          let missing = 0, damaged = 0;
+          for (const img of x.prepare('SELECT DISTINCT file, size, sha FROM note_images WHERE file IS NOT NULL').all()) {
+            if (!/^[a-f0-9]{64}\.(png|jpg|jpeg|gif|webp)$/.test(img.file) || !imgs.has(img.file)) { missing++; continue; }
+            const full = path.join(imgDir, img.file);
+            if (fs.statSync(full).size !== img.size || await hashPart(full) !== img.sha) damaged++;
+          }
+          if (missing) out.problems.push(missing + ' pictures are missing from the backup.');
+          if (damaged) out.problems.push(damaged + ' pictures failed their integrity check.');
+        }
+      }
       if (have.has('file_blobs')) {
-        const want = x.prepare('SELECT sha FROM file_blobs WHERE local=1').all().map((r) => r.sha), fdir = path.join(b.full, 'files');
-        const got = fs.existsSync(fdir) ? new Set(fs.readdirSync(fdir)) : new Set(), missing = want.filter((s) => !got.has(s));
-        out.counts.files = want.length - missing.length;
-        if (missing.length) out.problems.push(missing.length + ' file' + (missing.length === 1 ? ' is' : 's are') + ' missing from the backup.');
+        const want = x.prepare('SELECT sha, size FROM file_blobs WHERE local=1').all(), fdir = path.join(b.full, 'files');
+        const got = fs.existsSync(fdir) ? new Set(fs.readdirSync(fdir)) : new Set(); let missing = 0, damaged = 0;
+        for (const item of want) {
+          if (!/^[a-f0-9]{64}$/.test(item.sha) || !got.has(item.sha)) { missing++; continue; }
+          const full = path.join(fdir, item.sha);
+          if (fs.statSync(full).size !== item.size || await hashPart(full) !== item.sha) damaged++;
+        }
+        out.counts.files = want.length - missing;
+        if (missing) out.problems.push(missing + ' files are missing from the backup.');
+        if (damaged) out.problems.push(damaged + ' files failed their integrity check.');
         const remote = x.prepare('SELECT COUNT(*) c FROM file_blobs WHERE local=0 AND remote=1').get().c;
         if (remote) out.counts.onNextcloud = remote;   // those live on Nextcloud, not in the nightly backup
       }
       out.bytes = dirBytes(b.full);
       out.ok = !out.problems.length;
-    } catch (e) { out.problems.push('The backup couldn’t be opened (' + String(e.message).slice(0, 200) + ').'); }
+    } catch (e) { out.problems.push('The backup could not be fully checked. Check storage and try again.'); }
     finally { try { x && x.close(); } catch {} fs.rmSync(tmp, { recursive: true, force: true }); }
     setSetting('backup_check', JSON.stringify(out));
     return out;
   }
   const checkNewest = () => checkBackup(listBackups()[0]);
   // after the nightly backup: once a week (or when the last check failed, so a fix shows up the next night)
-  function weekly() {
+  async function weekly() {
     const last = readJson('backup_check');
-    if (!last || !last.ok || now() - last.at > 6.5 * 86400e3) { const r = checkNewest(); if (!r.ok) console.log('backup check: ' + r.problems.join(' ')); }
+    if (!last || !last.ok || now() - last.at > 6.5 * 86400e3) { const r = await checkNewest(); if (!r.ok) console.log('backup check: ' + r.problems.join(' ')); }
   }
 
   // ---------- what the page and the banner show ----------
@@ -100,7 +120,7 @@ module.exports = function setupHealth(x) {
       helpers: SIDE ? { scanning: getSetting('files_clamav_builtin', '0') === '1' ? helper(SIDE.avInfo()) : { state: 'off' }, snapshots: getSetting('snapshot_on', '0') === '1' ? helper(SIDE.snapshotInfo()) : { state: 'off' } } : null,
     };
   });
-  route('POST', '/api/admin/health/check', ({ user }) => { requireAdmin(user); const r = checkNewest(); audit(user.id, 'admin.backup_checked', { detail: { ok: r.ok } }); return r; });
+  route('POST', '/api/admin/health/check', async ({ user }) => { requireAdmin(user); const r = await checkNewest(); audit(user.id, 'admin.backup_checked', { detail: { ok: r.ok } }); return r; });
 
   return { VERSION, disk, backupDone, backupFailed, checkBackup, checkNewest, weekly, alerts, adminBits };
 };

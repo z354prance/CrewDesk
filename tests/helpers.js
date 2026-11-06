@@ -34,7 +34,10 @@ async function startServer(env = {}) {
     if (child.exitCode != null) throw new Error('server exited:\n' + log);
     await new Promise((r) => setTimeout(r, 100));
   }
-  return { url, dir, log: () => log, stop: () => { child.kill(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} } };
+  return { url, dir, log: () => log, stop: async () => {
+    if (child.exitCode === null && child.signalCode === null) await new Promise((resolve) => { child.once('exit', resolve); child.kill(); });
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  } };
 }
 
 // a signed-in (or not) browser: keeps the session cookie, sends the CSRF header

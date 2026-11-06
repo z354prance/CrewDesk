@@ -2,11 +2,11 @@
 // Home: the dashboard for every role, and Last week for managers and directors.
 // Part of the front end; shares names with the other app*.js files (see app.js).
 // ---------- home dashboard ----------
-const snippet = (html, n) => { const d = document.createElement('div'); d.innerHTML = html; return (d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, n || 160); };
+S.homeHelpers = { snippet: (html, n) => { const d = document.createElement('div'); d.innerHTML = html; return (d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, n || 160); },
+ mins: (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; },
+ until: (m) => (m < 1 ? 'now' : m < 60 ? 'in ' + m + ' min' : 'in ' + Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : '')),
+ nowMin: () => { const d = nowZ(); return d.getHours() * 60 + d.getMinutes(); } };
 let DASHT = null, DASHGEN = 0;
-const mins = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
-const until = (m) => (m < 1 ? 'now' : m < 60 ? 'in ' + m + ' min' : 'in ' + Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : ''));
-const nowMin = () => { const d = nowZ(); return d.getHours() * 60 + d.getMinutes(); };
 // Timed events as spans in minutes from a reference day's midnight, so a shift from 10pm to 6:30am runs past
 // 1440 instead of looking like it ends before it starts. Multi-day events count once, from start to finish.
 const dayDiff = (a, b) => Math.round((parse(a) - parse(b)) / 86400e3);
@@ -15,8 +15,8 @@ function spanItems(evs, ref) {
   for (const e of evs) {
     if (!e.start_time) continue;
     let s, en;
-    if (e.end_date && e.repeat === 'none') { if (seen.has(e.id)) continue; seen.add(e.id); s = dayDiff(e.date, ref) * 1440 + mins(e.start_time); en = dayDiff(e.end_date, ref) * 1440 + mins(e.end_time || e.start_time); }
-    else { const base = dayDiff(e.occurs, ref) * 1440; s = base + mins(e.start_time); en = e.end_time ? base + mins(e.end_time) + (mins(e.end_time) < mins(e.start_time) ? 1440 : 0) : s; }
+    if (e.end_date && e.repeat === 'none') { if (seen.has(e.id)) continue; seen.add(e.id); s = dayDiff(e.date, ref) * 1440 + S.homeHelpers.mins(e.start_time); en = dayDiff(e.end_date, ref) * 1440 + S.homeHelpers.mins(e.end_time || e.start_time); }
+    else { const base = dayDiff(e.occurs, ref) * 1440; s = base + S.homeHelpers.mins(e.start_time); en = e.end_time ? base + S.homeHelpers.mins(e.end_time) + (S.homeHelpers.mins(e.end_time) < S.homeHelpers.mins(e.start_time) ? 1440 : 0) : s; }
     out.push({ e, s, en: Math.max(en, s) });
   }
   return out.sort((a, b) => a.s - b.s || a.en - b.en);
@@ -37,11 +37,11 @@ function shiftItems(evs, ref, nowM) {
 }
 const mfmt = (m) => tfmt(pad(((Math.floor(m / 60) % 24) + 24) % 24) + ':' + pad(((m % 60) + 60) % 60));
 function dashNext(items, later) {
-  const n = nowMin();
+  const n = S.homeHelpers.nowMin();
   const cur = items.find((x) => x.en > x.s && x.s <= n && n < x.en);
   if (cur) return '<span class="dn-k">Happening now</span><b class="dn-t">' + esc(cur.e.title) + '</b><span class="dn-w">until ' + mfmt(cur.en) + (cur.en >= 1440 ? ' tomorrow' : '') + '</span>';
   const nx = items.find((x) => x.s >= n);
-  if (nx) return '<span class="dn-k">Up next</span><b class="dn-t">' + esc(nx.e.title) + '</b><span class="dn-w">' + mfmt(nx.s) + (nx.s >= 1440 ? ' tomorrow' : '') + ' <span class="dn-in">' + until(nx.s - n) + '</span></span>';
+  if (nx) return '<span class="dn-k">Up next</span><b class="dn-t">' + esc(nx.e.title) + '</b><span class="dn-w">' + mfmt(nx.s) + (nx.s >= 1440 ? ' tomorrow' : '') + ' <span class="dn-in">' + S.homeHelpers.until(nx.s - n) + '</span></span>';
   const f = later[0];
   if (f) return '<span class="dn-k">Next on your calendar</span><b class="dn-t">' + esc(f.title) + '</b><span class="dn-w">' + (iso(addDays(todayD(), 1)) === f.occurs ? 'Tomorrow' : nice(parse(f.occurs))) + (f.start_time ? ' at ' + tfmt(f.start_time) : '') + '</span>';
   return '<span class="dn-k">Up next</span><b class="dn-t">Nothing scheduled</b><span class="dn-w">Your calendar is clear for the week.</span>';
@@ -51,7 +51,7 @@ function dashTimeline(items, col, other) {
   let lo = Math.floor(Math.min(...items.map((x) => x.s)) / 60) * 60 - 60, hi = Math.ceil(Math.max(...items.map((x) => x.en)) / 60) * 60 + 60;
   if (lo >= -60 && lo < 0 && items.every((x) => x.s >= 0)) lo = 0;   // a 12am start doesn't need 11pm the night before
   if (hi - lo < 480) hi = lo + 480;
-  const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, n = other ? -1e9 : nowMin(), step = hi - lo > 720 ? 120 : 60;
+  const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, n = other ? -1e9 : S.homeHelpers.nowMin(), step = hi - lo > 720 ? 120 : 60;
   let ticks = ''; for (let m = lo; m <= hi; m += step) ticks += '<span style="left:' + X(m) + '%">' + (((m % 1440) + 1440) % 1440 === 0 && m !== lo && m !== hi ? '<b>12am</b>' : mfmt(m)) + '</span>';
   const mid = [0, 1440].filter((m) => m > lo && m < hi).map((m) => '<i class="tlmid" style="left:' + X(m) + '%" title="Midnight"></i>').join('');
   const evs = items.map((x) => {
@@ -101,9 +101,9 @@ function weekStrip(R, t, col) {
 }
 // the repeating work-schedule kind of event (daily, or weekly on 3+ days)
 const routine = (e) => e.repeat === 'daily' || (e.repeat === 'weekly' && (e.weekdays || []).length >= 3);
-const evEnd = (e) => (e.end_time ? mins(e.end_time) : mins(e.start_time) + 1);
+const evEnd = (e) => (e.end_time ? S.homeHelpers.mins(e.end_time) : S.homeHelpers.mins(e.start_time) + 1);
 // today's timed events are all over
-const dayDone = (items) => items.length > 0 && items.every((x) => Math.max(x.en, x.s + 1) <= nowMin());
+const dayDone = (items) => items.length > 0 && items.every((x) => Math.max(x.en, x.s + 1) <= S.homeHelpers.nowMin());
 // workdays: Monday to Friday, not a company holiday
 const isWorkday = (d) => d.getDay() > 0 && d.getDay() < 6 && !holidaysBetween(d, d).length;
 const prevWorkday = (d) => { let x = addDays(d, -1); for (let i = 0; i < 10 && !isWorkday(x); i++) x = addDays(x, -1); return x; };
@@ -182,7 +182,7 @@ async function viewDashboard() {
     const ev = R.cal.events, cats = R.cal.categories || [];
     col = (e) => (e.ext ? e.color : (cats.find((c) => c.id === e.category_id) || { color: '#2F5BEA' }).color);
     today = ev.filter((e) => e.occurs === ts); later = ev.filter((e) => e.occurs > ts);
-    const todayItems = () => shiftItems(ev, ts, nowMin()); tItems = todayItems; let items = todayItems();
+    const todayItems = () => shiftItems(ev, ts, S.homeHelpers.nowMin()); tItems = todayItems; let items = todayItems();
     const allDay = today.filter((e) => !e.start_time), abs = (R.cal.absences || []).filter((a) => a.date === ts);
     const flags = allDay.map((e) => '<span class="dflag" style="--ev:' + esc(col(e)) + '">' + esc(e.title) + '</span>').join('') +
       abs.map((a) => '<span class="dflag ' + (a.cat === 'absent' ? 'abs' : 'pto') + '">' + (a.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' today, ' + hrs(a.hours) + ' hrs</span>').join('');
@@ -357,7 +357,7 @@ async function viewDashboard() {
     '<button class="qbtn" data-act="qEvent">' + icon('calendar') + 'Add an event</button>' +
     (writable.length ? '<button class="qbtn" data-act="dfWrite" data-team="' + writable[0].id + '">' + icon('teamnotes') + (writable[0].todayWritten ? 'Edit' : 'Write') + ' today’s notes</button>' : '');
   // team reminders, until they expire
-  const rem = R.extra && R.extra.reminders.length ? '<section class="drems" aria-label="Team reminders">' + R.extra.reminders.map((r) => '<a class="drem" href="#/team-notes/' + r.team_id + '">' + ic('pin') + '<span class="rich">' + esc(snippet(r.html, 220)) + '</span><span class="dremm">' + ((S.nav.teams || []).length > 1 ? esc(r.team) + ' · ' : '') + 'until ' + nice(parse(r.until)) + '</span></a>').join('') + '</section>' : '';
+  const rem = R.extra && R.extra.reminders.length ? '<section class="drems" aria-label="Team reminders">' + R.extra.reminders.map((r) => '<a class="drem" href="#/team-notes/' + r.team_id + '">' + ic('pin') + '<span class="rich">' + esc(S.homeHelpers.snippet(r.html, 220)) + '</span><span class="dremm">' + ((S.nav.teams || []).length > 1 ? esc(r.team) + ' · ' : '') + 'until ' + nice(parse(r.until)) + '</span></a>').join('') + '</section>' : '';
   // welcome back after time off (agents): shown on the first days back until dismissed
   let back = '';
   const streak = R.mine ? offStreak(R.mine.entries, t) : null;

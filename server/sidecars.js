@@ -8,7 +8,14 @@
 module.exports = function setupSidecars(x) {
   const { DATA_DIR, getSetting } = x;
   const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), { spawn, spawnSync } = require('node:child_process');
-  const which = (names) => { for (const n of names) { if (n.includes('/') ? fs.existsSync(n) : spawnSync('sh', ['-c', 'command -v ' + n], { encoding: 'utf8' }).stdout.trim()) return n.includes('/') ? n : spawnSync('sh', ['-c', 'command -v ' + n], { encoding: 'utf8' }).stdout.trim(); } return null; };
+  const which = (names) => {
+    for (const n of names) {
+      if (n.includes('/')) { if (fs.existsSync(n)) return n; continue; }
+      const result = spawnSync('sh', ['-c', 'command -v ' + n], { encoding: 'utf8', windowsHide: true });
+      if (result.status === 0 && result.stdout && result.stdout.trim()) return result.stdout.trim();
+    }
+    return null;
+  };
   const procs = {};
   // virus scanning runs at the lowest CPU priority: it still uses every spare moment (a big upload keeps it busy until it's
   // done), but Crewdesk itself always goes first. Started through `nice`, so every thread it makes inherits it.

@@ -268,6 +268,21 @@ async function openPeek(teamId, pid) {
   try { await viewPerson(pid); } finally { S.splitInto = null; }
   const pb = $('#peekBody'); if (pb) { const back = pb.querySelector('a[href^="#/team/"]'); if (back && back.textContent.startsWith('←')) back.remove(); }
 }
+function attendanceBreakdown(c, showTrue) {
+  const base = c.s.weeks * c.s.days * c.s.hours, denominator = showTrue ? c.scheduled : c.scheduled - c.pto;
+  const future = c.active.filter((e) => e.date > iso(c.end));
+  return '<h2>How attendance is calculated</h2><p class="sub">Counting ' + esc(fmt(c.start)) + ' through ' + esc(fmt(c.end)) + ', including both dates.</p>' +
+    '<p>Scheduled hours use the attendance settings below. They are not added up from published shifts.</p>' +
+    '<dl><dt>Hours before holidays</dt><dd>' + hrs(c.s.weeks) + ' weeks × ' + hrs(c.s.days) + ' days × ' + hrs(c.s.hours) + ' hours = <b>' + hrs(base) + ' hours</b></dd>' +
+    '<dt>Company holiday deductions</dt><dd>' + hrs(c.holHrs) + ' hours</dd><dt>Scheduled hours</dt><dd>' + hrs(base) + ' − ' + hrs(c.holHrs) + ' = <b>' + hrs(c.scheduled) + ' hours</b></dd>' +
+    '<dt>Absent hours counted</dt><dd>' + hrs(c.missed) + ' hours</dd><dt>Pre-planned hours counted</dt><dd>' + hrs(c.pto) + ' hours' + (showTrue ? ' (not deducted in the true percentage)' : ' (deducted from scheduled hours)') + '</dd></dl>' +
+    '<p><b>' + (showTrue ? 'True percentage' : 'Reported percentage') + ':</b> ' + hrs(c.missed) + ' ÷ ' + (showTrue ? hrs(c.scheduled) : '(' + hrs(c.scheduled) + ' − ' + hrs(c.pto) + ')') + ' × 100 = <b>' + pct(showTrue ? c.tv : c.rv) + '</b></p>' +
+    (denominator <= 0 ? '<p>There are no usable scheduled hours for this calculation. Crewdesk displays 0%; check the attendance settings and pre-planned hours before interpreting that number.</p>' : '') +
+    '<p>' + (c.s.includeFuture ? 'Future entries are included by the current attendance setting. ' + future.length + ' future ' + (future.length === 1 ? 'entry is' : 'entries are') + ' counted.' : 'Future entries are excluded by the current attendance setting.') + ' Entries before the start date are excluded.</p>' +
+    (c.hol.length ? '<details><summary>Company holiday deductions</summary><ul>' + c.hol.map((h) => '<li>' + esc(fmt(h.date)) + ' · ' + esc(h.name) + ': ' + hrs(h.hours) + ' hours</li>').join('') + '</ul></details>' : '') +
+    '<details><summary>Entries counted (' + c.active.length + ')</summary>' + (c.active.length ? '<div class="scroll"><table><thead><tr><th>Date</th><th>Category</th><th>Hours</th></tr></thead><tbody>' + c.active.map((e) => '<tr><td>' + esc(fmt(e.date)) + (e.date > iso(c.end) ? ' (future)' : '') + '</td><td>' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</td><td>' + hrs(e.hours) + '</td></tr>').join('') + '</tbody></table></div>' : '<p>No entries are counted.</p>') + '</details><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>';
+}
+ACT.attendanceBreakdown = () => { if (S.person) modal(attendanceBreakdown(S.person.c, S.showTrue), true); };
 async function viewPerson(id) {
   const [{ person, entries }, hist] = await Promise.all([api('GET', '/api/people/' + id), api('GET', '/api/people/' + id + '/history')]);
   const c = calc(person.settings, entries), v = S.showTrue ? c.tv : c.rv, own = person.own && !isMgr();
@@ -283,6 +298,7 @@ async function viewPerson(id) {
       stat('Holidays in window', hrs(c.holHrs) + ' hrs', c.hol.length ? c.hol.map((h) => esc(h.name)).join(', ') : 'None') +
       stat('Hours missed', '<span style="color:var(--red)">' + hrs(c.missed) + '</span>', 'Absent time in window') + stat('Pre-planned', '<span style="color:var(--green)">' + hrs(c.pto) + '</span>', 'PTO and planned') +
       '<button type="button" class="stat lv' + lv(v) + '" data-act="flipMetric" aria-label="' + (S.showTrue ? 'Absent, true: ' : 'Absent: ') + pct(v) + '"><span class="l">' + (S.showTrue ? 'Absent (true)' : 'Absent') + '</span><span class="v">' + pct(v) + '</span><span class="s">' + (S.showTrue ? 'missed ÷ scheduled' : 'missed ÷ (scheduled − PTO)') + '</span></button></section>' +
+    '<p class="noprint"><button class="linkbtn" data-act="attendanceBreakdown">How this is calculated</button></p>' +
     (person.canEdit ? '<form class="card pad quick noprint" data-form="addEntry"><input type="hidden" name="pid" value="' + person.id + '"><div class="seg" role="group" aria-label="Category"><button type="button" class="' + (S.cat === 'absent' ? 'on absent' : '') + '" data-act="cat" data-v="absent">Absent</button><button type="button" class="' + (S.cat === 'planned' ? 'on planned' : '') + '" data-act="cat" data-v="planned">Pre-planned</button></div>' +
       '<label class="f">Hours<input name="hours" type="number" step="0.01" min="0.01" max="24" value="8" required></label><label class="f">Date<input name="date" type="date" value="' + iso(todayD()) + '" required></label>' +
       '<label class="f">Through (optional)<input name="through" type="date"></label>' +

@@ -76,10 +76,10 @@ async function viewMessages(id) {
   const was = M.cur; M.cur = id ? +id : null;
   if (was !== M.cur) { M.d = null; M.pend = []; M.editing = null; M.pinsOpen = false; }
   await refreshList();
-  shell('messages', '<div class="mgwrap card' + (M.cur ? ' hasconv' : '') + '"><aside class="mglist" aria-label="Chats"><div class="mglhead"><h1>Messages' + helpLink('messages') + '</h1><button class="btn sm primary" data-act="mgNew" title="New message" aria-label="New message">' + ic('pencil') + '<span class="mgbl"> New message</span></button></div>' +
+  shell('messages', '<p class="muted" id="mgConnection" role="status" style="margin-bottom:8px">' + esc(connectionText(M.connection)) + '</p><div class="mgwrap card' + (M.cur ? ' hasconv' : '') + '"><aside class="mglist" aria-label="Chats"><div class="mglhead"><h1>Messages' + helpLink('messages') + '</h1><button class="btn sm primary" data-act="mgNew" title="New message" aria-label="New message">' + ic('pencil') + '<span class="mgbl"> New message</span></button></div>' +
     '<input type="search" class="mgfind" id="mgFind" placeholder="Find a chat" aria-label="Find a chat" value="' + esc(M.find) + '" autocomplete="off"><div class="mgconvs" id="mgConvs"></div></aside>' +
     '<section class="mgchat" id="mgChat" aria-label="Chat"></section></div>');
-  paintList();
+  paintConnection(); paintList();
   if (!M.cur) { paintChat(); return; }
   try { await openConv(M.cur); }
   catch (e) { M.cur = null; M.d = null; paintChat(); toast(e.status === 403 ? 'You’re not in that chat.' : e.message); history.replaceState(null, '', '#/messages'); }
@@ -100,12 +100,19 @@ async function openConv(id) {
   const ta = $('#mgText'); if (ta) { ta.value = lsGet(DRAFT(id), ''); grow(ta); ta.focus(); }
   markRead();
 }
+ACT.mgPrivacy = async () => {
+  if (!M.d) return;
+  try {
+    const r = await api('GET', '/api/messages/convs/' + M.d.conv.id), c = r.conv;
+    modal('<h2>Who can see this chat?</h2><p>Only current members can open this chat. A director can read it only when they are a member. Admins cannot open chats.</p><ul>' + c.members.map((p) => '<li>' + esc(p.name) + '</li>').join('') + '</ul><p>' + (c.kind === 'team' ? 'People join and leave this channel with the team.' : c.kind === 'group' ? 'New members see messages from when they join. Removed members lose access to the chat.' : 'Adding people starts a separate group. This direct chat stays between its members.') + '</p><p class="sub">Unpinned messages are kept for 30 days. Attached files keep their own Files access rules; joining a chat does not grant access to a file.</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+  } catch (e) { toast(e.message); }
+};
 function paintChat() {
   const box = $('#mgChat'); if (!box) return;
   if (!M.cur || !M.d) { box.innerHTML = M.cur ? '<div class="mgempty"><p class="sub">Loading…</p></div>' : '<div class="mgempty emptyc"><span class="emptyart">' + ic('chat') + '</span><p class="sub">' + (M.convs.length ? 'Choose a chat on the left, or start a new one.' : 'Message anyone in your department. Start with <b>New message</b> and type a name.') + '</p><button class="btn primary" data-act="mgNew">New message</button></div>'; return; }
   const c = M.d.conv, o = otherOf(c), np = M.d.pins.length;
   const sub = o ? (o.status ? o.status.name : 'Direct message') : c.kind === 'team' ? 'Team channel · ' + c.members.length + ' people' : c.members.length + ' people: ' + c.members.map((p) => (p.me ? 'you' : p.name.split(' ')[0])).join(', ');
-  box.innerHTML = '<header class="mghead"><a class="btn sm mgback" href="#/messages" title="All chats" aria-label="All chats">‹</a>' + convAv(c, 'mgav') + '<div class="mghname"><h2>' + (o ? dot(o.status) : '') + esc(c.name) + (c.muted ? ' <span class="mgmuted" title="Muted: new messages don’t add to your count">' + ic('belloff') + '</span>' : '') + '</h2><span class="sub">' + esc(sub) + '</span></div>' +
+  box.innerHTML = '<header class="mghead"><a class="btn sm mgback" href="#/messages" title="All chats" aria-label="All chats">‹</a>' + convAv(c, 'mgav') + '<div class="mghname"><h2>' + (o ? dot(o.status) : '') + esc(c.name) + (c.muted ? ' <span class="mgmuted" title="Muted: new messages don’t add to your count">' + ic('belloff') + '</span>' : '') + '</h2><span class="sub">' + esc(sub) + '</span><br><button class="linkbtn" data-act="mgPrivacy" style="font-size:12px">Who can see this chat?</button></div>' +
     '<span class="mghbtns"><button class="btn sm' + (M.pinsOpen ? ' on' : '') + '" data-act="mgPins" aria-pressed="' + M.pinsOpen + '" title="Pinned messages" aria-label="Pinned messages">' + ic('pin') + '<span class="mgbl"> Pinned</span>' + (np ? ' <span class="mgcount">' + np + '</span>' : '') + '</button><button class="btn sm" data-act="mgPeople" title="' + (c.kind === 'direct' ? 'Options' : 'People') + '" aria-label="' + (c.kind === 'direct' ? 'Options' : 'People') + '">' + ic('users') + '<span class="mgbl"> ' + (c.kind === 'direct' ? 'Options' : 'People') + '</span></button></span></header>' +
     '<div class="mgbodywrap"><div class="mgmain"><div class="mgscroll" id="mgScroll"><div class="mglistm" id="mgMsgs">' + msgsHtml() + '</div></div>' +
     '<button type="button" class="mgjump" id="mgJump" data-act="mgJump" hidden>New messages ↓</button>' +
@@ -440,20 +447,32 @@ function onConv(e) {
   else if (M.d && M.d.conv.id === x.id && !x.read) syncOpen();
   soonList();
 }
+function connectionText(state) {
+  return ({ connecting: 'Connecting live updates…', live: 'Live updates connected', reconnecting: 'Reconnecting… Messages may be out of date.', paused: 'Live updates paused while this tab was inactive.', unavailable: 'Live updates aren’t supported in this browser. Refresh messages to check for updates.' })[state] || 'Connecting live updates…';
+}
+function paintConnection(state) {
+  if (state) M.connection = state;
+  const el = $('#mgConnection'); if (!el) return;
+  el.innerHTML = esc(connectionText(M.connection)) + (M.connection === 'reconnecting' || M.connection === 'unavailable' ? ' <button class="linkbtn" data-act="mgReconnect">Refresh messages</button>' : '');
+}
+ACT.mgReconnect = async () => { stop(); connect(); await Promise.all([refreshList(), syncOpen()]); };
 function connect() {
-  if (M.es || !M.on || !S.me || document.visibilityState === 'hidden' || typeof EventSource === 'undefined') return;
+  if (M.es || !M.on || !S.me || document.visibilityState === 'hidden') return;
+  if (typeof EventSource === 'undefined') { paintConnection('unavailable'); return; }
+  paintConnection(M.hello ? 'reconnecting' : 'connecting');
   clearTimeout(M.pollT);
   const es = new EventSource('/api/messages/stream'); M.es = es;
-  es.addEventListener('hello', () => { if (M.hello) { refreshList(); syncOpen(); } M.hello = true; });   // a reconnect: catch up on what happened meanwhile
+  es.addEventListener('hello', () => { if (M.es !== es) return; paintConnection('live'); if (M.hello) { refreshList(); syncOpen(); } M.hello = true; });   // a reconnect: catch up on what happened meanwhile
   es.addEventListener('msg', onMsg); es.addEventListener('conv', onConv);
   es.onerror = () => {
+    if (M.es !== es) return; paintConnection('reconnecting');
     if (es.readyState !== 2) return;   // the browser is reconnecting by itself
     // closed for good (signed out, or taken off every team): check again in a bit, and look for anything new meanwhile
     if (M.es === es) M.es = null;
     clearTimeout(M.pollT); M.pollT = setTimeout(async () => { if (!S.me) return; await load(); refreshList(); syncOpen(); }, 20e3);
   };
 }
-function stop() { if (M.es) { M.es.close(); M.es = null; } clearTimeout(M.pollT); M.hello = false; }
+function stop() { if (M.es) { M.es.close(); M.es = null; } clearTimeout(M.pollT); M.hello = false; paintConnection('paused'); }
 // a tab in the background lets go of its connection after a minute (browsers allow only a few), and catches up when it's back
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { clearTimeout(M.hideT); M.hideT = setTimeout(() => { if (document.visibilityState === 'hidden') stop(); }, 60e3); }
