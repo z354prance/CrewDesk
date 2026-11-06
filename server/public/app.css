@@ -2046,3 +2046,11 @@ svg.spark{overflow:visible;vertical-align:middle}
 .tdl{container-type:inline-size}
 .tdspan{position:absolute;left:0;top:23px;height:10px;min-width:4px;border-radius:99px;background:var(--ev);box-shadow:0 0 0 2px var(--panel);z-index:1;pointer-events:none}
 .tdev.done .tdspan{opacity:.4}
+/* a thicker line, easier to see */
+.tdtrack{top:22px;height:20px}
+.tdspan{top:25px;height:14px}
+.tddot{top:23px;left:-9px;width:18px;height:18px;border-width:4px}
+.tdnow{top:16px;width:32px;height:32px;margin-left:-16px}
+.tdstem{top:41px}
+.tdcard{top:calc(58px + var(--lane) * var(--rowh))}
+.tdmid{top:16px;height:32px}

@@ -98,7 +98,7 @@ function layoutTimeline() {
     while (lanes[k] != null && lanes[k] > r.left - 8) k++;
     lanes[k] = r.right; ev.style.setProperty('--lane', k); maxLane = Math.max(maxLane, k);
   });
-  tl.style.height = 50 + (evs.length ? (maxLane + 1) * rowH : 0) + 'px';
+  tl.style.height = 58 + (evs.length ? (maxLane + 1) * rowH : 0) + 'px';
   const nl = tl.querySelector('.tdnowl'), nr = nl ? nl.getBoundingClientRect() : null;
   let lastR = -1e9; tl.querySelectorAll('.tdticks span:not(.tdnowl)').forEach((sp) => { sp.style.visibility = ''; const r = sp.getBoundingClientRect();
     if (r.left < lastR + 8 || (nr && r.right > nr.left - 6 && r.left < nr.right + 6)) sp.style.visibility = 'hidden'; else lastR = r.right; });
