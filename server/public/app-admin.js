@@ -5,7 +5,7 @@
 async function viewUsers() {
   let rest = null; try { rest = JSON.parse(lsGet('at.restored', 'null')); localStorage.removeItem('at.restored'); } catch {}
   const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]);
-  S.adminTeams = at; S.users = users; S.signupOn = st.signup;
+  S.adminTeams = at; S.users = users; S.signupOn = st.signup; S.feedbackOn = !!st.feedback;
   S.utab = S.utab || 'people'; S.filter = S.filter || 'all'; S.ustatus = S.ustatus || 'any'; S.uq = S.uq || '';
   const tab = (k, l) => '<button role="tab" class="' + (S.utab === k ? 'on' : '') + '" data-act="uTab" data-v="' + k + '" aria-selected="' + (S.utab === k) + '">' + l + '</button>';
   shell('users', '<header class="between"><div><h1>Users &amp; roles' + helpLink('admin-users') + '</h1><p class="sub">Accounts and what each person can do. Admins run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
@@ -46,6 +46,8 @@ function paintUserRows() {
 function usersSignin() {
   $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
+    '<section class="card pad between" style="align-items:center"><div><h2>Feedback button</h2><p class="sub" style="font-size:13px">' + (S.feedbackOn ? 'Everyone sees <b>Feedback</b> in the sidebar, next to <b>Dark mode</b>. What they send, screenshots included, shows on your Home in the <b>Feedback</b> card.' : 'Off. Turn it on while you’re working on Crewdesk to hear what’s broken or missing. What people send shows on your Home in the <b>Feedback</b> card.') + '</p></div>' +
+    '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="feedbackToggle"' + (S.feedbackOn ? ' checked' : '') + '>Show</label></section>' +
     '<section class="card pad" id="ssoAdmin"></section>';
   ssoAdminPaint();
 }
@@ -122,6 +124,8 @@ async function modAdminPaint() {
     '<div class="lookrows" style="margin-top:10px">' + r.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + ' · ' + (x.teams === 1 ? '1 team uses it' : x.teams + ' teams use it') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="modAllow" data-mod="' + x.id + '"' + (x.allowed ? ' checked' : '') + ' aria-label="Offer ' + esc(x.name) + '"></label></div>').join('') + '</div>';
 }
 CHANGE.modAllow = async (el) => { await api('PUT', '/api/admin/modules', { module: el.dataset.mod, allowed: el.checked }); toast(el.checked ? 'Managers can turn it on for their teams.' : 'Turned off for every team. Nothing in it was deleted.'); if (S.selTeam && $('#teamGated')) paintTeamGated(S.selTeam); };
+async function feedbackSet(on) { await api('PATCH', '/api/admin/settings', { feedback: on }); S.me.feedback = on; route(); }
+CHANGE.feedbackToggle = async (el) => { const on = el.checked; await feedbackSet(on); toast(on ? 'Everyone now sees the Feedback button.' : 'The Feedback button is hidden. What was sent is kept.', { label: 'Undo', fn: () => feedbackSet(!on) }); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
 CHANGE.role = async (el) => { try { await api('PATCH', '/api/admin/users/' + el.dataset.id, { role: el.value }); toast(uname(el.dataset.id) + ' is now ' + (el.value === 'admin' ? 'an admin' : 'a ' + el.value) + '.'); } catch (e) { toast(e.message); } route(); };

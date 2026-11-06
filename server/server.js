@@ -320,7 +320,7 @@ const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const k
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5) }; };
 function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
-const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
+const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, feedback: feedbackOn(), ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -447,11 +447,13 @@ route('POST', '/api/signup', { auth: false }, async ({ body, req, res }) => {
   newSession(res, id, 'full', false);
   return { ok: true };
 });
-route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen() }; });
+const feedbackOn = () => getSetting('feedback', '0') === '1';   // the sidebar's Feedback button (server/feedback.js)
+route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), feedback: feedbackOn() }; });
 route('PATCH', '/api/admin/settings', ({ user, body }) => {
   requireAdmin(user);
   if (body.signup != null) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
-  return { signup: signupOpen() };
+  if (body.feedback != null) { setSetting('feedback', body.feedback ? '1' : '0'); audit(user.id, 'settings.feedback', { detail: { on: !!body.feedback } }); }
+  return { signup: signupOpen(), feedback: feedbackOn() };
 });
 // ---------- someone signed up who's probably already on a roster (a nickname, a first name only) ----------
 const NICK = [['jacob', 'jake', 'jay'], ['michael', 'mike', 'mikey'], ['william', 'will', 'bill', 'billy', 'liam'], ['robert', 'rob', 'bob', 'bobby', 'robbie'], ['richard', 'rick', 'rich', 'ricky'],
@@ -1779,6 +1781,7 @@ const SEC_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
+require('./feedback.js')({ db, q, now, route, bad, HttpError, audit, getSetting, setSetting, requireAdmin, rateLimit, SEC_HEADERS });   // the Feedback button (an admin turns it on) and the admins' Feedback card
 function sendJson(res, status, obj) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC_HEADERS }); res.end(JSON.stringify(obj)); }
 function readBody(req) {
   return new Promise((resolve, reject) => {

@@ -16,6 +16,7 @@ server/files.js        Files (a module): team, department and personal spaces, u
 server/builds.js       Website builds (a team module an admin or the director turns on): builds, timeline, working hours, library, dashboard; zips via files.js
 server/status.js       Team status (a team module): statuses, the board, history (st_log), automatic Offline, pauses/resumes builds
 server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub, publish → notices + Work schedule calendar events, adherence, floating breaks
+server/feedback.js     the Feedback button (an admin turns it on): description + screenshot, read by admins on Home
 server/messages.js     Messages (always on, no module switch): chats, members, pins, 30-day sweep, server-sent event stream (/api/messages/stream)
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags
@@ -94,6 +95,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `note_images` | pictures in team notes and 1x1s (files in `data/images/`, named by SHA-256, stored once) |
 | `cal_events`, `cal_categories`, `notes` | the personal planner |
 | `msg_convs`, `msg_members`, `msg_msgs`, `msg_rev`, `msg_mentions` | Messages: a chat (`direct` with a unique `pair`, `group` with an `owner_id` who removes people, or `team` with a unique `team_id`, its members kept in step with the team by `syncTeam()`); `msg_mentions` holds who a message @mentions (and the text matched); `msg_reacts` the icon reactions; `msg_msgs.files` the Files node ids attached (shown by name only through `FILES.canOpen()`); `msg_members.muted`; members with `since_id` (what they can see), `read_id`, `hidden` and a soft `left_at` for Undo; messages with a `rev` from the one counter in `msg_rev`, so `/changes?since=` catches a tab up |
+| `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
 | `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |
 
 Attendance math (`calc()` in `app.js`, mirrored where the server needs it): absent % = missed hours ÷ (scheduled −

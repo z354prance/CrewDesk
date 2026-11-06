@@ -181,13 +181,66 @@ ACT.edAttachPick = (b) => {
   document.execCommand('insertHTML', false, '<a href="/api/files/node/' + (+b.dataset.id) + '/download' + (b.dataset.inline ? '?inline=1' : '') + '">' + ic('clip') + ' ' + esc(b.dataset.name) + '</a>&nbsp;');
   ED[id].body.dispatchEvent(new Event('input'));
 };
+// ---------- Feedback (the sidebar button an admin turns on; admins read it on Home) ----------
+// A description and, if the person likes, one screenshot (picked, dropped or pasted). Big pictures are shrunk here first.
+const FB_MAX = 2.5 * 1024 * 1024;
+function fbShotHtml() {
+  return S.fbShot ? '<div class="fbprev"><img src="' + S.fbShot + '" alt="Your screenshot"><button type="button" class="btn sm" data-act="fbUnshot">' + ic('close') + ' Remove</button></div>'
+    : '<label class="btn sm">' + ic('image') + ' Attach a screenshot<input type="file" accept="image/png,image/jpeg,image/webp" data-change="fbPick" hidden></label><span class="muted">or paste one here with Ctrl+V</span>';
+}
+const fbPageName = () => { const h = $('#main .page>header h1') || $('#main .page>h1'), on = $('nav.side a.on'); return h ? h.textContent.replace('?', '').trim() : on ? on.title : ''; };   // the page's title, else the sidebar's open link
+ACT.fbOpen = () => {
+  S.fbShot = null; S.fbFrom = { hash: location.hash || '#/home', name: fbPageName() };
+  modal('<h2>Send feedback</h2><p class="sub">Tell us what went wrong or what would make Crewdesk better. Admins read what you send, screenshot included, so leave out anything private.</p>' +
+    '<form data-form="fbSend" class="fbform"><label class="f">What happened?<textarea name="text" rows="6" maxlength="4000" required placeholder="What you were doing, what you expected, and what happened instead"></textarea></label>' +
+    '<div class="fbshot" id="fbShot">' + fbShotHtml() + '</div>' +
+    '<p class="muted fbfrom">' + ic('link') + ' Sent with the page you’re on: <b>' + esc(S.fbFrom.name || S.fbFrom.hash) + '</b></p><p class="err" role="alert"></p>' +
+    '<div class="row" style="gap:8px"><button class="btn primary" type="submit">Send</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div></form>');
+};
+function fbShrink(src, type) {
+  return new Promise((ok, no) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
+      let out = c.toDataURL(type === 'image/png' ? 'image/png' : 'image/jpeg', 0.85);
+      if (out.length * 0.75 > FB_MAX) out = c.toDataURL('image/jpeg', 0.8);   // a big PNG goes as a JPEG
+      ok(out);
+    };
+    img.onerror = () => no(new Error('That file isn’t a picture Crewdesk can show.'));
+    img.src = src;
+  });
+}
+async function fbTake(file) {
+  if (!file || !/^image\/(png|jpeg|webp)$/.test(file.type)) return toast('Attach a PNG, JPG or WebP picture.');
+  try {
+    const src = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('Couldn’t read that picture. Try again.')); r.readAsDataURL(file); });
+    S.fbShot = file.size > FB_MAX ? await fbShrink(src, file.type) : src;
+    if (S.fbShot.length * 0.75 > 3 * 1024 * 1024) { S.fbShot = null; return toast('That screenshot is too big. Try a smaller one.'); }
+  } catch (e) { return toast(e.message); }
+  const box = $('#fbShot'); if (box) box.innerHTML = fbShotHtml();
+}
+CHANGE.fbPick = (el) => fbTake(el.files && el.files[0]);
+ACT.fbUnshot = () => { S.fbShot = null; const box = $('#fbShot'); if (box) box.innerHTML = fbShotHtml(); };
+document.addEventListener('paste', (e) => {
+  if (!$('#fbShot') || $('#modal').hidden) return;
+  const it = [...((e.clipboardData && e.clipboardData.items) || [])].find((x) => x.kind === 'file' && /^image\//.test(x.type));
+  if (it) { e.preventDefault(); fbTake(it.getAsFile()); }
+});
+document.addEventListener('dragover', (e) => { if (e.target.closest && e.target.closest('.fbform')) e.preventDefault(); });
+document.addEventListener('drop', (e) => { if (!e.target.closest || !e.target.closest('.fbform')) return; e.preventDefault(); fbTake(e.dataTransfer.files[0]); });
+FORM.fbSend = async (d) => {
+  const f = S.fbFrom || {};
+  await api('POST', '/api/feedback', { text: d.text, shot: S.fbShot || null, page: (f.name ? f.name + ' · ' : '') + (f.hash || ''), agent: navigator.userAgent + ' · ' + innerWidth + 'x' + innerHeight + ' · ' + themeNow() });
+  S.fbShot = null; closeModal(); toast('Thanks! Your feedback was sent.');
+};
 // ---------- user guide (text in guide.js) ----------
 // Shows only the topics for the reader's role and the features in use. Managers and directors can switch to the agent view.
 const GUIDE = () => window.CREWDESK_GUIDE || { areas: [], topics: [], news: [] };
 const helpLink = (id) => '<a class="helpq noprint" href="#/guide/' + id + '" title="Help with this page" aria-label="Help with this page">?</a>';
 const gMd = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((#\/guide\/[a-z0-9-]+)\)/g, '<a href="$2">$1</a>');
 function guideFits(x, role) {
-  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length), 'module:builds': !!(S.nav.builds && S.nav.builds.length), 'module:status': !!(S.nav.status && S.nav.status.length), 'module:schedules': !!(S.nav.schedules && S.nav.schedules.length), 'module:messages': !!S.nav.msg };
+  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length), 'module:builds': !!(S.nav.builds && S.nav.builds.length), 'module:status': !!(S.nav.status && S.nav.status.length), 'module:schedules': !!(S.nav.schedules && S.nav.schedules.length), 'module:messages': !!S.nav.msg, feedback: !!S.me.feedback };
   return x.roles.includes(role) && (x.needs || []).every((n) => have[n]);
 }
 const guideRole = () => (S.guideAs && isMgr() ? 'agent' : S.me.role);

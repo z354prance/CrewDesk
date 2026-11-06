@@ -763,6 +763,11 @@ function describe(h) {
     case 'person.assigned': return 'added ' + esc(d.name || h.person) + ' to ' + esc(d.team);
     case 'user.created': return 'created the account ' + esc(d.username) + ' (' + esc(d.role) + ')';
     case 'admin.backup_checked': return 'checked that the newest backup restores' + (d.ok === false ? ' (it found a problem)' : '');
+    case 'feedback.sent': return 'sent feedback' + (d.shot ? ' with a screenshot' : '');
+    case 'feedback.done': return 'marked feedback done';
+    case 'feedback.reopened': return 'reopened feedback';
+    case 'feedback.deleted': return 'deleted feedback';
+    case 'settings.feedback': return 'turned the Feedback button ' + (d.on ? 'on' : 'off');
     default: return esc(h.action.replace(/[._]/g, ' ')) + (d.user ? ' · ' + esc(d.user) : '') + (d.name ? ' · ' + esc(d.name) : '');
   }
 }

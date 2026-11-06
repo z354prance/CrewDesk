@@ -30,6 +30,7 @@ Attendance math:
 - Pictures in team notes and 1x1s: added in the editor (button, paste or drag) or brought in by the importer; saved small (WebP, up to 1600 px) and stored once in `data/images/`.
 - Tables and charts in team notes and 1x1s: insert a table, or paste cells from Excel or Google Sheets, then show it as a bar, line or pie chart (optionally hiding the numbers). The note importer keeps tables from Word and web pages.
 - **Messages** (always on): live chat with anyone in your department, one on one or in groups of up to 12. Every team also has a team channel whose people follow the team. Start a chat by typing a name; @mention people; react with icons; attach files from Files (named only for people who can open them); mute busy chats; edit, delete (with Undo) and pin messages; find messages in Search. Messages are kept 30 days unless pinned. Only the people in a chat can read it: never directors who aren't in it, never admins. There's no switch: everyone on a team has it.
+- **Feedback** (an admin turns it on): a sidebar button for describing an issue and attaching a screenshot. Admins read what's sent in the Feedback card on Home.
 - Nightly backup at 2:15 AM: database plus pictures (hard-linked, so pictures take no extra space). Kept: 7 daily, 4 weekly, 6 monthly. Admin > Storage & backups shows sizes and has cleanup, optimize and download.
 
 ## Tech

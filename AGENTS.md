@@ -175,6 +175,11 @@ anything structural; this file is the short list of rules.
 - **Deleting an account** (`POST /api/admin/users/:id/delete`): admins only, never their own or the last admin, and
   only with the username typed to confirm. Their planner, 1x1s and sign-in go; teams and departments they ran stay
   without a manager or director; their attendance record stays on the team unless the admin asks to erase it.
+- **Feedback** (`server/feedback.js`): a development tool an admin turns on (`app_settings.feedback`, Users & roles › Sign-in options).
+  While it's on, everyone signed in sees **Feedback** in the sidebar next to Dark mode and can send a description and one
+  screenshot (checked by its bytes, PNG/JPEG/WebP, 3 MB; served to admins only with a sandbox CSP). This is the one place people knowingly
+  send something to admins, so the dialog says plainly that admins read it, screenshot included. Only admins list, mark done or delete it
+  (the Home **Feedback** card); a delete can be undone for 10 minutes. `feedback.*` audit entries hold no text.
 - **Managers', directors' and admins' own attendance is not tracked:** their records are hidden from rosters,
   averages and lists (`u.role='agent'` filters), not deleted.
 - **Directors and departments are optional.** Everything must keep working with no departments at all.

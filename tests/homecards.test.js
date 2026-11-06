@@ -12,12 +12,12 @@ const plan = (role, home) => { ctx.S.me = { role, prefs: { home: home || null } 
 const keys = (xs) => xs.map((x) => x.k).sort();
 
 test('each role only gets its own cards, on Home and in Add a card', () => {
-  const team = ['coverage', 'teamcards', 'timeoff', 'managers', 'week', 'setup'], admin = ['accounts', 'adteams', 'adstorage', 'adactivity'];
+  const team = ['coverage', 'teamcards', 'timeoff', 'managers', 'week', 'setup'], admin = ['accounts', 'adteams', 'adstorage', 'adactivity', 'adfeedback'];
   const ag = plan('agent');
   for (const k of [...team, ...admin]) assert.ok(!ag.gallery.some((x) => x.k === k), 'agents never get ' + k);
   assert.ok(['teamtoday', 'status', 'myatt', 'catchup', 'weekahead'].every((k) => ag.gallery.some((x) => x.k === k)));
   const ad = plan('admin');
-  assert.deepEqual(keys(ad.gallery), ['accounts', 'adactivity', 'adstorage', 'adteams', 'attention', 'pins', 'upnext'], 'admins: admin cards and their own planner cards only');
+  assert.deepEqual(keys(ad.gallery), ['accounts', 'adactivity', 'adfeedback', 'adstorage', 'adteams', 'attention', 'pins', 'upnext'], 'admins: admin cards and their own planner cards only');
   const mg = plan('manager'), dr = plan('director');
   assert.ok(!mg.gallery.some((x) => x.k === 'managers') && mg.gallery.some((x) => x.k === 'setup'));
   assert.ok(dr.gallery.some((x) => x.k === 'managers') && !dr.gallery.some((x) => x.k === 'setup'));
@@ -41,7 +41,8 @@ test('layouts saved before the split still apply to the new cards', () => {
   for (const k of ['coverage', 'teamcards', 'timeoff']) assert.ok(!m.shown.some((x) => x.k === k), 'old hidden My team hides ' + k);
   assert.deepEqual(m.shown.slice(0, 4).map((x) => x.k), ['myatt', 'timehol', 'myshout', 'pins'], 'old Me keeps its place');
   const a = plan('admin', { hidden: ['admin'] });
-  assert.ok(!a.shown.some((x) => x.k.startsWith('ad') || x.k === 'accounts'));
+  assert.ok(!a.shown.some((x) => ['accounts', 'adteams', 'adstorage', 'adactivity'].includes(x.k)), 'old hidden Admin hides the four cards it was');
+  assert.ok(a.shown.some((x) => x.k === 'adfeedback'), 'the newer Feedback card still shows');
 });
 
 test('cards someone added are kept on their account', async (t) => {

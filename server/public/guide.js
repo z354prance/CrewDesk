@@ -171,6 +171,10 @@ window.CREWDESK_GUIDE = {
       tips: ['The team’s manager and director have the same switches under **Modules › Choose modules**, except **Website builds**, which only you or the department’s director turn on.', '**Department files** is the director’s to switch, so it isn’t in Teams & access.', 'Some modules need another: Website builds keeps Files on, and Schedules keeps Team status on.', 'You see how many teams use a module, never what’s in it.', 'Turning a module off keeps everything in it.'] },
 
     // ---------- planner ----------
+    { id: 'feedback', area: 'Getting started', title: 'Sending feedback', roles: ['agent', 'manager', 'director', 'admin'], needs: ['feedback'],
+      intro: 'Found something broken, or have an idea? Send it to the admins with the **Feedback** button.',
+      steps: ['Click **Feedback** at the bottom of the sidebar, next to **Dark mode**.', 'Describe what you were doing, what you expected and what happened instead.', 'To add a screenshot, click **Attach a screenshot**, drop a picture on the window, or paste one with Ctrl+V. Windows: press Windows+Shift+S to take one first.', 'Click **Send**.'],
+      tips: ['The admins read what you send, screenshot included, so leave out anything private, like someone’s attendance or a 1x1.', 'The page you were on is sent along with it, so you don’t have to explain where you were.'] },
     { id: 'calendar', area: 'Planner', title: 'Your calendar', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Your calendar is private to you. Your absences and company holidays show on it for reference.',
       steps: ['Click **+ Event**, or click a day. Add a title, times and how it repeats.', 'Events that end after midnight, like a night shift, are fine.', '**Categories…** groups events by color; each category is its own calendar in calendar apps.'],
@@ -235,6 +239,10 @@ window.CREWDESK_GUIDE = {
       intro: 'Choose whether people can create their own accounts, and set up company single sign-on.',
       steps: ['Open **Users & roles**, then **Sign-in options**.', '**Self sign-up** lets anyone who can reach the site create an agent account.', 'Under **Single sign-on (Keycloak)**, enter the issuer address, client ID and secret, then click **Turn on single sign-on**.'],
       tips: ['The card shows the exact addresses to paste into Keycloak.', 'Password sign-in keeps working for everyone.'] },
+    { id: 'admin-feedback', area: 'Running Crewdesk', title: 'The Feedback button', roles: ['admin'],
+      intro: 'Turn on a **Feedback** button in everyone’s sidebar while you’re working on Crewdesk, and read what people send on your Home.',
+      steps: ['Open **Users & roles**, then **Sign-in options**, and tick **Show** next to **Feedback button**. Everyone sees **Feedback** at the bottom of the sidebar, next to **Dark mode**.', 'What people send shows on your Home in the **Feedback** card, newest first. Click one to read it, with its screenshot and the page it was sent from.', 'Click **Mark done** when you’ve dealt with it. **Done** at the top of the card lists those, and **Mark as new** puts one back.'],
+      tips: ['People are told that admins read what they send, screenshots included, so they can leave out anything private. Because a screenshot can show a team’s page, keep the button on only while you need it.', 'Turning the button off hides it and keeps everything that was sent.', '**Delete** removes feedback for good after a few minutes. Use **Undo** in the message if you change your mind.', 'Don’t see the card? Use **Edit layout** › **Add a card** on Home.'] },
     { id: 'admin-holidays', area: 'Running Crewdesk', title: 'Company holidays', roles: ['admin'],
       intro: 'Company holidays count toward everyone’s attendance and show on everyone’s calendar.',
       steps: ['Open **Holidays** and click **Add holiday**.', 'Choose the date, or a rule such as the fourth Thursday of November, and the hours.'] },
@@ -257,6 +265,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-06', roles: ['admin'], text: 'A **Feedback** button you can turn on for everyone, in **Users & roles › Sign-in options**. What people send, with screenshots, shows in a new **Feedback** card on your Home. [Help](#/guide/admin-feedback)' },
     { date: '2026-11-06', roles: ['agent', 'manager', 'director'], text: 'Home: the **Today** card is simpler. One line says what you’re on and what’s next, and your day shows as named bars for the next few hours, or the **Whole day**. [Help](#/guide/home)' },
     { date: '2026-11-06', roles: ['agent', 'manager', 'director'], text: 'Home: the day’s line in the **Today** card is cleaner. Point at a dot to see the event; what’s happening now and what starts within 30 minutes show on their own.' },
     { date: '2026-11-06', roles: ['manager', 'director'], text: 'Home: **Time off, next 30 days** has a new look and shows the type of time off. **Needs your attention** tags each item with its team and warns when next week isn’t published. Managers can add schedule adherence to **Last week** with **Adherence on Home** in Schedule. [Help](#/guide/home)' },

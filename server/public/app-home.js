@@ -181,6 +181,7 @@ async function viewDashboard() {
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
     adh: isMgr() && (S.nav.schedules || []).length ? Promise.all(S.nav.schedules.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/schedule/adherence?range=week&day=' + iso(addDays(mondayOf(t), -7))).then((r) => (r.onHome && r.team.pct != null ? { id: x.id, pct: r.team.pct } : null)).catch(() => null))).then((xs) => xs.filter(Boolean)) : null,
     admin: isAdmin() ? api('GET', '/api/admin/overview').catch(() => null) : null,
+    fb: isAdmin() ? api('GET', '/api/admin/feedback').catch(() => null) : null,
     msg: S.nav.msg && !isAdmin() ? api('GET', '/api/messages').catch(() => null) : null,
     tt: window.CDSCHED && window.CDSCHED.homeTeamToday && !isAdmin() ? window.CDSCHED.homeTeamToday().catch(() => '') : null,
   };
@@ -346,6 +347,7 @@ async function viewDashboard() {
     ac.push(card('Storage &amp; backups', link('#/admin/storage', 'Storage'), '<p class="dsent">Database <b>' + bytesTxt(A.storage.db) + '</b>' + (A.storage.disk ? ' · <b>' + bytesTxt(A.storage.disk.free) + '</b> free on the drive' : '') + '</p><p class="dsent">' + (A.backups.last ? 'Last backup <b>' + nice(parse(A.backups.last)) + '</b> · ' + A.backups.count + ' kept' : 'No backups yet') + '</p>'));
     ac.push(card('Recent activity', link('#/admin/activity', 'Activity'), A.activity.length ? '<div class="admact">' + A.activity.map((h) => '<div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<span class="muted">' + when(h.at) + '</span></div>').join('') + '</div>' : '<p class="muted">Nothing yet.</p>'));
     sections.push({ k: 'accounts', label: 'Accounts', html: ac[0] }, { k: 'adteams', label: 'Teams', html: ac[1] }, { k: 'adstorage', label: 'Storage & backups', html: ac[2] }, { k: 'adactivity', label: 'Recent activity', html: ac[3] });
+    if (R.fb) sections.push({ k: 'adfeedback', label: 'Feedback', html: fbCard(R.fb) });
   }
   // ===== Me =====
   const me = [];
@@ -417,6 +419,35 @@ async function viewDashboard() {
   }, 30e3);
   DASHT = tick;
 }
+// ---------- the admins' Feedback card: what people sent with the sidebar's Feedback button ----------
+function fbCard(F) {
+  S.fbItems = F.items; const open = F.items.filter((x) => !x.doneAt), done = F.items.filter((x) => x.doneAt), list = S.fbShowDone ? done : open, TAKE = 6;
+  const row = (x) => '<button type="button" class="fbrow' + (x.doneAt ? ' done' : '') + '" data-act="fbView" data-id="' + x.id + '">' + av(x.name, '', x.userId) +
+    '<span class="fbmain"><b>' + esc(x.name) + '</b><span class="fbsnip">' + esc(x.text.length > 160 ? x.text.slice(0, 160) + '…' : x.text) + '</span>' + (x.page ? '<span class="muted">' + esc(x.page) + '</span>' : '') + '</span>' +
+    '<span class="fbside">' + (x.shot ? '<span title="Has a screenshot" aria-label="Has a screenshot">' + ic('image') + '</span>' : '') + when(x.at) + '</span></button>';
+  const head = done.length || S.fbShowDone ? '<button class="linkbtn dashlink" data-act="fbDoneList">' + (S.fbShowDone ? 'New (' + open.length + ')' : 'Done (' + done.length + ')') + '</button>' : '';
+  const body = list.length ? '<p class="dsent">' + (S.fbShowDone ? '<b>' + done.length + '</b> marked done.' : '<b>' + open.length + '</b> new.') + '</p><div class="fblist">' + list.slice(0, S.fbAll ? 200 : TAKE).map(row).join('') + '</div>' +
+      (list.length > TAKE && !S.fbAll ? '<button class="btn sm ghost" data-act="fbMore" style="margin-top:6px">Show ' + (list.length - TAKE) + ' more</button>' : '')
+    : '<div class="emptyc"><span class="emptyart">' + ic('feedback') + '</span><p class="sub">' + (S.fbShowDone ? 'Nothing marked done yet.' : 'No new feedback.') +
+      (F.on ? '' : ' The Feedback button is off. Turn it on in <a href="#/admin/users" data-act="fbSettings">Users &amp; roles › Sign-in options</a>.') + '</p></div>';
+  return card('Feedback', head, body, 'dfb');
+}
+ACT.fbDoneList = () => { S.fbShowDone = !S.fbShowDone; S.fbAll = false; route(); };
+ACT.fbMore = () => { S.fbAll = true; route(); };
+ACT.fbSettings = () => { S.utab = 'signin'; location.hash = '#/admin/users'; };
+ACT.fbView = (b) => {
+  const x = (S.fbItems || []).find((f) => f.id === +b.dataset.id); if (!x) return;
+  const role = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' }[x.role] || '';
+  modal('<h2>Feedback from ' + esc(x.name) + '</h2><p class="sub">' + [role + (x.username ? ' · ' + esc(x.username) : ''), when(x.at), x.page ? 'from ' + esc(x.page) : ''].filter(Boolean).join(' · ') + '</p>' +
+    '<div class="fbtext">' + esc(x.text) + '</div>' +
+    (x.shot ? '<a href="/api/admin/feedback/' + x.id + '/shot" target="_blank" rel="noopener" title="Open the screenshot full size"><img class="fbimg" src="/api/admin/feedback/' + x.id + '/shot" alt="Screenshot sent with this feedback"></a>' : '') +
+    (x.agent ? '<p class="muted fbagent">' + esc(x.agent) + '</p>' : '') +
+    '<div class="row" style="gap:8px;margin-top:12px"><button class="btn primary" data-act="fbDone" data-id="' + x.id + '" data-done="' + (x.doneAt ? '0' : '1') + '">' + ic('checkc') + (x.doneAt ? ' Mark as new' : ' Mark done') + '</button>' +
+    '<button class="btn" data-act="fbDel" data-id="' + x.id + '">Delete</button><button class="btn ghost" data-act="closeModal">Close</button></div>', true);
+};
+async function fbMark(id, done) { await api('PATCH', '/api/admin/feedback/' + id, { done }); route(); }
+ACT.fbDone = async (b) => { const id = +b.dataset.id, done = b.dataset.done === '1'; closeModal(); await fbMark(id, done); toast(done ? 'Marked done.' : 'Moved back to new.', { label: 'Undo', fn: () => fbMark(id, !done) }); };
+ACT.fbDel = async (b) => { const id = +b.dataset.id; closeModal(); await api('DELETE', '/api/admin/feedback/' + id); route(); toast('Feedback deleted.', { label: 'Undo', fn: async () => { await api('POST', '/api/admin/feedback/' + id + '/restore'); route(); } }); };
 // ---------- Home layout: each person's own arrangement, kept on their account ----------
 // Every card Home can show: who may have it, its group in Add a card, and a short line about it.
 const HOME_CARDS = {
@@ -441,6 +472,7 @@ const HOME_CARDS = {
   adteams: ['admin', 'admin', 'Teams, departments, and who isn’t on a team', 'teams'],
   adstorage: ['admin', 'admin', 'Database size, free space and backups', 'storage'],
   adactivity: ['admin', 'admin', 'The latest from the activity log', 'activity'],
+  adfeedback: ['admin', 'admin', 'What people sent with the Feedback button', 'feedback'],
 };
 const cardAllowed = (k, role) => !!HOME_CARDS[k] && HOME_CARDS[k][0].split(' ').includes(role);
 const HOME_OFF = new Set(['weekahead', 'upnext', 'catchup']);   // in Add a card, not on Home until someone adds it
