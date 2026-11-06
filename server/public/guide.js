@@ -173,7 +173,7 @@ window.CREWDESK_GUIDE = {
     // ---------- planner ----------
     { id: 'feedback', area: 'Getting started', title: 'Sending feedback', roles: ['agent', 'manager', 'director', 'admin'], needs: ['feedback'],
       intro: 'Found something broken, or have an idea? Send it to the admins with the **Feedback** button.',
-      steps: ['Click **Feedback** at the bottom of the sidebar, next to **Dark mode**.', 'Describe what you were doing, what you expected and what happened instead.', 'To add a screenshot, click **Attach a screenshot**, drop a picture on the window, or paste one with Ctrl+V. Windows: press Windows+Shift+S to take one first.', 'Click **Send**.'],
+      steps: ['Click **Feedback** at the bottom of the sidebar, next to **Dark mode**.', 'Describe what you were doing, what you expected and what happened instead.', 'To add a screenshot, click **Take a screenshot of this page**. Your browser asks to share the tab: pick this tab and click **Share**. The feedback window steps aside for a moment and comes back with the picture. You can also click **Attach a screenshot**, drop a picture on the window, or paste one with Ctrl+V.', 'Click **Send**.'],
       tips: ['The admins read what you send, screenshot included, so leave out anything private, like someone’s attendance or a 1x1.', 'The page you were on is sent along with it, so you don’t have to explain where you were.'] },
     { id: 'calendar', area: 'Planner', title: 'Your calendar', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Your calendar is private to you. Your absences and company holidays show on it for reference.',
@@ -265,6 +265,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-06', roles: ['agent', 'manager', 'director', 'admin'], text: '**Feedback** can now take a screenshot of the page you’re on: click **Take a screenshot of this page** and let your browser share the tab. [Help](#/guide/feedback)' },
     { date: '2026-11-06', roles: ['admin'], text: 'A **Feedback** button you can turn on for everyone, in **Users & roles › Sign-in options**. What people send, with screenshots, shows in a new **Feedback** card on your Home. [Help](#/guide/admin-feedback)' },
     { date: '2026-11-06', roles: ['agent', 'manager', 'director'], text: 'Home: the **Today** card is simpler. One line says what you’re on and what’s next, and your day shows as named bars for the next few hours, or the **Whole day**. [Help](#/guide/home)' },
     { date: '2026-11-06', roles: ['agent', 'manager', 'director'], text: 'Home: the day’s line in the **Today** card is cleaner. Point at a dot to see the event; what’s happening now and what starts within 30 minutes show on their own.' },

@@ -186,8 +186,24 @@ ACT.edAttachPick = (b) => {
 const FB_MAX = 2.5 * 1024 * 1024;
 function fbShotHtml() {
   return S.fbShot ? '<div class="fbprev"><img src="' + S.fbShot + '" alt="Your screenshot"><button type="button" class="btn sm" data-act="fbUnshot">' + ic('close') + ' Remove</button></div>'
-    : '<label class="btn sm">' + ic('image') + ' Attach a screenshot<input type="file" accept="image/png,image/jpeg,image/webp" data-change="fbPick" hidden></label><span class="muted">or paste one here with Ctrl+V</span>';
+    : (fbCanGrab() ? '<button type="button" class="btn sm primary" data-act="fbGrab">' + ic('eye') + ' Take a screenshot of this page</button>' : '') +
+      '<label class="btn sm">' + ic('image') + ' Attach a screenshot<input type="file" accept="image/png,image/jpeg,image/webp" data-change="fbPick" hidden></label><span class="muted">or paste one here with Ctrl+V</span>';
 }
+// "Take a screenshot of this page": the browser's own screen capture. The browser asks first (Share this tab?); the feedback
+// window steps aside while one frame is taken, then comes back with the picture attached. Needs https (or localhost).
+const fbCanGrab = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+ACT.fbGrab = async () => {
+  const ov = $('#modal'); let stream = null; ov.hidden = true;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'browser' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include' });
+    const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = stream; await v.play();
+    await new Promise((r) => setTimeout(r, 400));   // let the browser's sharing bar settle so the window isn't in the picture
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+    let out = c.toDataURL('image/png'); if (out.length * 0.75 > FB_MAX) out = await fbShrink(out, 'image/jpeg');
+    S.fbShot = out;
+  } catch (e) { if (!e || e.name !== 'NotAllowedError') toast('Couldn’t take the screenshot. Try Attach a screenshot instead.'); }   // Cancel in the browser's prompt says nothing
+  finally { if (stream) stream.getTracks().forEach((t) => t.stop()); ov.hidden = false; const box = $('#fbShot'); if (box) box.innerHTML = fbShotHtml(); }
+};
 const fbPageName = () => { const h = $('#main .page>header h1') || $('#main .page>h1'), on = $('nav.side a.on'); return h ? h.textContent.replace('?', '').trim() : on ? on.title : ''; };   // the page's title, else the sidebar's open link
 ACT.fbOpen = () => {
   S.fbShot = null; S.fbFrom = { hash: location.hash || '#/home', name: fbPageName() };
