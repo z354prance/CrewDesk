@@ -2054,3 +2054,30 @@ svg.spark{overflow:visible;vertical-align:middle}
 .tdstem{top:41px}
 .tdcard{top:calc(58px + var(--lane) * var(--rowh))}
 .tdmid{top:16px;height:32px}
+/* ===== Today card, G3 (crewdesk139): a line on now and next, then named bars on an hour ruler ===== */
+.tdsumrow{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
+.tdsum{margin:0;font-size:16px;color:var(--muted);line-height:1.45}.tdsum b{color:var(--ink)}.tdsum .ic{color:var(--teal);vertical-align:-3px}
+.tdnx{color:var(--teal);font-weight:700}
+.tdseg{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:99px;background:var(--panel)}
+.tdseg button{border:0;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--muted);padding:5px 12px;border-radius:99px;cursor:pointer}
+.tdseg button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+.tdg{position:relative;--top:30px;height:calc(var(--top) + var(--rows) * 42px + 10px);border-radius:12px;background:var(--panel2);border:1px solid var(--line);overflow:hidden}
+.tdg.hasband{--top:60px}
+.tdtk{position:absolute;top:0;bottom:0;border-left:1px solid var(--line)}.tdtk b{position:absolute;top:6px;left:5px;font-size:11px;font-weight:500;color:var(--faint);white-space:nowrap}
+.tdstrip{position:absolute;top:28px;height:24px;border-radius:7px;background:color-mix(in srgb,var(--ev) 16%,var(--panel));overflow:hidden;display:flex;align-items:center}
+.tdstrip>span{padding:0 10px;font-size:12px;font-weight:650;color:var(--ev);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;z-index:1}
+.tdstripd{position:absolute;top:28px;height:24px;border-radius:7px 0 0 7px;background:color-mix(in srgb,var(--accent) 12%,transparent);pointer-events:none}
+.tdbar{position:absolute;top:calc(var(--top) + var(--lane) * 42px);height:36px;min-width:6px;box-sizing:border-box;padding:0 9px;border-radius:9px;display:flex;flex-direction:column;justify-content:center;background:color-mix(in srgb,var(--ev) 14%,var(--panel));border-left:4px solid var(--ev);text-decoration:none;color:var(--ink);overflow:hidden;white-space:nowrap;transition:box-shadow .12s}
+.tdbar b{font-size:12.5px;font-weight:650;overflow:hidden;text-overflow:ellipsis}.tdbar span{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.tdbar:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--ev) 50%,transparent)}.tdbar:hover b{text-decoration:underline}
+.tdbar.done{opacity:.5}
+.tdbar.now{background:color-mix(in srgb,var(--ev) 22%,var(--panel));box-shadow:0 0 0 2px var(--ev)}
+.tdbar.next{box-shadow:0 0 0 2px color-mix(in srgb,var(--teal) 60%,transparent)}
+.tdnowl{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--teal);z-index:2;pointer-events:none}
+.tdnowp{position:absolute;top:4px;transform:translateX(-50%);padding:1px 7px;border-radius:99px;background:var(--teal);color:#fff;font-size:11px;font-weight:700;z-index:3;white-space:nowrap}
+:root[data-theme=dark] .tdnowp{color:#06121C}
+.tdmini{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:11.5px;color:var(--faint)}
+.tdminit{flex:1;position:relative;height:6px;border-radius:99px;background:var(--panel2);box-shadow:inset 0 0 0 1px var(--line)}
+.tdminit i{position:absolute;top:0;bottom:0;border-radius:99px;background:color-mix(in srgb,var(--accent) 40%,var(--panel))}
+.tdbar.thin{padding:0}.tdbar.thin b,.tdbar.thin span{display:none}
+.tdstrip>span{color:color-mix(in srgb,var(--ev) 55%,var(--ink))}

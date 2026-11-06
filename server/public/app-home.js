@@ -36,74 +36,52 @@ function shiftItems(evs, ref, nowM) {
   return keep.flatMap((b) => b.items);
 }
 const mfmt = (m) => tfmt(pad(((Math.floor(m / 60) % 24) + 24) % 24) + ':' + pad(((m % 60) + 60) % 60));
-// ===== the Today card: what's happening now, what's next, and the day on one line =====
+// ===== the Today card: one line on what's now and next, then a window of the day around now =====
 const durTxt = (m) => (m < 60 ? Math.max(1, m) + ' min' : Math.floor(m / 60) + ' hr' + (m >= 120 ? 's' : '') + (m % 60 ? ' ' + (m % 60) + ' min' : ''));
-const tdRing = (f, label) => { const C = 2 * Math.PI * 34, d = Math.max(0, Math.min(1, f)) * C;
-  return '<svg class="tdring" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="34" class="tdr0"></circle>' + (d > 0.5 ? '<circle cx="42" cy="42" r="34" class="tdr1" stroke-dasharray="' + d.toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 42 42)"></circle>' : '') + '<text x="42" y="47" text-anchor="middle">' + label + '</text></svg>'; };
-const tdCount = (m) => '<span class="tdcd" aria-hidden="true">' + (m < 60 ? '<b>' + Math.max(1, m) + '</b><span>MIN</span>' : m < 1440 ? '<b>' + Math.floor(m / 60) + ':' + pad(m % 60) + '</b><span>HRS</span>' : '<b>' + Math.round(m / 1440) + '</b><span>' + (Math.round(m / 1440) === 1 ? 'DAY' : 'DAYS') + '</span>') + '</span>';
 const tdWhen = (x) => mfmt(x.s) + (x.en > x.s ? ' – ' + mfmt(x.en) : '') + (x.s >= 1440 ? ' tomorrow' : '');
-const tdPanel = (cls, lead, k, title, sub) => '<div class="tdp ' + cls + '">' + lead + '<span class="tdpt"><span class="hdk">' + k + '</span><b>' + title + '</b><span class="tdw">' + sub + '</span></span></div>';
-// two panels: Happening now (or the first thing coming up) and Up next
+// "Training until 3pm, 25 min left · Next: Break at 3pm, in 25 min"
 function dashNext(items, later) {
   const n = S.homeHelpers.nowMin();
   const cur = items.filter((x) => x.en > x.s && x.s <= n && n < x.en).sort((a, b) => (a.en - a.s) - (b.en - b.s))[0];   // the most specific thing going on (lunch inside a shift)
-  const ups = items.filter((x) => x !== cur && x.s > n);
-  let A, rest = ups;
-  if (cur) { const f = (n - cur.s) / (cur.en - cur.s); A = tdPanel('a', tdRing(f, Math.round(f * 100) + '%'), 'Happening now', esc(cur.e.title), tdWhen(cur) + ' · <b>' + durTxt(cur.en - n) + ' left</b>'); }
-  else if (ups.length) { const x = ups[0]; rest = ups.slice(1); A = tdPanel('a', tdRing(0, ''), 'Coming up', esc(x.e.title), 'Starts at ' + mfmt(x.s) + (x.s >= 1440 ? ' tomorrow' : '') + ' · <b>' + S.homeHelpers.until(x.s - n) + '</b>'); }
-  else A = tdPanel('a', tdRing(1, ic('checkc')), 'Today', items.length ? 'That’s it for today' : 'Nothing scheduled today', items.length ? 'Everything on today’s calendar is done.' : 'Your calendar is clear today.');
-  const nx = rest[0], f = !nx && !ups.length ? later[0] : null;
-  let B;
-  if (nx) B = tdPanel('b', tdCount(nx.s - n), 'Up next', esc(nx.e.title), tdWhen(nx) + (nx.e.location ? ' · ' + esc(nx.e.location) : ''));
-  else if (f) { const k = Math.max(1, dayDiff(f.occurs, iso(todayD()))); B = tdPanel('b', tdCount(k * 1440), 'Next on your calendar', esc(f.title), (k === 1 ? 'Tomorrow' : nice(parse(f.occurs))) + (f.start_time ? ' at ' + tfmt(f.start_time) : '')); }
-  else B = tdPanel('b', '<span class="tdcd" aria-hidden="true">' + ic('checkc') + '</span>', 'Up next', 'Nothing else today', later.length ? 'Next: ' + esc(later[0].title) + ', ' + (dayDiff(later[0].occurs, iso(todayD())) === 1 ? 'tomorrow' : nice(parse(later[0].occurs))) : 'Your calendar is clear for the week.');
-  return A + B;
+  const nx = items.find((x) => x !== cur && x.s > n), f = later[0], out = [];
+  if (cur) out.push('<b>' + esc(cur.e.title) + '</b> until ' + mfmt(cur.en) + (cur.en >= 1440 ? ' tomorrow' : '') + ', ' + durTxt(cur.en - n) + ' left');
+  if (nx) out.push('<span class="tdnx">Next: ' + esc(nx.e.title) + ' at ' + mfmt(nx.s) + (nx.s >= 1440 ? ' tomorrow' : '') + '</span>, ' + S.homeHelpers.until(nx.s - n));
+  else if (!cur && f) out.push((items.length ? 'That’s it for today. ' : 'Nothing on your calendar today. ') + '<span class="tdnx">Next: ' + esc(f.title) + ', ' + (dayDiff(f.occurs, iso(todayD())) === 1 ? 'tomorrow' : nice(parse(f.occurs))) + (f.start_time ? ' at ' + tfmt(f.start_time) : '') + '</span>');
+  else if (!cur) out.push(items.length ? 'That’s it for today.' : 'Your calendar is clear for the week.');
+  else out.push('Nothing else after that today');
+  return out.join(' · ');
 }
-// the day on one line: hour labels, the shift as a band with the part already done filled in, a marker for now,
-// and each event hanging from the line at its start time as a small card. `other` is a day that isn't today.
+// the day as named bars on an hour ruler: by default a window from an hour ago to four hours ahead, or the whole day.
+// `other` is a day that isn't today (the window then starts at its first event).
+const tdWhole = () => lsGet('at.tdview.' + (S.me && S.me.id), '') === 'day';
 function dashTimeline(items, col, other) {
   if (!items.length) return '';
-  let lo = Math.floor(Math.min(...items.map((x) => x.s)) / 60) * 60 - 60, hi = Math.ceil(Math.max(...items.map((x) => x.en)) / 60) * 60 + 60;
-  if (lo >= -60 && lo < 0 && items.every((x) => x.s >= 0)) lo = 0;   // a 12am start doesn't need 11pm the night before
-  if (hi - lo < 480) hi = lo + 480;
-  const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, n = other ? -1e9 : S.homeHelpers.nowMin(), step = hi - lo > 720 ? 120 : 60;
-  let ticks = ''; for (let m = lo; m <= hi; m += step) ticks += '<span style="left:' + X(m) + '%">' + (((m % 1440) + 1440) % 1440 === 0 && m !== lo && m !== hi ? '<b>12am</b>' : mfmt(m)) + '</span>';
-  const mid = [0, 1440].filter((m) => m > lo && m < hi).map((m) => '<i class="tdmid" style="left:' + X(m) + '%" title="Midnight"></i>').join('');
-  // a long stretch (a shift) is the band on the line; shorter events hang from it
-  const band = items.filter((x) => x.en - x.s >= 240), bs = band.length ? Math.min(...band.map((x) => x.s)) : null, be = band.length ? Math.max(...band.map((x) => x.en)) : null;
-  const track = '<div class="tdtrack">' + (band.length ? '<i class="tdband" style="left:' + X(bs) + '%;width:' + (X(be) - X(bs)) + '%"></i>' + (n > bs ? '<i class="tddone" style="left:' + X(bs) + '%;width:' + (X(Math.min(n, be)) - X(bs)) + '%"></i>' : '') : '') + '</div>';
-  const cards = items.map((x) => ({ s: x.s, en: x.en, title: x.e.title, sub: x.e.location || '', c: col(x.e), when: tdWhen(x), long: x.en - x.s >= 240 }));
-  if (band.length) cards.push({ s: be, en: be, title: 'Shift ends', sub: mfmt(be) + (be >= 1440 ? ' tomorrow' : ''), c: col(band[band.length - 1].e), when: mfmt(be), end: true });
-  cards.sort((a, b) => a.s - b.s || (a.end ? 1 : 0) - (b.end ? 1 : 0));
-  const firstNext = cards.find((x) => x.s > n);
-  const evs = cards.map((x) => {
-    const st = other ? '' : (x.en > x.s ? x.en : x.s + 1) <= n ? 'done' : x.s <= n ? 'now' : x === firstNext ? 'next' : '', lbl = { done: 'Done', now: 'Now', next: 'Next' }[st] || '';
-    const pin = st === 'now' || (!other && x.s > n && x.s - n <= 30);   // happening now, or starting within 30 minutes: its card stays out
-    return '<a class="tdev ' + st + (pin ? ' pin' : '') + (x.end ? ' end' : '') + '" href="#/calendar" aria-label="' + esc(x.title + ', ' + (x.end ? mfmt(x.s) : x.when)) + '" style="left:' + X(x.s) + '%;--ev:' + esc(x.c) + '">' + (x.en > x.s && !x.long && !x.end ? '<i class="tdspan" style="width:' + (X(x.en) - X(x.s)).toFixed(2) + 'cqw"></i>' : '') + '<i class="tdstem"></i><i class="tddot"></i><span class="tdcard"><span class="tdct"><span>' + (x.end ? mfmt(x.s) : x.when) + '</span>' + (lbl ? '<span class="tdst">' + lbl + '</span>' : '') + '</span><b>' + esc(x.title) + '</b>' + (x.sub && !x.end ? '<span class="tdsub">' + esc(x.sub) + '</span>' : '') + '</span></a>';
+  const n = other ? -1e9 : S.homeHelpers.nowMin(), WIN = 300;
+  let d0 = Math.floor(Math.min(...items.map((x) => x.s)) / 60) * 60, d1 = Math.ceil(Math.max(...items.map((x) => x.en)) / 60) * 60;
+  if (d1 - d0 < 240) d1 = d0 + 240;
+  const whole = tdWhole() || d1 - d0 <= WIN;
+  let lo = d0, hi = d1;
+  if (!whole) { lo = other ? d0 : Math.max(d0, Math.floor((n - 60) / 60) * 60); hi = lo + WIN; if (hi > d1) { hi = d1; lo = Math.max(d0, hi - WIN); } }
+  const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, step = hi - lo > 720 ? 120 : 60;
+  let ticks = ''; for (let m = lo; m < hi; m += step) ticks += '<span class="tdtk" style="left:' + X(m) + '%"><b>' + (((m % 1440) + 1440) % 1440 === 0 && m !== lo ? '12am' : mfmt(m)) + '</b></span>';
+  // a long stretch (a shift) is the strip along the top; everything else is a bar in a lane, a new lane only when two really overlap
+  const band = items.filter((x) => x.en - x.s >= 240), rest = items.filter((x) => !band.includes(x) && x.en > lo && x.s < hi && (x.en > x.s || x.s >= lo)), lanes = [];
+  const nextOne = rest.find((x) => x.s > n);
+  const bars = rest.map((x) => {
+    const a = Math.max(x.s, lo), b = Math.max(Math.min(x.en, hi), a + 1); let k = 0; while (lanes[k] != null && lanes[k] > a) k++; lanes[k] = Math.max(b, a + 5);
+    const st = other ? '' : x.en <= n && x.en > x.s ? 'done' : x.s <= n && n < x.en ? 'now' : x === nextOne ? 'next' : '';
+    return '<a class="tdbar ' + st + (X(b) - X(a) < 4.5 ? ' thin' : '') + '" href="#/calendar" title="' + esc(x.e.title + ', ' + tdWhen(x)) + '" style="left:' + X(a) + '%;width:calc(' + (X(b) - X(a)) + '% - 3px);--lane:' + k + ';--ev:' + esc(col(x.e)) + '"><b>' + esc(x.e.title) + '</b><span>' + tdWhen(x) + '</span></a>';
   }).join('');
-  const nowIn = !other && n >= lo && n <= hi;
-  return '<div class="tdl" id="dtl"><div class="tdticks">' + ticks + (nowIn ? '<span class="tdnowl" style="left:' + X(n) + '%">Now · ' + mfmt(n) + '</span>' : '') + '</div>' + track + mid + evs +
-    (nowIn ? '<i class="tdnow" style="left:' + X(n) + '%" title="Now"></i>' : '') + '</div>';
+  const strip = band.map((x) => '<span class="tdstrip" title="' + esc(x.e.title + ', ' + tdWhen(x)) + '" style="left:' + X(x.s) + '%;width:' + (X(x.en) - X(x.s)) + '%;--ev:' + esc(col(x.e)) + '"><span>' + esc(x.e.title) + ' · ' + tdWhen(x) + '</span></span>' +
+    (n > x.s && n > lo ? '<span class="tdstripd" style="left:' + X(x.s) + '%;width:' + (X(Math.min(n, x.en)) - X(x.s)) + '%"></span>' : '')).join('');
+  const nowIn = !other && n >= lo && n <= hi, rows = Math.max(1, lanes.length);
+  const mini = whole ? '' : '<div class="tdmini" aria-hidden="true"><span>' + mfmt(d0) + '</span><span class="tdminit"><i style="left:' + ((lo - d0) / (d1 - d0) * 100) + '%;width:' + ((hi - lo) / (d1 - d0) * 100) + '%"></i></span><span>' + mfmt(d1) + '</span></div>';
+  return '<div id="dtl"><div class="tdg' + (band.length ? ' hasband' : '') + '" style="--rows:' + rows + '">' + ticks + strip + bars +
+    (nowIn ? '<span class="tdnowl" style="left:' + X(n) + '%"></span><span class="tdnowp" style="left:' + X(n) + '%">' + mfmt(n) + '</span>' : '') + '</div>' + mini + '</div>';
 }
-// hanging cards that would overlap drop to the next row; a card near the right edge anchors to its right side
-function layoutTimeline() {
-  const tl = $('#dtl'); if (!tl) return;
-  const box = tl.getBoundingClientRect(), evs = [...tl.querySelectorAll('.tdev')], lanes = []; let maxLane = 0, rowH = 0;
-  evs.forEach((ev) => { ev.style.setProperty('--lane', 0); ev.classList.remove('flip'); rowH = Math.max(rowH, ev.querySelector('.tdcard').offsetHeight); });
-  rowH += 10; tl.style.setProperty('--rowh', rowH + 'px');
-  evs.forEach((ev) => { const c = ev.querySelector('.tdcard'); if (c.getBoundingClientRect().right > box.right - 2) ev.classList.add('flip'); });
-  // cards that stay out (now, or starting soon) take rows; the rest only pop out over the first row on hover
-  evs.filter((ev) => ev.classList.contains('pin')).forEach((ev) => {
-    const r = ev.querySelector('.tdcard').getBoundingClientRect(); let k = 0;
-    while (lanes[k] != null && lanes[k] > r.left - 8) k++;
-    lanes[k] = r.right; ev.style.setProperty('--lane', k); maxLane = Math.max(maxLane, k);
-  });
-  tl.style.height = 58 + (evs.length ? (maxLane + 1) * rowH : 0) + 'px';
-  const nl = tl.querySelector('.tdnowl'), nr = nl ? nl.getBoundingClientRect() : null;
-  let lastR = -1e9; tl.querySelectorAll('.tdticks span:not(.tdnowl)').forEach((sp) => { sp.style.visibility = ''; const r = sp.getBoundingClientRect();
-    if (r.left < lastR + 8 || (nr && r.right > nr.left - 6 && r.left < nr.right + 6)) sp.style.visibility = 'hidden'; else lastR = r.right; });
-}
-window.addEventListener('resize', () => layoutTimeline());
+function layoutTimeline() {}   // the day's bars are laid out by the page itself now
+const tdToggle = (show) => (show ? '<span class="tdseg" role="group" aria-label="Show"><button type="button" data-act="tdView" data-v="near" aria-pressed="' + !tdWhole() + '">Next few hours</button><button type="button" data-act="tdView" data-v="day" aria-pressed="' + tdWhole() + '">Whole day</button></span>' : '');
+ACT.tdView = (b) => { lsSet('at.tdview.' + S.me.id, b.dataset.v === 'day' ? 'day' : ''); route(); };
 const mondayOf = (d) => addDays(d, -((d.getDay() + 6) % 7));
 const inDays = (d, t) => { const k = Math.round((d - t) / 86400e3); return k === 0 ? 'today' : k === 1 ? 'tomorrow' : 'in ' + k + ' days'; };
 const dayName = (iso1, t) => { const k = Math.round((parse(iso1) - t) / 86400e3); return k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : nice(parse(iso1)); };
@@ -227,11 +205,9 @@ async function viewDashboard() {
       let nd = null; for (let i = 1; i <= 7 && !nd; i++) { const ds = iso(addDays(t, i)), es = ev.filter((e) => e.occurs === ds), its = shiftItems(ev, ds, null); if (its.length) nd = { ds, es, its }; }
       const wd = nd ? (nd.ds === iso(addDays(t, 1)) ? 'Tomorrow' : WD[parse(nd.ds).getDay()]) : '';
       const firstEv = nd ? nd.its[0].e : null, odd = nd ? nd.es.filter((e) => !routine(e) && !(e.end_date && e.date < nd.ds)) : [];
-      hero = '<div class="tdpanels done" id="dnext">' + tdPanel('a', tdRing(1, ''), 'Done for today', 'Today’s schedule is over', 'Nothing else is on your calendar today.') +
-        (nd ? tdPanel('b', tdCount(Math.max(1, dayDiff(nd.ds, ts)) * 1440), 'Up next', esc(firstEv.title), wd + ' at ' + mfmt(nd.its[0].s) + (odd.length ? ' · also ' + odd.slice(0, 2).map((e) => esc(e.title)).join(', ') : ''))
-          : tdPanel('b', '<span class="tdcd" aria-hidden="true">' + ic('checkc') + '</span>', 'Up next', 'Nothing else this week', 'Your calendar is clear for the next 7 days.')) + '</div>' +
+      hero = '<div class="tdsumrow"><p class="tdsum" id="dnext">' + ic('checkc') + ' <b>Done for today.</b> ' + (nd ? '<span class="tdnx">Next: ' + esc(firstEv.title) + ', ' + wd + ' at ' + mfmt(nd.its[0].s) + '</span>' + (odd.length ? ' · also ' + odd.slice(0, 2).map((e) => esc(e.title)).join(', ') : '') : 'Nothing else on your calendar this week.') + '</p>' + tdToggle(nd) + '</div>' +
         (nd ? '<p class="tlcap">' + wd + '’s schedule</p>' + dashTimeline(nd.its, col, true) : '');
-    } else hero = '<div class="tdpanels" id="dnext">' + dashNext(items, later) + '</div>' + (flags ? '<div class="dflags">' + flags + '</div>' : '') +
+    } else hero = '<div class="tdsumrow"><p class="tdsum" id="dnext">' + dashNext(items, later) + '</p>' + tdToggle(items.length) + '</div>' + (flags ? '<div class="dflags">' + flags + '</div>' : '') +
       dashTimeline(items, col) + (note && note.body.trim() ? '<a class="dashnote" href="#/calendar">' + esc(note.body.slice(0, 220)) + '</a>' : '');
     weekAhead = weekStrip(R, t, col);
   }
