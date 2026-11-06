@@ -343,7 +343,7 @@ async function viewDashboard() {
   const offs = R.mine ? R.mine.entries.filter((e) => e.date >= ts && e.hours > 0).map((e) => ({ d: parse(e.date), name: e.cat === 'absent' ? 'Absent' : 'Pre-planned', sub: hrs(e.hours) + ' hrs' + (e.type ? ' · ' + esc(e.type) : ''), kind: e.cat === 'absent' ? 'abs' : 'pto' })) : [];
   const hols = holidaysBetween(t, addDays(t, 120)).map((h) => ({ d: h.date, name: esc(h.name), sub: 'Company holiday', kind: 'hol' }));
   const both = offs.concat(hols).sort((x, y) => x.d - y.d).slice(0, 5);
-  if (both.length) me.push(card(R.mine ? 'Time off &amp; holidays' : 'Company holidays', '', both.map((x) => '<div class="dhol ' + x.kind + '"><span><b>' + x.name + '</b><small>' + x.sub + '</small></span><span class="muted">' + nice(x.d) + '</span><span class="dhin">' + inDays(x.d, t) + '</span></div>').join('')));
+  if (both.length) me.push(card(R.mine ? 'Time off &amp; holidays' : 'Company holidays', '', both.map((x) => '<div class="dhol ' + x.kind + '"><span><b>' + x.name + '</b><small>' + nice(x.d) + ' · ' + x.sub + '</small></span><span class="dhin">' + inDays(x.d, t) + '</span></div>').join('')));
   else meCalm.push(R.mine ? 'No time off or holidays coming up' : 'No company holidays coming up');
   const mm = R.extra ? R.extra.mentions : [];
   if (mm.length) me.push(card('Shout-outs this week', '', '<p class="dshout">You were mentioned <b>' + mm.length + ' time' + (mm.length === 1 ? '' : 's') + '</b> in team notes this week ' + ic('sparkle') + '</p>' + mm.slice(0, 5).map((m) => '<a class="dpinn" href="#/team-notes/' + m.team_id + '"><b>' + dayName(m.date, t) + '</b><span>' + esc(m.team) + ' team notes</span></a>').join('')));

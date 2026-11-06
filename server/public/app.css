@@ -1809,3 +1809,5 @@ a.curow:hover{box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 10%,transpar
 .sccell:not(.on):not(:disabled):hover .scadd{opacity:1;color:var(--accent)}
 :root{--rc-dark:#0F172A;--rc-light:#F8FAFC}
 .rc-ink{color:var(--ink)!important}.rc-dark,.rc-dark *{color:var(--rc-dark)!important}.rc-light,.rc-light *{color:var(--rc-light)!important}
+/* Time off & holidays: name over date, so a half-width card never overlaps */
+.dhol{grid-template-columns:minmax(0,1fr) auto}.dhol b{overflow-wrap:anywhere}
