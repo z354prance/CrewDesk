@@ -37,7 +37,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 async function viewStatus(tid, tab) {
   clearInterval(ST.timer); ST.timer = null;
   const ts = S.nav.status || [];
-  if (!ts.length) return shell('status', '<h1>Team status</h1><div class="card pad emptyc"><span class="emptyart">' + ic('status') + '</span><p class="sub">None of your teams use Team status. A team’s manager turns it on under <b>Modules › Choose modules</b>.</p></div>');
+  if (!ts.length) return shell('status', '<h1>Team status</h1><div class="card pad emptyc"><span class="emptyart">' + ic('status') + '</span><p class="sub">None of your teams use Team status. A team’s manager turns it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === ST.team) || ts[0]; ST.team = team.id;
   const lead = team.role !== 'agent';
   ST.tab = ['board', 'history', 'settings'].includes(tab) && (tab !== 'settings' || lead) ? tab : 'board';

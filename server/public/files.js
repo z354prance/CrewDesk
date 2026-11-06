@@ -38,7 +38,7 @@ function paintOff() {
   const L = FL.lv;
   shell('files', '<header><h1>Files' + helpLink('files') + '</h1><p class="sub">Folders and files at three levels: your own, your team’s and your department’s.</p></header>' +
     '<div class="card pad flintro">' + (L.me ? '<div><b>My files</b><p class="sub">Private to you, ' + size(L.me.quota) + '. Turn it on here or under Account.</p><button class="btn primary" data-act="flMyOn">Turn on My files</button></div>' : '') +
-      '<div><b>Team files</b><p class="sub">' + (S.me.role === 'manager' || S.me.role === 'director' ? 'Turn on the Files module for your team under <a href="#/modules">Modules › Choose modules</a>.' : 'Your manager turns these on for your team.') + '</p></div>' +
+      '<div><b>Team files</b><p class="sub">' + (S.me.role === 'manager' || S.me.role === 'director' ? 'Turn on the Files module for your team under <a href="#/modules">Team overview › Actions › Modules</a>.' : 'Your manager turns these on for your team.') + '</p></div>' +
       '<div><b>Department files</b><p class="sub">Your department’s director turns these on for each team, on the team’s <b>Modules</b>.</p></div></div>');
 }
 ACT.flMyOn = async () => { FL.lv = await api('POST', '/api/files/me/enable', { on: true }); await loadNav(); toast('My files is on.'); location.hash = hashFor(FL.lv.me.id); };

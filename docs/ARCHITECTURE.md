@@ -30,7 +30,7 @@ server/public/
   app-main.js          routing, team modules, shared notes, User guide, start-up (loaded last)
   app.css              all styles, light and dark (dark = :root[data-theme=dark])
   theme.js             sets light/dark before first paint
-  paycom.js            reads a Paycom timesheet (PDF text or paste) in the browser
+  companyimport.js     reads the company's Time Off Requests file for the company data import (lazy-loaded)
   noteimport.js        reads .docx/.doc/.htm/.txt notes for the team-notes and 1x1 importers
   messages.js          Messages page, sidebar badge and the live stream (wrapped, window.CDMSG)
 Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production

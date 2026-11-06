@@ -173,7 +173,7 @@ async function viewTeams(sel) {
   if (t) paintTeamGated(t.id);
   modAdminPaint();
 }
-// the team's modules: a switch for each, as the team's manager and director have under Modules › Choose modules. Never what's in them.
+// the team's modules: a switch for each, as the team's manager and director have under Team overview › Actions › Modules. Never what's in them.
 async function paintTeamGated(tid) {
   const box = $('#teamGated'); if (!box) return;
   const r = await api('GET', '/api/admin/teams/' + tid + '/modules').catch(() => ({ modules: [] })); if (!$('#teamGated')) return;

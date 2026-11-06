@@ -41,8 +41,8 @@ async function viewHome(teamId, peekId) {
   const upcoming = holidaysBetween(todayD(), addDays(todayD(), 120)).slice(0, 4);
   shell('attendance',
     (isDir() ? '<a href="#/attendance" style="font-size:13px;text-decoration:none" class="noprint">← All teams</a>' : '') +
-    '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team attendance') + helpLink(isDir() ? 'teams-overview' : 'team-attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + (team.canResetOwner ? ' <button class="linkbtn noprint" style="font-size:13px" data-act="tmpPw" data-id="' + team.ownerId + '" data-name="' + esc(team.owner) + '">Temporary password</button>' : '') + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + niceY(any.start) + ' – ' + niceY(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
-    '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/report/' + team.id + '">Monthly report</a>' + (['owner', 'director'].includes(team.level) ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Share</button><button class="btn" data-act="teamModules" data-team="' + team.id + '">Modules</button>' : '') + (canManage ? '<button class="btn" data-act="importTeam" data-id="' + team.id + '">Import</button><button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
+    '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team overview') + helpLink(isDir() ? 'teams-overview' : 'team-attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + (team.canResetOwner ? ' <button class="linkbtn noprint" style="font-size:13px" data-act="tmpPw" data-id="' + team.ownerId + '" data-name="' + esc(team.owner) + '">Temporary password</button>' : '') + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + niceY(any.start) + ' – ' + niceY(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
+    '<div class="row noprint">' + teamActions(team, canManage) + (canManage ? '<button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
     '<div class="teamtabs" role="tablist" aria-label="Teams">' + teams.map((t) => '<button role="tab" aria-selected="' + (t.id === team.id) + '" class="' + (t.id === team.id ? 'on' : '') + '" data-act="pickTeam" data-id="' + t.id + '">' + esc(t.name) + '<small>' + ({ owner: 'Yours', director: 'Your department', admin: 'Admin', edit: 'Shared · edit', view: 'Shared · view' }[t.level]) + '</small></button>').join('') + '</div>' +
     (team.grant ? '<p class="banner info" style="margin:0">Shared with you' + (team.grant.by ? ' by <b>' + esc(team.grant.by) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[team.grant.level] || 'shared') + (team.grant.until ? ' until ' + nice(parse(team.grant.until)) : ', ongoing') + '. 1x1s aren’t shared.</p>' : '') +
     '<section class="stats" style="--n:5">' +
@@ -55,7 +55,7 @@ async function viewHome(teamId, peekId) {
       (rows.length ? (canManage ? '<div class="bulkbar" id="bulkbar" hidden></div>' : '') + '<div class="scroll"><table><thead><tr>' + (canManage ? '<th class="chk"><input type="checkbox" data-change="selAll" aria-label="Select all"></th>' : '') + '<th>Agent</th>' + (V.hide.includes('absent') ? '' : '<th><button class="linkbtn" style="color:inherit;cursor:default;font-weight:600" data-act="flipMetric">' + (S.showTrue ? 'Absent (true)' : 'Absent') + '</button></th>') + (V.hide.includes('missed') ? '' : '<th class="num">Missed hrs</th>') + (V.hide.includes('pto') ? '' : '<th class="num">Pre-planned hrs</th>') + (V.hide.includes('trend') ? '' : '<th>6-month trend</th>') + (V.hide.includes('next') ? '' : '<th>Next fall-off</th>') + '</tr></thead><tbody>' +
         shown.map((r) => '<tr>' + (canManage ? '<td class="chk"><input type="checkbox" data-change="sel" value="' + r.p.id + '" aria-label="Select ' + esc(r.p.name) + '"' + (S.sel.has(r.p.id) ? ' checked' : '') + '></td>' : '') + '<td class="aname"><a href="' + (splitOK() ? '#/team/' + team.id + '/p/' + r.p.id : '#/person/' + r.p.id) + '"' + (+peekId === r.p.id ? ' aria-current="true" class="peekon"' : '') + ' title="' + esc(r.p.name) + '" style="color:inherit;font-weight:600;text-decoration:none">' + esc(r.p.name) + '</a>' + (r.edited ? '<span class="tag agent" title="Changed by the agent">agent edit</span>' : '') + '</td>' +
           (V.hide.includes('absent') ? '' : '<td><span class="badge lv' + lv(r.v) + '">' + pct(r.v) + '</span></td>') + (V.hide.includes('missed') ? '' : '<td class="num">' + hrs(r.c.missed) + '</td>') + (V.hide.includes('pto') ? '' : '<td class="num">' + hrs(r.c.pto) + '</td>') + (V.hide.includes('trend') ? '' : '<td>' + spark(r.tr) + '</td>') + (V.hide.includes('next') ? '' : '<td class="muted">' + (r.c.next ? MON[r.c.next.getMonth()] + ' ' + r.c.next.getDate() : '—') + '</td>') + '</tr>').join('') +
-        '</tbody></table></div>' + (!shown.length && all.length ? '<p class="empty">Nobody matches <b>' + esc(VIEW_SHOW[V.show]) + '</b>. <button class="linkbtn" data-act="attShowAll">Show everyone</button></p>' : '') : '<p class="empty">No one on this team yet.' + (canManage ? ' Use <b>Add person</b> or <b>Import</b>.' : '') + '</p>') + '</section>' +
+        '</tbody></table></div>' + (!shown.length && all.length ? '<p class="empty">Nobody matches <b>' + esc(VIEW_SHOW[V.show]) + '</b>. <button class="linkbtn" data-act="attShowAll">Show everyone</button></p>' : '') : '<p class="empty">No one on this team yet.' + (canManage ? ' Use <b>Add person</b> or <b>Actions › Import</b>.' : '') + '</p>') + '</section>' +
       '<aside class="aside">' + attentionCard(rows) + alsoOnCard(team, extras || [], extraCands) + unassignedCard(teams) + '<section class="card pad"><h2 style="margin-bottom:8px">Recent agent changes</h2><div class="list">' + (changes.length ? changes.slice(0, 6).map((c) => '<div><b>' + esc(c.who) + '</b> ' + describe(c) + '<div class="muted" style="font-size:12px">' + when(c.at) + '</div></div>').join('') : '<div class="muted">No changes by agents yet.</div>') + '</div></section>' +
       '<section class="card pad"><h2 style="margin-bottom:8px">Upcoming holidays</h2><div class="list">' + (upcoming.length ? upcoming.map((h) => '<div class="between" style="align-items:center"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span></div>').join('') : '<div class="muted">None in the next 4 months.</div>') + '</div></section></aside></div>');
   if (S.homeTeam !== team.id) S.sel.clear();
@@ -68,6 +68,13 @@ async function viewHome(teamId, peekId) {
         (a.threadId ? '<a class="btn sm" href="#/oneones/' + a.threadId + '">Read</a>' : '<span></span>') + '</div>').join('') + '</div>' : '');
   }).catch(() => {});
   if (peekId && splitOK()) await openPeek(team.id, peekId);
+}
+// Team overview's less-used actions under one Actions menu; each item shows only to whoever could use it before
+function teamActions(team, canManage) {
+  const it = (act, label, attr) => '<button class="flmi" data-act="' + act + '" ' + attr + '>' + label + '</button>', lead = ['owner', 'director'].includes(team.level);
+  return dropMenu('Actions', '<a class="flmi" href="#/report/' + team.id + '">Monthly report</a>' +
+    (lead ? it('teamShare', 'Share', 'data-id="' + team.id + '"') + it('teamModules', 'Modules', 'data-team="' + team.id + '"') : '') +
+    (canManage ? it('importTeam', 'Import', 'data-id="' + team.id + '"') : ''));
 }
 // the whole team at a glance: the team average by month, where people sit on the scale, and what's coming up
 function teamOverview(rows, people, title) {
@@ -296,16 +303,13 @@ function attendanceBreakdown(c, showTrue, who) {
     '</div><div class="wbdfoot"><button class="btn wbdclose" data-act="closeModal">Close</button></div>';
 }
 ACT.attendanceBreakdown = () => { if (S.person) modal(attendanceBreakdown(S.person.c, S.showTrue, S.person.person.own && !isMgr() ? '' : S.person.person.name)); $('#modal').classList.add('wbdrawer'); };
-// a lead's view of a record: the less-used actions under one More menu
+// a record's less-used actions under one Actions menu (agents on their own record, and leads)
 function recMore(person) {
   const it = (act, label, extra) => '<button class="flmi" data-act="' + act + '"' + (extra || '') + '>' + label + '</button>', h = (t) => '<span class="flmh">' + t + '</span>';
-  const imp = (person.canEdit ? it('paycom', 'Import from Paycom') + it('importMine', 'Import CSV') : '') + (person.canManage && !person.own ? it('coImport', 'Import company data') : '');
-  return '<span class="flmenu"><button class="btn" data-act="recMore" aria-haspopup="true">More ' + ic('chevdown') + '</button><div class="flmpop" id="recMore" hidden>' +
-    (imp ? h('Import') + imp : '') + h('Export and print') + it('exportCsv', 'Export CSV') + it('print', 'Print') +
-    (person.canResetPassword ? h('Account') + it('tmpPw', 'Temporary password', ' data-id="' + person.userId + '" data-name="' + esc(person.name) + '"') : '') + '</div></span>';
+  const imp = (person.canEdit ? it('importMine', 'Import CSV') : '') + (person.canManage && !person.own ? it('coImport', 'Import company data') : '');
+  return dropMenu('Actions', (imp ? h('Import') + imp : '') + h('Export and print') + it('exportCsv', 'Export CSV') + it('print', 'Print') +
+    (person.canResetPassword ? h('Account') + it('tmpPw', 'Temporary password', ' data-id="' + person.userId + '" data-name="' + esc(person.name) + '"') : ''));
 }
-ACT.recMore = (b) => { const m = b.parentElement.querySelector('.flmpop'); m.hidden = !m.hidden; };
-document.addEventListener('click', (e) => { for (const m of document.querySelectorAll('#recMore')) if (!m.hidden && (!e.target.closest('.flmenu') || e.target.closest('.flmi'))) m.hidden = true; }, true);
 async function viewPerson(id) {
   const [{ person, entries }, hist] = await Promise.all([api('GET', '/api/people/' + id), api('GET', '/api/people/' + id + '/history')]);
   const c = calc(person.settings, entries), v = S.showTrue ? c.tv : c.rv, own = person.own && !isMgr();
@@ -317,7 +321,7 @@ async function viewPerson(id) {
     (person.team && isMgr() && !person.own ? '<a href="#/team/' + person.team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(person.team.name) + '</a>' : '') +
     '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + helpLink(own ? 'my-attendance' : 'adding-time') + (person.canManage && !person.own ? ' <button type="button" class="linkbtn noprint" style="font-size:13px;font-weight:600;vertical-align:middle" data-act="renamePerson">Edit name</button>' : '') + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away, and your manager can see them.' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you.') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b>' : 'No sign-in yet') + (person.team ? '' : ' · Not on a team')) + '</p><p class="sub dwin">Counting ' + MON[c.start.getMonth()] + ' ' + c.start.getDate() + (c.start.getFullYear() !== c.end.getFullYear() ? ', ' + c.start.getFullYear() : '') + ' – ' + MON[c.end.getMonth()] + ' ' + c.end.getDate() + ', ' + c.end.getFullYear() + ' (the last ' + c.s.months + ' months)</p></div>' +
     (isMgr() ? '<div class="row noprint">' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + recMore(person) + '</div></header>' :
-    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button><button class="btn" data-act="importMine">Import CSV</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button></div></header>') +
+    '<div class="row noprint">' + recMore(person) + '</div></header>') +
     '<section class="stats" style="--n:5">' + stat('Hours scheduled', hrs(c.scheduled), '(' + c.s.weeks + '×' + c.s.days + '×' + c.s.hours + ') − ' + hrs(c.holHrs) + ' holiday') +
       stat('Holidays in window', hrs(c.holHrs) + ' hrs', c.hol.length ? c.hol.map((h) => esc(h.name)).join(', ') : 'None') +
       stat('Hours missed', '<span style="color:var(--red)">' + hrs(c.missed) + '</span>', 'Absent time in window') + stat('Pre-planned', '<span style="color:var(--green)">' + hrs(c.pto) + '</span>', 'PTO and planned') +
@@ -498,85 +502,6 @@ ACT.exportCsv = () => {
 };
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
 
-// ---------- Paycom timesheet import ----------
-const PAYCOM = {
-  PTO: ['ask', 'PTO'], BIR: ['planned', 'Birthday'], VAC: ['ask', 'Vacation'], FML: ['planned', 'FMLA/ADA'], FMLA: ['planned', 'FMLA/ADA'], ADA: ['planned', 'FMLA/ADA'],
-  BRV: ['planned', 'Bereavement'], BER: ['planned', 'Bereavement'], BRE: ['planned', 'Bereavement'], JRY: ['planned', 'Jury duty'], JUR: ['planned', 'Jury duty'], JURY: ['planned', 'Jury duty'],
-  UPP: ['ask', 'UPTO'],
-  WLN: ['planned', null],
-  HOL: ['skip', 'Holiday']
-};
-ACT.paycom = () => {
-  modal('<h2>Import from Paycom</h2><p class="sub" style="font-size:13px;margin-bottom:6px">What to get from Paycom:</p><ol class="sub" style="font-size:13px;margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px">' +
-    '<li>In Paycom, open your <b>Web Time Sheet</b>. Not the time-off history; it only shows payroll dates.</li>' +
-    '<li>Pick a <b>pay period</b> from the Selected Pay Period list.</li>' +
-    '<li>Press <b>Ctrl+P</b>, choose <b>Microsoft Print to PDF</b> and save it. Repeat for each pay period you want, all into one folder.</li>' +
-    '<li>Drop all the PDFs below. They\u2019re read on this computer and never uploaded.</li></ol>' +
-    '<label class="drop" id="pcDrop"><input type="file" accept=".pdf,application/pdf" multiple id="pcFiles" data-change="pcPick"><b>Drop timesheet PDFs here</b><span>or click to choose (Ctrl+A selects every file in a folder)</span><em id="pcPicked"></em></label>' +
-    '<label class="f" style="margin-top:10px">or paste the timesheet<textarea id="pcText" rows="4" style="font:12px ui-monospace,monospace;border:1px solid var(--input);border-radius:8px;padding:8px" placeholder="Selected Pay Period 03/29/2026 - 04/11/2026&#10;Mon 03/30   12:00 PM ... 8.00"></textarea></label>' +
-    '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="pcGaps" checked>Count scheduled hours with no punches or pay code as Absent (UPTO)</label>' +
-    '<div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="paycomRead">Read timesheet</button></div>');
-};
-CHANGE.pcPick = (el) => { const n = el.files.length; $('#pcPicked').textContent = n ? n + ' file' + (n === 1 ? '' : 's') + ' selected' : ''; };
-['dragover', 'dragleave', 'drop'].forEach((ev) => document.addEventListener(ev, (e) => {
-  const z = e.target.closest && e.target.closest('#pcDrop'); if (!z) return; e.preventDefault();
-  z.classList.toggle('over', ev === 'dragover');
-  if (ev === 'drop') { const inp = $('#pcFiles'), dt = new DataTransfer(); [...e.dataTransfer.files].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf').forEach((f) => dt.items.add(f)); inp.files = dt.files; CHANGE.pcPick(inp); }
-}));
-ACT.paycomRead = async () => {
-  await needJs('paycom');
-  const files = [...($('#pcFiles').files || [])], text = $('#pcText').value.trim(), gaps = $('#pcGaps').checked, err = $('#modalBody .err');
-  if (!files.length && !text) { err.textContent = 'Choose a PDF or paste the timesheet first.'; return; }
-  if (files.length && typeof DecompressionStream === 'undefined') { err.textContent = 'This browser can\u2019t read PDFs here. Use Chrome or Edge, or paste the table instead.'; return; }
-  err.textContent = 'Reading\u2026';
-  const sheets = [], failed = [];
-  for (let i = 0; i < files.length; i++) {
-    err.textContent = 'Reading ' + (i + 1) + ' of ' + files.length + '\u2026';
-    try { const sh = await Paycom.readPdf(await files[i].arrayBuffer()); if (sh.days.length) sheets.push(sh); else failed.push(files[i].name); } catch { failed.push(files[i].name); }
-  }
-  if (text) { const sh = Paycom.readText(text); if (sh.days.length) sheets.push(sh); else failed.push('pasted text'); }
-  sheets.sort((a, b) => ((a.days[0] || {}).date < (b.days[0] || {}).date ? -1 : 1));
-  const { person, entries } = S.person, st = Object.assign({}, DEFAULTS, person.settings), today = iso(todayD()), rows = [], seen = new Set();
-  sheets.forEach((sh) => sh.days.forEach((d) => {
-    if (seen.has(d.date)) return; seen.add(d.date);
-    let paid = 0;
-    d.codes.forEach((c) => { paid += c.hours; const m = PAYCOM[c.code] || ['skip', c.name || c.code]; rows.push({ date: d.date, hours: c.hours, cat: m[0], type: m[1] || c.name || c.code, what: '[' + c.code + '] ' + c.name, known: !!PAYCOM[c.code] }); });
-    if (gaps && d.date < today && workdays(d.date, d.date, st).length) { const miss = Math.round((st.hours - d.worked - paid) * 100) / 100; if (miss >= 0.25) rows.push({ date: d.date, hours: miss, cat: 'absent', type: 'UPTO', what: d.worked || paid ? 'Short day: ' + hrs(d.worked + paid) + ' of ' + hrs(st.hours) + ' hrs' : 'No punches or pay code', known: true, gap: true }); }
-  }));
-  if (!rows.length) { err.textContent = sheets.length ? 'No time off or missing time found in ' + (sheets.length === 1 ? 'that timesheet' : 'those ' + sheets.length + ' timesheets') + '.' + (failed.length ? ' Couldn\u2019t read: ' + failed.join(', ') : '') : 'No timesheet days found. Make sure these are Paycom Web Time Sheets printed to PDF.'; return; }
-  rows.sort((a, b) => (a.date < b.date ? -1 : 1));
-  rows.forEach((r) => { r.dupe = entries.some((e) => e.date === r.date && e.cat === r.cat && Math.abs(e.hours - r.hours) < 0.01); r.overlap = !r.dupe && entries.some((e) => e.date === r.date && e.cat === r.cat); r.on = r.cat !== 'skip' && r.cat !== 'ask' && !r.dupe && !r.overlap; });
-  const asks = rows.filter((r) => r.cat === 'ask').length;
-  S.pc = rows;
-  const ps = [...new Set(sheets.map((x) => x.period && x.period.from + '|' + x.period.to).filter(Boolean))].sort(), dupP = sheets.filter((x) => x.period).length - ps.length;
-  const span = ps.length ? niceY(ps[0].split('|')[0]) + ' \u2013 ' + niceY(ps[ps.length - 1].split('|')[1]) : '';
-  modal('<h2>Review Paycom import</h2><p class="sub" style="font-size:13px">' + (ps.length ? '<b>' + ps.length + ' pay period' + (ps.length === 1 ? '' : 's') + '</b>, ' + span + (dupP ? ' (' + dupP + ' repeated file' + (dupP === 1 ? '' : 's') + ' ignored)' : '') + '. ' : '') + 'Uncheck anything you don\u2019t want. Rows you already have are unchecked.</p>' +
-    (failed.length ? '<div class="banner err" style="margin:8px 0">Couldn\u2019t read ' + failed.length + ' file' + (failed.length === 1 ? '' : 's') + ': ' + failed.map(esc).join(', ') + '. Everything else is below.</div>' : '') +
-    (asks ? '<div class="banner warn" style="margin:8px 0">Paycom codes PTO (and UPP, unpaid time when PTO runs short) the same whether the time was approved ahead or was a call-out. Choose <b>Absent</b> or <b>Pre-planned</b> for the ' + asks + ' ' + (asks === 1 ? 'row' : 'rows') + ' marked <b>Choose\u2026</b>. <span style="white-space:nowrap">Set all: <button class="linkbtn" data-act="pcAll" data-v="planned">Pre-planned</button> \u00b7 <button class="linkbtn" data-act="pcAll" data-v="absent">Absent</button></span></div>' : '') +
-    '<div class="scroll" style="max-height:50vh;overflow:auto;margin:10px -24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><table><thead><tr><th class="chk"><span class="sr">Include</span></th><th>Date</th><th>From Paycom</th><th class="num">Hours</th><th>Add as</th></tr></thead><tbody>' +
-    rows.map((r, i) => '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="pcOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + niceY(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + esc(r.what) +
-      (r.dupe ? '<span class="tag new">already entered</span>' : r.overlap ? '<span class="tag warn">you have other ' + (r.cat === 'absent' ? 'absent' : 'pre-planned') + ' time this day</span>' : '') + (!r.known ? '<span class="tag warn">unknown code</span>' : '') + '</td><td class="num">' + hrs(r.hours) + '</td>' +
-      '<td><label class="sr" for="pcc' + i + '">Add as</label><select id="pcc' + i + '" data-change="pcCat" data-i="' + i + '" style="height:32px' + (r.cat === 'ask' ? ';border-color:var(--c1);background:var(--warnbg)' : '') + '">' + (r.cat === 'ask' ? '<option value="ask" selected>Choose\u2026</option>' : '') + '<option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent \u00b7 ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned \u00b7 ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip"' + (r.cat === 'skip' ? ' selected' : '') + '>Don\u2019t track</option></select></td></tr>').join('') +
-    '</tbody></table></div><div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="paycomAdd" id="pcAdd"></button></div>', true);
-  pcCount();
-};
-function pcCount() { const n = S.pc.filter((r) => r.on && r.cat !== 'skip' && r.cat !== 'ask'), left = S.pc.filter((r) => r.cat === 'ask').length; const b = $('#pcAdd'); if (b) { b.textContent = n.length ? 'Add ' + n.length + ' ' + (n.length === 1 ? 'entry' : 'entries') + ' (' + hrs(n.reduce((a, r) => a + r.hours, 0)) + ' hrs)' : 'Nothing to add'; if (left) b.textContent += ' \u00b7 ' + left + ' still to choose'; b.disabled = !n.length; } }
-CHANGE.pcOn = (el) => { const r = S.pc[+el.dataset.i]; if (el.checked && r.cat === 'ask') { el.checked = false; toast('Choose Absent or Pre-planned for that row first.'); return; } r.on = el.checked; el.closest('tr').style.color = el.checked ? '' : 'var(--faint)'; pcCount(); };
-function pcSet(i, v) {
-  const r = S.pc[i], wasAsk = r.cat === 'ask';
-  if (v !== 'skip' && v !== 'ask' && v !== r.cat && !wasAsk) r.type = v === 'absent' ? 'UPTO' : 'PTO';
-  r.cat = v; r.on = v !== 'skip' && v !== 'ask' && !r.dupe && !r.overlap ? true : v === 'skip' || v === 'ask' ? false : r.on;
-  const sel = $('#pcc' + i); if (sel) { sel.value = v; if (v !== 'ask') { sel.style.borderColor = ''; sel.style.background = ''; const o = sel.querySelector('option[value=ask]'); if (o) o.remove(); } const tr = sel.closest('tr'); tr.querySelector('input').checked = r.on; tr.style.color = r.on ? '' : 'var(--faint)'; }
-}
-CHANGE.pcCat = (el) => { pcSet(+el.dataset.i, el.value); pcCount(); };
-ACT.pcAll = (b) => { S.pc.forEach((r, i) => { if (r.cat === 'ask') pcSet(i, b.dataset.v); }); pcCount(); };
-ACT.paycomAdd = async () => {
-  const add = S.pc.filter((r) => r.on && r.cat !== 'skip' && r.cat !== 'ask').map((r) => ({ date: r.date, hours: r.hours, cat: r.cat, type: r.type, note: 'From Paycom' + (r.gap ? ' (not worked)' : '') }));
-  if (!add.length) return; const pid = S.person.person.id;
-  for (let i = 0; i < add.length; i += 60) await api('POST', '/api/people/' + pid + '/entries/bulk', { entries: add.slice(i, i + 60) });
-  closeModal(); toast('Added ' + add.length + ' ' + (add.length === 1 ? 'entry' : 'entries') + ' from Paycom.'); route();
-};
-
 // ---------- company data import (managers): the company's weekly Time Off Requests CSV, for one agent ----------
 // The file can hold the whole team; only the rows for the agent being looked at are used. Read here, sent as entries.
 const CO = { file: null, name: '', rows: [] };
@@ -629,7 +554,7 @@ ACT.coAdd = async (b) => {
   closeModal(); toast('Added ' + add.length + ' ' + (add.length === 1 ? 'entry' : 'entries') + ' from company data.'); route();
 };
 
-// ---------- company data for the whole team (Team attendance › Import) ----------
+// ---------- company data for the whole team (Team overview › Actions › Import) ----------
 // Names in the file are matched to the team (sure matches go straight through, likely ones are shown to check). Rows the
 // person already has are skipped; a row on a day with something else entered is set aside to compare, and nothing changes
 // for it unless the manager picks. Everything is sent as ordinary entries, and Undo takes it all back.

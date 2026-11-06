@@ -277,7 +277,7 @@ async function viewDashboard() {
         (d.people.length ? spark(d.people) : '') + (st ? '<span class="dtnote">' + ooLine(st) + '</span><span class="dtnote">' + notesLine(st) + '</span>' : '') + (oo ? '<span class="dtnote">' + oo + '</span>' : '') + '</a>';
     });
     sections.push({ k: 'managers', label: 'Your department', html: '<section class="card pad dash ddept"><div class="between"><h2>Your department</h2><p class="ddtot"><span><b>' + teams.length + '</b> team' + (teams.length === 1 ? '' : 's') + '</span><span><b>' + allP.length + '</b> agents</span>' +
-      (todayIsWork ? '<span><b>' + inToday(allP) + '</b> in today</span>' : '') + '<span>Average absent <b class="lvt' + lv(avg(allV)) + '">' + pct(avg(allV)) + '</b></span><span><b class="' + (atRisk ? 'dwarn' : '') + '">' + atRisk + '</b> at risk</span><a class="dashlink" href="#/attendance">Team attendance</a></p></div>' +
+      (todayIsWork ? '<span><b>' + inToday(allP) + '</b> in today</span>' : '') + '<span>Average absent <b class="lvt' + lv(avg(allV)) + '">' + pct(avg(allV)) + '</b></span><span><b class="' + (atRisk ? 'dwarn' : '') + '">' + atRisk + '</b> at risk</span><a class="dashlink" href="#/attendance">Team overview</a></p></div>' +
       '<div class="ddteams">' + cards.join('') + '</div><p class="ddcap">Lines show each team’s average absent over the last 8 weeks.</p></section>' });
   }
   if (teams.length) {
@@ -303,7 +303,7 @@ async function viewDashboard() {
     else calm.push('No one is close to 4%, 5% or 6%');
     // my teams
     const nt = S.nav.teams || [];
-    if (!isDir()) full.push(card('My teams', link('#/attendance', 'Team attendance'), teams.map(({ tm, d }) => {
+    if (!isDir()) full.push(card('My teams', link('#/attendance', 'Team overview'), teams.map(({ tm, d }) => {
       const vals = d.people.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; });
       const crit = vals.filter((v) => v >= 0.06).length, risk = vals.filter((v) => v >= 0.04 && v < 0.06).length, n = nt.find((x) => x.id === tm.id);
       return '<div class="dteam"><a href="#/team/' + tm.id + '"><b>' + esc(tm.name) + '</b><span class="muted">' + vals.length + ' agent' + (vals.length === 1 ? '' : 's') + '</span></a><span class="dtpills">' + (crit ? '<span class="pill bad">' + crit + ' critical</span>' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under 4%</span>' : '') + '</span>' +
@@ -334,7 +334,7 @@ async function viewDashboard() {
     const cal30 = '<section class="card pad dash dtoc"><div class="between"><h2>Time off, next 30 days</h2><span class="tlegend"><i class="l1"></i>1 off <i class="l2"></i>2 <i class="l3"></i>3+ <i class="lh"></i>Holiday</span></div>' +
       '<div class="tgrid"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>' + cells.join('') + '</div>' +
       '<div class="tday" id="tocDay">' + (busy ? 'Busiest: <b>' + nice(busy.d) + '</b> · ' + busy.n + ' off' + (busy.teams > 1 ? ' across ' + busy.teams + ' teams' : '') + '. Pick a day to see who’s off.' : 'Nobody’s off in the next 30 days.') + '</div></section>';
-    sections.push({ k: 'coverage', label: 'Coverage today', html: '<section class="card pad dash dcovs"><div class="between"><h2>Coverage today</h2>' + link('#/attendance', 'Team attendance') + '</div>' + cov + '</section>' },
+    sections.push({ k: 'coverage', label: 'Coverage today', html: '<section class="card pad dash dcovs"><div class="between"><h2>Coverage today</h2>' + link('#/attendance', 'Team overview') + '</div>' + cov + '</section>' },
       { k: 'teamcards', label: 'Team cards', html: row(full) + quiet(calm) }, { k: 'timeoff', label: 'Time off, next 30 days', html: cal30 });
   }
   // ===== Admin (back end only: accounts, teams and who's on them, storage, activity) =====

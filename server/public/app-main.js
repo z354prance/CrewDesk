@@ -34,7 +34,7 @@ CHANGE.teamModule = async (el) => {
   catch (e) { el.checked = !el.checked; toast(e.message); }
 };
 
-// the sidebar's Modules › Choose modules page: every team this person runs or oversees, with its switches
+// the Choose modules page (reached from Getting set up and the search box; Team overview › Actions › Modules does one team): every team this person runs or oversees, with its switches
 async function viewModules() {
   const r = await api('GET', '/api/modules/teams');
   shell('modules', '<header><h1>Choose modules' + helpLink('team-modules') + '</h1><p class="sub">Extra features your team' + (r.teams.length > 1 ? 's' : '') + ' can use. Turn on only what a team needs; people on that team see it in the sidebar under Modules. Turning one off hides it and keeps everything in it.</p></header>' +
@@ -48,7 +48,7 @@ const snMonthName = (k) => MONTHS[+k.slice(5) - 1] + ' ' + k.slice(0, 4);
 async function viewSharedNotes(tid, nid) {
   flushShared();
   const ts = S.nav.snotes || [];
-  if (!ts.length) return shell('snotes', '<h1>Shared notes</h1><div class="card pad emptyc"><span class="emptyart">' + ic('snotes') + '</span><p class="sub">None of your teams use Shared notes. A team’s manager can turn them on under <b>Modules › Choose modules</b> in the sidebar.</p></div>');
+  if (!ts.length) return shell('snotes', '<h1>Shared notes</h1><div class="card pad emptyc"><span class="emptyart">' + ic('snotes') + '</span><p class="sub">None of your teams use Shared notes. A team’s manager can turn them on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === SN.team) || ts[0];
   if (SN.team !== team.id) Object.assign(SN, { team: team.id, cur: null, view: 'all', q: '' });
   SN.d = await api('GET', '/api/teams/' + team.id + '/shared-notes');

@@ -10,5 +10,5 @@ test('caching and scripts on demand', async (t) => {
   const v = await fetch(srv.url + '/app.js?v=1'); assert.match(v.headers.get('cache-control'), /immutable/);
   const i = await fetch(srv.url + '/'); assert.strictEqual(i.headers.get('cache-control'), 'no-cache');
   const html = fs.readFileSync(path.join(__dirname, '..', 'server', 'public', 'index.html'), 'utf8');
-  for (const n of ['guide', 'noteimport', 'paycom', 'companyimport']) assert.ok(!html.includes('/' + n + '.js'), n + ' loads when it’s needed');
+  for (const n of ['guide', 'noteimport', 'companyimport']) assert.ok(!html.includes('/' + n + '.js'), n + ' loads when it’s needed');
 });

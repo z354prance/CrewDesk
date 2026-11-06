@@ -18,7 +18,7 @@ Attendance math:
 - Roles: **agent** (own record), **manager** (own teams + teams shared with them), **director** (a set of teams: overview of all of them, drill into any team or agent including their 1x1s, creates teams, makes accounts managers and moves agents between their teams), **admin** (back end only: users, teams and who's on them, holidays, storage, backups and the activity log; never sees attendance, notes or 1x1s). Directors are optional; their Home shows their managers and their 1x1s with them, and they drill into a team or agent for the rest.
 - Teams are optional: people can track on their own; managers add them to a team when needed.
 - Per-person page: entries, history with restore, 6-month trend chart, "when you'll be under 6% / 4%" outlook, what-if preview, date-range (bulk) entry.
-- Paycom timesheet import: read a Web Time Sheet printed to PDF (or pasted) in the browser, review, then add; PTO is marked Absent or Pre-planned per day.
+- Company data import (managers): bring in the company's Time Off Requests file for one agent or the whole team, review, then add; entries already there are skipped.
 - Manager dashboard: At risk / Critical counts, needs-attention list, monthly report (print + CSV), bulk settings editor.
 - Admin: users & roles, teams and departments, delete teams, merge duplicate records, company holidays, activity log, database download.
 - **Home dashboard**: today's events, your attendance, unread team notes and 1x1s, upcoming holidays; managers also see their teams at a glance.

@@ -42,7 +42,7 @@ const miniBar = (d) => (d.blocks.length ? '<span class="scmini">' + d.blocks.map
 
 async function viewSchedule(tid, week, tab) {
   const ts = S.nav.schedules || [];
-  if (!ts.length) return shell('schedules', '<h1>Schedule</h1><div class="card pad emptyc"><span class="emptyart">' + ic('schedules') + '</span><p class="sub">None of your teams use Schedules. A team’s manager turns it on under <b>Modules › Choose modules</b>.</p></div>');
+  if (!ts.length) return shell('schedules', '<h1>Schedule</h1><div class="card pad emptyc"><span class="emptyart">' + ic('schedules') + '</span><p class="sub">None of your teams use Schedules. A team’s manager turns it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === SC.team) || ts[0]; SC.team = team.id;
   SC.week = mondayOf(week || SC.week || today()); SC.tab = ['week', 'coverage', 'adherence'].includes(tab) && team.role !== 'agent' ? tab : 'week';
   SC.d = await api('GET', base() + '?week=' + SC.week);
@@ -488,7 +488,7 @@ async function homeRows() {
 let TODAY_T = null;
 async function viewToday(tid, wall) {
   const ts = (S.nav.status || []).filter((t) => t.role !== 'agent');
-  if (!ts.length) return shell('today', '<h1>Today</h1><div class="card pad emptyc"><span class="emptyart">' + ic('activity') + '</span><p class="sub">Today needs Team status on one of your teams. Turn it on under <b>Modules › Choose modules</b>.</p></div>');
+  if (!ts.length) return shell('today', '<h1>Today</h1><div class="card pad emptyc"><span class="emptyart">' + ic('activity') + '</span><p class="sub">Today needs Team status on one of your teams. Turn it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts[0], schedOn = (S.nav.schedules || []).some((t) => t.id === team.id);
   const [st, sc, late] = await Promise.all([api('GET', '/api/teams/' + team.id + '/status'), schedOn ? api('GET', '/api/teams/' + team.id + '/schedule?week=' + mondayOf(today())).catch(() => null) : null,
     schedOn ? api('GET', '/api/schedules/late').catch(() => ({ late: [] })) : { late: [] }]);

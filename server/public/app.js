@@ -355,7 +355,7 @@ function searchActs() {
   L.push({ label: 'Edit my Home layout', kw: 'home tiles arrange dashboard', ico: 'modules', run: () => { S.homeEdit = true; location.hash = '#/home'; route(); } });
   if (!isAdmin()) L.push(go('Catch up', '#/catch-up', 'unread new missed what changed while away', 'inbox'));
   L.push(go('Home', '#/home', 'dashboard'), go('Calendar', '#/calendar', 'events', 'calendar'), go('Personal notes', '#/notes', 'notebook', 'notes'), go('Account', '#/account', 'password settings theme time zone picture', 'users'), go('User guide', '#/guide', 'help', 'teamnotes'));
-  if (isMgr()) L.push(go('Team attendance', '#/attendance', 'roster agents', 'attendance'));
+  if (isMgr()) L.push(go(isDir() ? 'Teams overview' : 'Team overview', '#/attendance', 'team attendance roster agents add person share import', 'attendance'), go('Choose modules', '#/modules', 'modules turn on features status schedules files builds shared notes', 'modules'));
   if ((N.teams || []).length) L.push(go('Team notes', '#/team-notes', 'daily', 'teamnotes'));
   if (N.oneones) L.push(go('1x1s', '#/oneones', 'one on one', 'oneones'));
   if (N.msg) L.push(go('Messages', '#/messages', 'chat dm direct group talk', 'chat'), { label: 'New message', kw: 'chat dm send write someone', ico: 'chat', run: () => { location.hash = '#/messages'; setTimeout(() => ACT.mgNew && ACT.mgNew(), 300); } });
@@ -441,7 +441,7 @@ const logo = (onDark, cls) => { const g = 'lg' + (++logoN);
     '<text x="76" y="42" font-family="Inter Variable, Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.6" style="fill:' + (onDark ? '#F1F5F9' : 'var(--ink)') + '">Crew<tspan font-weight="500" style="fill:' + (onDark ? 'color-mix(in srgb,var(--brand1) 35%,#94A3B8)' : 'var(--faint)') + '">desk</tspan></text></svg>'; };
 const phoneBar = () => '<header class="mbar noprint"><button class="mbtn" data-act="navOpen" aria-label="Open the menu">' + icon('menu') + '</button><a href="#/home" class="mlogo">' + logo(true) + '</a><a class="mbtn" href="#/search" aria-label="Search">' + icon('search') + '</a></header>';
 function phoneNav(active) {
-  const att = isMgr() ? ['#/attendance', 'attendance', isDir() ? 'Teams' : 'Attendance'] : S.me.personId && !isAdmin() ? ['#/me', 'me', 'Attendance'] : null;
+  const att = isMgr() ? ['#/attendance', 'attendance', isDir() ? 'Teams' : 'Team'] : S.me.personId && !isAdmin() ? ['#/me', 'me', 'Attendance'] : null;
   const tabs = [['#/home', 'home', 'Home', 'home']].concat(att ? [[att[0], att[1], att[2], 'attendance']] : [])
     .concat(S.nav.teams.length ? [['#/team-notes', 'teamnotes', 'Team notes', 'teamnotes']] : [['#/oneones', 'oneones', '1x1s', 'oneones']])
     .concat([['#/calendar', 'calendar', 'Calendar', 'calendar']]);

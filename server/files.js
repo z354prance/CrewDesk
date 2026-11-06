@@ -682,7 +682,7 @@ module.exports = function setupFiles(x) {
   const teamOn = (teamId) => isEnabled(spaceFor('team', teamId));
   // a build's zip, saved in the team's files under Website builds / <site>; that top folder starts as "managers only"
   async function saveForBuild(user, teamId, folders, name, req) {
-    const s = spaceFor('team', teamId, true); if (!isEnabled(s)) throw new HttpError(400, 'Turn on Files for this team first (Modules › Choose modules).');
+    const s = spaceFor('team', teamId, true); if (!isEnabled(s)) throw new HttpError(400, 'Turn on Files for this team first (Team overview › Actions › Modules).');
     const top = tx(() => { const ex = sibling(s.id, null, folders[0]); if (ex && ex.kind === 'folder') return ex; const n = mkFolder(user, s, null, cleanName(folders[0])); q("UPDATE file_nodes SET view='managers' WHERE id=?").run(n.id); return nodeById(n.id); });
     const res = await saveUpload(user, s, top, folders.slice(1), cleanName(name), req, true);
     return { id: res.node.id, name: res.node.name, size: res.node.size, replaced: !!res.replaced, same: !!res.same };
