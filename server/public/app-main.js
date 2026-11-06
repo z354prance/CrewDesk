@@ -263,6 +263,7 @@ async function route() {
     else if (isDir() && h === '#/attendance') await viewDirector();
     else if (isDir() && h === '#/director') await viewDirectorAdmin();
     else if (isMgr() && h === '#/attendance') await viewHome(S.homeTeam);
+    else if (!isAdmin() && h === '#/catch-up') await viewCatchUp();
     else if (h === '#/home') await viewDashboard();
     else { location.replace(homeHash()); return; }
   } catch (e) { if (n === routing && S.me) shell('', '<div class="banner err">' + esc(e.message) + '</div>'); }

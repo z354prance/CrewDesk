@@ -100,19 +100,12 @@ async function openConv(id) {
   const ta = $('#mgText'); if (ta) { ta.value = lsGet(DRAFT(id), ''); grow(ta); ta.focus(); }
   markRead();
 }
-ACT.mgPrivacy = async () => {
-  if (!M.d) return;
-  try {
-    const r = await api('GET', '/api/messages/convs/' + M.d.conv.id), c = r.conv;
-    modal('<h2>Who can see this chat?</h2><p>Only current members can open this chat. A director can read it only when they are a member. Admins cannot open chats.</p><ul>' + c.members.map((p) => '<li>' + esc(p.name) + '</li>').join('') + '</ul><p>' + (c.kind === 'team' ? 'People join and leave this channel with the team.' : c.kind === 'group' ? 'New members see messages from when they join. Removed members lose access to the chat.' : 'Adding people starts a separate group. This direct chat stays between its members.') + '</p><p class="sub">Unpinned messages are kept for 30 days. Attached files keep their own Files access rules; joining a chat does not grant access to a file.</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
-  } catch (e) { toast(e.message); }
-};
 function paintChat() {
   const box = $('#mgChat'); if (!box) return;
   if (!M.cur || !M.d) { box.innerHTML = M.cur ? '<div class="mgempty"><p class="sub">Loading…</p></div>' : '<div class="mgempty emptyc"><span class="emptyart">' + ic('chat') + '</span><p class="sub">' + (M.convs.length ? 'Choose a chat on the left, or start a new one.' : 'Message anyone in your department. Start with <b>New message</b> and type a name.') + '</p><button class="btn primary" data-act="mgNew">New message</button></div>'; return; }
   const c = M.d.conv, o = otherOf(c), np = M.d.pins.length;
   const sub = o ? (o.status ? o.status.name : 'Direct message') : c.kind === 'team' ? 'Team channel · ' + c.members.length + ' people' : c.members.length + ' people: ' + c.members.map((p) => (p.me ? 'you' : p.name.split(' ')[0])).join(', ');
-  box.innerHTML = '<header class="mghead"><a class="btn sm mgback" href="#/messages" title="All chats" aria-label="All chats">‹</a>' + convAv(c, 'mgav') + '<div class="mghname"><h2>' + (o ? dot(o.status) : '') + esc(c.name) + (c.muted ? ' <span class="mgmuted" title="Muted: new messages don’t add to your count">' + ic('belloff') + '</span>' : '') + '</h2><span class="sub">' + esc(sub) + '</span><br><button class="linkbtn" data-act="mgPrivacy" style="font-size:12px">Who can see this chat?</button></div>' +
+  box.innerHTML = '<header class="mghead"><a class="btn sm mgback" href="#/messages" title="All chats" aria-label="All chats">‹</a>' + convAv(c, 'mgav') + '<div class="mghname"><h2>' + (o ? dot(o.status) : '') + esc(c.name) + (c.muted ? ' <span class="mgmuted" title="Muted: new messages don’t add to your count">' + ic('belloff') + '</span>' : '') + '</h2><span class="sub">' + esc(sub) + '</span></div>' +
     '<span class="mghbtns"><button class="btn sm' + (M.pinsOpen ? ' on' : '') + '" data-act="mgPins" aria-pressed="' + M.pinsOpen + '" title="Pinned messages" aria-label="Pinned messages">' + ic('pin') + '<span class="mgbl"> Pinned</span>' + (np ? ' <span class="mgcount">' + np + '</span>' : '') + '</button><button class="btn sm" data-act="mgPeople" title="' + (c.kind === 'direct' ? 'Options' : 'People') + '" aria-label="' + (c.kind === 'direct' ? 'Options' : 'People') + '">' + ic('users') + '<span class="mgbl"> ' + (c.kind === 'direct' ? 'Options' : 'People') + '</span></button></span></header>' +
     '<div class="mgbodywrap"><div class="mgmain"><div class="mgscroll" id="mgScroll"><div class="mglistm" id="mgMsgs">' + msgsHtml() + '</div></div>' +
     '<button type="button" class="mgjump" id="mgJump" data-act="mgJump" hidden>New messages ↓</button>' +

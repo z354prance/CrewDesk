@@ -1702,3 +1702,40 @@ a.mgfile:hover{border-color:var(--accent-line);background:var(--accent-soft)}
 /* the team's published week, for agents when the manager allows it */
 .sccell.ro{cursor:default}.sccell.ro:hover{border-color:var(--line)}
 .scgrid tr.scme th{background:var(--accent-soft)}
+
+/* the time zone line at the bottom of the sidebar */
+nav.side .me .sidetz{display:flex;align-items:center;gap:8px;margin:0 0 6px;padding:0;color:var(--navlink);font-size:12px;text-decoration:none}
+nav.side .me .sidetz .ico{width:15px;height:15px;flex:none;opacity:.8}nav.side .me .sidetz span{font-size:12px;color:inherit}
+nav.side .me .sidetz:hover{color:var(--navlink-h)}
+:root[data-nav=rail] nav.side .me .sidetz{justify-content:center}:root[data-nav=rail] nav.side .me .sidetz>span{display:none}
+
+/* Catch up: Home's attention rows, one card per area, each row a link with a preview line */
+.cugrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;align-items:start;margin-top:16px}
+.cusec h2{display:flex;align-items:center;gap:8px}.cusec h2 .ico{color:var(--accent)}
+a.curow{color:inherit;text-decoration:none;border-radius:8px;margin:0 -8px;padding:10px 8px}
+a.curow:hover{background:var(--accent-soft)}a.curow:hover .btn{border-color:var(--accent)}
+.curow .atext b{font-weight:600}.curow .aprep{-webkit-line-clamp:1}
+.cument{display:inline-block;margin-left:8px;padding:0 7px;border-radius:99px;background:var(--accent-soft);color:var(--accent-deep);font-size:12px;font-weight:700}
+.dback .aacts{margin-left:auto}
+
+/* How this is calculated (attendance record) */
+.cblink{margin:-4px 0 0;display:flex;justify-content:flex-end}.cblink .linkbtn{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.cbeq{display:flex;align-items:stretch;gap:10px;margin:14px 0}
+.cbtile{flex:1;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px}
+.cbtile .l{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;opacity:.75}
+.cbtile .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}.cbtile .s{font-size:12px;opacity:.75}
+.cbtile[class*=lv]{border-color:transparent}
+.cbop{align-self:center;font-size:22px;font-weight:600;color:var(--faint)}
+.cbtab{width:100%;border-collapse:collapse;font-size:14px;margin:4px 0 10px}
+.cbtab th,.cbtab td{border:0;background:none;box-shadow:none}.cbtab th{text-align:left;font-weight:500;padding:7px 0;text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink)}.cbtab td{padding:7px 0 7px 12px}
+.cbtab .cbmath{color:var(--muted);font-size:13px}.cbtab .num,.cblist .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cbtab tr.sum th,.cbtab tr.sum td{border-top:1px solid var(--line);font-weight:700}
+.cbnotes{margin:0 0 12px;padding-left:18px;font-size:13px;color:var(--muted);display:grid;gap:4px}
+.cbmore{border-top:1px solid var(--line2);padding:8px 0}.cbmore summary{cursor:pointer;font-weight:600;font-size:14px}
+.cblist{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}.cblist td{padding:5px 0;border:0;border-top:1px solid var(--line2)}.cblist td+td{padding-left:12px}
+.cbcat{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600}
+.cbcat.abs{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}.cbcat.pto{background:color-mix(in srgb,var(--green) 14%,transparent);color:var(--green)}
+/* the side panel (an agent's record beside the team) is a size container, so the attendance page's narrow layouts
+   (@container rules for .stats, .quick and tables) apply inside it the same as on a narrow page */
+.peekbody{container-type:inline-size}
+.peekbody .quick .whatif{grid-column:1/-1}

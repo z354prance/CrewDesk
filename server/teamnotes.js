@@ -486,12 +486,6 @@ module.exports = function setupTeamNotes(x) {
     const prep = t.manager_id === user.id && last ? q("SELECT text FROM oneone_entries WHERE thread_id=? AND date=?").get(t.id, last.date) : null;
     return { id: t.id, role: t.manager_id === user.id ? 'manager' : 'agent', with: other, last: last ? last.date : null, unread, followups: openFollowups(t.id), skipWeek: t.manager_id === user.id ? t.skip_week || null : undefined, lastText: prep ? String(prep.text || '').replace(/\s*\n+\s*/g, ' · ').replace(/[ \t]+/g, ' ').trim().slice(0, 220) : undefined };
   }
-  function threadVisibility(t) {
-    const ids = [...new Set([t.manager_id, t.agent_id, directorOf(t.agent_id)].filter(Boolean))];
-    return ids.map((id) => q('SELECT id, name, role, disabled FROM users WHERE id=?').get(id))
-      .filter((u) => u && !u.disabled && u.role !== 'admin' && (u.id === t.manager_id || u.id === t.agent_id || isDirectorFor(u, t)))
-      .map((u) => ({ id: u.id, name: u.name, canWrite: u.id === t.manager_id }));
-  }
   function oneoneUnread(user) { return personalThreads(user).reduce((n, t) => n + threadSummary(t, user).unread, 0); }
   route('GET', '/api/oneones', ({ user }) => ({
     threads: personalThreads(user).map((t) => threadSummary(t, user)).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.with.name.localeCompare(b.with.name)),
@@ -535,7 +529,7 @@ module.exports = function setupTeamNotes(x) {
     const t = threadFor(user, params.id), sq = (url.searchParams.get('q') || '').trim().slice(0, 100);
     const rows = sq ? q("SELECT * FROM oneone_entries WHERE thread_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60").all(t.id, '%' + sq.replace(/[\\%_]/g, (c) => '\\' + c) + '%')
       : q("SELECT * FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 60").all(t.id);
-    return { thread: threadSummary(t, user), visibility: threadVisibility(t), today: localToday(), entries: rows.filter((r) => r.html).map((e) => entryOut(e, user)), followups: followupsOf(t.id) };
+    return { thread: threadSummary(t, user), today: localToday(), entries: rows.filter((r) => r.html).map((e) => entryOut(e, user)), followups: followupsOf(t.id) };
   });
   route('GET', '/api/oneones/:id/day', ({ user, params, url }) => {
     const t = threadFor(user, params.id); if (!canWriteThread(user, t)) deny();   // only the manager writes; the agent reads

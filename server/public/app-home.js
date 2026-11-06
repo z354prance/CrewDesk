@@ -365,7 +365,7 @@ async function viewDashboard() {
     const ax = await api('GET', '/api/home-extra?from=' + streak.from + '&to=' + streak.to).catch(() => null), aw = ax && ax.away;
     if (gen !== DASHGEN) return;
     const bits = aw ? [aw.notes ? '<a href="#/team-notes">' + aw.notes + ' day' + (aw.notes === 1 ? '' : 's') + ' of team notes</a>' : '', aw.mentions ? aw.mentions + ' mention' + (aw.mentions === 1 ? '' : 's') + ' of you' : '', aw.reminders ? aw.reminders + ' reminder' + (aw.reminders === 1 ? '' : 's') + ' up now' : ''].filter(Boolean) : [];
-    back = '<section class="card pad dback"><span class="aic" aria-hidden="true">' + ic('sparkle') + '</span><div><b>Welcome back!</b><p>While you were out (' + rangeTxt(streak.from, streak.to) + ')' + (bits.length ? ': ' + bits.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : ', nothing new was posted.') + '</p></div><button class="linkbtn" data-act="backDone" data-k="' + streak.to + '">Dismiss</button></section>';
+    back = '<section class="card pad dback"><span class="aic" aria-hidden="true">' + ic('sparkle') + '</span><div><b>Welcome back!</b><p>While you were out (' + rangeTxt(streak.from, streak.to) + ')' + (bits.length ? ': ' + bits.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : ', nothing new was posted.') + '</p></div><span class="aacts"><a class="btn sm primary" href="#/catch-up">Catch up</a><button class="linkbtn" data-act="backDone" data-k="' + streak.to + '">Dismiss</button></span></section>';
   }
   // the rest of Home is tiles each person can arrange (Edit layout): order, half or full width, hidden
   const wkS = weekSummary(R), setup = setupTile(R.setup), tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
@@ -471,3 +471,62 @@ ACT.dfWrite = async (b) => {
 };
 ACT.dOpenNote = (b) => { PL.cur = { id: +b.dataset.id }; location.hash = '#/notes'; };
 
+// ---------- Catch up: everything new across Crewdesk, with a preview of each, on one page ----------
+// Built from the same lists the sidebar badges and Home use, so it shows only what this person can already open.
+// Looking here never marks anything read; opening the item does, as usual.
+async function viewCatchUp() {
+  const N = S.nav || {}, get = (p) => api('GET', p).catch(() => null);
+  const [msg, tn, dn, oo, sched, builds, files] = await Promise.all([
+    N.msg ? get('/api/messages') : null, (N.teams || []).length ? get('/api/team-notes') : null, get('/api/dept-notes'),
+    N.oneones ? get('/api/oneones') : null, window.CDSCHED ? window.CDSCHED.homeRows().catch(() => []) : [], window.CDBUILDS ? window.CDBUILDS.homeRows().catch(() => []) : [],
+    N.files ? get('/api/files/updates') : null]);
+  // the unread days themselves, for a preview line (reading them here doesn't mark them seen)
+  const teams = tn ? tn.teams.filter((t) => t.unread && t.unread.count) : [], depts = dn ? dn.departments.filter((d) => d.unread && d.unread.count) : [];
+  const threads = oo ? oo.threads.filter((x) => x.unread) : [];
+  const [tDays, dDays, oDays] = await Promise.all([
+    Promise.all(teams.map((t) => get('/api/teams/' + t.id + '/notes').then((r) => (r ? r.notes.filter((n) => n.unseen && n.updated_by !== S.me.name) : [])))),
+    Promise.all(depts.map((d) => get('/api/departments/' + d.id + '/notes').then((r) => (r ? r.notes.filter((n) => n.unseen && n.updated_by !== S.me.name) : [])))),
+    Promise.all(threads.map((x) => get('/api/oneones/' + x.id).then((r) => (r ? r.entries.filter((e) => e.unseen) : []))))]);
+  const snip = (html) => esc(S.homeHelpers.snippet(html, 150)), day = (d) => nice(parse(d));
+  const row = (lead, title, sub, href, extra) => '<a class="arow curow" href="' + href + '">' + lead + '<span class="atext"><b>' + title + '</b>' + (extra || '') + (sub ? '<span class="aprep">' + sub + '</span>' : '') + '</span><span class="aacts"><span class="btn sm">Open</span></span></a>';
+  const aic = (n) => '<span class="aic" aria-hidden="true">' + ic(n) + '</span>';
+  const ment = '<span class="cument">@ you</span>';
+  const sec = (iconName, title, n, rows) => (rows.length ? '<section class="card pad dash dattn cusec"><div class="between"><h2>' + ic(iconName) + ' ' + title + '</h2><span class="acount">' + n + '</span></div>' + rows.join('') + '</section>' : '');
+  const out = [], counts = [];
+  // Messages: chats with something new (a muted chat only for an @mention)
+  const convs = msg && msg.on ? msg.convs.filter((c) => (c.unread && !c.muted) || c.mentions).sort((a, b) => (b.mentions - a.mentions) || ((b.last && b.last.at) || 0) - ((a.last && a.last.at) || 0)) : [];
+  const mN = convs.reduce((n, c) => n + (c.muted ? c.mentions : c.unread), 0);
+  if (mN) counts.push(mN + ' message' + (mN === 1 ? '' : 's'));
+  out.push(sec('chat', 'Messages', mN, convs.map((c) => row(c.kind === 'direct' ? av(c.name, 'sm') : aic(c.kind === 'team' ? 'teams' : 'users'), esc(c.name) + ' <span class="muted">' + (c.muted ? c.mentions : c.unread) + ' new</span>',
+    c.last && !c.last.sys ? (c.last.by && !c.last.mine ? esc(c.last.by.split(' ')[0]) + ': ' : '') + esc(c.last.body) : '', '#/messages/' + c.id, c.mentions ? ment : ''))));
+  // Team and department notes: each unread day with the start of what was written
+  const noteRows = [];
+  teams.forEach((t, i) => (tDays[i].length ? tDays[i] : [null]).slice(0, 4).forEach((n) => noteRows.push(row(aic('teamnotes'), esc(t.name) + (n ? ' · ' + day(n.date) : ' <span class="muted">' + t.unread.count + ' new</span>'),
+    n ? (n.updated_by ? esc(n.updated_by.split(' ')[0]) + ': ' : '') + snip(n.html) : '', '#/team-notes/' + t.id, n && n.mentionsMe ? ment : ''))));
+  depts.forEach((d, i) => (dDays[i].length ? dDays[i] : [null]).slice(0, 4).forEach((n) => noteRows.push(row(aic('building'), esc(d.name) + ' department' + (n ? ' · ' + day(n.date) : ''),
+    n ? snip(n.html) : '', '#/dept-notes/' + d.id, n && n.mentionsMe ? ment : ''))));
+  const nN = teams.reduce((n, t) => n + t.unread.count, 0) + depts.reduce((n, d) => n + d.unread.count, 0);
+  if (nN) counts.push(nN + ' day' + (nN === 1 ? '' : 's') + ' of team notes');
+  out.push(sec('teamnotes', 'Team notes', nN, noteRows));
+  // 1x1s
+  const ooRows = [];
+  threads.forEach((x, i) => (oDays[i].length ? oDays[i] : [null]).slice(0, 3).forEach((e) => ooRows.push(row(av(x.with.name, 'sm'), '1x1 with ' + esc(x.with.name) + (e ? ' · ' + day(e.date) : ''), e ? snip(e.html) : '', '#/oneones/' + x.id))));
+  const oN = threads.reduce((n, x) => n + x.unread, 0);
+  if (oN) counts.push(oN + ' new in your 1x1s');
+  out.push(sec('oneones', '1x1s', oN, ooRows));
+  // Schedule, website builds and followed folders use Home's own rows
+  const homeRow = (x) => '<div class="arow">' + aic(x.icon) + '<span class="atext">' + x.text + '</span>' + (x.acts ? '<span class="aacts">' + x.acts + '</span>' : '') + '</div>';
+  if (sched.length) counts.push(sched.length + ' schedule update' + (sched.length === 1 ? '' : 's'));
+  out.push(sec('schedules', 'Schedule', sched.length, sched.map(homeRow)));
+  if (builds.length) counts.push(builds.length + ' build' + (builds.length === 1 ? '' : 's'));
+  out.push(sec('builds', 'Website builds', builds.length, builds.map(homeRow)));
+  const fl = files ? files.followed : [];
+  if (fl.length) counts.push(fl.length + ' folder' + (fl.length === 1 ? '' : 's') + ' with changes');
+  out.push(sec('folder', 'Files', fl.length, fl.map((f) => row(aic('folder'), esc(f.name), f.count + ' new or changed file' + (f.count === 1 ? '' : 's'), '#/files/' + f.space + '/f/' + f.folder))));
+  const body = out.join('');
+  shell('catchup', '<header class="between"><div><h1>Catch up' + helpLink('catch-up') + '</h1><p class="sub">' +
+    (counts.length ? 'New for you: ' + counts.join(', ').replace(/, ([^,]*)$/, ' and $1') + '. Nothing is marked read until you open it.' : 'Everything new for you, in one place.') + '</p></div>' +
+    '<button class="btn noprint" data-act="cuRefresh">' + ic('repeat') + ' Refresh</button></header>' +
+    (body ? '<div class="cugrid">' + body + '</div>' : '<div class="card pad emptyc"><span class="emptyart">' + ic('checkc') + '</span><p class="sub"><b>You’re all caught up.</b> New messages, notes and schedule changes show up here.</p></div>'));
+}
+ACT.cuRefresh = () => viewCatchUp();

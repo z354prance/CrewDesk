@@ -319,7 +319,7 @@ const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const k
   return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full) }; };
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5) }; };
-function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { activityAlerts: ['immediate','digest','mentions'].includes(p.activityAlerts) ? p.activityAlerts : 'immediate', home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
+function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
 const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
@@ -422,24 +422,6 @@ const route = (method, pattern, opts, fn) => { if (typeof opts === 'function') {
 const getSetting = (k, d) => { const r = db.prepare('SELECT value FROM app_settings WHERE key=?').get(k); return r ? r.value : d; };
 const setSetting = (k, v) => db.prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
 const signupOpen = () => getSetting('signup', '1') === '1';
-route('GET', '/api/me/access-summary', ({ user }) => {
-  if (user.role === 'admin') return { teams: [] };
-  const ownTeams = user.person_id ? personTeams(user.person_id) : [];
-  const teams = q('SELECT id,name,owner_id,director_id FROM teams ORDER BY name').all().flatMap((t) => {
-    const share = user.role === 'manager' ? shareFor(user.id, t.id) : null;
-    const sources = [];
-    const home = user.person_id ? q('SELECT t.id,t.owner_id FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0').get(user.person_id) : null;
-    const through = user.role === 'agent' && home ? shareFor(home.owner_id,t.id) : null;
-    const viaManager = through && through.agents ? through : null;
-    if (ownTeams.includes(t.id)) sources.push(home && home.id === t.id ? 'Home team membership' : 'Extra team membership');
-    if (t.owner_id === user.id) sources.push('Team manager');
-    if (user.role === 'director' && t.director_id === user.id) sources.push('Department director');
-    if (viaManager) sources.push('Notes shared with your manager (read-only)');
-    if (share) sources.push('Temporary sharing: ' + share.level);
-    return sources.length ? [{ id: t.id, name: t.name, sources, until: share ? share.until : viaManager ? viaManager.until : null, oneones: false }] : [];
-  });
-  return { teams };
-});
 route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) c FROM users').get().c === 0, signup: signupOpen(), sso: SSO && SSO.ready() ? SSO.label() : null }));
 route('POST', '/api/signup', { auth: false }, async ({ body, req, res }) => {
   if (!q('SELECT COUNT(*) c FROM users').get().c) bad('Set up the admin account first.');
@@ -658,7 +640,6 @@ route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
   if (b.palette !== undefined) { if (b.palette !== null && !PALETTES.includes(b.palette)) throw new HttpError(400, 'Choose one of the themes in the list.'); next.palette = b.palette; }
   if (b.size !== undefined) { if (!TEXT_SIZES.includes(b.size)) throw new HttpError(400, 'Choose a text size from the list.'); next.size = b.size; }
   if (b.cb !== undefined) next.cb = !!b.cb;
-  if (b.activityAlerts !== undefined) { if (!['immediate','digest','mentions'].includes(b.activityAlerts)) bad('Choose an activity alert preference.'); next.activityAlerts = b.activityAlerts; }
   if (b.home !== undefined) next.home = cleanHome(b.home);
   if (b.att !== undefined) next.att = cleanAtt(b.att);   // Team attendance: sort, who to show, columns
   if (b.density !== undefined) next.density = b.density === 'compact' ? 'compact' : null;   // Compact: tighter spacing everywhere
@@ -1361,7 +1342,6 @@ addCol('cal_events', 'uid', 'TEXT');
 addCol('cal_events', 'href', 'TEXT');
 addCol('users', 'dav_hash', 'TEXT');
 addCol('users', 'prefs', 'TEXT');
-addCol('notes', 'version', 'INTEGER NOT NULL DEFAULT 1');
 addCol('notes', 'folder_id', 'INTEGER REFERENCES note_folders(id) ON DELETE SET NULL');   // Personal notes folders
 addCol('users', 'dav_created', 'INTEGER');
 for (const r of q('SELECT id FROM cal_events WHERE uid IS NULL OR href IS NULL').all()) {
@@ -1733,8 +1713,7 @@ route('POST', '/api/notes', ({ user, body }) => {
 });
 route('PATCH', '/api/notes/:id', ({ user, params, body }) => {
   const old = ownNote(user, params.id), n = cleanNote({ ...old, ...body }), fid = body && body.folderId !== undefined ? myFolder(user, body.folderId) : old.folder_id;
-  if (body.version !== undefined && body.version !== old.version) throw new HttpError(409, 'This note was saved in another tab. Your recovery copy is kept; reopen the note and compare before saving.');
-  q('UPDATE notes SET title=?, body=?, date=?, pinned=?, folder_id=?, updated_at=?, version=version+1 WHERE id=? AND user_id=?').run(n.title, n.body, n.date, n.pinned, fid, now(), old.id, user.id);
+  q('UPDATE notes SET title=?, body=?, date=?, pinned=?, folder_id=?, updated_at=? WHERE id=? AND user_id=?').run(n.title, n.body, n.date, n.pinned, fid, now(), old.id, user.id);
   return { note: q('SELECT * FROM notes WHERE id=?').get(old.id) };
 });
 route('DELETE', '/api/notes/:id', ({ user, params }) => {

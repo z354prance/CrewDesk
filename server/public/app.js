@@ -269,16 +269,24 @@ const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox
 const railOn = () => document.documentElement.getAttribute('data-nav') === 'rail';
 ACT.navRail = async () => { const on = !railOn(); document.documentElement.setAttribute('data-nav', on ? 'rail' : ''); if (window.AT_THEME) AT_THEME.use(Object.assign({}, AT_THEME.look(), { nav: on ? 'rail' : null })); route();
   try { S.me.prefs = (await api('PUT', '/api/me/prefs', { nav: on ? 'rail' : null })).prefs; } catch {} };
+// the sidebar's time zone line: the zone Crewdesk shows this person's times in (Account choice, else this device, else the server's)
+function sideZone() {
+  let dev = null; try { dev = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
+  const tz = (S.me.prefs && S.me.prefs.tz) || dev || S.me.homeTz, name = window.CDSCHED ? window.CDSCHED.tzName(tz) : String(tz).split('/').pop().replace(/_/g, ' ');
+  let now = ''; try { now = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date()).replace(' AM', 'am').replace(' PM', 'pm'); } catch {}
+  return '<a class="sidetz" href="#/account" title="Your times are shown in ' + esc(name) + '. Change it in Account.">' + icon('globe') + '<span>' + esc(now ? now + ' · ' + name : name) + '</span></a>';
+}
+setInterval(() => { const t = $('.sidetz'); if (t && S.me) t.outerHTML = sideZone(); }, 30e3);
 function shell(active, inner) {
   if (S.splitInto) { S.splitInto.innerHTML = inner; S.painted = routing; return; }   // drawing into the side panel (an agent's record beside the team)
   const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + ' title="' + esc(String(label).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim()) + '">' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
   const roleName = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' }[S.me.role];
   $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><div class="sidetop">' + logo(true) + '<button type="button" class="railbtn" data-act="navRail" title="' + (railOn() ? 'Show the full sidebar' : 'Fold the sidebar to icons') + '" aria-label="' + (railOn() ? 'Show the full sidebar' : 'Fold the sidebar to icons') + '" aria-pressed="' + railOn() + '"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (railOn() ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6') + '"/></svg></button></div>' + (window.CDSTATUS ? window.CDSTATUS.pill() : '') +
-    '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + (S.nav && S.nav.msg ? a('#/messages', 'Messages <span class="nbadge at" id="bMsgAt" hidden title="You’re mentioned"></span><span class="nbadge" id="bMsg" hidden></span>', 'messages', 'chat') : '') + '</div>' + navNotesLinks(a) +
+    '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + (isAdmin() ? '' : a('#/catch-up', 'Catch up', 'catchup', 'inbox')) + (S.nav && S.nav.msg ? a('#/messages', 'Messages <span class="nbadge at" id="bMsgAt" hidden title="You’re mentioned"></span><span class="nbadge" id="bMsg" hidden></span>', 'messages', 'chat') : '') + '</div>' + navNotesLinks(a) +
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Personal notes', 'notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/health', 'Health', 'health', 'health') + a('#/admin/activity', 'Activity', 'activity', 'activity') + '</div>' : '') +
     '<form class="sidesearch bottom" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' +
-    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><div class="meid">' + av(S.me.name, 'lg', S.me.id) + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div>' + (isAdmin() && S.me.admin ? '<a class="mever" href="#/admin/health" title="The version of Crewdesk running here">Version ' + esc(S.me.admin.version) + '</a>' : '') + '</div></nav>' +
+    '<div class="me">' + sideZone() + '<button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><div class="meid">' + av(S.me.name, 'lg', S.me.id) + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div>' + (isAdmin() && S.me.admin ? '<a class="mever" href="#/admin/health" title="The version of Crewdesk running here">Version ' + esc(S.me.admin.version) + '</a>' : '') + '</div></nav>' +
     phoneBar() + '<main class="content" id="main"><div class="page">' + adminAlerts(active) + inner + '</div></main>' + phoneNav(active) + '</div>';
   S.painted = routing; paintBadges();
 }
@@ -293,6 +301,7 @@ function searchActs() {
   if (me && me.on) for (const t of me.types) L.push({ label: 'Set my status: ' + t.name, kw: 'status ' + t.name, ico: 'status', run: () => ACT.stSet({ dataset: { id: t.id } }) });
   L.push({ label: themeNow() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', kw: 'theme dark light mode', ico: 'sparkle', run: () => ACT.theme() });
   L.push({ label: 'Edit my Home layout', kw: 'home tiles arrange dashboard', ico: 'modules', run: () => { S.homeEdit = true; location.hash = '#/home'; route(); } });
+  if (!isAdmin()) L.push(go('Catch up', '#/catch-up', 'unread new missed what changed while away', 'inbox'));
   L.push(go('Home', '#/home', 'dashboard'), go('Calendar', '#/calendar', 'events', 'calendar'), go('Personal notes', '#/notes', 'notebook', 'notes'), go('Account', '#/account', 'password settings theme time zone picture', 'users'), go('User guide', '#/guide', 'help', 'teamnotes'));
   if (isMgr()) L.push(go('Team attendance', '#/attendance', 'roster agents', 'attendance'));
   if ((N.teams || []).length) L.push(go('Team notes', '#/team-notes', 'daily', 'teamnotes'));
