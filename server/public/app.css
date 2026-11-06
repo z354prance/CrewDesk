@@ -2032,3 +2032,17 @@ svg.spark{overflow:visible;vertical-align:middle}
 .gpbox{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;height:100%}.gpbox i{border-radius:4px;border:1px solid var(--line);background:linear-gradient(var(--panel2) 0 40%,transparent 0)}
 .gpbars{display:flex;align-items:flex-end;gap:4px;height:100%}.gpbars i{flex:1;border-radius:3px 3px 0 0;background:color-mix(in srgb,var(--accent) 50%,var(--panel))}
 .ddav{gap:8px;padding:3px}.ttwho .stpp{margin:2px}
+/* the day on one line: dots only; a card pops out on hover, and stays out for what's happening now or starting soon */
+.tdev:not(.pin) .tdcard,.tdev:not(.pin) .tdstem{opacity:0;pointer-events:none;transform:translateY(-6px);transition:opacity .14s var(--ease),transform .14s var(--ease)}
+.tdev:not(.pin) .tdstem{height:16px}
+.tdev:not(.pin):hover .tdcard,.tdev:not(.pin):focus-visible .tdcard{opacity:1;transform:none;pointer-events:auto;z-index:6;box-shadow:var(--sh-3)}
+.tdev:not(.pin):hover .tdstem,.tdev:not(.pin):focus-visible .tdstem{opacity:.6;transform:none}
+.tdev:hover,.tdev:focus-visible{z-index:6;outline:none}
+.tdev.done:not(.pin):hover .tdcard{opacity:.85}
+.tddot::before{content:"";position:absolute;inset:-8px;border-radius:50%}
+.tdev:hover .tddot,.tdev:focus-visible .tddot{transform:scale(1.25);box-shadow:0 0 0 4px color-mix(in srgb,var(--ev) 22%,transparent)}
+.tddot{transition:transform .12s var(--ease),box-shadow .12s}
+/* each event's length along the line, in its own color */
+.tdl{container-type:inline-size}
+.tdspan{position:absolute;left:0;top:23px;height:10px;min-width:4px;border-radius:99px;background:var(--ev);box-shadow:0 0 0 2px var(--panel);z-index:1;pointer-events:none}
+.tdev.done .tdspan{opacity:.4}

@@ -72,13 +72,14 @@ function dashTimeline(items, col, other) {
   // a long stretch (a shift) is the band on the line; shorter events hang from it
   const band = items.filter((x) => x.en - x.s >= 240), bs = band.length ? Math.min(...band.map((x) => x.s)) : null, be = band.length ? Math.max(...band.map((x) => x.en)) : null;
   const track = '<div class="tdtrack">' + (band.length ? '<i class="tdband" style="left:' + X(bs) + '%;width:' + (X(be) - X(bs)) + '%"></i>' + (n > bs ? '<i class="tddone" style="left:' + X(bs) + '%;width:' + (X(Math.min(n, be)) - X(bs)) + '%"></i>' : '') : '') + '</div>';
-  const cards = items.map((x) => ({ s: x.s, en: x.en, title: x.e.title, sub: x.e.location || '', c: col(x.e), when: tdWhen(x) }));
+  const cards = items.map((x) => ({ s: x.s, en: x.en, title: x.e.title, sub: x.e.location || '', c: col(x.e), when: tdWhen(x), long: x.en - x.s >= 240 }));
   if (band.length) cards.push({ s: be, en: be, title: 'Shift ends', sub: mfmt(be) + (be >= 1440 ? ' tomorrow' : ''), c: col(band[band.length - 1].e), when: mfmt(be), end: true });
   cards.sort((a, b) => a.s - b.s || (a.end ? 1 : 0) - (b.end ? 1 : 0));
   const firstNext = cards.find((x) => x.s > n);
   const evs = cards.map((x) => {
     const st = other ? '' : (x.en > x.s ? x.en : x.s + 1) <= n ? 'done' : x.s <= n ? 'now' : x === firstNext ? 'next' : '', lbl = { done: 'Done', now: 'Now', next: 'Next' }[st] || '';
-    return '<a class="tdev ' + st + (x.end ? ' end' : '') + '" href="#/calendar" style="left:' + X(x.s) + '%;--ev:' + esc(x.c) + '"><i class="tdstem"></i><i class="tddot"></i><span class="tdcard"><span class="tdct"><span>' + (x.end ? mfmt(x.s) : x.when) + '</span>' + (lbl ? '<span class="tdst">' + lbl + '</span>' : '') + '</span><b>' + esc(x.title) + '</b>' + (x.sub && !x.end ? '<span class="tdsub">' + esc(x.sub) + '</span>' : '') + '</span></a>';
+    const pin = st === 'now' || (!other && x.s > n && x.s - n <= 30);   // happening now, or starting within 30 minutes: its card stays out
+    return '<a class="tdev ' + st + (pin ? ' pin' : '') + (x.end ? ' end' : '') + '" href="#/calendar" aria-label="' + esc(x.title + ', ' + (x.end ? mfmt(x.s) : x.when)) + '" style="left:' + X(x.s) + '%;--ev:' + esc(x.c) + '">' + (x.en > x.s && !x.long && !x.end ? '<i class="tdspan" style="width:' + (X(x.en) - X(x.s)).toFixed(2) + 'cqw"></i>' : '') + '<i class="tdstem"></i><i class="tddot"></i><span class="tdcard"><span class="tdct"><span>' + (x.end ? mfmt(x.s) : x.when) + '</span>' + (lbl ? '<span class="tdst">' + lbl + '</span>' : '') + '</span><b>' + esc(x.title) + '</b>' + (x.sub && !x.end ? '<span class="tdsub">' + esc(x.sub) + '</span>' : '') + '</span></a>';
   }).join('');
   const nowIn = !other && n >= lo && n <= hi;
   return '<div class="tdl" id="dtl"><div class="tdticks">' + ticks + (nowIn ? '<span class="tdnowl" style="left:' + X(n) + '%">Now · ' + mfmt(n) + '</span>' : '') + '</div>' + track + mid + evs +
@@ -90,10 +91,11 @@ function layoutTimeline() {
   const box = tl.getBoundingClientRect(), evs = [...tl.querySelectorAll('.tdev')], lanes = []; let maxLane = 0, rowH = 0;
   evs.forEach((ev) => { ev.style.setProperty('--lane', 0); ev.classList.remove('flip'); rowH = Math.max(rowH, ev.querySelector('.tdcard').offsetHeight); });
   rowH += 10; tl.style.setProperty('--rowh', rowH + 'px');
-  evs.forEach((ev) => {
-    const c = ev.querySelector('.tdcard'); let r = c.getBoundingClientRect();
-    if (r.right > box.right - 2) { ev.classList.add('flip'); r = c.getBoundingClientRect(); }
-    let k = 0; while (lanes[k] != null && lanes[k] > r.left - 8) k++;
+  evs.forEach((ev) => { const c = ev.querySelector('.tdcard'); if (c.getBoundingClientRect().right > box.right - 2) ev.classList.add('flip'); });
+  // cards that stay out (now, or starting soon) take rows; the rest only pop out over the first row on hover
+  evs.filter((ev) => ev.classList.contains('pin')).forEach((ev) => {
+    const r = ev.querySelector('.tdcard').getBoundingClientRect(); let k = 0;
+    while (lanes[k] != null && lanes[k] > r.left - 8) k++;
     lanes[k] = r.right; ev.style.setProperty('--lane', k); maxLane = Math.max(maxLane, k);
   });
   tl.style.height = 50 + (evs.length ? (maxLane + 1) * rowH : 0) + 'px';
