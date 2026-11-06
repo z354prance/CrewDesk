@@ -1707,7 +1707,6 @@ a.mgfile:hover{border-color:var(--accent-line);background:var(--accent-soft)}
 /* the time zone line at the bottom of the sidebar */
 nav.side .me .sidetz{display:flex;align-items:center;gap:6px;margin:10px 0 0;padding:0;color:var(--navlink);opacity:.75;font-size:11px;text-decoration:none;white-space:nowrap;overflow:hidden}
 nav.side .me .sidetz .ico{width:12px;height:12px;flex:none;opacity:.8}nav.side .me .sidetz span{font-size:11px;color:inherit;overflow:hidden;text-overflow:ellipsis}
-nav.side .me .sidetz:hover{color:var(--navlink-h)}
 :root[data-nav=rail] nav.side .me .sidetz{justify-content:center}:root[data-nav=rail] nav.side .me .sidetz>span{display:none}
 
 /* Catch up: Home's attention rows, one card per area, each row a link with a preview line */
@@ -1751,3 +1750,36 @@ nav.side .me .melinks{flex-wrap:nowrap;gap:12px}nav.side .me .melinks a,nav.side
 .page.split>.stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .page.split .tovgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
 a.btn,.peekbar a.btn{text-decoration:none}
+/* ---------- UI polish, round 2 ---------- */
+/* header buttons all look alike; only the primary one stands out */
+a.btn:not(.primary):not(.danger){color:var(--ink)}
+/* agents table: the title stays on one line, the sort and filter controls wrap under it; names stay on one line */
+.cardhead{flex-wrap:wrap}.cardhead>h2{white-space:nowrap}
+td.aname{white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.page.split td.aname{max-width:150px}
+/* Getting set up: finished steps muted with a check, no strike-through */
+.dsteps li.done b{text-decoration:none}.dsteps li.done{opacity:.75}
+.dsteps li.dsfold div{font-size:13.5px;color:var(--muted)}.dsteps li.dsfold b{color:var(--muted)}
+/* tile labels a step easier to read in dark mode */
+:root[data-theme=dark] :is(.stat .l,.tovbox .tl,.cbtile .l){color:var(--muted);font-size:11.5px}
+/* clickable cards lift a little (not the Absent tile on a record) */
+:is(a.card,a.curow,a.drem){transition:transform .15s var(--ease),box-shadow .15s var(--ease)}
+:is(a.card,a.drem):hover{transform:translateY(-2px);box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 14%,transparent)}
+a.curow:hover{box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 10%,transparent)}
+/* charts: points grow on hover */
+.tchart circle{transition:r .15s var(--ease)}.tchart circle:hover{r:7.5}
+/* page titles: the same space under every header, buttons level with the title */
+.page>header{margin-bottom:6px}.page>header>.row,.page>header>.btn,.page>header>a.btn{margin-top:-2px}
+/* Catch up: a light tint on each card's header; the "all caught up" card is narrower */
+.cusec>.between{margin:-18px -20px 4px;padding:14px 20px;border-radius:14px 14px 0 0;background:color-mix(in srgb,var(--accent) 6%,transparent);border-bottom:1px solid var(--line2)}
+.cuempty{max-width:520px;margin:32px auto 0}
+.cuback{display:flex;align-items:center;gap:14px;margin-top:16px;border-color:color-mix(in srgb,var(--brand2) 45%,var(--line))}
+.cuback .aic{font-size:20px}.cuback>div{flex:1}.cuback p{margin:3px 0 0;font-size:14px;color:var(--muted)}
+/* toast action color from the theme */
+.toastact{margin-left:10px;color:color-mix(in srgb,var(--accent) 45%,var(--accent-ink))!important;font-weight:600}
+:root[data-theme=dark] .toastact{color:var(--accent-deep)!important}
+/* side panel top bar: Open full page level with the close button */
+.peekbar a.btn{margin:0;display:inline-flex;align-items:center;gap:6px}
+/* How your attendance is calculated, in the side drawer */
+.wbdbody.cbdraw{gap:6px}.cbdraw .cbeq{margin-top:4px}
+:root[data-density=compact] .cusec>.between{margin:-14px -16px 4px;padding:12px 16px}

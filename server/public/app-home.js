@@ -359,14 +359,7 @@ async function viewDashboard() {
   // team reminders, until they expire
   const rem = R.extra && R.extra.reminders.length ? '<section class="drems" aria-label="Team reminders">' + R.extra.reminders.map((r) => '<a class="drem" href="#/team-notes/' + r.team_id + '">' + ic('pin') + '<span class="rich">' + esc(S.homeHelpers.snippet(r.html, 220)) + '</span><span class="dremm">' + ((S.nav.teams || []).length > 1 ? esc(r.team) + ' · ' : '') + 'until ' + nice(parse(r.until)) + '</span></a>').join('') + '</section>' : '';
   // welcome back after time off (agents): shown on the first days back until dismissed
-  let back = '';
-  const streak = R.mine ? offStreak(R.mine.entries, t) : null;
-  if (streak && !lsGet('at.back.' + S.me.id + '.' + streak.to, '')) {
-    const ax = await api('GET', '/api/home-extra?from=' + streak.from + '&to=' + streak.to).catch(() => null), aw = ax && ax.away;
-    if (gen !== DASHGEN) return;
-    const bits = aw ? [aw.notes ? '<a href="#/team-notes">' + aw.notes + ' day' + (aw.notes === 1 ? '' : 's') + ' of team notes</a>' : '', aw.mentions ? aw.mentions + ' mention' + (aw.mentions === 1 ? '' : 's') + ' of you' : '', aw.reminders ? aw.reminders + ' reminder' + (aw.reminders === 1 ? '' : 's') + ' up now' : ''].filter(Boolean) : [];
-    back = '<section class="card pad dback"><span class="aic" aria-hidden="true">' + ic('sparkle') + '</span><div><b>Welcome back!</b><p>While you were out (' + rangeTxt(streak.from, streak.to) + ')' + (bits.length ? ': ' + bits.join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : ', nothing new was posted.') + '</p></div><span class="aacts"><a class="btn sm primary" href="#/catch-up">Catch up</a><button class="linkbtn" data-act="backDone" data-k="' + streak.to + '">Dismiss</button></span></section>';
-  }
+  const back = '';   // Welcome back now greets agents at the top of Catch up
   // the rest of Home is tiles each person can arrange (Edit layout): order, half or full width, hidden
   const wkS = weekSummary(R), setup = setupTile(R.setup), tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
     R.status && { k: 'status', label: 'Team status', html: R.status }, wkS && { k: 'week', label: 'Last week', html: wkS }, ...sections].filter(Boolean);
@@ -434,14 +427,14 @@ function setupTile(X) {
   if (!X) return '';
   const need = X.steps.filter((x) => !x.optional), left = need.filter((x) => !x.done).length; if (!left) return '';
   return '<section class="card pad dsetup"><div class="between"><h2>Getting ' + esc(X.team.name) + ' set up</h2><span class="row" style="gap:10px;align-items:center"><span class="muted" style="font-size:12.5px">' + (need.length - left) + ' of ' + need.length + ' done</span><button class="linkbtn" style="font-size:12.5px" data-act="setupHide">Hide</button></span></div>' +
-    '<div class="dsbar"><i style="width:' + ((need.length - left) / need.length * 100) + '%"></i></div><ol class="dsteps">' + X.steps.map((x) => '<li class="' + (x.done ? 'done' : '') + '"><span class="dsck" aria-hidden="true">' + (x.done ? ic('checkc') : '') + '</span><div><a href="' + x.href + '"><b>' + x.t + '</b></a>' + (x.optional ? ' <span class="muted">(optional)</span>' : '') + '<p>' + x.sub + '</p></div></li>').join('') + '</ol></section>';
+    '<div class="dsbar"><i style="width:' + ((need.length - left) / need.length * 100) + '%"></i></div><ol class="dsteps">' + (X.steps.filter((x) => x.done).length >= 2 ? '<li class="done dsfold"><span class="dsck" aria-hidden="true">' + ic('checkc') + '</span><div><b>Done:</b> ' + X.steps.filter((x) => x.done).map((x) => esc(x.t.replace(/<[^>]*>/g, ''))).join(', ') + '</div></li>' : '') + X.steps.filter((x) => !(x.done && X.steps.filter((y) => y.done).length >= 2)).map((x) => '<li class="' + (x.done ? 'done' : '') + '"><span class="dsck" aria-hidden="true">' + (x.done ? ic('checkc') : '') + '</span><div><a href="' + x.href + '"><b>' + x.t + '</b></a>' + (x.optional ? ' <span class="muted">(optional)</span>' : '') + '<p>' + x.sub + '</p></div></li>').join('') + '</ol></section>';
 }
 ACT.setupHide = () => { lsSet('at.setup.' + S.me.id, 'hide'); route(); };
 ACT.dupLink = async (b) => { try { await api('POST', '/api/people/' + b.dataset.into + '/link', { fromId: +b.dataset.id }); toast('Linked. They sign in to ' + b.dataset.name + '’s record now, with its history.'); route(); } catch (e) { toast(e.message); } };
 ACT.dupNo = (b) => { lsSet('at.dupno.' + b.dataset.id + '.' + b.dataset.into, '1'); route(); };
 ACT.ooSkip = async (b) => { try { await api('POST', '/api/oneones/' + b.dataset.id + '/skip', { skip: b.dataset.skip === '1', week: iso(mondayOf(todayD())) }); toast(b.dataset.skip === '1' ? 'Skipped for this week.' : 'Back on for this week.'); route(); } catch (e) { toast(e.message); } };
 ACT.ooStartQ = async (b) => { try { const r = await api('POST', '/api/oneones', { agentId: +b.dataset.agent }); S.nav.oneones = true; location.hash = '#/oneones/' + r.id; } catch (e) { toast(e.message); } };
-ACT.backDone = (b) => { lsSet('at.back.' + S.me.id + '.' + b.dataset.k, '1'); b.closest('.dback').remove(); };
+ACT.backDone = (b) => { lsSet('at.back.' + S.me.id + '.' + b.dataset.k, '1'); S.nav.cuBack = null; const x = b.closest('.cuback'); if (x) x.remove(); paintBadges(); };
 ACT.tocDay = (b) => { const box = $('#tocDay'); document.querySelectorAll('.tcell.sel').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); box.innerHTML = '<b>' + nice(parse(b.dataset.d)) + ':</b> ' + (b.dataset.names ? esc(b.dataset.names) : 'no one is off.'); };
 ACT.qEvent = async () => {
   location.hash = '#/calendar';
@@ -477,10 +470,10 @@ ACT.dOpenNote = (b) => { PL.cur = { id: +b.dataset.id }; location.hash = '#/note
 // Looking here never marks anything read; opening the item does, as usual.
 async function viewCatchUp() {
   const N = S.nav || {}, get = (p) => api('GET', p).catch(() => null);
-  const [msg, tn, dn, oo, sched, builds, files] = await Promise.all([
+  const [msg, tn, dn, oo, sched, builds, files, extra, mine] = await Promise.all([
     N.msg ? get('/api/messages') : null, (N.teams || []).length ? get('/api/team-notes') : null, get('/api/dept-notes'),
     N.oneones ? get('/api/oneones') : null, window.CDSCHED ? window.CDSCHED.homeRows().catch(() => []) : [], window.CDBUILDS ? window.CDBUILDS.homeRows().catch(() => []) : [],
-    N.files ? get('/api/files/updates') : null]);
+    N.files ? get('/api/files/updates') : null, get('/api/home-extra'), S.me.personId && S.me.role === 'agent' ? get('/api/people/' + S.me.personId) : null]);
   // the unread days themselves, for a preview line (reading them here doesn't mark them seen)
   const teams = tn ? tn.teams.filter((t) => t.unread && t.unread.count) : [], depts = dn ? dn.departments.filter((d) => d.unread && d.unread.count) : [];
   const threads = oo ? oo.threads.filter((x) => x.unread) : [];
@@ -492,7 +485,7 @@ async function viewCatchUp() {
   const row = (lead, title, sub, href, extra) => '<a class="arow curow" href="' + href + '">' + lead + '<span class="atext"><b>' + title + '</b>' + (extra || '') + (sub ? '<span class="aprep">' + sub + '</span>' : '') + '</span><span class="aacts"><span class="btn sm">Open</span></span></a>';
   const aic = (n) => '<span class="aic" aria-hidden="true">' + ic(n) + '</span>';
   const ment = '<span class="cument">@ you</span>';
-  const sec = (iconName, title, n, rows) => (rows.length ? '<section class="card pad dash dattn cusec"><div class="between"><h2>' + ic(iconName) + ' ' + title + '</h2><span class="acount">' + n + '</span></div>' + rows.join('') + '</section>' : '');
+  const cards = [], sec = (iconName, title, n, rows) => { if (rows.length) cards.push({ n, html: '<section class="card pad dash dattn cusec"><div class="between"><h2>' + ic(iconName) + ' ' + title + '</h2><span class="acount">' + n + '</span></div>' + rows.join('') + '</section>' }); return ''; };
   const out = [], counts = [];
   // Messages: chats with something new (a muted chat only for an @mention)
   const convs = msg && msg.on ? msg.convs.filter((c) => (c.unread && !c.muted) || c.mentions).sort((a, b) => (b.mentions - a.mentions) || ((b.last && b.last.at) || 0) - ((a.last && a.last.at) || 0)) : [];
@@ -524,10 +517,35 @@ async function viewCatchUp() {
   const fl = files ? files.followed : [];
   if (fl.length) counts.push(fl.length + ' folder' + (fl.length === 1 ? '' : 's') + ' with changes');
   out.push(sec('folder', 'Files', fl.length, fl.map((f) => row(aic('folder'), esc(f.name), f.count + ' new or changed file' + (f.count === 1 ? '' : 's'), '#/files/' + f.space + '/f/' + f.folder))));
-  const body = out.join('');
+  // team reminders that are up now
+  const rem = extra ? extra.reminders : [];
+  sec('pin', 'Team reminders', rem.length, rem.map((r) => row(aic('pin'), ((S.nav.teams || []).length > 1 ? esc(r.team) + ' · ' : '') + 'until ' + nice(parse(r.until)), snip(r.html), '#/team-notes/' + r.team_id)));
+  // the busiest card goes first; the rest keep their order
+  if (cards.length > 1) { const top = cards.reduce((a, b) => (b.n > a.n ? b : a)); cards.splice(cards.indexOf(top), 1); cards.unshift(top); }
+  const body = cards.map((x) => x.html).join('');
+  // back from time off (agents): a greeting at the top until dismissed
+  const st = mine ? offStreak(mine.entries, todayD()) : null, backDue = st && !lsGet('at.back.' + S.me.id + '.' + st.to, '');
+  S.nav.cuBack = backDue ? st : null;
+  const greet = backDue ? '<section class="card pad cuback"><span class="aic" aria-hidden="true">' + ic('sparkle') + '</span><div><b>Welcome back!</b><p>You were out ' + rangeTxt(st.from, st.to) + '. ' + (body ? 'Here’s what came in.' : 'Nothing new came in while you were out.') + '</p></div><button class="linkbtn" data-act="backDone" data-k="' + st.to + '">Dismiss</button></section>' : '';
   shell('catchup', '<header class="between"><div><h1>Catch up' + helpLink('catch-up') + '</h1><p class="sub">' +
     (counts.length ? 'New for you: ' + counts.join(', ').replace(/, ([^,]*)$/, ' and $1') + '. Nothing is marked read until you open it.' : 'Everything new for you, in one place.') + '</p></div>' +
     '<button class="btn noprint" data-act="cuRefresh">' + ic('repeat') + ' Refresh</button></header>' +
-    (body ? '<div class="cugrid">' + body + '</div>' : '<div class="card pad emptyc"><span class="emptyart">' + ic('checkc') + '</span><p class="sub"><b>You’re all caught up.</b> New messages, notes and schedule changes show up here.</p></div>'));
+    greet + (body ? '<div class="cugrid">' + body + '</div>' : greet ? '' : '<div class="card pad emptyc cuempty"><span class="emptyart">' + ic('checkc') + '</span><p class="sub"><b>You’re all caught up.</b> New messages, notes and schedule changes show up here.</p></div>'));
 }
 ACT.cuRefresh = () => viewCatchUp();
+// the sidebar's Catch up link shows only when something's new (or an agent is just back from time off)
+function cuShow() {
+  const N = S.nav || {}, u = N.unread || {};
+  return !!(((u.team && u.team.count) || 0) + (u.oneone || 0) + (u.msg || 0) + (u.msgAt || 0) + (N.cuMore || 0) || N.cuBack);
+}
+async function cuLoad() {
+  if (!S.me || isAdmin()) return;
+  const N = S.nav, get = (p) => api('GET', p).catch(() => null);
+  const [sc, bd, fl, me] = await Promise.all([(N.schedules || []).length && S.me.role === 'agent' ? get('/api/schedules/notices') : null, (N.builds || []).length ? get('/api/builds/notices') : null,
+    N.files ? get('/api/files/updates') : null, S.me.personId && S.me.role === 'agent' ? get('/api/people/' + S.me.personId) : null]);
+  if (!S.me) return;
+  N.cuMore = (sc ? sc.notices.length : 0) + (bd ? bd.handed.length : 0) + (fl ? fl.followed.length : 0);
+  const st = me ? offStreak(me.entries, todayD()) : null;
+  N.cuBack = st && !lsGet('at.back.' + S.me.id + '.' + st.to, '') ? st : null;
+  paintBadges();
+}

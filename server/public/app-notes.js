@@ -443,6 +443,7 @@ async function loadNav() {
     S.nav.files = !!(fl.on && ((fl.me && fl.me.id) || fl.teams.length || fl.depts.some((d) => d.id) || fl.shared));
     S.nav.filesOn = !!fl.on;
     S.nav.unread.oneone = o.threads.reduce((n, x) => n + x.unread, 0);
+    cuLoad();   // Catch up's extra counts (schedule, builds, files, back from time off) for the sidebar link
   } catch {}
 }
 function paintBadges() {
@@ -450,6 +451,7 @@ function paintBadges() {
   for (const t of [$('#bTeam'), $('#bTeamM')]) if (t) { t.textContent = u.team.count ? (u.team.mention ? '@ ' : '') + u.team.count : ''; t.hidden = !u.team.count; }
   for (const o of [$('#bOne'), $('#bOneM')]) if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
   const mb = $('#bMsg'); if (mb) { mb.textContent = u.msg || ''; mb.hidden = !u.msg; }
+  const nc = $('#navCatch'); if (nc && !nc.classList.contains('on')) nc.hidden = !cuShow();
   const ma = $('#bMsgAt'); if (ma) { ma.textContent = '@' + (u.msgAt > 1 ? u.msgAt : ''); ma.hidden = !u.msgAt; }   // Messages: you're @mentioned
   tabTitle();
 }
@@ -461,7 +463,7 @@ function tabTitle() {
   const st = window.CDSTATUS && window.CDSTATUS.me && window.CDSTATUS.me(), name = st && st.on && st.current ? st.current.name : '';
   document.title = (n ? '(' + n + ') ' : '') + (name ? name + ' · ' : '') + 'Crewdesk';
 }
-async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = Object.assign(r, { msg: S.nav.unread.msg || 0, msgAt: S.nav.unread.msgAt || 0 }); paintBadges(); } catch {} }
+async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = Object.assign(r, { msg: S.nav.unread.msg || 0, msgAt: S.nav.unread.msgAt || 0 }); paintBadges(); cuLoad(); } catch {} }
 setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
 const navNotesLinks = (a) => { const inner =
   (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team attendance', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'Attendance', 'me', 'attendance') : '') +

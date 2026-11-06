@@ -24,7 +24,7 @@ async function api(method, path, body) {
 let modalReturnFocus = null;
 let toastTimer;
 function toast(msg, action) {
-  const t = $('#toast'); t.innerHTML = esc(msg) + (action ? ' <button class="linkbtn" style="color:#93C5FD;margin-left:10px" data-act="toastAction">' + esc(action.label) + '</button>' : '');
+  const t = $('#toast'); t.innerHTML = esc(msg) + (action ? ' <button class="linkbtn toastact" data-act="toastAction">' + esc(action.label) + '</button>' : '');
   ACT.toastAction = () => { t.hidden = true; action && action.fn(); };
   t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 7000 : 4000);
 }
@@ -187,10 +187,12 @@ function trendSvg(pts, boxW) {
   for (let v = 0; v <= max; v += max > 10 ? 2 : 1) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" style="stroke:var(--line2)"/><text x="' + (L - 10) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="12" style="fill:var(--faint)">' + v + '%</text>';
   g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(6) + '" y2="' + y(6) + '" style="stroke:var(--c3)" stroke-dasharray="5 5"/><text x="' + (L + 6) + '" y="' + (y(6) - 6) + '" text-anchor="start" font-size="11" font-weight="600" style="fill:var(--c3)">Critical 6%</text>';
   const line = pts.map((p, i) => x(i).toFixed(1) + ',' + y(p.v).toFixed(1)).join(' ');
-  g += '<polygon points="' + x(0) + ',' + y(0) + ' ' + line + ' ' + x(pts.length - 1) + ',' + y(0) + '" style="fill:var(--accent)" opacity=".08"/><polyline points="' + line + '" fill="none" style="stroke:var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+  const gid = 'tg' + Math.random().toString(36).slice(2, 8);
+  g += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent);stop-opacity:.22"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:0"/></linearGradient></defs>' +
+    '<polygon points="' + x(0) + ',' + y(0) + ' ' + line + ' ' + x(pts.length - 1) + ',' + y(0) + '" fill="url(#' + gid + ')"/><polyline points="' + line + '" fill="none" style="stroke:var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
   pts.forEach((p, i) => {
-    g += '<circle cx="' + x(i) + '" cy="' + y(p.v) + '" r="5" stroke-width="2.5" style="fill:var(--panel);stroke:' + col[lv(p.v / 100)] + '"/>' +
-      (W >= 760 || i === pts.length - 1 ? '<text x="' + (i === 0 ? x(i) + 8 : i === pts.length - 1 && W < 760 ? x(i) - 4 : x(i)) + '" y="' + (y(p.v) - 11) + '" text-anchor="' + (i === 0 ? 'start' : i === pts.length - 1 && W < 760 ? 'end' : 'middle') + '" font-size="12" font-weight="600" style="fill:' + col[lv(p.v / 100)] + '">' + p.v.toFixed(2) + '%</text>' : '<title>' + p.v.toFixed(2) + '%</title>') +
+    g += '<circle cx="' + x(i) + '" cy="' + y(p.v) + '" r="5" stroke-width="2.5" style="fill:var(--panel);stroke:' + col[lv(p.v / 100)] + '"><title>' + (i === pts.length - 1 ? 'Today' : MON[p.d.getMonth()]) + ': ' + p.v.toFixed(2) + '%</title></circle>' +
+      (W >= 760 || i === pts.length - 1 ? '<text x="' + (i === 0 ? x(i) + 8 : i === pts.length - 1 && W < 760 ? x(i) - 4 : x(i)) + '" y="' + (y(p.v) - 11) + '" text-anchor="' + (i === 0 ? 'start' : i === pts.length - 1 && W < 760 ? 'end' : 'middle') + '" font-size="12" font-weight="600" style="fill:' + col[lv(p.v / 100)] + '">' + p.v.toFixed(2) + '%</text>' : '') +
       '<text x="' + x(i) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" style="fill:var(--faint)">' + (i === pts.length - 1 ? 'Today' : MON[p.d.getMonth()]) + '</text>';
   });
   return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Absent by month: ' + pts.map((p, i) => (i === pts.length - 1 ? 'today' : MON[p.d.getMonth()]) + ' ' + p.v.toFixed(2) + '%').join(', ') + '">' + g + '</svg>';
@@ -273,6 +275,7 @@ const ICONS = {
   heart: 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z',
   eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   belloff: 'M8.6 4.9A6 6 0 0 1 18 11v4M6 11v5l-1.5 2H17M10 20.5a2 2 0 0 0 4 0M3.5 3.5l17 17',
+  chevdown: 'M6.5 9.5 12 15l5.5-5.5',
   chat: 'M4.5 5h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4.5 3.5V17h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 9.5h8M8 12.5h5',
 };
 // an icon that sits in a line of text, a button or a Home row (sized to the text)
@@ -287,7 +290,7 @@ function sideZone() {
   let dev = null; try { dev = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
   const tz = (S.me.prefs && S.me.prefs.tz) || dev || S.me.homeTz, name = window.CDSCHED ? window.CDSCHED.tzName(tz) : String(tz).split('/').pop().replace(/_/g, ' ');
   let now = ''; try { now = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date()).replace(' AM', 'am').replace(' PM', 'pm'); } catch {}
-  return '<a class="sidetz" href="#/account" title="Your times are shown in ' + esc(name) + '. Change it in Account.">' + icon('globe') + '<span>' + esc(now ? now + ' · ' + name : name) + '</span></a>';
+  return '<span class="sidetz" title="Your times are shown in ' + esc(name) + '. Change it in Account.">' + icon('globe') + '<span>' + esc(now ? now + ' · ' + name : name) + '</span></span>';
 }
 setInterval(() => { const t = $('.sidetz'); if (t && S.me) t.outerHTML = sideZone(); }, 30e3);
 function shell(active, inner) {
@@ -295,7 +298,7 @@ function shell(active, inner) {
   const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + ' title="' + esc(String(label).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim()) + '">' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
   const roleName = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' }[S.me.role];
   $('#app').innerHTML = '<div class="shell"><nav class="side noprint" aria-label="Main"><div class="sidetop">' + logo(true) + '<button type="button" class="railbtn" data-act="navRail" title="' + (railOn() ? 'Show the full sidebar' : 'Fold the sidebar to icons') + '" aria-label="' + (railOn() ? 'Show the full sidebar' : 'Fold the sidebar to icons') + '" aria-pressed="' + railOn() + '"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (railOn() ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6') + '"/></svg></button></div>' + (window.CDSTATUS ? window.CDSTATUS.pill() : '') +
-    '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + (isAdmin() ? '' : a('#/catch-up', 'Catch up', 'catchup', 'inbox')) + (S.nav && S.nav.msg ? a('#/messages', 'Messages <span class="nbadge at" id="bMsgAt" hidden title="You’re mentioned"></span><span class="nbadge" id="bMsg" hidden></span>', 'messages', 'chat') : '') + '</div>' + navNotesLinks(a) +
+    '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + (isAdmin() ? '' : a('#/catch-up', 'Catch up', 'catchup', 'inbox').replace('<a ', '<a id="navCatch"' + (cuShow() || active === 'catchup' ? '' : ' hidden') + ' ')) + (S.nav && S.nav.msg ? a('#/messages', 'Messages <span class="nbadge at" id="bMsgAt" hidden title="You’re mentioned"></span><span class="nbadge" id="bMsg" hidden></span>', 'messages', 'chat') : '') + '</div>' + navNotesLinks(a) +
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Personal notes', 'notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/health', 'Health', 'health', 'health') + a('#/admin/activity', 'Activity', 'activity', 'activity') + '</div>' : '') +
     '<form class="sidesearch bottom" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' +

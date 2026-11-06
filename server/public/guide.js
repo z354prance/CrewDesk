@@ -251,12 +251,14 @@ window.CREWDESK_GUIDE = {
       steps: ['Open **Activity** to see what changed, who did it and when.'],
       tips: ['Team notes, 1x1s and attendance changes aren’t shown to admins.'] },
     { id: 'catch-up', area: 'Getting started', title: 'Catch up', roles: ['agent', 'manager', 'director'],
-      intro: '**Catch up**, under Home in the sidebar, gathers everything new for you on one page: handy after a day off or a busy morning.',
-      steps: ['Open **Catch up** in the sidebar. Each area with something new gets a card: **Messages**, **Team notes**, **1x1s**, **Schedule**, **Website builds** and **Files**.', 'Each line shows the start of what was written, like the newest message in a chat or the first words of a day’s notes. An **@ you** tag means you’re mentioned.', 'Click a line to open it there. That’s when it counts as read, as usual.', 'When you’re back from time off, **Welcome back!** on Home has a **Catch up** button too.'],
+      intro: '**Catch up** gathers everything new for you on one page: handy after a day off or a busy morning. It appears in the sidebar, under Home, when something’s new.',
+      steps: ['Click **Catch up** in the sidebar. Each area with something new gets a card: **Messages**, **Team notes**, **1x1s**, **Schedule**, **Website builds**, **Files** and **Team reminders**. The busiest card comes first.', 'Each line shows the start of what was written, like the newest message in a chat or the first words of a day’s notes. An **@ you** tag means you’re mentioned.', 'Click a line to open it there. That’s when it counts as read, as usual.', 'Back from time off? Catch up greets you with **Welcome back!** and the dates you were out, and shows in the sidebar for your first days back. **Dismiss** puts the greeting away.'],
       tips: ['Looking at Catch up doesn’t mark anything read, so you can check it as often as you like.', 'A muted chat only shows up when you’re mentioned in it.', 'It only shows what you can already open, and areas your team doesn’t use are left out. Click **Refresh** to check again.'] },
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-06', roles: ['agent', 'manager', 'director'], text: '**Catch up** shows in the sidebar only when something’s new, puts the busiest card first and now lists team reminders. **Welcome back!** moved from Home to the top of Catch up. [Help](#/guide/catch-up)' },
+    { date: '2026-11-06', roles: ['agent', 'manager', 'director'], text: '**How this is calculated** on an attendance record now opens as a panel from the side.' },
     { date: '2026-11-06', roles: ['manager', 'director'], text: 'On an agent’s record, the imports, **Export CSV**, **Print** and **Temporary password** are now under **More ▾**, next to **Settings**.' },
     { date: '2026-11-06', roles: ['agent', 'manager', 'director'], text: 'Home: **Make half width** in **Edit layout** now works on laptop-size screens too. Dates on attendance pages read like “Mon, Sep 14”, and charts stay readable beside an open record.' },
     { date: '2026-11-06', roles: ['agent', 'manager', 'director'], text: '**Catch up** in the sidebar: everything new for you on one page, with a preview of each message, note and 1x1. Looking doesn’t mark anything read. [Help](#/guide/catch-up)' },
