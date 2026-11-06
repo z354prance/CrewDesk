@@ -99,6 +99,8 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const nice = (d) => WD[d.getDay()].slice(0, 3) + ', ' + MON[d.getMonth()] + ' ' + d.getDate();
+// a date in house style, with the year only when it isn't this year: "Mon, Sep 14", "Mon, Mar 15, 2027"
+const niceY = (v) => { const d = typeof v === 'string' ? parse(v) : v; return nice(d) + (d.getFullYear() !== new Date().getFullYear() ? ', ' + d.getFullYear() : ''); };
 // "now" in the person's own time zone (Account › Time zone). When they chose a zone other than their device's, zd(ms) is a Date
 // whose clock fields (getHours, getDate...) show that zone's time, so Today, greetings and alerts follow it.
 const DEVICE_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return null; } })();
@@ -173,8 +175,12 @@ function trendPoints(settings, entries) {
   return out;
 }
 const trend = (settings, entries) => trendPoints(settings, entries).map((p) => p.v);
-function trendChart(pts) {
-  const mw = ($('#main .page') || $('#main') || document.body).clientWidth || 1000, W = Math.max(320, Math.min(1000, Math.round(mw - 90))), H = W < 560 ? 200 : 230, L = W < 560 ? 40 : 70, R = W < 560 ? 18 : 30, T = 24, B = 34, max = Math.max(7, Math.ceil(Math.max(...pts.map((p) => p.v)) + 1));
+// drawn at its box's real width (see fitCharts), so the labels stay readable in a narrow card or the side panel
+function trendChart(pts, boxW) {
+  return '<div class="tchart" data-pts="' + esc(JSON.stringify(pts.map((p) => [iso(p.d), p.v]))) + '">' + trendSvg(pts, boxW) + '</div>';
+}
+function trendSvg(pts, boxW) {
+  const mw = boxW || (($('#main .page') || $('#main') || document.body).clientWidth - 90) || 1000, W = Math.max(300, Math.min(1000, Math.round(mw))), H = W < 560 ? 200 : 230, L = W < 560 ? 40 : 70, R = W < 560 ? 18 : 30, T = 24, B = 34, max = Math.max(7, Math.ceil(Math.max(...pts.map((p) => p.v)) + 1));
   const x = (i) => L + i * ((W - L - R) / (pts.length - 1)), y = (v) => T + (H - T - B) * (1 - v / max);
   const col = ['var(--c0)', 'var(--c1)', 'var(--c2)', 'var(--c3)'];
   let g = '';
@@ -184,11 +190,18 @@ function trendChart(pts) {
   g += '<polygon points="' + x(0) + ',' + y(0) + ' ' + line + ' ' + x(pts.length - 1) + ',' + y(0) + '" style="fill:var(--accent)" opacity=".08"/><polyline points="' + line + '" fill="none" style="stroke:var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
   pts.forEach((p, i) => {
     g += '<circle cx="' + x(i) + '" cy="' + y(p.v) + '" r="5" stroke-width="2.5" style="fill:var(--panel);stroke:' + col[lv(p.v / 100)] + '"/>' +
-      (W >= 560 || i === pts.length - 1 ? '<text x="' + (i === 0 ? x(i) + 8 : i === pts.length - 1 && W < 560 ? x(i) - 4 : x(i)) + '" y="' + (y(p.v) - 11) + '" text-anchor="' + (i === 0 ? 'start' : i === pts.length - 1 && W < 560 ? 'end' : 'middle') + '" font-size="12" font-weight="600" style="fill:' + col[lv(p.v / 100)] + '">' + p.v.toFixed(2) + '%</text>' : '<title>' + p.v.toFixed(2) + '%</title>') +
+      (W >= 760 || i === pts.length - 1 ? '<text x="' + (i === 0 ? x(i) + 8 : i === pts.length - 1 && W < 760 ? x(i) - 4 : x(i)) + '" y="' + (y(p.v) - 11) + '" text-anchor="' + (i === 0 ? 'start' : i === pts.length - 1 && W < 760 ? 'end' : 'middle') + '" font-size="12" font-weight="600" style="fill:' + col[lv(p.v / 100)] + '">' + p.v.toFixed(2) + '%</text>' : '<title>' + p.v.toFixed(2) + '%</title>') +
       '<text x="' + x(i) + '" y="' + (H - 10) + '" text-anchor="middle" font-size="12" style="fill:var(--faint)">' + (i === pts.length - 1 ? 'Today' : MON[p.d.getMonth()]) + '</text>';
   });
   return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Absent by month: ' + pts.map((p, i) => (i === pts.length - 1 ? 'today' : MON[p.d.getMonth()]) + ' ' + p.v.toFixed(2) + '%').join(', ') + '">' + g + '</svg>';
 }
+// redraw each trend chart at the width it's actually shown at (the page, a narrow column or the side panel)
+const fitObs = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((list) => { for (const en of list) fitChart(en.target); });
+function fitChart(el) {
+  const w = Math.round(el.clientWidth); if (!w || Math.abs(w - (+el.dataset.w || 0)) < 12) return;
+  el.dataset.w = w; try { el.innerHTML = trendSvg(JSON.parse(el.dataset.pts).map(([d, v]) => ({ d: parse(d), v })), w); } catch {}
+}
+if (fitObs) new MutationObserver(() => { for (const el of document.querySelectorAll('.tchart:not([data-obs])')) { el.dataset.obs = '1'; fitObs.observe(el); } }).observe(document.documentElement, { childList: true, subtree: true });
 function spark(vals) {
   const max = Math.max(7, ...vals);
   return '<svg width="120" height="28" viewBox="0 0 120 28" role="img" aria-label="6-month trend ' + vals.map((v) => v.toFixed(1)).join(', ') + '%"><polyline points="' +
@@ -286,7 +299,7 @@ function shell(active, inner) {
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Personal notes', 'notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/health', 'Health', 'health', 'health') + a('#/admin/activity', 'Activity', 'activity', 'activity') + '</div>' : '') +
     '<form class="sidesearch bottom" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' +
-    '<div class="me">' + sideZone() + '<button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><div class="meid">' + av(S.me.name, 'lg', S.me.id) + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div>' + (isAdmin() && S.me.admin ? '<a class="mever" href="#/admin/health" title="The version of Crewdesk running here">Version ' + esc(S.me.admin.version) + '</a>' : '') + '</div></nav>' +
+    '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><div class="meid">' + av(S.me.name, 'lg', S.me.id) + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div>' + sideZone() + (isAdmin() && S.me.admin ? '<a class="mever" href="#/admin/health" title="The version of Crewdesk running here">Version ' + esc(S.me.admin.version) + '</a>' : '') + '</div></nav>' +
     phoneBar() + '<main class="content" id="main"><div class="page">' + adminAlerts(active) + inner + '</div></main>' + phoneNav(active) + '</div>';
   S.painted = routing; paintBadges();
 }

@@ -204,7 +204,7 @@ async function viewGuide(id) {
     (!q && news.length ? '<div class="ggrp"><p>What’s new</p><a href="#/guide/whats-new"' + (cur === 'whats-new' ? ' class="on"' : '') + '>Recent changes</a></div>' : '') +
     (q && !shown.length ? '<p class="sub" style="padding:8px 4px">Nothing matches “' + esc(S.guideQ.trim()) + '”. Try a shorter word.</p>' : '');
   let art;
-  if (cur === 'whats-new') art = '<h2>What’s new</h2>' + (news.length ? '<ul class="gnews">' + news.map((x) => '<li><span class="sub">' + fmt(x.date) + '</span>' + gMd(x.text) + '</li>').join('') + '</ul>' : '<p class="sub">Nothing new for you lately.</p>');
+  if (cur === 'whats-new') art = '<h2>What’s new</h2>' + (news.length ? '<ul class="gnews">' + news.map((x) => '<li><span class="sub">' + niceY(x.date) + '</span>' + gMd(x.text) + '</li>').join('') + '</ul>' : '<p class="sub">Nothing new for you lately.</p>');
   else if (cur) {
     const near = topics.filter((x) => x.area === cur.area && x !== cur);
     art = '<p class="garea">' + esc(cur.area) + '</p><h2>' + esc(cur.title) + '</h2><p>' + gMd(cur.intro) + '</p>' +

@@ -49,3 +49,10 @@ test('no inline scripts or outside resources in index.html (the security policy 
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'inline <script> found');
   assert.ok(!/(src|href)="https?:\/\//i.test(html), 'outside URL found');
 });
+
+// Home's Edit layout › Make half width only shows once Home has two columns; keep that within reach of laptop screens
+test('Home switches to two columns at a laptop-friendly width', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'server/public/app.css'), 'utf8');
+  const m = css.match(/@container \(min-width:(\d+)px\)\{\.dtiles\{grid-template-columns:repeat\(2/);
+  assert.ok(m, 'the two-column Home rule is there'); assert.ok(+m[1] <= 900, 'two columns from ' + m[1] + 'px');
+});

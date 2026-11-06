@@ -342,7 +342,7 @@ async function openComposer(date) {
     '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.template ? '<button class="btn sm" data-act="cpTemplate" title="Start from the team’s daily template">Use template</button>' : '') + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + fmt(r.previous.date) + ' notes">Start from last notes</button>' : '') +
     '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
     '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, tables: true, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) +
-    '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + fmt(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + fmt(date) + (r.template ? ', started from the team’s template' : '')) + '</span>' +
+    '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + niceY(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + niceY(date) + (r.template ? ', started from the team’s template' : '')) + '</span>' +
     (r.canTemplate && sc.tplBase ? '<button class="linkbtn" data-act="cpSaveTpl" title="New days start from what’s in the box">Save as template</button>' : '') + '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>';
   mountEditor('cpEd', { html: r.note ? r.note.html : r.template ? r.template.html : '', members: sc.members, upload: sc.upload, tables: true, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
   if (draft && draft.html && draft.html !== (r.note ? r.note.html : r.template ? r.template.html : '')) {
@@ -369,7 +369,7 @@ ACT.cpDraftDrop = () => { lsSet(draftKey(CP.date), ''); $('#cpWarn').hidden = tr
 CHANGE.cpDate = async (el) => { if (!el.value) return; if (CP.dirty) saveDraft(); await openComposer(el.value); };
 ACT.cpYesterday = async () => {
   if (!CP.previous) return;
-  if (editorValue('cpEd') && !(await ask('Replace what’s in the box with the layout from ' + fmt(CP.previous.date) + '?', 'Replace', false))) return;
+  if (editorValue('cpEd') && !(await ask('Replace what’s in the box with the layout from ' + niceY(CP.previous.date) + '?', 'Replace', false))) return;
   const tmp = document.createElement('div'); tmp.innerHTML = CP.previous.html;
   tmp.querySelectorAll('.stat b, .stat strong').forEach((n) => { n.textContent = '__'; });   // numbers in stat pills are blanked so they're easy to fill in
   setEditorHtml('cpEd', tmp.innerHTML); CP.dirty = true; toast('Copied the layout. Stat numbers are blank (__) and ready to fill in.');
@@ -587,7 +587,7 @@ async function viewTeamNotesPicker(mode) {
     '<span class="tnpick-top">' + (t.logo ? '<img src="' + esc(t.logo) + '" alt="">' : '<span class="tnpick-ini">' + esc(t.name.trim().slice(0, 1).toUpperCase()) + '</span>') +
       '<span><b>' + esc(t.name) + '</b><span class="muted" style="display:block;font-size:13px">' + (t.shared ? (t.shared.readOnly ? 'Shared with your manager · read-only' : 'Shared with you' + (t.shared.until ? ' until ' + nice(parse(t.shared.until)) : '')) : mode === 'others' ? 'Your team' : t.owner ? 'Manager: ' + esc(t.owner) : 'No manager yet') + '</span></span>' +
       (t.unread.count ? '<span class="nbadge' + (t.unread.mention ? ' mention' : '') + '" title="Unread">' + t.unread.count + '</span>' : '') + '</span>' +
-    '<span class="tnpick-stats"><span class="' + (t.todayWritten ? 'dok' : 'muted') + '">' + (t.todayWritten ? '✓ Today’s notes are in' : 'No notes today yet') + '</span>' +
+    '<span class="tnpick-stats"><span class="' + (t.todayWritten ? 'dok' : 'muted') + '">' + (t.todayWritten ? '' + ic('checkc') + ' Today’s notes are in' : 'No notes today yet') + '</span>' +
       '<span class="muted">' + t.week + ' day' + (t.week === 1 ? '' : 's') + ' this week · ' + esc(ago(t.last)) + '</span></span></a>';
   const groups = Object.keys(byDept).sort();
   const depts = mode === 'others' ? [] : (S.nav.depts = (await api('GET', '/api/dept-notes').catch(() => ({ departments: [] }))).departments);
@@ -777,7 +777,7 @@ async function viewOneOnesPicker() {
   const L = OO.list = await api('GET', '/api/oneones'), td = todayD(), mon = iso(addDays(td, -((td.getDay() + 6) % 7)));
   const mine = (uid) => L.threads.find((x) => x.role === 'manager' && x.with.id === uid);
   const card = (p, th, sub, up) => {
-    const st = up ? ['muted', 'Your director’s notes, read-only'] : !th ? ['muted', 'No 1x1s yet'] : th.last && th.last >= mon ? ['dok', '✓ 1x1 this week'] : th.skipWeek === mon ? ['muted', 'Skipped this week'] : ['oodue', 'Due this week'];
+    const st = up ? ['muted', 'Your director’s notes, read-only'] : !th ? ['muted', 'No 1x1s yet'] : th.last && th.last >= mon ? ['dok', '' + ic('checkc') + ' 1x1 this week'] : th.skipWeek === mon ? ['muted', 'Skipped this week'] : ['oodue', 'Due this week'];
     return '<button class="tnpick card oopick" data-act="ooPick"' + (th ? ' data-id="' + th.id + '"' : ' data-uid="' + p.id + '"') + '>' +
       '<span class="tnpick-top">' + av(p.name, 'lg') + '<span><b>' + esc(p.name) + '</b><span class="muted" style="display:block;font-size:13px">' + esc(sub || '') + '</span></span>' +
       (th && th.unread ? '<span class="nbadge" title="Unread">' + th.unread + '</span>' : '') + '</span>' +

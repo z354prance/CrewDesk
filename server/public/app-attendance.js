@@ -41,7 +41,7 @@ async function viewHome(teamId, peekId) {
   const upcoming = holidaysBetween(todayD(), addDays(todayD(), 120)).slice(0, 4);
   shell('attendance',
     (isDir() ? '<a href="#/attendance" style="font-size:13px;text-decoration:none" class="noprint">← All teams</a>' : '') +
-    '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team attendance') + helpLink(isDir() ? 'teams-overview' : 'team-attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + (team.canResetOwner ? ' <button class="linkbtn noprint" style="font-size:13px" data-act="tmpPw" data-id="' + team.ownerId + '" data-name="' + esc(team.owner) + '">Temporary password</button>' : '') + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + fmt(any.start) + ' – ' + fmt(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
+    '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team attendance') + helpLink(isDir() ? 'teams-overview' : 'team-attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + (team.canResetOwner ? ' <button class="linkbtn noprint" style="font-size:13px" data-act="tmpPw" data-id="' + team.ownerId + '" data-name="' + esc(team.owner) + '">Temporary password</button>' : '') + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + niceY(any.start) + ' – ' + niceY(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
     '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/report/' + team.id + '">Monthly report</a>' + (['owner', 'director'].includes(team.level) ? '<button class="btn" data-act="teamShare" data-id="' + team.id + '">Share</button><button class="btn" data-act="teamModules" data-team="' + team.id + '">Modules</button>' : '') + (canManage ? '<button class="btn" data-act="importTeam" data-id="' + team.id + '">Import</button><button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
     '<div class="teamtabs" role="tablist" aria-label="Teams">' + teams.map((t) => '<button role="tab" aria-selected="' + (t.id === team.id) + '" class="' + (t.id === team.id ? 'on' : '') + '" data-act="pickTeam" data-id="' + t.id + '">' + esc(t.name) + '<small>' + ({ owner: 'Yours', director: 'Your department', admin: 'Admin', edit: 'Shared · edit', view: 'Shared · view' }[t.level]) + '</small></button>').join('') + '</div>' +
     (team.grant ? '<p class="banner info" style="margin:0">Shared with you' + (team.grant.by ? ' by <b>' + esc(team.grant.by) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[team.grant.level] || 'shared') + (team.grant.until ? ' until ' + nice(parse(team.grant.until)) : ', ongoing') + '. 1x1s aren’t shared.</p>' : '') +
@@ -94,8 +94,8 @@ function teamOverview(rows, people, title) {
 // ---------- director: every team at a glance, then drill into one ----------
 // this week's 1x1s and team notes for one team, from /api/director/status
 const ooLine = (st) => { const o = st.oo, all = o.done + o.skipped + o.due + o.none; if (!all) return '<span class="muted">No agents with a sign-in</span>';
-  return '<span class="' + (o.due + o.none ? '' : 'dok') + '">' + (o.due + o.none ? '' : '✓ ') + o.done + ' of ' + (all - o.skipped) + ' 1x1s done this week</span>' + (o.skipped ? '<span class="muted"> · ' + o.skipped + ' skipped</span>' : '') + (o.none ? '<span class="muted"> · ' + o.none + ' not started</span>' : ''); };
-const notesLine = (st) => '<span class="' + (st.notes.today ? 'dok' : 'muted') + '">' + (st.notes.today ? '✓ Today’s notes written' : 'Today’s notes not written yet') + '</span><span class="muted"> · ' + st.notes.days + ' of ' + st.notes.of + ' days this week</span>';
+  return '<span class="' + (o.due + o.none ? '' : 'dok') + '">' + (o.due + o.none ? '' : ic('checkc') + ' ') + o.done + ' of ' + (all - o.skipped) + ' 1x1s done this week</span>' + (o.skipped ? '<span class="muted"> · ' + o.skipped + ' skipped</span>' : '') + (o.none ? '<span class="muted"> · ' + o.none + ' not started</span>' : ''); };
+const notesLine = (st) => '<span class="' + (st.notes.today ? 'dok' : 'muted') + '">' + (st.notes.today ? '' + ic('checkc') + ' Today’s notes written' : 'Today’s notes not written yet') + '</span><span class="muted"> · ' + st.notes.days + ' of ' + st.notes.of + ' days this week</span>';
 const OO_STATUS = { done: ['ok', 'Done this week'], skipped: ['', 'Skipped this week'], due: ['warn', 'Due this week'], none: ['', 'No 1x1 yet'] };
 async function viewDirector() {
   const [{ teams }, un] = await Promise.all([api('GET', '/api/teams'), api('GET', '/api/unassigned')]); S.teams = teams; S.unassigned = un.people;
@@ -241,14 +241,14 @@ async function viewReport(teamId, ym) {
   const delta = (r) => { const d = (r.v - r.pv) * 100; return Math.abs(d) < 0.005 ? '<span class="muted">—</span>' : '<span style="color:' + (d > 0 ? 'var(--red)' : 'var(--green)') + ';font-weight:600">' + (d > 0 ? '▲ +' : '▼ ') + d.toFixed(2) + '</span>'; };
   S.report = { title: team.name + ' ' + MONTHS[m - 1] + ' ' + y, rows, end };
   shell('attendance', '<a href="#/team/' + team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(team.name) + '</a>' +
-    '<header class="between"><div><h1>Monthly report</h1><p class="sub">' + title + ' · as of ' + fmt(end) + (end < last ? ' (month in progress)' : '') + '</p></div><div class="row noprint">' +
+    '<header class="between"><div><h1>Monthly report</h1><p class="sub">' + title + ' · as of ' + niceY(end) + (end < last ? ' (month in progress)' : '') + '</p></div><div class="row noprint">' +
     '<label class="sr" for="repMonth">Month</label><select id="repMonth" data-change="repMonth" data-team="' + team.id + '" style="height:40px">' + months.map((x) => { const [yy, mm] = x.split('-'); return '<option value="' + x + '"' + (x === ym ? ' selected' : '') + '>' + MONTHS[mm - 1] + ' ' + yy + '</option>'; }).join('') + '</select>' +
     '<button class="btn" data-act="reportCsv">Export CSV</button><button class="btn primary" data-act="print">Print</button></div></header>' +
     '<section class="stats" style="--n:5">' + stat('Agents', rows.length, esc(team.name)) + stat('At risk', rows.filter((r) => band(r.v) === 1).length, '4% up to 6%') + stat('Critical', rows.filter((r) => band(r.v) === 2).length, '6% or higher') +
       stat('Team average absent', pct(avg((r) => r.v)), 'Last month ' + pct(avg((r) => r.pv))) + stat('Hours missed this month', hrs(rows.reduce((a, r) => a + r.missed, 0)), hrs(rows.reduce((a, r) => a + r.planned, 0)) + ' hrs pre-planned') + '</section>' +
     '<section class="card"><div class="scroll"><table><thead><tr><th>Agent</th><th>' + (S.showTrue ? 'Absent (true)' : 'Absent') + ' at month end</th><th class="num">Change from last month</th><th class="num">Missed this month</th><th class="num">Pre-planned this month</th><th class="num">Missed in 6-month window</th></tr></thead><tbody>' +
     (rows.length ? rows.map((r) => '<tr><td><b>' + esc(r.p.name) + '</b></td><td><span class="badge lv' + lv(r.v) + '">' + pct(r.v) + '</span></td><td class="num">' + delta(r) + '</td><td class="num">' + hrs(r.missed) + '</td><td class="num">' + hrs(r.planned) + '</td><td class="num">' + hrs(r.win) + '</td></tr>').join('') : '<tr><td colspan="6" class="muted">No one on this team.</td></tr>') +
-    '</tbody></table></div></section><p class="sub" style="font-size:12px">Change is in percentage points, compared with ' + fmt(prevEnd) + '. Generated ' + fmt(t) + ' by ' + esc(S.me.name) + '.</p>');
+    '</tbody></table></div></section><p class="sub" style="font-size:12px">Change is in percentage points, compared with ' + niceY(prevEnd) + '. Generated ' + niceY(t) + ' by ' + esc(S.me.name) + '.</p>');
 }
 CHANGE.repMonth = (el) => { location.hash = '#/report/' + el.dataset.team + '/' + el.value; };
 ACT.reportCsv = () => {
@@ -262,7 +262,7 @@ async function openPeek(teamId, pid) {
   const page = $('#main .page'); if (!page) return;
   page.classList.add('split');
   const box = document.createElement('aside'); box.className = 'peek card'; box.id = 'peek'; box.setAttribute('aria-label', 'Agent record');
-  box.innerHTML = '<div class="peekbar"><a class="linkbtn" href="#/person/' + pid + '">Open full page</a><a class="btn sm" href="#/team/' + teamId + '" aria-label="Close">' + ic('close') + '</a></div><div class="peekbody" id="peekBody"></div>';
+  box.innerHTML = '<div class="peekbar"><a class="btn sm" href="#/person/' + pid + '">' + ic('expand') + ' Open full page</a><a class="btn sm" href="#/team/' + teamId + '" aria-label="Close">' + ic('close') + '</a></div><div class="peekbody" id="peekBody"></div>';
   page.appendChild(box);
   S.splitInto = $('#peekBody');
   try { await viewPerson(pid); } finally { S.splitInto = null; }
@@ -288,7 +288,7 @@ function attendanceBreakdown(c, showTrue, who) {
       line('Hours counted', '', h(counted), 'sum') +
       line('Absent time', '', h(c.missed)) +
     '</tbody></table>' +
-    '<ul class="cbnotes"><li>' + (showTrue ? 'This is the true percentage. Click the Absent card to see the reported one, which takes pre-planned time out.' : 'This is the reported percentage. Click the Absent card to see the true one, which keeps pre-planned time in.') + '</li>' +
+    '<ul class="cbnotes">' +
       '<li>Scheduled time comes from the attendance settings, not from published shifts.</li>' +
       '<li>' + (c.s.includeFuture ? (future.length ? future.length + ' future ' + (future.length === 1 ? 'entry is' : 'entries are') + ' already counted, because the settings include future entries.' : 'Future entries count as soon as they’re logged.') : 'Future entries count once their day arrives.') + ' Entries older than ' + day(c.start) + ' have dropped off.</li></ul>' +
     (c.hol.length ? '<details class="cbmore"><summary>Company holidays (' + c.hol.length + ')</summary><table class="cblist"><tbody>' + c.hol.map((x) => '<tr><td>' + day(x.date) + '</td><td>' + esc(x.name) + '</td><td class="num">' + h(x.hours) + '</td></tr>').join('') + '</tbody></table></details>' : '') +
@@ -296,6 +296,16 @@ function attendanceBreakdown(c, showTrue, who) {
     '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>';
 }
 ACT.attendanceBreakdown = () => { if (S.person) modal(attendanceBreakdown(S.person.c, S.showTrue, S.person.person.own && !isMgr() ? '' : S.person.person.name), true); };
+// a lead's view of a record: the less-used actions under one More menu
+function recMore(person) {
+  const it = (act, label, extra) => '<button class="flmi" data-act="' + act + '"' + (extra || '') + '>' + label + '</button>', h = (t) => '<span class="flmh">' + t + '</span>';
+  const imp = (person.canEdit ? it('paycom', 'Import from Paycom') + it('importMine', 'Import CSV') : '') + (person.canManage && !person.own ? it('coImport', 'Import company data') : '');
+  return '<span class="flmenu"><button class="btn" data-act="recMore" aria-haspopup="true">More ▾</button><div class="flmpop" id="recMore" hidden>' +
+    (imp ? h('Import') + imp : '') + h('Export and print') + it('exportCsv', 'Export CSV') + it('print', 'Print') +
+    (person.canResetPassword ? h('Account') + it('tmpPw', 'Temporary password', ' data-id="' + person.userId + '" data-name="' + esc(person.name) + '"') : '') + '</div></span>';
+}
+ACT.recMore = (b) => { const m = b.parentElement.querySelector('.flmpop'); m.hidden = !m.hidden; };
+document.addEventListener('click', (e) => { for (const m of document.querySelectorAll('#recMore')) if (!m.hidden && (!e.target.closest('.flmenu') || e.target.closest('.flmi'))) m.hidden = true; }, true);
 async function viewPerson(id) {
   const [{ person, entries }, hist] = await Promise.all([api('GET', '/api/people/' + id), api('GET', '/api/people/' + id + '/history')]);
   const c = calc(person.settings, entries), v = S.showTrue ? c.tv : c.rv, own = person.own && !isMgr();
@@ -306,7 +316,8 @@ async function viewPerson(id) {
   shell(person.own ? 'me' : 'attendance',
     (person.team && isMgr() && !person.own ? '<a href="#/team/' + person.team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(person.team.name) + '</a>' : '') +
     '<header class="between"><div><h1>' + (own ? 'My attendance' : esc(person.name)) + helpLink(own ? 'my-attendance' : 'adding-time') + (person.canManage && !person.own ? ' <button type="button" class="linkbtn noprint" style="font-size:13px;font-weight:600;vertical-align:middle" data-act="renamePerson">Edit name</button>' : '') + '</h1><p class="sub">' + (own ? (person.team ? 'Changes you make are saved right away, and your manager can see them.' : 'Changes you make are saved right away. You\u2019re not on a team yet; a manager can add you.') : (person.username ? 'Signs in as <b>' + esc(person.username) + '</b>' : 'No sign-in yet') + (person.team ? '' : ' · Not on a team')) + '</p><p class="sub dwin">Counting ' + MON[c.start.getMonth()] + ' ' + c.start.getDate() + (c.start.getFullYear() !== c.end.getFullYear() ? ', ' + c.start.getFullYear() : '') + ' – ' + MON[c.end.getMonth()] + ' ' + c.end.getDate() + ', ' + c.end.getFullYear() + ' (the last ' + c.s.months + ' months)</p></div>' +
-    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button><button class="btn" data-act="importMine">Import CSV</button>' : '') + (person.canManage && !person.own ? '<button class="btn" data-act="coImport">Import company data</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button>' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + (person.canResetPassword ? '<button class="btn" data-act="tmpPw" data-id="' + person.userId + '" data-name="' + esc(person.name) + '">Temporary password</button>' : '') + '</div></header>' +
+    (isMgr() ? '<div class="row noprint">' + (person.canManage ? '<button class="btn" data-act="personSettings">Settings</button>' : '') + recMore(person) + '</div></header>' :
+    '<div class="row noprint">' + (person.canEdit ? '<button class="btn" data-act="paycom">Import from Paycom</button><button class="btn" data-act="importMine">Import CSV</button>' : '') + '<button class="btn" data-act="exportCsv">Export CSV</button><button class="btn" data-act="print">Print</button></div></header>') +
     '<section class="stats" style="--n:5">' + stat('Hours scheduled', hrs(c.scheduled), '(' + c.s.weeks + '×' + c.s.days + '×' + c.s.hours + ') − ' + hrs(c.holHrs) + ' holiday') +
       stat('Holidays in window', hrs(c.holHrs) + ' hrs', c.hol.length ? c.hol.map((h) => esc(h.name)).join(', ') : 'None') +
       stat('Hours missed', '<span style="color:var(--red)">' + hrs(c.missed) + '</span>', 'Absent time in window') + stat('Pre-planned', '<span style="color:var(--green)">' + hrs(c.pto) + '</span>', 'PTO and planned') +
@@ -321,7 +332,7 @@ async function viewPerson(id) {
     (isMgr() && !person.own && person.userId ? '<section class="card pad noprint" id="p1x1" hidden></section>' : '') +
     '<div class="tabs noprint" role="tablist"><button role="tab" class="' + (S.tab === 'entries' ? 'on' : '') + '" data-act="tab" data-v="entries">Entries</button><button role="tab" class="' + (S.tab === 'history' ? 'on' : '') + '" data-act="tab" data-v="history">History</button></div>' +
     (S.tab === 'entries' ? '<div class="grid2">' + col('absent', 'Hours missed') + col('planned', 'Pre-planned hours') + '</div>' +
-      (old.length ? '<details class="card pad"><summary style="cursor:pointer;font-weight:600">Fallen off (' + old.length + ' older entries)</summary><div class="scroll" style="margin-top:8px"><table><tbody>' + old.map((e) => '<tr><td>' + fmt(e.date) + '</td><td>' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</td><td>' + esc(e.type) + '</td><td class="num">' + hrs(e.hours) + '</td></tr>').join('') + '</tbody></table></div></details>' : '')
+      (old.length ? '<details class="card pad"><summary style="cursor:pointer;font-weight:600">Fallen off (' + old.length + ' older entries)</summary><div class="scroll" style="margin-top:8px"><table><tbody>' + old.map((e) => '<tr><td>' + niceY(e.date) + '</td><td>' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</td><td>' + esc(e.type) + '</td><td class="num">' + hrs(e.hours) + '</td></tr>').join('') + '</tbody></table></div></details>' : '')
       : '<section class="card pad"><div class="list">' + (hist.history.length ? hist.history.map((h) => '<div class="between" style="align-items:center"><div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<div class="muted" style="font-size:12px">' + when(h.at) + '</div></div>' +
         (h.action === 'entry.removed' && h.entry_deleted && person.canEdit ? '<button class="btn sm" data-act="restore" data-id="' + h.entry_id + '">Restore</button>' : '') + '</div>').join('') : '<div class="muted">No history yet.</div>') + '</div></section>'));
   S.person = { person, entries, c };
@@ -424,9 +435,9 @@ const ICON = {
 };
 function entryRow(e, person, c) {
   const f = fallOff(e.date, c.s.months), d = Math.round((f - todayD()) / 864e5), future = e.date > iso(todayD());
-  return '<tr' + (future ? ' style="color:var(--faint)"' : '') + '><td>' + fmt(e.date) + '</td><td class="num">' + hrs(e.hours) + '</td><td><span class="typ">' + esc(e.type) + '</span>' + (e.agent_touched && isMgr() && !person.own ? '<span class="tag agent" title="Added or changed by the agent">agent</span>' : '') +
-    (future ? '<span class="tag new">upcoming</span>' : d <= 14 ? '<span class="tag warn">drops in ' + d + (d === 1 ? ' day' : ' days') + '</span>' : '') + (e.note ? '<div class="muted" style="font-size:12px">' + esc(e.note) + '</div>' : '') + '</td><td class="muted">' + fmt(f) + '</td>' +
-    (person.canEdit ? '<td class="acts-cell noprint"><button class="ibtn" data-act="editEntry" data-id="' + e.id + '" title="Edit" aria-label="Edit ' + fmt(e.date) + '">' + ICON.edit + '</button><button class="ibtn del" data-act="removeEntry" data-id="' + e.id + '" title="Remove" aria-label="Remove ' + fmt(e.date) + '">' + ICON.del + '</button></td>' : '') + '</tr>';
+  return '<tr' + (future ? ' style="color:var(--faint)"' : '') + '><td>' + niceY(e.date) + '</td><td class="num">' + hrs(e.hours) + '</td><td><span class="typ">' + esc(e.type) + '</span>' + (e.agent_touched && isMgr() && !person.own ? '<span class="tag agent" title="Added or changed by the agent">agent</span>' : '') +
+    (future ? '<span class="tag new">upcoming</span>' : d <= 14 ? '<span class="tag warn">drops in ' + d + (d === 1 ? ' day' : ' days') + '</span>' : '') + (e.note ? '<div class="muted" style="font-size:12px">' + esc(e.note) + '</div>' : '') + '</td><td class="muted">' + niceY(f) + '</td>' +
+    (person.canEdit ? '<td class="acts-cell noprint"><button class="ibtn" data-act="editEntry" data-id="' + e.id + '" title="Edit" aria-label="Edit ' + niceY(e.date) + '">' + ICON.edit + '</button><button class="ibtn del" data-act="removeEntry" data-id="' + e.id + '" title="Remove" aria-label="Remove ' + niceY(e.date) + '">' + ICON.del + '</button></td>' : '') + '</tr>';
 }
 ACT.cat = (b) => { S.cat = b.dataset.v; route(); };
 ACT.tab = (b) => { S.tab = b.dataset.v; route(); };
@@ -437,8 +448,8 @@ FORM.addEntry = async (d, f) => {
   if (d.through && d.through > d.date) {
     if (!list.length) throw new Error('There are no workdays in that range.');
     await api('POST', '/api/people/' + d.pid + '/entries/bulk', { entries: list.map((x) => ({ date: x.date, hours: x.hours, cat: S.cat, type: d.type, note: d.note })) });
-    toast('Added ' + list.length + ' days (' + hrs(list.reduce((n, x) => n + x.hours, 0)) + ' hrs), ' + fmt(list[0].date) + ' – ' + fmt(list[list.length - 1].date) + '.');
-  } else { await api('POST', '/api/people/' + d.pid + '/entries', { date: d.date, hours: +d.hours, cat: S.cat, type: d.type, note: d.note }); toast('Added ' + hrs(+d.hours) + ' hrs on ' + fmt(d.date) + '.'); }
+    toast('Added ' + list.length + ' days (' + hrs(list.reduce((n, x) => n + x.hours, 0)) + ' hrs), ' + niceY(list[0].date) + ' – ' + niceY(list[list.length - 1].date) + '.');
+  } else { await api('POST', '/api/people/' + d.pid + '/entries', { date: d.date, hours: +d.hours, cat: S.cat, type: d.type, note: d.note }); toast('Added ' + hrs(+d.hours) + ' hrs on ' + niceY(d.date) + '.'); }
   SHIFTS.key = '';
   route();
 };
@@ -538,12 +549,12 @@ ACT.paycomRead = async () => {
   const asks = rows.filter((r) => r.cat === 'ask').length;
   S.pc = rows;
   const ps = [...new Set(sheets.map((x) => x.period && x.period.from + '|' + x.period.to).filter(Boolean))].sort(), dupP = sheets.filter((x) => x.period).length - ps.length;
-  const span = ps.length ? fmt(ps[0].split('|')[0]) + ' \u2013 ' + fmt(ps[ps.length - 1].split('|')[1]) : '';
+  const span = ps.length ? niceY(ps[0].split('|')[0]) + ' \u2013 ' + niceY(ps[ps.length - 1].split('|')[1]) : '';
   modal('<h2>Review Paycom import</h2><p class="sub" style="font-size:13px">' + (ps.length ? '<b>' + ps.length + ' pay period' + (ps.length === 1 ? '' : 's') + '</b>, ' + span + (dupP ? ' (' + dupP + ' repeated file' + (dupP === 1 ? '' : 's') + ' ignored)' : '') + '. ' : '') + 'Uncheck anything you don\u2019t want. Rows you already have are unchecked.</p>' +
     (failed.length ? '<div class="banner err" style="margin:8px 0">Couldn\u2019t read ' + failed.length + ' file' + (failed.length === 1 ? '' : 's') + ': ' + failed.map(esc).join(', ') + '. Everything else is below.</div>' : '') +
     (asks ? '<div class="banner warn" style="margin:8px 0">Paycom codes PTO (and UPP, unpaid time when PTO runs short) the same whether the time was approved ahead or was a call-out. Choose <b>Absent</b> or <b>Pre-planned</b> for the ' + asks + ' ' + (asks === 1 ? 'row' : 'rows') + ' marked <b>Choose\u2026</b>. <span style="white-space:nowrap">Set all: <button class="linkbtn" data-act="pcAll" data-v="planned">Pre-planned</button> \u00b7 <button class="linkbtn" data-act="pcAll" data-v="absent">Absent</button></span></div>' : '') +
     '<div class="scroll" style="max-height:50vh;overflow:auto;margin:10px -24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><table><thead><tr><th class="chk"><span class="sr">Include</span></th><th>Date</th><th>From Paycom</th><th class="num">Hours</th><th>Add as</th></tr></thead><tbody>' +
-    rows.map((r, i) => '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="pcOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + fmt(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + esc(r.what) +
+    rows.map((r, i) => '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="pcOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + niceY(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + esc(r.what) +
       (r.dupe ? '<span class="tag new">already entered</span>' : r.overlap ? '<span class="tag warn">you have other ' + (r.cat === 'absent' ? 'absent' : 'pre-planned') + ' time this day</span>' : '') + (!r.known ? '<span class="tag warn">unknown code</span>' : '') + '</td><td class="num">' + hrs(r.hours) + '</td>' +
       '<td><label class="sr" for="pcc' + i + '">Add as</label><select id="pcc' + i + '" data-change="pcCat" data-i="' + i + '" style="height:32px' + (r.cat === 'ask' ? ';border-color:var(--c1);background:var(--warnbg)' : '') + '">' + (r.cat === 'ask' ? '<option value="ask" selected>Choose\u2026</option>' : '') + '<option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent \u00b7 ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned \u00b7 ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip"' + (r.cat === 'skip' ? ' selected' : '') + '>Don\u2019t track</option></select></td></tr>').join('') +
     '</tbody></table></div><div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="paycomAdd" id="pcAdd"></button></div>', true);
@@ -594,9 +605,9 @@ function coReview(name) {
   CO.rows = rows; CO.name = name;
   const notice = (r) => r.notice == null ? '' : r.notice > 0 ? ' · asked ' + r.notice + ' day' + (r.notice === 1 ? '' : 's') + ' ahead' : r.notice === 0 ? ' · asked the same day' : ' · asked ' + -r.notice + ' day' + (r.notice === -1 ? '' : 's') + ' after';
   const days = rows.map((r) => r.date);
-  modal('<h2>Review company data</h2><p class="sub" style="font-size:13px"><b>' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + '</b> for ' + esc(name) + (days.length ? ', ' + fmt(days[0]) + ' – ' + fmt(days[days.length - 1]) : '') + (CO.file.names.length > 1 ? ' (the other ' + (CO.file.names.length - 1) + ' ' + (CO.file.names.length === 2 ? 'person' : 'people') + ' in the file are left out)' : '') + '. Uncheck anything you don’t want. Rows you already have are unchecked.' + (CO.file.bad ? ' ' + CO.file.bad + ' row' + (CO.file.bad === 1 ? '' : 's') + ' in the file couldn’t be read.' : '') + '</p>' +
+  modal('<h2>Review company data</h2><p class="sub" style="font-size:13px"><b>' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + '</b> for ' + esc(name) + (days.length ? ', ' + niceY(days[0]) + ' – ' + niceY(days[days.length - 1]) : '') + (CO.file.names.length > 1 ? ' (the other ' + (CO.file.names.length - 1) + ' ' + (CO.file.names.length === 2 ? 'person' : 'people') + ' in the file are left out)' : '') + '. Uncheck anything you don’t want. Rows you already have are unchecked.' + (CO.file.bad ? ' ' + CO.file.bad + ' row' + (CO.file.bad === 1 ? '' : 's') + ' in the file couldn’t be read.' : '') + '</p>' +
     '<div class="scroll" style="max-height:50vh;overflow:auto;margin:10px -24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><table><thead><tr><th class="chk"><span class="sr">Include</span></th><th>Date</th><th>From the company data</th><th class="num">Hours</th><th>Add as</th></tr></thead><tbody>' +
-    rows.map((r, i) => '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="coOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + fmt(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + (r.kind === 'absent' ? 'Absent' : 'Scheduled') + ' · ' + esc(r.earning || 'time off') + '<span class="muted">' + notice(r) + '</span>' +
+    rows.map((r, i) => '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="coOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + niceY(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + (r.kind === 'absent' ? 'Absent' : 'Scheduled') + ' · ' + esc(r.earning || 'time off') + '<span class="muted">' + notice(r) + '</span>' +
       (r.dupe ? '<span class="tag new">already entered</span>' : r.overlap ? '<span class="tag warn">other ' + (r.cat === 'absent' ? 'absent' : 'pre-planned') + ' time this day</span>' : '') + '</td><td class="num">' + hrs(r.hours) + '</td>' +
       '<td><label class="sr" for="coc' + i + '">Add as</label><select id="coc' + i + '" data-change="coCat" data-i="' + i + '" style="height:32px"><option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent · ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned · ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip"' + (r.cat === 'skip' ? ' selected' : '') + '>Don’t track</option></select></td></tr>').join('') +
     '</tbody></table></div><div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="coAdd" id="coAdd"></button></div>', true);
@@ -676,7 +687,7 @@ function ctReview() {
     const company = (r.kind === 'absent' ? 'Absent' : 'Scheduled') + ' · ' + esc(r.earning || 'time off') + '<span class="muted">' + notice(r) + '</span>';
     if (r.state === 'check') return head + '<tr id="ctr' + i + '"><td class="chk"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + company + '<span class="tag warn" id="ctt' + i + '">' + ctPickLabel(r) + '</span></td><td class="num">' + hrs(r.hours) + '</td><td><button class="btn" style="height:32px" data-act="ctCompare" data-i="' + i + '">Compare</button></td></tr>' +
       '<tr id="ctc' + i + '" hidden><td></td><td colspan="4">' + ctCompareBox(r, i) + '</td></tr>';
-    return head + '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="ctOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + esc(r.pname) + ', ' + fmt(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + company + '</td><td class="num">' + hrs(r.hours) + '</td>' +
+    return head + '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="ctOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + esc(r.pname) + ', ' + niceY(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + company + '</td><td class="num">' + hrs(r.hours) + '</td>' +
       '<td><label class="sr" for="ctk' + i + '">Add as</label><select id="ctk' + i + '" data-change="ctCat" data-i="' + i + '" style="height:32px"><option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent · ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned · ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip">Don’t track</option></select></td></tr>';
   }).join('');
   modal('<h2>Review company data</h2><p class="sub" style="font-size:13px">' + bits.join('. ') + '.</p>' +
@@ -797,7 +808,7 @@ CHANGE.importMineFile = (el) => {
     people[0].entries.forEach((e) => { const k = key(e); if (have.has(k) || seen.has(k)) dup++; else { seen.add(k); add.push(e); } });
     S.importMine = add;
     const days = add.map((e) => e.date).sort();
-    box.innerHTML = '<div class="banner info" style="margin:12px 0">' + (add.length ? add.length + ' new ' + (add.length === 1 ? 'entry' : 'entries') + ' (' + hrs(add.reduce((a, e) => a + e.hours, 0)) + ' hrs), ' + fmt(days[0]) + ' – ' + fmt(days[days.length - 1]) + '.' : 'Nothing new to add.') +
+    box.innerHTML = '<div class="banner info" style="margin:12px 0">' + (add.length ? add.length + ' new ' + (add.length === 1 ? 'entry' : 'entries') + ' (' + hrs(add.reduce((a, e) => a + e.hours, 0)) + ' hrs), ' + niceY(days[0]) + ' – ' + niceY(days[days.length - 1]) + '.' : 'Nothing new to add.') +
       (dup ? ' ' + dup + ' already here.' : '') + (note ? '<br>' + esc(note) : '') + '</div>' +
       '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button>' + (add.length ? '<button class="btn primary" data-act="doImportMine">Import</button>' : '') + '</div>';
   });

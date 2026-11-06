@@ -237,7 +237,7 @@ async function viewDashboard() {
   const waiting = R.un && R.un.people ? R.un.people.length : 0;
   if (waiting) arow(aic('userplus'), '<b>' + waiting + ' ' + (waiting === 1 ? 'person signed up and is' : 'people signed up and are') + ' waiting for a team</b>', '<a class="btn sm" href="#/attendance">Add to a team</a>');
   const attention = '<section class="card pad dash dattn"><div class="between"><h2>Needs your attention</h2>' + (att.length ? '<span class="acount">' + att.length + '</span>' : '') + '</div>' +
-    (att.length ? att.join('') : '<p class="aclear">✓ Nothing needs your attention right now.</p>') + ooFoot + '</section>';
+    (att.length ? att.join('') : '<p class="aclear">' + ic('checkc') + ' Nothing needs your attention right now.</p>') + ooFoot + '</section>';
   // ===== My team (managers) =====
   const sections = [], quiet = (texts) => (texts.length ? '<p class="dquiet">' + texts.map((x) => '<span>' + x + '</span>').join('') + '</p>' : '');
   const teams = (R.teams || []).filter((x) => x.d);
@@ -248,12 +248,12 @@ async function viewDashboard() {
     const allP = teams.flatMap((x) => x.d.people), tot = avgOf(allP);
     const cards = [...byMgr.entries()].sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || a[0].localeCompare(b[0])).map(([name, list]) => {
       const th = name ? my.find((x) => x.with.name === name) : null;
-      const oo = !name ? '' : th ? (th.last && th.last >= wk ? '<span class="dok">✓ 1x1 done this week</span>' : th.skipWeek === wk ? '<span class="muted">1x1 skipped this week</span>' : '<span class="muted">1x1 ' + (th.last ? 'last ' + nice(parse(th.last)) : 'not held yet') + '</span>') + ' <a class="dashlink" href="#/oneones/' + th.id + '">Open</a>'
+      const oo = !name ? '' : th ? (th.last && th.last >= wk ? '<span class="dok">' + ic('checkc') + ' 1x1 done this week</span>' : th.skipWeek === wk ? '<span class="muted">1x1 skipped this week</span>' : '<span class="muted">1x1 ' + (th.last ? 'last ' + nice(parse(th.last)) : 'not held yet') + '</span>') + ' <a class="dashlink" href="#/oneones/' + th.id + '">Open</a>'
         : (R.oo && R.oo.canStart.find((a) => a.name === name) ? '<button class="linkbtn" data-act="ooStartQ" data-agent="' + R.oo.canStart.find((a) => a.name === name).id + '">Start a 1x1</button>' : '');
       return '<section class="card pad dash dmgr"><div class="between"><span class="whoav">' + (name ? av(name, 'sm') + '<h2>' + esc(name) + '</h2>' : '<h2 class="dwarn">No manager yet</h2>') + '</span></div>' +
         list.map(({ tm, d }) => { const s2 = avgOf(d.people), crit = s2.v.filter((x) => x >= 0.06).length, risk = s2.v.filter((x) => x >= 0.04 && x < 0.06).length, n = nt.find((x) => x.id === tm.id);
           return '<a class="dmteam" href="#/team/' + tm.id + '"><span><b>' + esc(tm.name) + '</b><span class="muted"> · ' + d.people.length + ' agent' + (d.people.length === 1 ? '' : 's') + '</span></span><span class="dtpills">' + (d.people.length ? '<span class="badge lv' + lv(s2.a) + '">' + pct(s2.a) + '</span>' : '') + (crit ? '<span class="pill bad">' + crit + ' critical</span>' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + '</span>' +
-            (() => { const st = R.dst && R.dst.teams.find((x) => x.id === tm.id); return st ? '<span class="dtnote">' + ooLine(st) + '</span><span class="dtnote">' + notesLine(st) + '</span>' : n ? '<span class="dtnote">' + (n.todayWritten ? '<span class="dok">✓ Today’s notes written</span>' : '<span class="muted">Today’s notes not written yet</span>') + '</span>' : ''; })() + '<span class="dtnote dmore">Open team ›</span></a>'; }).join('') +
+            (() => { const st = R.dst && R.dst.teams.find((x) => x.id === tm.id); return st ? '<span class="dtnote">' + ooLine(st) + '</span><span class="dtnote">' + notesLine(st) + '</span>' : n ? '<span class="dtnote">' + (n.todayWritten ? '<span class="dok">' + ic('checkc') + ' Today’s notes written</span>' : '<span class="muted">Today’s notes not written yet</span>') + '</span>' : ''; })() + '<span class="dtnote dmore">Open team ›</span></a>'; }).join('') +
         (oo ? '<p class="dmoo">' + oo + '</p>' : '') + '</section>';
     });
     sections.push({ k: 'managers', label: 'My managers', html: '<h2 class="dsec">My managers</h2><p class="dquiet"><span>' + teams.length + ' team' + (teams.length === 1 ? '' : 's') + ', ' + allP.length + ' agents</span><span>Average absent <b class="lvt' + lv(tot.a) + '">' + pct(tot.a) + '</b></span><span><a href="#/attendance">Teams overview</a></span></p>' + row(cards) });
@@ -284,7 +284,7 @@ async function viewDashboard() {
       const vals = d.people.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; });
       const crit = vals.filter((v) => v >= 0.06).length, risk = vals.filter((v) => v >= 0.04 && v < 0.06).length, n = nt.find((x) => x.id === tm.id);
       return '<div class="dteam"><a href="#/team/' + tm.id + '"><b>' + esc(tm.name) + '</b><span class="muted">' + vals.length + ' agent' + (vals.length === 1 ? '' : 's') + '</span></a><span class="dtpills">' + (crit ? '<span class="pill bad">' + crit + ' critical</span>' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under 4%</span>' : '') + '</span>' +
-        '<span class="dtnote">' + (n && n.write ? (n.todayWritten ? '<span class="dok">✓ Today’s notes written</span>' : '<span class="muted">Today’s notes not written yet</span>') : '') + '</span></div>';
+        '<span class="dtnote">' + (n && n.write ? (n.todayWritten ? '<span class="dok">' + ic('checkc') + ' Today’s notes written</span>' : '<span class="muted">Today’s notes not written yet</span>') : '') + '</span></div>';
     }).join(''), 'dteams'));
     // team shout-outs this week (from @mentions in team notes)
     const sh = R.extra && R.extra.shout ? R.extra.shout : [];
@@ -407,7 +407,8 @@ ACT.homeEdit = () => { S.homeEdit = !S.homeEdit; route(); };
 ACT.homeReset = () => saveHome({ order: [], hidden: [], half: [], full: [] });
 ACT.tileHide = (b) => { const L = homeLayout(); L.hidden = [...new Set(L.hidden.concat(b.dataset.k))]; saveHome(L); };
 ACT.tileShow = (b) => { const L = homeLayout(); L.hidden = L.hidden.filter((k) => k !== b.dataset.k); saveHome(L); };
-ACT.tileWide = (b) => { const L = homeLayout(), k = b.dataset.k, now = b.textContent.includes('half'); L.half = L.half.filter((x) => x !== k); L.full = L.full.filter((x) => x !== k); (now ? L.half : L.full).push(k); saveHome(L); };
+ACT.tileWide = (b) => { const L = homeLayout(), k = b.dataset.k, now = b.textContent.includes('half'); L.half = L.half.filter((x) => x !== k); L.full = L.full.filter((x) => x !== k); (now ? L.half : L.full).push(k); saveHome(L);
+  const g = $('.dtiles'); if (now && g && getComputedStyle(g).gridTemplateColumns.split(' ').length < 2) toast('Saved. Home needs a wider window for two columns, so cards show full width until then.'); };
 ACT.tileMove = (b) => { const L = homeLayout(), o = tileOrder(), i = o.indexOf(b.dataset.k), j = i + +b.dataset.d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; L.order = o; saveHome(L); };
 // dragging a card: it goes before or after the card it's dropped on
 let dragTile = null;

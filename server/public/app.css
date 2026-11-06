@@ -631,7 +631,8 @@ nav.side .meid{display:flex;align-items:center;gap:10px}nav.side .meid>div{displ
 .aclear{margin:4px 0 0;color:var(--teal);font-weight:600;font-size:14px}
 .afoot{margin:6px 0 0;padding-top:8px;border-top:1px solid var(--line2);font-size:12px;color:var(--faint)}.afoot .linkbtn{font-size:12px}
 .dquiet{display:flex;flex-wrap:wrap;gap:6px 18px;margin:-6px 4px 0;font-size:13px;color:var(--faint)}
-.dquiet span::before{content:"✓";color:var(--teal);font-weight:700;margin-right:6px}
+.dquiet span::before{content:"";display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;background:var(--teal);-webkit-mask:var(--chk) center/contain no-repeat;mask:var(--chk) center/contain no-repeat}
+:root{--chk:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27black%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M5 12.5l4.5 4.5L19 7.5%27/%3E%3C/svg%3E")}
 @container (max-width:560px){.arow{flex-wrap:wrap}.aacts{width:100%;padding-left:34px}}
 .dteam{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
 .dteam a{flex:1 1 150px}.dtpills{flex:none}.dtnote{flex-basis:100%;text-align:left;min-width:0;font-size:13px}
@@ -1388,7 +1389,7 @@ div.empty.emptyc{border:0}
 .dtiles{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start;grid-auto-flow:row dense}
 .dtile{min-width:0;display:flex;flex-direction:column;gap:14px}
 .dtile>.dsec:first-child{margin-top:4px}
-@container (min-width:1080px){.dtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.dtile.full{grid-column:1/-1}}
+@container (min-width:880px){.dtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.dtile.full{grid-column:1/-1}}
 .page:has(.dhome){max-width:1640px}.dhome{max-width:none}
 .dedit{font-size:13px;margin-left:14px}
 .dedbar{position:sticky;top:10px;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--accent) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));box-shadow:0 10px 30px -18px var(--accent);font-size:13.5px}
@@ -1704,8 +1705,8 @@ a.mgfile:hover{border-color:var(--accent-line);background:var(--accent-soft)}
 .scgrid tr.scme th{background:var(--accent-soft)}
 
 /* the time zone line at the bottom of the sidebar */
-nav.side .me .sidetz{display:flex;align-items:center;gap:8px;margin:0 0 6px;padding:0;color:var(--navlink);font-size:12px;text-decoration:none}
-nav.side .me .sidetz .ico{width:15px;height:15px;flex:none;opacity:.8}nav.side .me .sidetz span{font-size:12px;color:inherit}
+nav.side .me .sidetz{display:flex;align-items:center;gap:6px;margin:10px 0 0;padding:0;color:var(--navlink);opacity:.75;font-size:11px;text-decoration:none;white-space:nowrap;overflow:hidden}
+nav.side .me .sidetz .ico{width:12px;height:12px;flex:none;opacity:.8}nav.side .me .sidetz span{font-size:11px;color:inherit;overflow:hidden;text-overflow:ellipsis}
 nav.side .me .sidetz:hover{color:var(--navlink-h)}
 :root[data-nav=rail] nav.side .me .sidetz{justify-content:center}:root[data-nav=rail] nav.side .me .sidetz>span{display:none}
 
@@ -1739,3 +1740,14 @@ a.curow:hover{background:var(--accent-soft)}a.curow:hover .btn{border-color:var(
    (@container rules for .stats, .quick and tables) apply inside it the same as on a narrow page */
 .peekbody{container-type:inline-size}
 .peekbody .quick .whatif{grid-column:1/-1}
+
+/* Account, User guide and Sign out on one line */
+nav.side .me .melinks{flex-wrap:nowrap;gap:12px}nav.side .me .melinks a,nav.side .me .melinks button{font-size:12.5px}
+
+/* More menu on a record: small group headings */
+.flmh{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--faint);padding:8px 10px 2px}.flmh:first-child{padding-top:4px}
+/* Team attendance with an agent open beside it: the left column is narrow, so its cards use their narrow layouts */
+.page.split>.card,.page.split>.cols{container-type:inline-size}
+.page.split>.stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.page.split .tovgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+a.btn,.peekbar a.btn{text-decoration:none}
