@@ -24,7 +24,9 @@ async function api(method, path, body) {
 let modalReturnFocus = null;
 let toastTimer;
 function toast(msg, action) {
-  const t = $('#toast'); t.innerHTML = esc(msg) + (action ? ' <button class="linkbtn toastact" data-act="toastAction">' + esc(action.label) + '</button>' : '');
+  // a small icon and colored edge by kind: something to put back, a problem, or done
+  const kind = action && /undo/i.test(action.label) ? 'undo' : /couldn|can.t|cannot|failed|wrong|error|not allowed|try again|interrupted|check /i.test(msg) ? 'bad' : 'ok';
+  const t = $('#toast'); t.className = 'tk-' + kind; t.innerHTML = '<span class="tkic" aria-hidden="true">' + ic(kind === 'undo' ? 'repeat' : kind === 'bad' ? 'alert' : 'checkc') + '</span>' + esc(msg) + (action ? ' <button class="linkbtn toastact" data-act="toastAction">' + esc(action.label) + '</button>' : '');
   ACT.toastAction = () => { t.hidden = true; action && action.fn(); };
   t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, action ? 7000 : 4000);
 }
@@ -205,9 +207,12 @@ function fitChart(el) {
 }
 if (fitObs) new MutationObserver(() => { for (const el of document.querySelectorAll('.tchart:not([data-obs])')) { el.dataset.obs = '1'; fitObs.observe(el); } }).observe(document.documentElement, { childList: true, subtree: true });
 function spark(vals) {
-  const max = Math.max(7, ...vals);
-  return '<svg width="120" height="28" viewBox="0 0 120 28" role="img" aria-label="6-month trend ' + vals.map((v) => v.toFixed(1)).join(', ') + '%"><polyline points="' +
-    vals.map((v, i) => (4 + i * 22.4).toFixed(1) + ',' + (26 - (v / max) * 24).toFixed(1)).join(' ') + '" fill="none" style="stroke:var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+  const max = Math.max(7, ...vals), pts = vals.map((v, i) => [4 + i * 22.4, 26 - (v / max) * 22]), line = pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' '), gid = 'sg' + Math.random().toString(36).slice(2, 8), end = pts[pts.length - 1] || [0, 26];
+  return '<svg class="spark" width="120" height="28" viewBox="0 0 120 28" role="img" aria-label="6-month trend ' + vals.map((v) => v.toFixed(1)).join(', ') + '%">' +
+    '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent);stop-opacity:.25"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:0"/></linearGradient></defs>' +
+    (pts.length ? '<polygon points="' + pts[0][0].toFixed(1) + ',28 ' + line + ' ' + end[0].toFixed(1) + ',28" fill="url(#' + gid + ')"/>' : '') +
+    '<polyline points="' + line + '" fill="none" style="stroke:var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+    (pts.length ? '<circle cx="' + end[0].toFixed(1) + '" cy="' + end[1].toFixed(1) + '" r="2.6" style="fill:var(--panel);stroke:var(--accent)" stroke-width="1.8"><title>Now: ' + vals[vals.length - 1].toFixed(2) + '%</title></circle>' : '') + '</svg>';
 }
 const TYPES = { absent: ['UPTO', 'Sick', 'Tardy', 'Left early', 'No call/no show', 'Other'], planned: ['PTO', 'Birthday', 'FMLA/ADA', 'Vacation', 'Appointment', 'Bereavement', 'Jury duty', 'Other'] };
 
@@ -316,6 +321,13 @@ function richFix(root) {
 let richT = null; const richSoon = () => { clearTimeout(richT); richT = setTimeout(() => richFix(document), 30); };
 new MutationObserver((list) => { if (list.some((m) => m.type === 'attributes' || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches('.rich,.rbody') || n.querySelector('.rich,.rbody'))))) richSoon(); })
   .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-cb'] });
+// a small icon chip in the area's accent next to each page title, so each area is easy to recognize
+const TITLE_ICON = { catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'files', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
+function titleChip(active) {
+  const pg = $('#main .page'); if (pg && S.lastPaintHash !== location.hash) { pg.classList.add('enter'); S.lastPaintHash = location.hash; }   // fade in only when the page changes
+  const h = $('#main .page>header h1') || $('#main .page>h1'), n = TITLE_ICON[active];
+  if (h && n && ICONS[n] && !h.querySelector('.hchip')) h.insertAdjacentHTML('afterbegin', '<span class="hchip" aria-hidden="true">' + ic(n) + '</span>');
+}
 function shell(active, inner) {
   if (S.splitInto) { S.splitInto.innerHTML = inner; S.painted = routing; return; }   // drawing into the side panel (an agent's record beside the team)
   const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + ' title="' + esc(String(label).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim()) + '">' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
@@ -327,7 +339,7 @@ function shell(active, inner) {
     '<form class="sidesearch bottom" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' +
     '<div class="me"><button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button><div class="meid">' + av(S.me.name, 'lg', S.me.id) + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div>' + sideZone() + (isAdmin() && S.me.admin ? '<a class="mever" href="#/admin/health" title="The version of Crewdesk running here">Version ' + esc(S.me.admin.version) + '</a>' : '') + '</div></nav>' +
     phoneBar() + '<main class="content" id="main"><div class="page">' + adminAlerts(active) + inner + '</div></main>' + phoneNav(active) + '</div>';
-  S.painted = routing; paintBadges();
+  S.painted = routing; paintBadges(); titleChip(active);
 }
 // ---------- search across everything ----------
 FORM.goSearch = (d) => { const pick = $('.sacts .on'); if (pick) return runSearchAct(+pick.dataset.i); const v = String(d.q || '').trim(); location.hash = '#/search/' + encodeURIComponent(v); };

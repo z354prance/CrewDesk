@@ -56,7 +56,7 @@ const soonList = () => { clearTimeout(M.listT); M.listT = setTimeout(refreshList
 function convRow(c) {
   const last = c.last ? (c.last.sys ? c.last.body : (c.last.mine ? 'You: ' : c.kind !== 'direct' && c.last.by ? c.last.by.split(' ')[0] + ': ' : '') + c.last.body) : (c.kind === 'direct' ? 'Say hello' : 'No messages yet');
   const o = otherOf(c);
-  return '<a class="mgrow' + (c.id === M.cur ? ' on' : '') + (c.unread && !c.muted ? ' unread' : '') + (c.muted ? ' muted' : '') + '" href="#/messages/' + c.id + '"' + (c.id === M.cur ? ' aria-current="page"' : '') + '>' + convAv(c, 'mgav') +
+  return '<a class="mgrow' + (c.id === M.cur ? ' on' : '') + (c.unread && !c.muted ? ' unread' : '') + (c.muted ? ' muted' : '') + '" href="#/messages/' + c.id + '"' + (c.id === M.cur ? ' aria-current="page"' : '') + '>' + (o && o.status && o.status.color ? '<span class="avring" style="--st:' + esc(o.status.color) + '">' + convAv(c, 'mgav') + '</span>' : convAv(c, 'mgav')) +
     '<span class="mgrtext"><span class="mgrtop"><b>' + (o ? dot(o.status) : '') + esc(c.name) + (c.muted ? ' <span class="mgmuted" title="Muted">' + ic('belloff') + '</span>' : '') + '</b><time>' + (c.last ? listTime(c.last.at) : '') + '</time></span><span class="mgrlast">' + esc(last) + '</span></span>' +
     (c.mentions ? '<span class="nbadge at" title="You’re mentioned">@' + (c.mentions > 1 ? c.mentions : '') + '</span>' : '') + (c.unread ? '<span class="nbadge' + (c.muted ? ' mute' : '') + '">' + c.unread + '</span>' : '') + '</a>';
 }

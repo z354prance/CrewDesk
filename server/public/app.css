@@ -1811,3 +1811,100 @@ a.curow:hover{box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 10%,transpar
 .rc-ink{color:var(--ink)!important}.rc-dark,.rc-dark *{color:var(--rc-dark)!important}.rc-light,.rc-light *{color:var(--rc-light)!important}
 /* Time off & holidays: name over date, so a half-width card never overlaps */
 .dhol{grid-template-columns:minmax(0,1fr) auto}.dhol b{overflow-wrap:anywhere}
+/* =====================================================================================================================
+   Foundations (beautification phase 1): one set of corners, shadows, labels and button shapes. These tokens are what
+   new styles should use; the rules below bring the main components onto them. Later rules win.
+   ===================================================================================================================== */
+:root{--r-xs:6px;--r-sm:8px;--r-md:10px;--r-card:14px;--r-dlg:16px;--r-pill:999px;
+  --sh-1:0 1px 2px rgba(15,23,42,.04),0 10px 30px -18px color-mix(in srgb,var(--accent) 40%,transparent);
+  --sh-2:0 2px 4px rgba(15,23,42,.05),0 14px 32px -16px color-mix(in srgb,var(--accent) 45%,transparent);
+  --sh-3:0 18px 48px -12px rgba(15,23,42,.28),0 2px 6px rgba(15,23,42,.06);
+  --fs-label:11px;--ls-label:.06em;--fw-label:650}
+:root[data-theme=dark]{--sh-1:inset 0 1px 0 rgba(255,255,255,.035),0 14px 34px -20px rgba(0,0,0,.7);--sh-2:inset 0 1px 0 rgba(255,255,255,.05),0 18px 40px -18px rgba(0,0,0,.75);--sh-3:0 24px 60px -12px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.04)}
+/* surfaces */
+.card{border-radius:var(--r-card)}
+.modal{border-radius:var(--r-dlg);box-shadow:var(--sh-3)}#modal.wbdrawer .modal{border-radius:var(--r-dlg) 0 0 var(--r-dlg)}
+.flmpop,.tpop{border-radius:var(--r-md);box-shadow:var(--sh-3)}
+input,select{border-radius:var(--r-md)}textarea{border-radius:var(--r-md)}
+/* buttons: two heights, icons and labels spaced the same, one quiet "ghost" style */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:var(--r-md);background:var(--panel)}
+.btn:hover{background:var(--panel2)}
+.btn.sm{height:32px;gap:5px;border-radius:var(--r-sm)}
+.btn .ic{width:16px;height:16px;vertical-align:0}.btn.sm .ic{width:15px;height:15px}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}.btn.ghost:hover:not(:disabled){background:var(--panel2);border-color:transparent;color:var(--ink)}
+/* small uppercase labels: tiles, table headers, drawer sections and menu headings share one style */
+:is(.stat .l,.tovbox .tl,.cbtile .l,.flmh,.wbfact .l,.dsec-label){font-size:var(--fs-label);letter-spacing:var(--ls-label);font-weight:var(--fw-label);text-transform:uppercase;color:var(--faint)}
+:root[data-theme=dark] :is(.stat .l,.tovbox .tl,.cbtile .l,.flmh,.wbfact .l){color:var(--muted)}
+button.stat .l{color:inherit}
+/* icons: one stroke weight */
+.ico,.ic{stroke-width:1.8}
+:root[data-theme=dark] button.stat .l{color:inherit}
+/* ---------- beautification phase 2: surfaces ---------- */
+/* toasts: an icon and a colored edge by kind */
+#toast{display:flex;align-items:center;gap:10px;border-radius:var(--r-md);padding:10px 18px 10px 14px;box-shadow:var(--sh-3);border-left:4px solid var(--tk,var(--accent))}
+#toast[hidden]{display:none}
+#toast .tkic{display:grid;place-items:center;color:var(--tk,var(--accent))}#toast .tkic .ic{width:18px;height:18px;vertical-align:0}
+#toast.tk-ok{--tk:var(--c0)}#toast.tk-bad{--tk:var(--c3)}#toast.tk-undo{--tk:var(--accent)}
+:root[data-theme=dark] #toast.tk-ok{--tk:#15803D}:root[data-theme=dark] #toast.tk-bad{--tk:#B91C1C}
+#toast:not([hidden]){animation:cdPop .18s var(--ease) both}
+/* card headers: the same title size, weight and spacing on every card */
+:is(.card>.between:first-child,.cardhead)>h2,.card.pad>h2:first-child{font-size:16px;font-weight:650;letter-spacing:-.01em;margin:0}
+.card.pad>.between:first-child{align-items:center;margin-bottom:8px}
+.card.pad>.between:first-child>.muted,.card.pad>.between:first-child>.sub{font-size:12.5px}
+/* form fields: one label style, one height, a little more room */
+label.f{gap:6px;font-size:12.5px;color:var(--muted)}
+label.f>small,.fhelp{font-weight:400;font-size:12px;color:var(--faint)}
+
+/* settings sections: a title, a short line, then the fields */
+.card.pad>h2+p.sub,.card.pad>h3+p.sub{margin:4px 0 12px;font-size:13px}
+/* tables: avatar + name cells line up */
+td :is(.whoav,.av){vertical-align:middle}td>.whoav{display:inline-flex;align-items:center;gap:8px}
+:root[data-theme=dark] #toast .toastact{color:color-mix(in srgb,var(--accent) 70%,var(--rc-dark))!important}
+/* ---------- beautification phase 3: screens ---------- */
+/* page titles: an icon chip in the area's accent */
+.hchip{display:inline-grid;place-items:center;width:34px;height:34px;margin-right:12px;border-radius:var(--r-md);vertical-align:-4px;background:linear-gradient(135deg,color-mix(in srgb,var(--brand1) 22%,var(--panel)),color-mix(in srgb,var(--brand2) 18%,var(--panel)));color:var(--accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent)}
+.hchip .ic{width:18px;height:18px;vertical-align:0}
+:root[data-theme=dark] .hchip{color:var(--brand2)}
+/* sidebar: a gentle glow on the open page, a little more air between groups */
+nav.side a.on{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand1) 22%,transparent),0 6px 18px -10px color-mix(in srgb,var(--brand1) 70%,transparent)}
+nav.side .grp+.grp{margin-top:6px}nav.side .grp>p{opacity:.8}
+/* Home: the greeting card shifts with the time of day; tiles fade in one after another */
+.dhero{background-image:var(--tod,none)}
+.dhero.tod-am{--tod:linear-gradient(120deg,color-mix(in srgb,#F59E0B 9%,transparent),transparent 45%,color-mix(in srgb,var(--brand2) 8%,transparent))}
+.dhero.tod-pm{--tod:linear-gradient(120deg,color-mix(in srgb,var(--brand1) 11%,transparent),transparent 50%,color-mix(in srgb,var(--brand2) 9%,transparent))}
+.dhero.tod-eve{--tod:linear-gradient(120deg,color-mix(in srgb,#8B5CF6 12%,transparent),transparent 50%,color-mix(in srgb,var(--brand1) 10%,transparent))}
+@keyframes tileIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.dtiles>.dtile{animation:tileIn .32s var(--ease) both}
+.dtiles>.dtile:nth-child(2){animation-delay:.04s}.dtiles>.dtile:nth-child(3){animation-delay:.08s}.dtiles>.dtile:nth-child(4){animation-delay:.12s}.dtiles>.dtile:nth-child(5){animation-delay:.16s}.dtiles>.dtile:nth-child(n+6){animation-delay:.2s}
+.dhome.editing .dtile{animation:none}
+/* avatars: on the status board, a ring in the person's status color */
+.stperson .av{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--st,var(--line))}
+/* Messages: the New message button stays inside the chat list; your own messages get a soft tint */
+.mglhead .mgbl{display:none}.mglhead .btn{width:34px;padding:0;justify-content:center}
+.mgmsg.mine:not(.cont){border-radius:var(--r-md)}
+.mgmsg.mine{background:color-mix(in srgb,var(--accent) 4%,transparent);border-radius:var(--r-sm)}
+/* dark mode depth: raised surfaces (dialogs, menus) a step lighter than cards */
+:root[data-theme=dark] :is(.modal,.flmpop,.tpop,.askbox){background:color-mix(in srgb,var(--panel) 90%,#fff)}
+/* motion: pages fade in quietly */
+@keyframes pgIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+main.content>.page.enter{animation:pgIn .2s var(--ease) both}
+/* ---------- beautification: the last few ---------- */
+/* charts in one style: sparklines got the trend chart's fill and end point; status bars and Today's hour strip match */
+svg.spark{overflow:visible;vertical-align:middle}
+.stbar{gap:2px;background:none;border-radius:var(--r-xs)}.stbar span{border-radius:3px;transition:filter .12s}.stbar span:hover{filter:brightness(1.12) saturate(1.1)}
+.stbar:not(.big){height:10px}.stbar.empty{background:var(--line2)}
+.tdh i{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 55%,var(--panel2)),color-mix(in srgb,var(--accent) 25%,var(--panel2)));transition:filter .12s}
+.tdh.now i{background:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 65%,var(--brand2)));box-shadow:0 6px 14px -8px var(--accent)}
+.tdh:hover i{filter:brightness(1.08)}
+/* avatar rings in the person's status color (Today, Messages); the status dot stays beside the name */
+.avring{display:inline-flex;border-radius:50%;box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--st,var(--line));flex:none}
+.mgrow .avring{margin:2px}
+/* Calendar: soft event chips with a color bar, tinted weekends and holidays, a clearer today */
+.chip:not(.hol):not(.absent):not(.planned):not(.note){background:color-mix(in srgb,var(--ev,var(--ev-blue)) 14%,var(--panel));color:color-mix(in srgb,var(--ev,var(--ev-blue)) 70%,var(--ink));box-shadow:inset 3px 0 0 var(--ev,var(--ev-blue));padding-left:7px;font-weight:550}
+.chip{border-radius:var(--r-xs)}
+.chip.hol{background:color-mix(in srgb,var(--brand2) 14%,var(--panel));color:color-mix(in srgb,var(--brand2) 45%,var(--ink));box-shadow:inset 3px 0 0 var(--brand2);padding-left:7px}
+.calgrid>.calcell:nth-child(7n+1):not(.other),.calgrid>.calcell:nth-child(7n):not(.other){background:color-mix(in srgb,var(--line2) 45%,transparent)}
+.calcell:has(.chip.hol):not(.other){background:color-mix(in srgb,var(--brand2) 5%,transparent)}
+.calcell.today{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+.calcell.today .n{box-shadow:0 4px 10px -4px var(--accent)}
+.calcell:hover{background:color-mix(in srgb,var(--accent) 5%,var(--panel2))}
