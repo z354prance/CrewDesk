@@ -316,7 +316,7 @@ const atZ = (tz, day, min) => { const [y, m, d] = day.split('-').map(Number), gu
   let ms = guess - offAt(guess); ms = guess - offAt(ms); return ms; };
 // Home's layout: which tiles, in what order, half or full width, hidden (short keys only)
 const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const keys = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && /^[a-z]{2,20}$/.test(k)))].slice(0, 30) : []);
-  return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full) }; };
+  return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full), added: keys(h.added) }; };
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5) }; };
 function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }

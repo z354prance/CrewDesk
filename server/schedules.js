@@ -25,7 +25,7 @@ module.exports = function setupSchedules(x) {
   CREATE TABLE IF NOT EXISTS sc_settings(team_id INTEGER PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE, tz TEXT);
   `);
   // floating breaks and lunch (team-wide): breaks per full shift, and lunch not in the first `lunch_after` or last `lunch_before` minutes of a shift
-  for (const [col, def] of [['floating', 0], ['float_breaks', 2], ['lunch_after', 120], ['lunch_before', 120], ['team_view', 0]]) if (!q('PRAGMA table_info(sc_settings)').all().some((c) => c.name === col)) db.exec('ALTER TABLE sc_settings ADD COLUMN ' + col + ' INTEGER NOT NULL DEFAULT ' + def);
+  for (const [col, def] of [['floating', 0], ['float_breaks', 2], ['lunch_after', 120], ['lunch_before', 120], ['team_view', 0], ['home_adh', 0]]) if (!q('PRAGMA table_info(sc_settings)').all().some((c) => c.name === col)) db.exec('ALTER TABLE sc_settings ADD COLUMN ' + col + ' INTEGER NOT NULL DEFAULT ' + def);
   if (!q('PRAGMA table_info(cal_events)').all().some((c) => c.name === 'source')) db.exec('ALTER TABLE cal_events ADD COLUMN source TEXT');   // "schedule:<team>" for shifts Schedules puts in a Calendar
   const pad = (n) => String(n).padStart(2, '0'), dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -152,6 +152,7 @@ module.exports = function setupSchedules(x) {
 
   // ---------- the team can see the schedule (the manager's choice): agents get everyone's published week ----------
   const teamView = (teamId) => !!(q('SELECT team_view FROM sc_settings WHERE team_id=?').get(teamId) || {}).team_view;
+  const homeAdh = (teamId) => !!(q('SELECT home_adh FROM sc_settings WHERE team_id=?').get(teamId) || {}).home_adh;   // adherence on Home's Last week: the manager's choice
   // the published days of everyone on the team, and their time off: pre-planned with its type and hours, anything
   // else just "Off". Never notes, never the draft.
   function wholeTeam(teamId, days) {
@@ -185,7 +186,7 @@ module.exports = function setupSchedules(x) {
     const ex = extrasOf(a.team.id);   // cross-trained agents: read-only rows, planned by their home team; time off is just "Off"
     return { extras: ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName })), extraPub: extraPub(a.team.id, days, ex), extraOff: extraOff(days, ex), role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g) })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
       breakLengths: lengths(a.team.id), floating: floatOf(a.team.id),
-      teamView: teamViewOn, published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
+      teamView: teamViewOn, homeAdh: homeAdh(a.team.id), published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
   });
   route('PUT', '/api/teams/:id/schedule/day', ({ user, params, body }) => {   // { userId, day, start, end, blocks, off } in the draft
     const a = need(user, params.id, 'edit'), B = body || {};
@@ -242,6 +243,13 @@ module.exports = function setupSchedules(x) {
     return { ok: true, tz };
   });
   const syncUpcoming = (teamId) => { for (const r of q("SELECT DISTINCT user_id, week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.layer='pub' AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.team_id=? AND d.day>=?").all(teamId, addDays(dayOf(new Date(now())), -7))) calendarSync(teamId, r.user_id, weekDays(r.week)); };
+  // Home's Last week shows the team's schedule adherence: { on }. Off by default, since teams have different schedule needs.
+  route('PUT', '/api/teams/:id/schedule/homeadh', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), on = !!(body && body.on);
+    q('INSERT INTO sc_settings(team_id,tz,home_adh) VALUES(?,NULL,?) ON CONFLICT(team_id) DO UPDATE SET home_adh=excluded.home_adh').run(a.team.id, on ? 1 : 0);
+    audit(user.id, 'schedule.homeadh', { team: a.team.id, detail: { on } });
+    return { homeAdh: on };
+  });
   // the team can see the schedule: { on }. Agents then see everyone's published week (never the draft).
   route('PUT', '/api/teams/:id/schedule/teamview', ({ user, params, body }) => {
     const a = need(user, params.id, 'edit'), on = !!(body && body.on);
@@ -498,7 +506,7 @@ module.exports = function setupSchedules(x) {
       return { id: g.id, name: g.name, planned, onPlan, pct: planned ? Math.round(onPlan / planned * 100) : null, by, overMs: over };
     });
     const P = people.reduce((n, p) => n + p.planned, 0), O = people.reduce((n, p) => n + p.onPlan, 0);
-    return { range, days, types, people, team: { planned: P, onPlan: O, pct: P ? Math.round(O / P * 100) : null }, statusOn: MODS.isOn(a.team.id, 'status'), floating: F.on };
+    return { range, days, types, people, team: { planned: P, onPlan: O, pct: P ? Math.round(O / P * 100) : null }, statusOn: MODS.isOn(a.team.id, 'status'), floating: F.on, onHome: homeAdh(a.team.id) };
   });
 
   // ---------- Home, for the manager and director: who was due to start and is still Offline ----------

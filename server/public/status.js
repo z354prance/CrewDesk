@@ -149,11 +149,23 @@ async function homeCard() {
     const shown = d.counts.filter((c) => c.base !== 'offline' && (wide(c) ? true : c.count)).map((c) => (wide(c) ? { ...c, count: D[c.base], dept: true } : c));
     const seg = team.map((c) => '<span style="--st:' + esc(c.color) + ';flex:' + c.count + '" title="' + c.count + ' ' + esc(c.name) + '"></span>').join('');
     const chip = (c) => '<span class="stchip' + (c.dept ? ' dept' : '') + '"' + (c.dept ? ' title="' + c.count + ' on ' + esc(c.name) + ' across ' + esc(D.name) + '"' : '') + '><span class="stdot' + (c.dept ? ' ring' : '') + '" style="--st:' + esc(c.color) + '"></span><b>' + c.count + '</b>' + esc(c.name) + (c.dept ? '<span class="sr"> across ' + esc(D.name) + '</span>' : '') + '</span>';
-    return '<section class="card dash sthome"><a class="sthead" href="#/status/' + t.id + '"><h2>Team status' + (ts.length > 1 ? ' · ' + esc(t.name) : '') + '</h2><span class="sub">' + (total ? total + ' of ' + (total + off) + ' online' : 'Nobody’s online') + '</span><span class="starrow" aria-hidden="true">›</span></a>' +
-      '<div class="stsum">' + (total ? '<div class="stbar big">' + seg + '</div>' : '') + '<div class="stchips">' + shown.map(chip).join('') + (off ? '<span class="stchip off"><span class="stdot" style="--st:#94A3B8"></span><b>' + off + '</b>Offline</span>' : '') +
+    return '<section class="card dash sthome"><a class="sthead" href="#/status/' + t.id + '"><h2>Team right now' + (ts.length > 1 ? ' · ' + esc(t.name) : '') + '</h2><span class="sub">' + (total ? total + ' of ' + (total + off) + ' online' : 'Nobody’s online') + '</span><span class="starrow" aria-hidden="true">›</span></a>' +
+      '<div class="stsum">' + (d.people.length ? '<div class="stppl">' + d.people.slice(0, 14).map((p) => '<span class="stpp' + (p.off ? ' off' : '') + '" style="--st:' + esc(p.status.color) + '" title="' + esc(p.name + ' · ' + p.status.name) + '">' + window.CD.av(p.name, 'sm', p.id) + '</span>').join('') + (d.people.length > 14 ? '<span class="stppm">+' + (d.people.length - 14) + '</span>' : '') + '</div>' : '') + (total ? '<div class="stbar big">' + seg + '</div>' : '') + '<div class="stchips">' + shown.map(chip).join('') + (off ? '<span class="stchip off"><span class="stdot" style="--st:#94A3B8"></span><b>' + off + '</b>Offline</span>' : '') +
         '</div>' + (mine && mine.breaks ? '<p class="stmine">' + ic('hourglass') + '<span>You: <b>' + esc(mine.breaks.left) + '</b> today' + (mine.breaks.window && !mine.breaks.lunchTaken ? ' · lunch between ' + esc(mine.breaks.window) : '') + '</span></p>' : '') + '</div></section>';
   }));
   return parts.join('');
 }
-window.CDSTATUS = { viewStatus, pill, load, homeCard, me: () => ST.me, refresh: async () => { await load(); repaint(); } };
+// Home's Needs your attention, for managers and directors: anyone on Break or Lunch past the team's limit
+async function homeRows() {
+  const ts = (S.nav.status || []).slice(0, 12); if (!ts.length || S.me.role === 'agent') return [];
+  const boards = await Promise.all(ts.map((t) => api('GET', '/api/teams/' + t.id + '/status').then((d) => ({ t, d })).catch(() => null)));
+  const lead = boards.filter((x) => x && x.d.role !== 'agent'), tag = S.me.role === 'director' || lead.length > 1, out = [];
+  for (const { t, d } of lead) for (const p of d.people) {
+    const base = p.status && p.status.base, lim = base === 'break' ? d.limits.break : base === 'lunch' ? d.limits.lunch : 0;
+    if (!lim || !p.since) continue; const mins = Math.floor((d.now - p.since) / 60e3);
+    if (mins > lim) out.push({ icon: 'hourglass', team: tag ? t.name : '', text: '<b>' + esc(p.name) + '</b> is past the ' + esc(p.status.name) + ' limit: ' + mins + ' min, limit ' + lim, acts: '<a class="btn sm" href="#/status/' + t.id + '">Team status</a>' });
+  }
+  return out;
+}
+window.CDSTATUS = { viewStatus, pill, load, homeCard, homeRows, me: () => ST.me, refresh: async () => { await load(); repaint(); } };
 })();

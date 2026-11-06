@@ -89,7 +89,8 @@ function paintGrid() {
       '<span style="margin-left:auto" class="row"><button class="linkbtn" data-act="scPickAll">Pick all weekdays</button><button class="btn sm primary" data-act="scPickDone">Done</button></span></div>'
     : '<div class="scgridtools"><button class="btn sm" data-act="scPickStart">' + ic('checkc') + ' Pick several days</button><button class="btn sm" data-act="scTemplates">' + ic('list') + ' Shift templates' + (T.length ? ' (' + T.length + ')' : '') + '</button>' +
       (F.on ? '' : '<button class="btn sm" data-act="scSpread">' + ic('hourglass') + ' Spread breaks</button>') + '<button class="btn sm" data-act="scFloat">' + ic('hourglass') + ' Breaks and lunch: ' + (F.on ? 'floating' : 'planned') + '</button>' +
-      '<button class="btn sm" data-act="scTeamView" aria-pressed="' + !!d.teamView + '">' + ic('eye') + ' Agents see: ' + (d.teamView ? 'the whole team' : 'their own shifts') + '</button></div>';
+      '<button class="btn sm" data-act="scTeamView" aria-pressed="' + !!d.teamView + '">' + ic('eye') + ' Agents see: ' + (d.teamView ? 'the whole team' : 'their own shifts') + '</button>' +
+      '<button class="btn sm" data-act="scHomeAdh" aria-pressed="' + !!d.homeAdh + '" title="Show how closely the team kept to the schedule in Last week on your Home">' + ic('linechart') + ' Adherence on Home: ' + (d.homeAdh ? 'on' : 'off') + '</button></div>';
   const floatNote = (F.on ? '<p class="scfloat">' + ic('hourglass') + '<span><b>Floating breaks and lunch:</b> ' + floatRule(F, d.breakLengths) + '</span></p>' : '') +
     (d.teamView ? '<p class="scfloat">' + ic('eye') + '<span><b>The team can see the schedule:</b> agents see everyone’s published week, not your draft. Pre-planned time off shows its type and hours, other time off just says Off, and notes are never shown.</span></p>' : '');
   $('#scBody').innerHTML = tools + floatNote + (d.agents.length ? '<section class="card scgridcard' + (SC.picking ? ' picking' : '') + '"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
@@ -144,6 +145,13 @@ ACT.scFloatSave = async () => {
 ACT.scTeamView = async () => {
   const was = !!SC.d.teamView, team = SC.team, set = (on) => api('PUT', '/api/teams/' + team + '/schedule/teamview', { on });
   try { await set(!was); toast(!was ? 'Agents can see the whole team’s published schedule now.' : 'Agents see only their own shifts again.', { label: 'Undo', fn: async () => { await set(was); toast('Put back as it was.'); window.CD.route(); } }); window.CD.route(); }
+  catch (e) { toast(e.message); }
+};
+
+// ---------- adherence in Home's Last week (the manager's choice) ----------
+ACT.scHomeAdh = async () => {
+  const was = !!SC.d.homeAdh, team = SC.team, set = (on) => api('PUT', '/api/teams/' + team + '/schedule/homeadh', { on });
+  try { await set(!was); toast(!was ? 'Last week on Home shows this team’s schedule adherence now.' : 'Adherence is off Home for this team.', { label: 'Undo', fn: async () => { await set(was); toast('Put back as it was.'); window.CD.route(); } }); window.CD.route(); }
   catch (e) { toast(e.message); }
 };
 
@@ -462,8 +470,16 @@ ACT.scMineTab = (el, e) => { if (e) e.preventDefault(); SC.mineTab = el.dataset.
 async function homeRows() {
   if (!(S.nav.schedules || []).length) return [];
   if (S.me.role !== 'agent') {   // managers and directors: who was due to start and hasn't (10 minutes after their shift began)
-    const r = await api('GET', '/api/schedules/late').catch(() => ({ late: [] })), many = new Set(r.late.map((x) => x.team)).size > 1;
-    return r.late.map((x) => ({ icon: 'status', text: '<b>' + esc(x.name) + '</b> was due at ' + hmMs(x.startAt) + (many ? ' (' + esc(x.teamName) + ')' : '') + ' and is still Offline', acts: '<a class="btn sm" href="#/status/' + x.team + '">Team status</a>' }));
+    const r = await api('GET', '/api/schedules/late').catch(() => ({ late: [] })), lead = S.nav.schedules.filter((x) => x.role === 'manager' || x.role === 'director');
+    const tag = S.me.role === 'director' || lead.length > 1;   // name the team when there's more than one
+    const out = r.late.map((x) => ({ icon: 'status', team: tag ? x.teamName : '', text: '<b>' + esc(x.name) + '</b> was due at ' + hmMs(x.startAt) + ' and is still Offline', acts: '<a class="btn sm" href="#/status/' + x.team + '">Team status</a>' }));
+    // from Wednesday: next week isn't published yet
+    if (nowZ().getDay() >= 3 && nowZ().getDay() <= 5) {
+      const nw = addDays(mondayOf(today()), 7);
+      const ws = await Promise.all(lead.slice(0, 12).map((t) => api('GET', '/api/teams/' + t.id + '/schedule?week=' + nw).then((d) => ({ t, d })).catch(() => null)));
+      for (const x of ws) if (x && x.d && !x.d.published && (x.d.agents || []).length) out.push({ icon: 'schedules', team: tag ? x.t.name : '', text: 'Next week (<b>' + nice(nw) + ' – ' + nice(addDays(nw, 6)) + '</b>) isn’t published yet', acts: '<a class="btn sm" href="#/schedule/' + x.t.id + '/' + nw + '">' + (x.t.role === 'manager' ? 'Plan it' : 'Open') + '</a>' });
+    }
+    return out;
   }
   const r = await api('GET', '/api/schedules/notices').catch(() => ({ notices: [] })); S.scNotices = r.notices;
   return r.notices.map((n) => ({ icon: 'schedules', text: n.kind === 'new' ? 'Your schedule for the week of <b>' + nice(n.week).replace(/^\w+, /, '') + '</b> is out' : 'Your schedule changed: <b>' + n.days.map(nice).join(', ') + '</b>', acts: '<a class="btn sm" href="#/schedule/' + n.team + '/' + n.week + '">Open</a>' }));
@@ -523,5 +539,49 @@ const breakInfo2 = (p, st) => { const L = p.limits || st.limits, b = p.status.ba
 CHANGE.tdTeam = (el) => { location.hash = '#/today/' + el.value; };
 ACT.tdWall = (el) => { try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); } catch {} location.hash = '#/today/' + el.dataset.team + '/wall'; };
 ACT.tdWallOff = () => { try { if (document.fullscreenElement) document.exitFullscreen(); } catch {} document.body.classList.remove('wall'); location.hash = location.hash.replace(/\/wall$/, ''); };
-window.CDSCHED = { viewSchedule, viewToday, homeRows, tzOptions, tzName, DEVICE_TZ };
+// ---------- Home: Team today, everyone's published shift for today on one time line ----------
+// Managers and directors for their teams; agents only while the manager has "Agents see: the whole team" on (the server
+// sends `whole` only then). Published days only, in the viewer's time zone, no notes; time off is type and hours, or just Off.
+async function homeTeamToday() {
+  const ts = (S.nav.schedules || []).slice(0, 4); if (!ts.length) return '';
+  const mz = myTz(), nowMs = Date.now(), parts = [];
+  for (const t of ts) {
+    const d = await api('GET', '/api/teams/' + t.id + '/schedule?week=' + mondayOf(wallZ(mz, nowMs).day)).catch(() => null); if (!d) continue;
+    const bd = (S.nav.status || []).some((x) => x.id === t.id) ? await api('GET', '/api/teams/' + t.id + '/status').catch(() => null) : null;
+    const who = (g) => { const x = bd && bd.people.find((y) => y.id === g.id), a = window.CD.av(g.name, 'sm', g.id);
+      return x ? '<span class="stpp' + (x.off ? ' off' : '') + '" style="--st:' + esc(x.status.color) + '" title="' + esc(x.status.name) + '">' + a + '</span>' : a; };
+    const tz = d.tz || mz, day = wallZ(tz, nowMs).day, types = new Map((d.types || []).map((x) => [x.id, x])), F = d.floating && d.floating.on;
+    let ags, pub, off;
+    if (d.role === 'agent') { if (!d.whole) continue; ags = d.whole.agents; pub = d.whole.pub; off = d.whole.timeoff; }
+    else { ags = d.agents.concat(d.extras || []); pub = Object.assign({}, d.pub, d.extraPub || {}); off = {};
+      for (const g of d.agents) off[g.id] = Object.fromEntries(Object.entries((d.timeoff || {})[g.id] || {}).map(([k, es]) => [k, es.map((e) => (e.cat === 'planned' ? { planned: true, type: e.type, hours: e.hours } : { off: true }))]));
+      Object.assign(off, d.extraOff || {}); }
+    // a team-zone clock time on `day` as minutes from the viewer's midnight today
+    const myDay = wallZ(mz, nowMs).day, vm = (min) => { const w = inZone(tz, mz, day, Math.min(min, 1440)); return Math.round((parseDay(w.day) - parseDay(myDay)) / 86400e3) * 1440 + w.min; };
+    const rows = ags.map((g) => { const x = (pub[g.id] || {})[day], o = ((off[g.id] || {})[day]) || []; return { g, x: x && !x.off && x.start != null ? x : null, dayOff: !!(x && x.off), o }; });
+    const on = rows.filter((r) => r.x); if (!rows.length) continue;
+    const s0 = on.length ? Math.min(...on.map((r) => vm(r.x.start))) : 480, e0 = on.length ? Math.max(...on.map((r) => vm(r.x.end))) : 1020;
+    let lo = Math.floor(s0 / 60) * 60, hi = Math.ceil(e0 / 60) * 60; if (hi - lo < 480) hi = lo + 480;
+    const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, n = wallZ(mz, nowMs).min, step = hi - lo > 720 ? 180 : 120;
+    let ticks = ''; for (let m = lo; m <= hi; m += step) ticks += '<span style="left:' + X(m) + '%">' + hm(((m % 1440) + 1440) % 1440) + '</span>';
+    const nowI = n >= lo && n <= hi ? '<i class="ttnow" style="left:' + X(n) + '%"></i>' : '';
+    const line = (r) => {
+      const tags = r.o.map((e) => (e.planned ? '<span class="sctag pto">' + esc(e.type || 'Pre-planned') + ' ' + e.hours + 'h</span>' : '<span class="sctag abs">Off</span>')).join('');
+      if (!r.x) return '<span class="tttrack">' + nowI + '</span><span class="ttwhen">' + (tags || (r.dayOff ? '<span class="scoff">Day off</span>' : '<span class="muted">Not scheduled</span>')) + '</span>';
+      const a = vm(r.x.start), b = vm(r.x.end), bl = r.x.blocks.filter((k) => !(F && ['break', 'lunch'].includes((types.get(k.type) || {}).base)));
+      return '<span class="tttrack"><i class="ttshift" style="left:' + X(a) + '%;width:' + (X(b) - X(a)) + '%"></i>' + bl.map((k) => { const ty = types.get(k.type) || { name: '?', color: '#94A3B8' }, ka = vm(k.start), kb = vm(k.end);
+        return '<i class="ttblk" style="left:' + X(ka) + '%;width:' + (X(kb) - X(ka)) + '%;--st:' + esc(ty.color) + '" title="' + esc(ty.name + ' ' + hm(((ka % 1440) + 1440) % 1440) + '–' + hm(((kb % 1440) + 1440) % 1440)) + '"></i>'; }).join('') + nowI + '</span>' +
+        '<span class="ttwhen"><b>' + hm(((a % 1440) + 1440) % 1440) + '–' + hm(((b % 1440) + 1440) % 1440) + '</b>' + tags + '</span>';
+    };
+    const used = [...new Set(on.flatMap((r) => r.x.blocks.map((k) => k.type)))].map((id) => types.get(id)).filter((ty) => ty && !(F && ['break', 'lunch'].includes(ty.base)));
+    parts.push('<div class="ttteam">' + (ts.length > 1 ? '<p class="ttname">' + esc(t.name) + '</p>' : '') + '<div class="ttgrid"><span></span><span class="ttticks">' + ticks + '</span><span></span>' +
+      rows.map((r) => '<span class="ttwho' + (r.g.id === S.me.id ? ' me' : '') + '">' + who(r.g) + '<span>' + esc(r.g.name) + (r.g.id === S.me.id ? ' <span class="muted">(you)</span>' : '') + '</span></span>' + line(r)).join('') +
+      '</div>' +
+      (used.length ? '<p class="ttkey">' + used.map((ty) => dot(ty.color) + esc(ty.name)).join(' &nbsp; ') + (F ? ' &nbsp;·&nbsp; Breaks and lunch float, so they aren’t shown.' : '') + '</p>' : '') + '</div>');
+  }
+  if (!parts.length) return '';
+  return '<section class="card pad dash ttcard"><div class="between"><h2>Team today</h2><a href="#/schedule" class="dashlink">' + (S.me.role === 'agent' ? 'My schedule' : 'Schedule') + '</a></div>' + parts.join('') + '</section>';
+}
+
+window.CDSCHED = { viewSchedule, viewToday, homeRows, homeTeamToday, tzOptions, tzName, DEVICE_TZ };
 })();
