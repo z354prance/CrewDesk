@@ -76,7 +76,7 @@ async function viewMessages(id) {
   const was = M.cur; M.cur = id ? +id : null;
   if (was !== M.cur) { M.d = null; M.pend = []; M.editing = null; M.pinsOpen = false; }
   await refreshList();
-  shell('messages', '<p class="muted" id="mgConnection" role="status" style="margin-bottom:8px">' + esc(connectionText(M.connection)) + '</p><div class="mgwrap card' + (M.cur ? ' hasconv' : '') + '"><aside class="mglist" aria-label="Chats"><div class="mglhead"><h1>Messages' + helpLink('messages') + '</h1><button class="btn sm primary" data-act="mgNew" title="New message" aria-label="New message">' + ic('pencil') + '<span class="mgbl"> New message</span></button></div>' +
+  shell('messages', '<div class="mgwrap card' + (M.cur ? ' hasconv' : '') + '"><aside class="mglist" aria-label="Chats"><div class="mglhead"><h1>Messages' + helpLink('messages') + ' <span id="mgConnection" class="mgconn" role="status"></span></h1><button class="btn sm primary" data-act="mgNew" title="New message" aria-label="New message">' + ic('pencil') + '<span class="mgbl"> New message</span></button></div>' +
     '<input type="search" class="mgfind" id="mgFind" placeholder="Find a chat" aria-label="Find a chat" value="' + esc(M.find) + '" autocomplete="off"><div class="mgconvs" id="mgConvs"></div></aside>' +
     '<section class="mgchat" id="mgChat" aria-label="Chat"></section></div>');
   paintConnection(); paintList();
@@ -446,7 +446,9 @@ function connectionText(state) {
 function paintConnection(state) {
   if (state) M.connection = state;
   const el = $('#mgConnection'); if (!el) return;
-  el.innerHTML = esc(connectionText(M.connection)) + (M.connection === 'reconnecting' || M.connection === 'unavailable' ? ' <button class="linkbtn" data-act="mgReconnect">Refresh messages</button>' : '');
+  const bad = M.connection === 'reconnecting' || M.connection === 'unavailable';   // a dot when all is well; words only when something's wrong
+  el.className = 'mgconn ' + (M.connection || 'connecting') + (bad ? ' bad' : ''); el.title = connectionText(M.connection);
+  el.innerHTML = '<i aria-hidden="true"></i>' + (bad ? '<span>' + esc(connectionText(M.connection)) + ' <button class="linkbtn" data-act="mgReconnect">Refresh</button></span>' : '<span class="sr">' + esc(connectionText(M.connection)) + '</span>');
 }
 ACT.mgReconnect = async () => { stop(); connect(); await Promise.all([refreshList(), syncOpen()]); };
 function connect() {

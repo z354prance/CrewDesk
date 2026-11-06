@@ -1783,3 +1783,29 @@ a.curow:hover{box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 10%,transpar
 /* How your attendance is calculated, in the side drawer */
 .wbdbody.cbdraw{gap:6px}.cbdraw .cbeq{margin-top:4px}
 :root[data-density=compact] .cusec>.between{margin:-14px -16px 4px;padding:12px 16px}
+/* ---------- UI polish, round 3 ---------- */
+/* a page header with only a title and a line under it (1x1s): the line sits under the title, not off to the right */
+.page>header:not(:has(>div,>.row,>button,>a.btn,>.flmenu)){flex-direction:column;align-items:flex-start;gap:0}
+.tnpicks{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+/* Team status, right now: bigger cards that fill the row */
+.stgrid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}.stgrid.small{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+/* drop-down menus (Manage, Alerts) */
+.flmenu>.btn .ic{vertical-align:-.2em}
+.plalerts{min-width:300px;left:auto;right:0}
+/* Messages: a status dot by the title; words only when something's wrong */
+.mgconn{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;margin-left:4px;font-size:12px;font-weight:500;color:var(--muted)}
+.mgconn i{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.mgconn.live i{background:var(--c0)}.mgconn.connecting i,.mgconn.paused i{background:var(--faint)}
+.mgconn.bad i{background:var(--c1)}.mgconn.bad{color:var(--c1)}.mgconn .linkbtn{font-size:12px}
+/* Today: small empty state in the coverage card */
+.tdempty{padding:18px 8px}.tdempty .emptyart{transform:scale(.8)}
+/* Today's number tiles: an icon and a colored edge */
+.tdk{position:relative;border-left:4px solid var(--edge,var(--line))}
+.tdkic{position:absolute;top:14px;right:16px;color:var(--edge,var(--faint));opacity:.85}.tdkic .ic{width:20px;height:20px}
+/* schedule grid: empty days are soft until you point at them */
+.sccell:not(.on):not(:disabled){border-style:dotted;border-color:color-mix(in srgb,var(--line) 85%,transparent)}
+.sccell:not(.on) .scadd{opacity:.35;transition:opacity .15s,color .15s}
+.sccell:not(.on):not(:disabled):hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.sccell:not(.on):not(:disabled):hover .scadd{opacity:1;color:var(--accent)}
+:root{--rc-dark:#0F172A;--rc-light:#F8FAFC}
+.rc-ink{color:var(--ink)!important}.rc-dark,.rc-dark *{color:var(--rc-dark)!important}.rc-light,.rc-light *{color:var(--rc-light)!important}

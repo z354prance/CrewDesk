@@ -293,6 +293,29 @@ function sideZone() {
   return '<span class="sidetz" title="Your times are shown in ' + esc(name) + '. Change it in Account.">' + icon('globe') + '<span>' + esc(now ? now + ' · ' + name : name) + '</span></span>';
 }
 setInterval(() => { const t = $('.sidetz'); if (t && S.me) t.outerHTML = sideZone(); }, 30e3);
+// a small drop-down menu: <span class="flmenu"><button data-act="flmToggle">…</button><div class="flmpop flmauto" hidden>…</div></span>
+// it closes on a click outside it or on one of its .flmi items
+ACT.flmToggle = (b) => { const m = b.parentElement.querySelector('.flmpop'); const was = m.hidden; document.querySelectorAll('.flmauto').forEach((x) => { x.hidden = true; }); m.hidden = !was; };
+document.addEventListener('click', (e) => { for (const m of document.querySelectorAll('.flmauto')) if (!m.hidden && (!m.parentElement.contains(e.target) || e.target.closest('.flmi'))) m.hidden = true; }, true);
+const dropMenu = (label, items, cls) => '<span class="flmenu"><button class="btn' + (cls ? ' ' + cls : '') + '" data-act="flmToggle" aria-haspopup="true">' + label + ' ' + ic('chevdown') + '</button><div class="flmpop flmauto" hidden>' + items + '</div></span>';
+// Colored text in notes must stay readable in the reader's theme. A color picked or pasted in dark mode (light text)
+// would vanish on a light page, and dark text or a light highlight would vanish in dark mode. After any rich text
+// shows up, or the theme changes, unreadable colors are overridden for this reader only; the note itself is unchanged.
+const lumOf = (c) => { const m = String(c).match(/[\d.]+/g); if (!m || m.length < 3) return null; if (m.length > 3 && +m[3] < 0.5) return null;
+  const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(+m[0]) + 0.7152 * f(+m[1]) + 0.0722 * f(+m[2]); };
+const contrastOf = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+function bgLumOf(el) { for (let e = el; e && e !== document.documentElement; e = e.parentElement) { const l = lumOf(getComputedStyle(e).backgroundColor); if (l !== null) return l; } return lumOf(getComputedStyle(document.body).backgroundColor) ?? 1; }
+function richFix(root) {
+  for (const el of root.querySelectorAll('.rich [style*="color"], .rich font[color], .rbody [style*="color"], .rbody font[color]')) {
+    el.classList.remove('rc-dark', 'rc-light', 'rc-ink');
+    const cs = getComputedStyle(el), fg = lumOf(cs.color), own = lumOf(cs.backgroundColor), bg = own !== null ? own : bgLumOf(el.parentElement);
+    if (fg === null || bg === null || contrastOf(fg, bg) >= 3) continue;
+    el.classList.add(own !== null ? (bg > 0.4 ? 'rc-dark' : 'rc-light') : 'rc-ink');   // a highlight gets dark or light text; plain text goes back to normal ink
+  }
+}
+let richT = null; const richSoon = () => { clearTimeout(richT); richT = setTimeout(() => richFix(document), 30); };
+new MutationObserver((list) => { if (list.some((m) => m.type === 'attributes' || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches('.rich,.rbody') || n.querySelector('.rich,.rbody'))))) richSoon(); })
+  .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-cb'] });
 function shell(active, inner) {
   if (S.splitInto) { S.splitInto.innerHTML = inner; S.painted = routing; return; }   // drawing into the side panel (an agent's record beside the team)
   const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + ' title="' + esc(String(label).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim()) + '">' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';

@@ -12,7 +12,7 @@ function connection(supported = true) {
 test('stream errors show reconnecting and hello catches up after reconnect', () => {
   const c = connection(); c.ctx.connect(); assert.match(c.el.innerHTML, /Connecting/);
   const es = c.M.es; es.handlers.hello(); assert.match(c.el.innerHTML, /connected/);
-  es.onerror(); assert.match(c.el.innerHTML, /may be out of date/); assert.match(c.el.innerHTML, /Refresh messages/);
+  es.onerror(); assert.match(c.el.innerHTML, /may be out of date/); assert.match(c.el.innerHTML, /data-act="mgReconnect">Refresh</);
   es.handlers.hello(); assert.equal(c.calls.list, 1); assert.equal(c.calls.open, 1); assert.match(c.el.innerHTML, /connected/);
 });
 test('events from a stopped stream cannot claim it is live', () => {

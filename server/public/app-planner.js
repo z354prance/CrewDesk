@@ -103,9 +103,9 @@ function alertSettings() {
   const nt = !('Notification' in window) ? '' : Notification.permission === 'granted' ? '<span class="pill ok">Pop-up notifications on</span>'
     : Notification.permission === 'denied' ? '<span class="pill warn" title="Allow notifications for this site in your browser settings">Notifications blocked</span>'
     : '<button class="btn sm" data-act="plNotify">Turn on pop-up notifications</button>';
-  return '<div class="row noprint" style="align-items:center;gap:8px"><label class="sr" for="plSound">Default alert sound</label><span class="muted" style="font-size:13px">Default alert sound</span>' +
-    '<select id="plSound" data-change="plSound" style="height:32px">' + soundOpts(PL.sound) + '</select><button class="btn sm" data-act="plTest" aria-label="Play">▶</button>' + nt + '</div>' +
-    '<div class="banner warn noprint" id="soundHint"' + (soundReady() ? ' hidden' : '') + ' style="padding:8px 12px;font-size:13px">Click anywhere on this page once so your browser lets alert sounds play.</div>';
+  return '<div class="flmpop flmauto plalerts" hidden><span class="flmh">Default alert sound</span><div class="row" style="align-items:center;gap:8px;padding:4px 10px 8px"><label class="sr" for="plSound">Default alert sound</label>' +
+    '<select id="plSound" data-change="plSound" style="height:32px">' + soundOpts(PL.sound) + '</select><button class="btn sm" data-act="plTest" aria-label="Play">' + ic('bell') + ' Play</button></div>' + (nt ? '<div style="padding:0 10px 8px">' + nt + '</div>' : '') +
+    '<div class="banner warn noprint" id="soundHint"' + (soundReady() ? ' hidden' : '') + ' style="padding:8px 12px;font-size:13px;margin:0 6px 6px">Click anywhere on this page once so your browser lets alert sounds play.</div></div>';
 }
 CHANGE.plSound = (el) => { PL.sound = el.value; lsSet('at.sound', PL.sound); playSound(PL.sound); };
 ACT.plTest = () => playSound(PL.sound);
@@ -169,8 +169,8 @@ async function viewCalendar() {
   PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories;
   shell('calendar', '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.' + calZoneNote() + '</p></div>' +
     '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
-    '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">+ Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button></div></header>' +
-    alertSettings() + catBar() +
+    '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">+ Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button><span class="flmenu"><button class="btn" data-act="flmToggle" aria-haspopup="true">' + ic('bell') + ' Alerts ' + ic('chevdown') + '</button>' + alertSettings() + '</span></div></header>' +
+    catBar() +
     '<div class="calwrap"><section class="card calmain"><div class="caldow">' + WD.map((w) => '<div>' + w.slice(0, 3) + '</div>').join('') + '</div><div class="calgrid" id="calGrid"></div></section>' +
     '<aside class="card pad calday" id="calDay"></aside></div>');
   renderCalGrid(); renderCalDay();
@@ -318,7 +318,7 @@ function evRepeatUI() {
   if (r === 'weekly') s += ' on ' + (PL.ev.weekdays.length ? PL.ev.weekdays.slice().sort().map((i) => WD[i].slice(0, 3)).join(', ') : WD[d.getDay()]);
   if (r === 'monthly') s += ' on day ' + d.getDate() + (d.getDate() > 28 ? ' (or the last day of shorter months)' : '');
   if (r === 'yearly') s += ' on ' + MONTHS[d.getMonth()] + ' ' + d.getDate();
-  if (f.elements.ends.value === 'on' && f.elements.until.value) s += ', until ' + fmt(f.elements.until.value);
+  if (f.elements.ends.value === 'on' && f.elements.until.value) s += ', until ' + niceY(f.elements.until.value);
   $('#evHint').textContent = s + '.';
 }
 CHANGE.evRepeat = evRepeatUI;
@@ -411,12 +411,12 @@ const noteShown = () => PL.notes.filter((n) => PL.fview === 'all' || (PL.fview =
 function renderNoteList() {
   noteViewMenu(); const fname = new Map(PL.folders.map((f) => [f.id, f.name])), shown = noteShown();
   $('#nitems').innerHTML = shown.length ? shown.map((n) => '<button class="nitem' + (PL.cur && PL.cur.id === n.id ? ' on' : '') + '" data-act="noteOpen" data-id="' + n.id + '"><b>' + (n.pinned ? ic('pin') + ' ' : '') + esc(noteTitle(n)) + '</b>' +
-    '<span class="muted">' + esc(n.body.replace(/\s+/g, ' ').slice(0, 110)) + '</span><span class="muted" style="font-size:11px">' + (n.folder_id && PL.fview === 'all' ? ic('folder') + ' ' + esc(fname.get(n.folder_id) || '') + ' · ' : '') + (n.date ? ic('calendar') + ' ' + fmt(n.date) + ' · ' : '') + 'edited ' + when(n.updated_at) + '</span></button>').join('')
+    '<span class="muted">' + esc(n.body.replace(/\s+/g, ' ').slice(0, 110)) + '</span><span class="muted" style="font-size:11px">' + (n.folder_id && PL.fview === 'all' ? ic('folder') + ' ' + esc(fname.get(n.folder_id) || '') + ' · ' : '') + (n.date ? ic('calendar') + ' ' + niceY(n.date) + ' · ' : '') + 'edited ' + when(n.updated_at) + '</span></button>').join('')
     : '<div class="empty emptyc"><span class="emptyart">' + ic('notes') + '</span>' + (PL.nq ? 'No notes match.' : PL.notes.length ? 'No notes in this folder.' : 'No notes yet.') + '</div>';
 }
 function renderEditor() {
   const n = PL.cur, box = $('#neditor');
-  if (!n) { box.innerHTML = '<div class="empty" style="padding:48px 20px;text-align:center">Pick a note, or make a new one.</div>'; return; }
+  if (!n) { box.innerHTML = '<div class="emptyc" style="padding:56px 20px"><span class="emptyart">' + ic('notes') + '</span><p class="sub">Pick a note, or make a new one.</p></div>'; return; }
   box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="noteBack">‹ Notes</button><button class="btn sm" data-act="notePin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>' +
     '<button class="btn sm" data-act="notePreview">' + (PL.preview ? 'Edit' : 'Preview') + '</button><span class="muted" id="nState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="noteDelete">Delete</button></div>' +
     '<input id="nTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '"><div class="row" style="padding:0 20px;align-items:center;font-size:13px;flex-wrap:wrap" ><span class="muted">Linked day</span><input type="date" id="nDate" value="' + (n.date || '') + '" style="height:32px">' +
