@@ -917,17 +917,26 @@ route('GET', '/api/admin/users', ({ user }) => {
       directs: u.role === 'director' ? q('SELECT name FROM departments WHERE director_id=? ORDER BY name').all(u.id).map((d) => d.name) : [],
       manages: LEADERS.includes(u.role) ? q('SELECT name FROM teams WHERE owner_id=? ORDER BY name').all(u.id).map((t) => t.name) : [] })) };
 });
+// Add person: "Mary Ann" + "O'Brien" -> "maryannobrien"; accents dropped, anything but letters and numbers left out
+const personName = (v, label) => str(String(v ?? '').replace(/\s+/g, ' '), 40, label);
+const nameToUsername = (first, last) => (String(first) + String(last)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 36);
+// the first free one: jsmith, then jsmith2, jsmith3...
+const freeUsername = (base) => { for (let n = 1; ; n++) { const u = n === 1 ? base : base + n; if (!q('SELECT 1 FROM users WHERE username=?').get(u)) return u; } };
 route('POST', '/api/admin/users', async ({ user, body, sess }) => {
   const role = ['agent', 'manager', 'director', 'admin'].includes(body.role) ? body.role : bad('Choose a role.');
   const teamId = body.teamId ? +body.teamId : null;
   if (user.role !== 'admin') { if (role !== 'agent' || !canManageTeam(teamLevel(user, teamId))) deny(); }
-  const username = str(body.username, 40, 'Username'); if (!/^[A-Za-z0-9._-]+$/.test(username)) bad('Usernames can use letters, numbers, dots, dashes and underscores.');
-  if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
-  const name = str(body.name, 80, 'Name'), temp = tempPassword();
+  // managers and directors (Add person) give a first and last name; the username is the two run together, lowercase
+  const lead = user.role !== 'admin', first = lead ? personName(body.first, 'First name') : '', last = lead ? personName(body.last, 'Last name') : '';
+  if (lead && !nameToUsername(first, last)) bad('Use letters or numbers in the first or last name, so Crewdesk can make a username.');
+  let username = lead ? '' : str(body.username, 40, 'Username'); if (!lead && !/^[A-Za-z0-9._-]+$/.test(username)) bad('Usernames can use letters, numbers, dots, dashes and underscores.');
+  if (!lead && q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
+  const name = lead ? first + ' ' + last : str(body.name, 80, 'Name'), temp = tempPassword();
   const passHash = await hashPassword(temp);
   user = currentPasswordActor(user, sess);
   if (user.role !== 'admin' && (role !== 'agent' || !canManageTeam(teamLevel(user, teamId)))) deny();
-  if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
+  if (lead) username = freeUsername(nameToUsername(first, last));
+  else if (q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
   const id = tx(() => {
     let personId = body.personId ? +body.personId : null;
     if (personId && !personAccess(user, personId).p) bad('That person wasn’t found.');
@@ -936,7 +945,7 @@ route('POST', '/api/admin/users', async ({ user, body, sess }) => {
     audit(user.id, 'user.created', { person: personId, team: teamId, detail: { username, role } });
     return r.lastInsertRowid;
   });
-  return { id, tempPassword: temp };
+  return { id, username, name, tempPassword: temp };
 });
 route('PATCH', '/api/admin/users/:id', ({ user, params, body }) => {
   requireAdmin(user);

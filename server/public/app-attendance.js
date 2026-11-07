@@ -217,12 +217,20 @@ FORM.claim = async (d) => { const p = S.unassigned.find((x) => x.id === +d.id); 
 const stat = (l, v, s) => '<div class="stat"><span class="l">' + l + '</span><span class="v">' + v + '</span><span class="s">' + s + '</span></div>';
 ACT.pickTeam = (b) => { location.hash = '#/team/' + b.dataset.id; };
 ACT.flipMetric = () => { S.showTrue = !S.showTrue; route(); };
-ACT.addPerson = (b) => modal('<h2>Add a person</h2><form data-form="addPerson"><input type="hidden" name="team" value="' + b.dataset.id + '"><label class="f">Name<input name="name" required></label>' +
-  '<label class="f">Username for their own sign-in (optional)<input name="username" placeholder="e.g. jsmith" autocomplete="off"></label><p class="sub" style="font-size:13px">With a username, they get a login and a temporary password to see and edit their own record.</p>' +
+// Add person: first and last name are required; the username is the two run together, lowercase (the server makes the
+// final one and adds a number when it's taken)
+const addPersonUser = (f, l) => (String(f) + String(l)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 36);
+ACT.addPerson = (b) => modal('<h2>Add a person</h2><form data-form="addPerson"><input type="hidden" name="team" value="' + b.dataset.id + '">' +
+  '<div class="row" style="gap:12px;align-items:flex-start"><label class="f" style="flex:1">First name<input name="first" required maxlength="40" autocomplete="off"></label><label class="f" style="flex:1">Last name<input name="last" required maxlength="40" autocomplete="off"></label></div>' +
+  '<p class="sub" style="font-size:13px">Username: <b class="mono" id="apUser">—</b><br>They get a temporary password to sign in and see their own record. If the username is taken, Crewdesk adds a number.</p>' +
   '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Add</button></div></form>');
+document.addEventListener('input', (e) => {
+  const f = e.target.closest && e.target.closest('form[data-form="addPerson"]'); if (!f) return;
+  const u = addPersonUser(f.first.value.trim(), f.last.value.trim()), o = $('#apUser'); if (o) o.textContent = u || '—';
+});
 FORM.addPerson = async (d) => {
-  if (d.username) { const r = await api('POST', '/api/admin/users', { name: d.name, username: d.username, role: 'agent', teamId: +d.team }); showTemp(d.name, d.username, r.tempPassword); }
-  else { await api('POST', '/api/teams/' + d.team + '/people', { name: d.name }); closeModal(); toast(d.name + ' added.'); }
+  const r = await api('POST', '/api/admin/users', { first: d.first, last: d.last, role: 'agent', teamId: +d.team });
+  showTemp(r.name, r.username, r.tempPassword);
   route();
 };
 // a manager (for their agents) or a director (for their department's agents and managers) when someone forgot their sign-in
