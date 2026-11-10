@@ -1,10 +1,10 @@
 'use strict';
-// Talking to the website snapshot helper (helper/snapshot, its own process inside Crewdesk's Docker image). Crewdesk asks it for a
+// Talking to the website snapshot helper (helper/snapshot, its own process inside CrewDesk's Docker image). CrewDesk asks it for a
 // full-page picture of a public website and gets a WebP back (a JPEG from an older helper). Website builds uses this when a build is completed.
-// It ships inside Crewdesk's Docker image; an admin turns it on under Storage & backups › Website snapshots.
+// It ships inside CrewDesk's Docker image; an admin turns it on under Storage & backups › Website snapshots.
 module.exports = function setupSnapshot(x) {
   const { route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE } = x;
-  // the helper Crewdesk runs itself (server/sidecars.js); SNAPSHOT_URL / SNAPSHOT_TOKEN point at another one instead
+  // the helper CrewDesk runs itself (server/sidecars.js); SNAPSHOT_URL / SNAPSHOT_TOKEN point at another one instead
   const cfg = () => {
     if (process.env.SNAPSHOT_URL) return { url: process.env.SNAPSHOT_URL.replace(/\/+$/, ''), token: process.env.SNAPSHOT_TOKEN || '', external: true };
     if (getSetting('snapshot_on', '0') !== '1') return null;
@@ -18,7 +18,7 @@ module.exports = function setupSnapshot(x) {
     let r;
     try { r = await fetch(c.url + '/snapshot', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c.token ? { Authorization: 'Bearer ' + c.token } : {}) }, body: JSON.stringify({ url: u.href, width: opts.width || 1366, maxHeight: opts.maxHeight || 12000, quality: opts.quality || 80, format: 'webp' }), signal: AbortSignal.timeout(90e3) }); }
     catch (e) { throw new HttpError(502, 'The snapshot helper isn’t answering yet (' + (e.cause && e.cause.code || e.name) + '). Try again in a moment.'); }
-    if (r.status === 401) throw new HttpError(502, 'The snapshot helper didn’t accept Crewdesk’s token. Turn Website snapshots off and on again.');
+    if (r.status === 401) throw new HttpError(502, 'The snapshot helper didn’t accept CrewDesk’s token. Turn Website snapshots off and on again.');
     if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch {} throw new HttpError(r.status === 400 ? 400 : 502, m || 'The snapshot helper couldn’t take the picture.'); }
     const image = Buffer.from(await r.arrayBuffer());
     const mime = image[0] === 0xff && image[1] === 0xd8 ? 'image/jpeg' : image.subarray(0, 4).toString('latin1') === 'RIFF' && image.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : null;   // what the bytes are

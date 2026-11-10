@@ -20,6 +20,6 @@ services:
       # PUBLIC_URL: "https://crewdesk.example.com"   # only if single sign-on shows the wrong return address
       # A connected calendar or Keycloak with an internal certificate: uncomment, and the volume line below
       # NODE_EXTRA_CA_CERTS: "/certs/company-ca.pem"
-      # Virus scanning (Files) and Website snapshots come with Crewdesk: turn them on under Storage & backups.
+      # Virus scanning (Files) and Website snapshots come with CrewDesk: turn them on under Storage & backups.
       # They need memory (scanning ~1-1.5 GB, a snapshot ~300-500 MB), so on a machine with little memory leave them off, or build a
       # smaller image without them: sudo docker compose build --build-arg EXTRAS=no

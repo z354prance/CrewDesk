@@ -57,7 +57,7 @@ module.exports = function setupFiles(x) {
   // ---------- storage: bytes by SHA-256 ----------
   const FILE_DIR = path.join(DATA_DIR, 'files'), TMP_DIR = path.join(DATA_DIR, 'files-tmp');
   fs.mkdirSync(FILE_DIR, { recursive: true }); fs.mkdirSync(TMP_DIR, { recursive: true });
-  // where the bytes live (Crewdesk's disk or Nextcloud) and virus scanning: server/filestore.js
+  // where the bytes live (CrewDesk's disk or Nextcloud) and virus scanning: server/filestore.js
   const FS = require('./filestore.js')({ db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc: (t) => x.enc(t), dec: (t) => x.dec(t), SIDE: x.SIDE });
   // an upload, streamed to a temporary file while counting and hashing
   function receive(req, max) {
@@ -205,7 +205,7 @@ module.exports = function setupFiles(x) {
   }
   route('GET', '/api/files', ({ user }) => levels(user));
   route('POST', '/api/files/me/enable', ({ user, body }) => {
-    if (!cfg().on) bad('Files are turned off on this Crewdesk.'); if (user.role === 'admin') deny();
+    if (!cfg().on) bad('Files are turned off on this CrewDesk.'); if (user.role === 'admin') deny();
     const s = spaceFor('user', user.id, true); q('UPDATE file_spaces SET enabled=? WHERE id=?').run(body && body.on ? 1 : 0, s.id);
     audit(user.id, body && body.on ? 'files.my_on' : 'files.my_off'); return levels(user);
   });
@@ -504,7 +504,7 @@ module.exports = function setupFiles(x) {
     const st = { size: FS.sizeOf(n.sha) }, head = {
       'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store', 'Accept-Ranges': 'bytes', 'Referrer-Policy': 'no-referrer',
       'Content-Disposition': (show ? 'inline' : 'attachment') + "; filename*=UTF-8''" + encodeURIComponent(n.name),
-      // nothing in a stored file ever runs as part of Crewdesk; PDFs need the browser's viewer, everything else is sandboxed
+      // nothing in a stored file ever runs as part of CrewDesk; PDFs need the browser's viewer, everything else is sandboxed
       'Content-Security-Policy': n.mime === 'application/pdf' && show ? "default-src 'none'; object-src 'self'; frame-ancestors 'self'" : "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'self'",
     };
     const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
@@ -587,17 +587,17 @@ module.exports = function setupFiles(x) {
     audit(user.id, 'settings.files', { detail: { maxFile: b.maxFile, userQuota: b.userQuota, teamQuota: b.teamQuota, deptQuota: b.deptQuota, blocked: b.blocked != null } });
     return { ok: true };
   });
-  // where files are kept: Crewdesk's disk or Nextcloud (the move runs in the background, both ways)
+  // where files are kept: CrewDesk's disk or Nextcloud (the move runs in the background, both ways)
   route('GET', '/api/admin/files/storage', ({ user }) => { requireAdmin(user); return FS.status(); });
   route('POST', '/api/admin/files/storage/nextcloud', async ({ user, body }) => { requireAdmin(user); const r = await FS.connect(body || {}); audit(user.id, 'settings.files_nextcloud', { detail: { on: true } }); return r; });
   route('POST', '/api/admin/files/storage/local', ({ user }) => { requireAdmin(user); audit(user.id, 'settings.files_nextcloud', { detail: { on: false } }); return FS.disconnect(); });
   route('POST', '/api/admin/files/storage/forget', ({ user }) => { requireAdmin(user); return FS.forgetNextcloud(); });
   route('POST', '/api/admin/files/storage/retry', ({ user }) => { requireAdmin(user); return FS.retry(); });
-  // virus scanning (a clamd next to Crewdesk), and what it set aside: dates, sizes and findings only
+  // virus scanning (a clamd next to CrewDesk), and what it set aside: dates, sizes and findings only
   route('GET', '/api/admin/files/scan', async ({ user }) => { requireAdmin(user); return { ...(await FS.scanStatus()), quarantine: FS.quarantine().map((r) => ({ id: r.id, at: r.at, size: r.size, finding: r.finding, where: r.space_id && spaceById(r.space_id) ? label(spaceById(r.space_id)) : '' })) }; });
   route('PUT', '/api/admin/files/scan', async ({ user, body }) => {
     requireAdmin(user); const b = body || {};
-    if (b.builtin !== undefined) { setSetting('files_clamav_builtin', b.builtin ? '1' : '0'); x.SIDE.avSync(); }   // the scanner inside Crewdesk
+    if (b.builtin !== undefined) { setSetting('files_clamav_builtin', b.builtin ? '1' : '0'); x.SIDE.avSync(); }   // the scanner inside CrewDesk
     if (b.address !== undefined) {   // another clamd, by address (for setups that already run one)
       const addr = String(b.address || '').trim(); if (addr && !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(addr)) bad('Enter the scanner’s address like clamav:3310.');
       setSetting('files_clamav', addr);

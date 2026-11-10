@@ -5,7 +5,7 @@
 // other teams, managers it's shared with, or admins.
 // It ties in with: Team status (what someone is scheduled for now, next to their live status, for the manager, the director
 // and the agent themselves; scheduled vs actual time on the manager's dashboard), Website builds (published shifts are the
-// working hours for build time), attendance (time off already in Crewdesk shows on the grid) and each agent's Calendar
+// working hours for build time), attendance (time off already in CrewDesk shows on the grid) and each agent's Calendar
 // (published shifts are added to a "Work schedule" calendar, which syncs to phones).
 module.exports = function setupSchedules(x) {
   const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS, categories, addCategory, insertEvent } = x;
@@ -180,7 +180,7 @@ module.exports = function setupSchedules(x) {
     }
     const ags = agentsOf(a.team.id), uids = ags.map((g) => g.id), draft = layerOf(a.team.id, 'draft', days, uids), pub = layerOf(a.team.id, 'pub', days, uids), teamViewOn = teamView(a.team.id);
     let dirty = false; for (const g of ags) for (const d of days) if (!same((draft[g.id] || {})[d], (pub[g.id] || {})[d])) dirty = true;
-    // time off already in Crewdesk, on each agent's days
+    // time off already in CrewDesk, on each agent's days
     const off = {}; for (const g of ags) { if (!g.person_id) continue; for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ?').all(g.person_id, days[0], days[6])) ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e); }
     const defaults = new Set(q('SELECT DISTINCT user_id FROM sc_defaults WHERE team_id=?').all(a.team.id).map((r) => r.user_id));
     const ex = extrasOf(a.team.id);   // cross-trained agents: read-only rows, planned by their home team; time off is just "Off"
@@ -328,7 +328,7 @@ module.exports = function setupSchedules(x) {
       if (!cat) { try { cat = addCategory(uid, 'Work schedule', '#0E7490', 'work-schedule'); } catch { cat = categories(uid)[0]; } }
       const names = new Map(q('SELECT id, name FROM st_types WHERE team_id=?').all(teamId).map((t) => [t.id, t.name])), F = floatOf(teamId), OT = offTypes(teamId);
       tx(() => {
-        // each shift's event is tagged with its team and schedule day, so a shift that lands on another date in Crewdesk's time zone is still found
+        // each shift's event is tagged with its team and schedule day, so a shift that lands on another date in CrewDesk's time zone is still found
         q("DELETE FROM cal_events WHERE user_id=? AND source=? AND date BETWEEN ? AND ?").run(uid, 'schedule:' + teamId, days[0], days[6]);   // from before shifts were tagged by day
         for (const d of days) q('DELETE FROM cal_events WHERE user_id=? AND source=?').run(uid, 'schedule:' + teamId + ':' + d);
         const tz = tzOf(teamId), mine = userTz(q('SELECT prefs FROM users WHERE id=?').get(uid) || {});
@@ -450,7 +450,7 @@ module.exports = function setupSchedules(x) {
 
   // ---------- for Team status and Website builds ----------
   // the published shift for a day: [start, end] minutes, null for a day off, undefined when there's no published schedule
-  // `day` is a day in Crewdesk's own time zone (the server's), so a team planning in another zone is converted. When a day holds
+  // `day` is a day in CrewDesk's own time zone (the server's), so a team planning in another zone is converted. When a day holds
   // pieces of two shifts, it's a list of [start, end].
   function shift(teamId, uid, day) {
     if (!MODS.isOn(teamId, 'schedules')) return undefined;

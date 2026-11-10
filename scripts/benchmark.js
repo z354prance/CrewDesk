@@ -1,5 +1,5 @@
 'use strict';
-// Isolated synthetic benchmark. Never opens a live Crewdesk database.
+// Isolated synthetic benchmark. Never opens a live CrewDesk database.
 const {startServer,seed}=require('../tests/helpers');
 const {DatabaseSync}=require('node:sqlite');
 const fs=require('node:fs'),path=require('node:path');

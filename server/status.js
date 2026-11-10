@@ -4,7 +4,7 @@
 // Who: only agents on the team set their own status. Everyone on the team (its agents, its manager, its director) sees the
 // board. History: managers and directors see the team's, each agent sees their own. Never other teams, managers it's shared
 // with, or admins.
-// Offline happens by itself on sign-out, or when no Crewdesk page has checked in for 10 minutes; coming back sets Available.
+// Offline happens by itself on sign-out, or when no CrewDesk page has checked in for 10 minutes; coming back sets Available.
 // With Website builds on: Away, Break, Lunch and Offline pause the agent's running builds, coming back resumes the ones the
 // status paused, and starting or resuming a build sets the team's build status.
 module.exports = function setupStatus(x) {
@@ -88,7 +88,7 @@ module.exports = function setupStatus(x) {
     return t;
   }
   const curOf = (userId) => q('SELECT c.*, t.name, t.color, t.base FROM st_current c JOIN st_types t ON t.id=c.type_id WHERE c.user_id=?').get(userId);
-  // an agent who's in Crewdesk: their status, starting at Offline until they pick one (an automatic Offline stays Offline too)
+  // an agent who's in CrewDesk: their status, starting at Offline until they pick one (an automatic Offline stays Offline too)
   function present(user, teamId) {
     types(teamId);
     const c = curOf(user.id);
@@ -103,6 +103,7 @@ module.exports = function setupStatus(x) {
     // someone who left the team, or whose account was turned off: their status ends
     for (const c of q('SELECT c.user_id, c.team_id FROM st_current c').all()) { const u = q('SELECT * FROM users WHERE id=?').get(c.user_id); if (!u || u.disabled || teamOf(u) !== c.team_id) { q('UPDATE st_log SET to_at=? WHERE user_id=? AND to_at IS NULL').run(now(), c.user_id); q('DELETE FROM st_current WHERE user_id=?').run(c.user_id); } }
     q('DELETE FROM st_log WHERE to_at IS NOT NULL AND to_at<?').run(now() - KEEP_DAYS * 864e5);
+    q('DELETE FROM st_day_notes WHERE (deleted_at IS NOT NULL AND deleted_at<?) OR created_at<?').run(now() - 10 * 60e3, now() - KEEP_DAYS * 864e5);   // removed notes after the Undo, and notes as old as the history
   }
   setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, Math.min(60e3, IDLE / 3)).unref();
 
@@ -110,7 +111,8 @@ module.exports = function setupStatus(x) {
   const meOut = (user) => {
     const teamId = teamOf(user); if (!teamId || !MODS.isOn(teamId, 'status')) return { on: false };
     const c = present(user, teamId);
-    return { on: true, team: teamId, current: { id: c.type_id, name: c.name, color: c.color, base: c.base, since: c.since }, types: types(teamId).filter((t) => !t.retired).map(typeOut), builds: !!BUILDS() && MODS.isOn(teamId, 'builds'),
+    const lim = c.base === 'break' ? limits(teamId).break : c.base === 'lunch' ? limits(teamId).lunch : 0;   // minutes; the pill counts down from it
+    return { on: true, team: teamId, now: now(), current: { id: c.type_id, name: c.name, color: c.color, base: c.base, since: c.since, ...(lim ? { limit: lim } : {}) }, types: types(teamId).filter((t) => !t.retired).map(typeOut), builds: !!BUILDS() && MODS.isOn(teamId, 'builds'),
       breaks: SCHED() && SCHED().breaksToday ? SCHED().breaksToday(teamId, user.id, user) : null };   // floating breaks: what's left today
   };
   route('GET', '/api/status/me', ({ user }) => meOut(user));
@@ -183,10 +185,45 @@ module.exports = function setupStatus(x) {
       days = []; for (let d = new Date(from); d.getTime() < to && days.length < 62; d.setDate(d.getDate() + 1)) {
         const a0 = d.getTime(), e = new Date(d); e.setDate(e.getDate() + 1); const m = totals('team_id=? AND user_id=?', [a.team.id, pid], a0, Math.min(e.getTime(), to));
         const by = ts.map((t) => ({ id: t.id, ms: m.get(pid + ':' + t.id) || 0 })).filter((x) => x.ms && ts.find((t) => t.id === x.id).base !== 'offline');
-        days.push({ day: a0, by });
+        days.push({ day: a0, date: dayStr(d), by, notes: dayNotes(a.team.id, pid, dayStr(d), user) });
       }
     }
-    return { range, from, to, back, types: ts, people: people.filter((p) => p.by.length || !p.left), days, person: pid || null, mine };
+    // how many notes each person has on days in this period, so a manager knows whose days to open
+    const f0 = dayStr(new Date(from)), t0 = dayStr(new Date(to - 1)), nn = new Map(q('SELECT user_id, COUNT(*) c FROM st_day_notes WHERE team_id=? AND deleted_at IS NULL AND day BETWEEN ? AND ? GROUP BY user_id').all(a.team.id, f0, t0).map((r) => [r.user_id, r.c]));
+    for (const p of people) p.notes = nn.get(p.id) || 0;
+    return { range, from, to, back, types: ts, people: people.filter((p) => p.by.length || !p.left || p.notes), days, person: pid || null, mine, canNote: a.role === 'manager' || (mine && teamOf(user) === a.team.id) };
+  });
+
+  // ---------- notes on a day: why a day's statuses look the way they do ----------
+  // The agent writes on their own days, the team's manager on any of the team's agents' days; both read them, and so does the
+  // director. Each person removes only their own. Never shares or admins; the audit log holds no text.
+  db.exec(`CREATE TABLE IF NOT EXISTS st_day_notes(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL, text TEXT NOT NULL, created_by INTEGER, created_at INTEGER NOT NULL, deleted_at INTEGER);
+    CREATE INDEX IF NOT EXISTS st_day_notes_day ON st_day_notes(team_id, user_id, day);`);
+  const dayStr = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const noteOut = (n, user) => ({ id: n.id, text: n.text, by: (q('SELECT name FROM users WHERE id=?').get(n.created_by) || {}).name || 'Someone', mine: n.created_by === user.id, at: n.created_at });
+  const dayNotes = (teamId, userId, day, user) => q('SELECT * FROM st_day_notes WHERE team_id=? AND user_id=? AND day=? AND deleted_at IS NULL ORDER BY created_at, id').all(teamId, userId, day).map((n) => noteOut(n, user));
+  route('POST', '/api/teams/:id/status/day-notes', ({ user, params, body }) => {
+    const a = need(user, params.id), day = String(body.date || ''), text = String(body.text || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || isNaN(new Date(day + 'T12:00:00').getTime())) bad('Choose a day.');
+    if (day > dayStr(new Date(now()))) bad('That day hasn’t happened yet.');
+    if (!text) bad('Write a note first.'); if (text.length > 500) bad('Keep the note under 500 characters.');
+    let pid;
+    if (a.role === 'agent') { if (teamOf(user) !== a.team.id) deny(); pid = user.id; }   // only on their own days, on their home team (where their status lives)
+    else if (a.role === 'manager') { pid = +body.person; if (!agentsOf(a.team.id).some((w) => w.id === pid) && !q('SELECT 1 FROM st_log WHERE team_id=? AND user_id=?').get(a.team.id, pid)) deny(); }
+    else deny();   // directors read
+    if (q('SELECT COUNT(*) c FROM st_day_notes WHERE team_id=? AND user_id=? AND day=? AND deleted_at IS NULL').get(a.team.id, pid, day).c >= 10) bad('That day already has 10 notes.');
+    const id = q('INSERT INTO st_day_notes(team_id,user_id,day,text,created_by,created_at) VALUES(?,?,?,?,?,?)').run(a.team.id, pid, day, text, user.id, now()).lastInsertRowid;
+    audit(user.id, 'status.day_note_added', { team: a.team.id });
+    return { notes: dayNotes(a.team.id, pid, day, user), id };
+  });
+  // removing your own note (soft, so Undo can put it back)
+  route('POST', '/api/teams/:id/status/day-notes/:nid/remove', ({ user, params, body }) => {
+    const a = need(user, params.id), n = q('SELECT * FROM st_day_notes WHERE id=? AND team_id=?').get(+params.nid, a.team.id);
+    if (!n || n.created_by !== user.id) deny();
+    q('UPDATE st_day_notes SET deleted_at=? WHERE id=?').run(body && body.undo ? null : now(), n.id);
+    audit(user.id, body && body.undo ? 'status.day_note_restored' : 'status.day_note_removed', { team: a.team.id });
+    return { notes: dayNotes(a.team.id, n.user_id, n.day, user) };
   });
 
   // ---------- settings (the manager): the team's own statuses, colors, order, and which one means "on a build" ----------

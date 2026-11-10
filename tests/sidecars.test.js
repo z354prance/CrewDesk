@@ -1,6 +1,6 @@
 'use strict';
-// The virus scanner Crewdesk runs (clamd, and freshclam for its definitions) starts at the lowest CPU priority, so a big
-// upload keeps it busy without slowing Crewdesk. Uses stand-in clamd and freshclam programs that just wait.
+// The virus scanner CrewDesk runs (clamd, and freshclam for its definitions) starts at the lowest CPU priority, so a big
+// upload keeps it busy without slowing CrewDesk. Uses stand-in clamd and freshclam programs that just wait.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');

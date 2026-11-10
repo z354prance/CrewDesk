@@ -1,4 +1,4 @@
-/* Inter (SIL Open Font License, fonts/Inter-LICENSE.txt), shipped with Crewdesk: no outside links */
+/* Inter (SIL Open Font License, fonts/Inter-LICENSE.txt), shipped with CrewDesk: no outside links */
 @font-face{font-family:'Inter Variable';font-style:normal;font-display:swap;font-weight:100 900;src:url(fonts/inter-latin-ext-wght-normal.woff2) format('woff2-variations'),url(fonts/inter-latin-ext-wght-normal.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:'Inter Variable';font-style:normal;font-display:swap;font-weight:100 900;src:url(fonts/inter-latin-wght-normal.woff2) format('woff2-variations'),url(fonts/inter-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root{color-scheme:light;--panel2:#F8FAFC;--warnbg:#FFFBEB;--c0:#15803D;--c1:#A16207;--c2:#C2410C;--c3:#B91C1C;--bg:#F6F7F9;--panel:#fff;--ink:#0F172A;--muted:#475569;--faint:#64748B;--line:#E2E8F0;--line2:#F1F5F9;--input:#CBD5E1;--accent-ink:#fff;--red:#B91C1C;--green:#15803D}
@@ -550,6 +550,9 @@ td.chk input,th.chk input{vertical-align:middle}
 @media (max-width:600px){.nirow{grid-template-columns:28px minmax(0,1fr)}.nirow .nisnip{grid-column:1/-1}}
 .nicb input,.nichk input{height:auto;width:auto;margin:0;flex:none}
 .nicb{margin:0;padding:3px 0;line-height:1.35}
+.tnbpick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;font-size:13px}
+.tnbrow{grid-template-columns:28px 190px minmax(0,1fr);cursor:pointer;margin:0}.tnbrow .nichk{padding-top:1px}.tnbdate{font-size:13.5px}.tnbby{font-style:normal;font-size:12px}
+.nifut{font-style:normal;font-size:12px;color:var(--c2)}
 .niopts{align-items:flex-start}
 .acts.nistick{position:sticky;bottom:-24px;margin:12px -24px -24px;padding:12px 24px;background:var(--panel);border-top:1px solid var(--line);z-index:1}
 :root[data-theme=dark] .acts.nistick{background:var(--panel)}
@@ -990,7 +993,7 @@ a.filelink{font-weight:600}
 .flvgrid tr>th:first-child{width:44px}
 
 /* Themes reach the whole page, not just buttons and links: the page, cards and lines take a light tint of the theme's
-   color, and in dark mode a near-black tinted toward it, so the sidebar and the page match. Crewdesk keeps its own. */
+   color, and in dark mode a near-black tinted toward it, so the sidebar and the page match. CrewDesk keeps its own. */
 :root[data-palette]:not([data-palette=crewdesk]){--bg:var(--tbg-l,color-mix(in srgb,var(--accent) 4%,#F5F6F7));--panel2:color-mix(in srgb,var(--accent) 3%,#F9FAFA);--line:color-mix(in srgb,var(--accent) 9%,#E3E5E8);--line2:color-mix(in srgb,var(--accent) 5%,#F0F1F3);--input:color-mix(in srgb,var(--accent) 12%,#CBCFD5)}
 :root[data-palette]:not([data-palette=crewdesk])[data-theme=dark]{--bg:var(--tbg-d,color-mix(in srgb,var(--accent) 5%,#0A0C10));--panel:color-mix(in srgb,var(--accent) 7%,#12151B);--panel2:color-mix(in srgb,var(--accent) 9%,#171A21);--line:color-mix(in srgb,var(--accent) 14%,#252A32);--line2:color-mix(in srgb,var(--accent) 10%,#1C1F26);--input:color-mix(in srgb,var(--accent) 18%,#353B45);--ink:#E8EAED;--muted:color-mix(in srgb,var(--accent) 12%,#A4AAB4);--faint:color-mix(in srgb,var(--accent) 12%,#878E99)}
 /* dark mode accents are light, so things filled with them use the deeper --primary to keep white text readable */
@@ -1110,6 +1113,10 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .stbtn{width:100%;display:flex;align-items:center;gap:11px;border:1px solid color-mix(in srgb,var(--st) 45%,transparent);background:color-mix(in srgb,var(--st) 16%,transparent);color:#E2E8F0;border-radius:12px;padding:9px 12px;font:inherit;cursor:pointer;text-align:left;transition:background .15s,border-color .15s}
 .stbtn:hover{background:color-mix(in srgb,var(--st) 24%,transparent)}.stbtn:focus-visible{outline:2px solid var(--navlink);outline-offset:2px}
 .stlamp{width:12px;height:12px;border-radius:50%;background:var(--st);flex:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--st) 28%,transparent)}
+.stleft{font-variant-numeric:tabular-nums;color:#CBD5E1}
+.stpill.over .stbtn{animation:stover 2.4s ease-in-out infinite}.stpill.over .stleft{color:color-mix(in srgb,var(--c1) 65%,#fff)}
+@keyframes stover{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--st) 0%,transparent);background:color-mix(in srgb,var(--st) 16%,transparent)}50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--st) 26%,transparent);background:color-mix(in srgb,var(--st) 30%,transparent)}}
+@media (prefers-reduced-motion:reduce){.stpill.over .stbtn{animation:none;background:color-mix(in srgb,var(--st) 30%,transparent)}}
 .sttext{display:flex;flex-direction:column;min-width:0;line-height:1.25}.sttext b{font-size:14px;font-weight:650;color:#F8FAFC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sttext small{font-size:11.5px;color:#94A3B8;white-space:nowrap}
 .stcaret{width:16px;height:16px;margin-left:auto;fill:none;stroke:#94A3B8;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .stmenu{position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.3);padding:6px;z-index:40;max-height:65vh;overflow:auto}
@@ -1130,6 +1137,9 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .stbar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line2);min-width:80px}.stbar span{background:var(--st)}.stbar.empty{opacity:.5}
 .sttr{cursor:pointer}.sttr:hover td{background:var(--panel2)}
 .stdays{display:flex;flex-direction:column;gap:6px;padding:12px 20px}.stday{display:grid;grid-template-columns:110px 1fr 60px;gap:12px;align-items:center;font-size:13px}.stday .num{text-align:right}
+.stdnotes{grid-column:2/-1;display:flex;flex-direction:column;gap:3px;margin:-2px 0 4px}.stdnotes:empty{display:none}
+.stdnote{margin:0;display:flex;gap:6px;align-items:flex-start;font-size:13px;color:var(--muted);line-height:1.4}.stdnote svg{width:14px;height:14px;flex:none;margin-top:2px;color:var(--faint)}.stdnote b{color:var(--ink);font-weight:600}.stdnote span{min-width:0;overflow-wrap:anywhere}
+.stdadd{align-self:flex-start;font-size:12px}.stnn{display:inline-flex;align-items:center;gap:3px;margin-left:6px;font-size:12px;color:var(--muted)}.stnn svg{width:13px;height:13px}
 .strow{display:grid;grid-template-columns:38px minmax(0,1fr) auto auto auto auto;gap:8px;align-items:center}
 .strow>input:not(.stcolor){min-width:0}.stslot{display:flex;min-width:78px}.stslot .btn{width:100%}
 .stbasename{display:flex;align-items:baseline;gap:10px;padding:0 11px;min-width:0}.stbasename .muted{font-size:12px;white-space:nowrap}
@@ -1140,6 +1150,8 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .sthead{display:flex;align-items:baseline;gap:12px;padding:16px 20px 0;text-decoration:none;color:inherit}.sthead h2{margin:0}.sthead .sub{font-size:13px}
 .starrow{margin-left:auto;font-size:22px;line-height:1;color:var(--faint);transition:transform .15s}.sthead:hover .starrow{transform:translateX(3px);color:var(--accent)}
 .stsum{padding:12px 20px 16px;display:flex;flex-direction:column;gap:12px}
+.stdeptnote{margin:-4px 0 0;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}.stdeptnote b{color:var(--ink);font-weight:600}.stdeptnote .stdot{--st:var(--faint);flex:none}
+.sttt{padding-top:12px;border-top:1px solid var(--line2);container-type:inline-size}.sttt h3{margin:0;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}.sttt>.between{margin-bottom:8px;align-items:center}
 .stbar.big{height:12px;border-radius:6px;gap:2px;background:none}.stbar.big span{border-radius:3px}
 .stchips{display:flex;flex-wrap:wrap;gap:6px 16px}
 .stchip{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted)}.stchip b{color:var(--ink);font-variant-numeric:tabular-nums;font-size:15px}.stchip .stdot{margin:0}.stchip.off{opacity:.75}
@@ -1200,7 +1212,7 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 
 /* ---------- themes, with some atmosphere: each one tints the page, lights the sidebar and warms the buttons ----------
    --tbg-l/--tbg-d: the page color for the theme (light/dark); --glow1/--glow2: soft light in the corners; --navg: where the
-   sidebar's gradient ends. Crewdesk (the default) gets the same treatment in its own blues. */
+   sidebar's gradient ends. CrewDesk (the default) gets the same treatment in its own blues. */
 :root{--tbg-l:#F3F5FA;--glow1:rgba(107,140,255,.13);--glow2:rgba(45,212,191,.10);--navg:#131C36}
 :root[data-theme=dark]{--glow1:rgba(107,140,255,.16);--glow2:rgba(45,212,191,.08);--navg:#0C1430}
 :root[data-palette=crewdesk]{--bg:#F3F5FA}:root[data-palette=crewdesk][data-theme=dark]{--bg:#0A101D}
@@ -1384,6 +1396,10 @@ div.empty.emptyc{border:0}
 .dtiles{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start;grid-auto-flow:row dense}
 .dtile{min-width:0;display:flex;flex-direction:column;gap:14px}
 .dtile>.dsec:first-child{margin-top:4px}
+.dtile.fixh{--th:280px;height:var(--th)}.dtile.fixh2{--th:578px}
+.dtile.fixh>*:not(.dtbar){flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.dtile.fixh>.card.pad>.between:first-child{position:sticky;top:-18px;z-index:2;margin:-18px -20px 8px;padding:18px 20px 8px;background:var(--panel);border-radius:14px 14px 0 0}
+.dhome.editing .dtile.fixh{height:calc(var(--th) + 64px)}
 @container (min-width:880px){.dtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.dtile.full{grid-column:1/-1}}
 .page:has(.dhome){max-width:1640px}.dhome{max-width:none}
 .dedit{font-size:13px;margin-left:14px}
@@ -1950,6 +1966,8 @@ svg.spark{overflow:visible;vertical-align:middle}
 .daring{width:132px;height:132px;flex:none}.dar0{fill:none;stroke:var(--panel2);stroke-width:12}.dar1{fill:none;stroke-width:12;stroke-linecap:round;stroke:var(--c0)}
 .daring.lvr1 .dar1{stroke:var(--c1)}.daring.lvr2 .dar1{stroke:var(--c2)}.daring.lvr3 .dar1{stroke:var(--c3)}
 .daring text{font-size:17px;font-weight:700;fill:var(--ink)}
+.darline{stroke-width:3;stroke-linecap:round}.darline.darl1{stroke:var(--c1)}.darline.darl3{stroke:var(--c3)}
+.darkey{display:inline-block;width:3px;height:12px;border-radius:2px;margin:0 6px 0 0;vertical-align:-1px}.darkey.darl1{background:var(--c1)}.darkey.darl3{background:var(--c3)}.darkey+.darkey,.dafacts dd .darkey:not(:first-child){margin-left:10px}
 .dafacts{margin:0;display:flex;flex-direction:column;gap:10px;min-width:0;flex:1}.dafacts div{display:flex;flex-direction:column;gap:1px}
 .dafacts dt{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}.dafacts dd{margin:0;font-size:14px;color:var(--muted)}.dafacts dd b{color:var(--ink)}
 /* Up next */
@@ -2012,6 +2030,9 @@ svg.spark{overflow:visible;vertical-align:middle}
 .tchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.tchip{padding:3px 9px;border-radius:99px;background:var(--panel2);border:1px solid var(--line2);font-size:12.5px;color:var(--ink)}
 .wkadh{display:inline-flex;align-items:center;gap:6px;vertical-align:middle}.wkbar{display:inline-block;width:70px;height:8px;border-radius:99px;background:var(--panel2);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line2)}
 .wkbar i{display:block;height:100%;border-radius:99px;background:var(--c0)}.wkbar i.mid{background:var(--c1)}.wkbar i.low{background:var(--c3)}
+.adhteams{display:flex;flex-direction:column;gap:8px;margin-bottom:4px}.adhteam{display:flex;align-items:center;gap:12px;flex-wrap:wrap;text-decoration:none;color:var(--muted);font-size:14px}
+.adhteam .adhname{color:var(--ink);min-width:110px}.adhteam .adhbar{width:160px;height:10px;flex:none}.adhpct b{color:var(--ink);font-size:16px}
+.adhnow{margin:12px 0 2px;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}
 .atag{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:var(--panel2);border:1px solid var(--line2);font-size:11.5px;font-weight:600;color:var(--muted);vertical-align:1px;white-space:nowrap}
 /* Add a card: a tiny drawing of each card */
 .gp{position:relative;width:64px;height:46px;flex:none;box-sizing:border-box;border-radius:9px;border:1px solid var(--line);background:var(--panel);padding:6px;display:flex;flex-direction:column;justify-content:center;gap:4px;overflow:hidden}

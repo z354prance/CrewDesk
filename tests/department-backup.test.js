@@ -9,7 +9,7 @@ const upload = (c, p, text) => c.req('POST', p, text, { 'Content-Type': 'text/pl
 test('department backup', async (t) => {
   const s1 = await startServer(), s2 = await startServer(), s3 = await startServer(); t.after(() => { s1.stop(); s2.stop(); s3.stop(); });
   const A = await seed(s1.url), B = await seed(s2.url), C = await seed(s3.url);
-  // on the first Crewdesk, Dina's department has Team A (Tay) and Team C (Max); she holds 1x1s with both managers
+  // on the first CrewDesk, Dina's department has Team A (Tay) and Team C (Max); she holds 1x1s with both managers
   const TC = (await A.dina.post('/api/director/teams', { name: 'Team C', ownerId: A.ids.max })).json.id;
   await A.dina.put('/api/teams/' + TC + '/notes/day', { date: '2026-10-27', html: '<p>Team C kickoff</p>', force: true });
   await A.tay.put('/api/teams/' + A.teams.A + '/notes/day', { date: '2026-10-28', html: '<p>Team A huddle</p>', force: true });

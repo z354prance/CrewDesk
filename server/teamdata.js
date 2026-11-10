@@ -1,7 +1,7 @@
 'use strict';
 // Team and department backups. A manager downloads one file with a team's roster and attendance, team notes and
 // their own 1x1s with the team's agents; a director downloads their whole department: every team, plus their own
-// 1x1s with each team's manager. Pictures are included. Restoring (here or on another Crewdesk) only adds what's
+// 1x1s with each team's manager. Pictures are included. Restoring (here or on another CrewDesk) only adds what's
 // missing: it never changes or deletes anything that's already there.
 // Rules: only people who can manage the team (owner, edit access, the team's director); never admins. 1x1s are only
 // ever the exporter's own threads, and are restored as the restorer's own threads.
@@ -102,7 +102,7 @@ module.exports = function setupTeamData(x) {
   }
 
   async function readJson(req) {
-    try { return JSON.parse(await readText(req, 150e6)); } catch (e) { if (e instanceof HttpError) throw e; bad('That file couldn’t be read. Choose a file you downloaded from Crewdesk.'); }
+    try { return JSON.parse(await readText(req, 150e6)); } catch (e) { if (e instanceof HttpError) throw e; bad('That file couldn’t be read. Choose a file you downloaded from CrewDesk.'); }
   }
   // restore one team's part of a file into team t. dry: only count. t may be a team that doesn't exist yet (id -1).
   function importTeam(user, t, data, want, dry, pics) {
@@ -229,7 +229,7 @@ module.exports = function setupTeamData(x) {
   }
   const kindError = (data, want) => {
     const k = data && data.crewdesk, names = { 'personal-export': 'someone’s personal export (import it under “Your calendar”)', 'team-export': 'a team file (restore it from a team)', 'department-export': 'a department file (a director restores it)' };
-    bad(names[k] ? 'That’s ' + names[k] + '.' : 'That isn’t a Crewdesk ' + want + ' file.');
+    bad(names[k] ? 'That’s ' + names[k] + '.' : 'That isn’t a CrewDesk ' + want + ' file.');
   };
   route('POST', '/api/teams/:id/backup', { stream: true }, async ({ user, params, req, url }) => {
     const t = manageable(user, params.id); rateLimit('teamimport:' + user.id, 20, 15 * 60e3);

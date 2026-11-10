@@ -1,6 +1,6 @@
 'use strict';
 // Company data reader: the weekly "Time Off Requests" CSV the company's system exports (pay_period_id, emp_name, absent,
-// date_requested, hours_requested, earning, time_of_request, non_approved_time, ...). Turns its rows into Crewdesk entries.
+// date_requested, hours_requested, earning, time_of_request, non_approved_time, ...). Turns its rows into CrewDesk entries.
 // Runs in the browser; nothing is uploaded until the manager adds the entries. Also loadable in Node for testing.
 (function (root) {
   function rows(text) {
@@ -40,7 +40,7 @@
     return { list, names: [...names.values()].sort(), bad };
   }
   // what one row becomes: Absent rows are unplanned (call-outs), Scheduled rows are pre-planned; holidays aren't tracked.
-  // The type comes from the earning code where there's a match in Crewdesk's lists.
+  // The type comes from the earning code where there's a match in CrewDesk's lists.
   function entryFor(row) {
     const e = row.earning.toLowerCase();
     if (/holiday/.test(e)) return { cat: 'skip', type: 'Holiday' };

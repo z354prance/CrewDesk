@@ -1,5 +1,5 @@
 'use strict';
-// Single sign-on against a stand-in Keycloak: linking, new accounts, roles staying in Crewdesk, token checks, sign-out.
+// Single sign-on against a stand-in Keycloak: linking, new accounts, roles staying in CrewDesk, token checks, sign-out.
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
@@ -41,7 +41,7 @@ test('single sign-on', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url);
 
-  // one full round trip: Crewdesk → "Keycloak" (we play the user signing in) → Crewdesk. Returns the browser and where it landed.
+  // one full round trip: CrewDesk → "Keycloak" (we play the user signing in) → CrewDesk. Returns the browser and where it landed.
   async function sso(claims, { as = new Client(srv.url), link = false, edit } = {}) {
     const h = as.cookie ? { Cookie: as.cookie } : {};
     const st = await fetch(srv.url + '/api/sso/start' + (link ? '?link=1' : ''), { headers: h, redirect: 'manual' });
@@ -138,7 +138,7 @@ test('single sign-on', async (t) => {
     assert.ok(out.startsWith(kc.P.issuer + '/protocol/openid-connect/logout?'), out);
     assert.ok(new URL(out).searchParams.get('id_token_hint'));
     assert.strictEqual((await r.as.get('/api/me')).status, 401);
-    assert.strictEqual((await W.jake.post('/api/logout')).json.redirect, null, 'password sign-ins just sign out of Crewdesk');
+    assert.strictEqual((await W.jake.post('/api/logout')).json.redirect, null, 'password sign-ins just sign out of CrewDesk');
   });
 
   await t.test('passwords keep working; an SSO-only account can add one, then unlink', async () => {

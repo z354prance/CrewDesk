@@ -1,4 +1,4 @@
-# Crewdesk improvement roadmap
+# CrewDesk improvement roadmap
 
 Updated November 5, 2026.
 

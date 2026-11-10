@@ -1,5 +1,5 @@
 'use strict';
-// Crewdesk: import past team notes from a document. Everything is read in the browser:
+// CrewDesk: import past team notes from a document. Everything is read in the browser:
 //   .docx (formatting kept), old .doc (text only), .htm/.html, .txt/.md, or text pasted from the document.
 // The file is split into days at lines that are just a date ("October 29th, 2026", "Thu 10/29/2026", "2026-10-29").
 // Text before the first date can become the team header; the first picture can become the team logo.
@@ -213,7 +213,7 @@ function niDateOf(text, lastYear) {
     if (rest.length > 30 || (noYearNumeric && rest)) return null;   // "2/3 of the team" is not a date line
     if (!(mo >= 0 && mo < 12 && d >= 1 && d <= 31)) return null;
     let year = y ? +y : lastYear || todayD().getFullYear(), dt = new Date(year, mo, d);
-    if (!y && !lastYear && dt > addDays(todayD(), 7)) dt = new Date(year - 1, mo, d);
+    if (!y && dt > todayD()) dt = new Date(year - 1, mo, d);   // no year on the line: never guess a date after today
     if (dt.getMonth() !== mo) return null;
     return { date: iso(dt), year: !!y };
   }
@@ -227,7 +227,7 @@ function niSplit(blocks) {
   for (const b of blocks) {
     if (!b.text && !b.pic) { empty++; if (cur && cur.blocks.length) cur.blocks.push(b); continue; }
     const dt = b.text && b.kind !== 'ul' && b.kind !== 'ol' && b.kind !== 'table' ? niDateOf(b.text, lastYear) : null;
-    if (dt) { if (dt.year) lastYear = +dt.date.slice(0, 4); seenDate = true; cur = { date: dt.date, label: b.text, blocks: [] }; days.push(cur); empty = 0; continue; }
+    if (dt) { if (dt.year) lastYear = +dt.date.slice(0, 4); seenDate = true; cur = { date: dt.date, label: b.text, blocks: [], noYear: !dt.year }; days.push(cur); empty = 0; continue; }
     if (cur && empty >= 3 && cur.blocks.some(niHas)) { cur = { date: '', label: '', blocks: [] }; days.push(cur); }   // a big gap with no date line: a new, undated day
     empty = 0;
     if (!seenDate) pre.push(b); else cur.blocks.push(b);
@@ -260,8 +260,8 @@ ACT.snImport = (b) => niOpen({ kind: 'snotes', id: +b.dataset.team, folders: JSO
 ACT.ooImport = (b) => niOpen({ kind: 'oneone', id: OO.cur, name: b.dataset.name || 'this agent' });
 ACT.niReopen = () => niOpen(NI.target);
 function niOpen(target) {
-  Object.assign(NI, { blocks: null, preface: null, logo: null, days: [], source: '', kind: '', target });
-  modal('<h2>' + niTitle() + '</h2><p class="sub" style="margin-bottom:12px">Pick the document ' + (target.kind === 'oneone' ? 'your 1x1 notes with ' + esc(target.name) + ' are in. Only the two of you will see what you import.' : target.kind === 'snotes' ? 'your notes are in. Each date becomes its own shared note, titled with the date and filed under its month.' : 'your team’s notes are in.') + ' Crewdesk splits it into days wherever a line is just a date, like <b>October 29th, 2026</b> or <b>10/29/2026</b>, and shows you every day before anything is saved.</p>' +
+  Object.assign(NI, { blocks: null, preface: null, logo: null, days: [], source: '', kind: '', year: null, target });
+  modal('<h2>' + niTitle() + '</h2><p class="sub" style="margin-bottom:12px">Pick the document ' + (target.kind === 'oneone' ? 'your 1x1 notes with ' + esc(target.name) + ' are in. Only the two of you will see what you import.' : target.kind === 'snotes' ? 'your notes are in. Each date becomes its own shared note, titled with the date and filed under its month.' : 'your team’s notes are in.') + ' CrewDesk splits it into days wherever a line is just a date, like <b>October 29th, 2026</b> or <b>10/29/2026</b>, and shows you every day before anything is saved.</p>' +
     '<label class="nidrop" id="niDrop"><input type="file" accept=".docx,.doc,.htm,.html,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/html,text/plain" data-change="niFile" hidden>' +
     '<b>Choose a file</b><span>Word (.docx or .doc), web page (.htm), or text (.txt). You can also drop it here.</span></label>' +
     '<details class="nipaste"><summary>Or paste the notes instead</summary><div class="nipbox" id="niPaste" contenteditable="true" aria-label="Paste your notes here"></div><button class="btn sm" data-act="niPasted">Read pasted notes</button></details>' +
@@ -289,7 +289,7 @@ async function niRead(f) {
 function niLoad(r, source, kind) {
   const { preface, days } = niSplit(r.blocks);
   if (!days.length) { $('#niErr').textContent = 'No dated notes found. Each day should start with a line that is just the date, like “October 29th, 2026”.'; return; }
-  const list = days.map((d) => ({ ...d, orig: d.date, on: !!d.date }));
+  const tdy = iso(todayD()), list = days.map((d) => ({ ...d, orig: d.date, on: !!d.date && d.date <= tdy }));   // a day dated after today starts unticked
   if (NI.target.kind === 'oneone' && preface.some(niHas)) list.unshift({ date: '', orig: '', label: '', blocks: preface, on: false, pre: true });
   // the team logo: the first picture before the first date (a team only)
   const lk = NI.target.kind === 'team' ? (preface.map((x) => x.html).join('').match(/data-ni="(\d+)"/) || [])[1] : undefined;
@@ -304,12 +304,18 @@ function niPaint() {
   const row = (d, i) => '<div class="nirow' + (d.on ? '' : ' off') + '"><label class="nichk"><input type="checkbox" data-change="niOn" data-i="' + i + '"' + (d.on ? ' checked' : '') + ' aria-label="Import this day"></label>' +
     '<input type="date" class="nidate" value="' + esc(d.date) + '" data-change="niDate" data-i="' + i + '" aria-label="Date">' +
     '<div class="nisnip"><span>' + (() => { const k = niKeys(niHtmlOf(d.blocks, false)).length; return (k ? ic('image') + ' ' + k + ' picture' + (k === 1 ? '' : 's') + (d.blocks.some((x) => x.text) ? ' · ' : '') : '') + esc(d.blocks.filter((x) => x.text).slice(0, 3).map((x) => x.text).join(' · ').slice(0, 160)); })() + '</span>' +
+    (d.date > iso(todayD()) ? '<em class="niwarn nifut">' + nice(parse(d.date)) + ', ' + d.date.slice(0, 4) + ' is after today. Check the year before importing it.</em>' : '') +
     (d.pre && !d.date ? '<em class="niwarn">This is the text before the first date, often just a title. To import it, tick it and pick a date.</em>' : !d.date ? '<em class="niwarn">No date line above this part of the file. Pick its date, or use “Guess missing dates” above.</em>' : d.guess ? '<em class="niguess">Guessed: the workday ' + (d.guess.back ? 'before ' : 'after ') + nice(parse(d.guess.from)) + '. Check it before importing.</em>' : dup[d.date] > 1 ? '<em class="niwarn">' + nice(parse(d.date)) + ' appears more than once; only the first is kept.</em>' : '') +
     '<button class="linkbtn" data-act="niPeek" data-i="' + i + '">Preview</button><div class="nipeek rich" id="nipk' + i + '" hidden></div></div></div>';
   $('#modalBody').innerHTML = '<h2>' + niTitle() + '</h2>' +
     '<p class="sub" style="margin-bottom:10px">From <b>' + esc(NI.source) + '</b>: ' + dated.length + ' day' + (dated.length === 1 ? '' : 's') + (dates.length ? ', ' + nice(parse(dates[0])) + (dates[0].slice(0, 4) !== dates[dates.length - 1].slice(0, 4) ? ', ' + dates[0].slice(0, 4) : '') + ' to ' + nice(parse(dates[dates.length - 1])) + ', ' + dates[dates.length - 1].slice(0, 4) : '') +
       (npics ? ', with ' + npics + ' picture' + (npics === 1 ? '' : 's') : '') + '.' + (NI.kind === 'doc' ? ' This is an older .doc file, so only the text comes through (no pictures or formatting). To keep bold, colors and bullet lists, open it in Word and save it as .docx first.' : '') + '</p>' +
     (undated ? '<div class="niund"><span><b>' + undated + ' part' + (undated === 1 ? '' : 's') + ' of the file ' + (undated === 1 ? 'has' : 'have') + ' no date line</b>, so ' + (undated === 1 ? 'it isn’t' : 'they aren’t') + ' included yet. ' + (unset ? (unset === 1 ? 'It’s' : 'They’re') + ' at the bottom of the list with an empty date.' : 'Guessed dates are filled in below.') + '</span>' + (unset ? '<button class="btn sm" data-act="niGuess">Guess missing dates</button>' : '') + '</div>' : '') +
+    (() => { const ny = NI.days.filter((d) => d.noYear && d.date); if (!ny.length) return '';
+      const used = [...new Set(ny.map((d) => d.date.slice(0, 4)))].sort(), y0 = todayD().getFullYear(), cur = NI.year || used[used.length - 1];
+      return '<div class="niund"><span><b>' + ny.length + ' day' + (ny.length === 1 ? ' has' : 's have') + ' no year in the file</b>, so CrewDesk used ' + used.join(' and ') + ' (never a date after today). If ' + (ny.length === 1 ? 'it’s' : 'they’re') + ' from another year, choose it here.</span>' +
+        '<span class="row" style="gap:6px;flex:none"><select id="niYear" aria-label="Year for days without one" style="height:32px">' + Array.from({ length: 12 }, (_, i) => y0 - i).map((y) => '<option' + (String(y) === String(cur) ? ' selected' : '') + '>' + y + '</option>').join('') + '</select><button class="btn sm" data-act="niYearSet">Use this year</button></span></div>'; })() +
+    (() => { const f = NI.days.filter((d) => d.date > iso(todayD())).length; return f ? '<div class="niund"><span><b>' + f + ' day' + (f === 1 ? ' is' : 's are') + ' dated after today</b>, so ' + (f === 1 ? 'it isn’t' : 'they aren’t') + ' ticked. That usually means the year is wrong. Fix the date, or tick ' + (f === 1 ? 'it' : 'them') + ' if the date is right.</span></div>' : ''; })() +
     (pre || NI.logo ? '<div class="nihead"><b>Before the first date</b>' +
       (pre ? '<label class="nicb"><input type="checkbox" id="niUseBlurb"' + (b.blurb ? '' : ' checked') + '> Use this as the team header blurb' + (b.blurb ? ' (replaces the current one)' : '') + '</label><div class="nipeek rich niprev">' + pre + '</div>' : '') +
       (NI.logo ? '<label class="nicb"><input type="checkbox" id="niUseLogo"' + (b.logo ? '' : ' checked') + '> Use the first picture as the team logo' + (b.logo ? ' (replaces the current one)' : '') + '</label><img class="nilogo" src="' + esc(NI.logo) + '" alt="First picture in the document">' : '') + '</div>' : '') +
@@ -324,9 +330,29 @@ function niPaint() {
     '<p class="err" id="niErr"></p><div class="acts nistick"><button class="btn" data-act="niReopen">Choose a different file</button><button class="btn primary" data-act="niGo" id="niGo">Import</button></div>';
   niCount();
 }
+// repaint the list, keeping the options the manager already set
+const niKeep = () => ({ pills: $('#niPills') && $('#niPills').checked, mode: (document.querySelector('input[name=niMode]:checked') || {}).value, blurb: $('#niUseBlurb') && $('#niUseBlurb').checked, logo: $('#niUseLogo') && $('#niUseLogo').checked, folder: $('#niFolder') && $('#niFolder').value });
+function niRepaint(keep) {
+  niPaint();
+  if (keep.pills != null && $('#niPills')) $('#niPills').checked = keep.pills;
+  if (keep.mode) { const r = document.querySelector('input[name=niMode][value=' + keep.mode + ']'); if (r) r.checked = true; }
+  if (keep.blurb != null && $('#niUseBlurb')) $('#niUseBlurb').checked = keep.blurb;
+  if (keep.logo != null && $('#niUseLogo')) $('#niUseLogo').checked = keep.logo;
+  if (keep.folder && $('#niFolder')) $('#niFolder').value = keep.folder;
+}
+// days whose line had no year all move to the year the manager picks (a day that would land after today stays unticked)
+ACT.niYearSet = () => {
+  const keep = niKeep(), y = +$('#niYear').value, tdy = iso(todayD()); if (!y) return;
+  NI.year = y;
+  NI.days.forEach((d) => {
+    if (!d.noYear || !d.date) return;
+    const o = parse(d.date), dt = new Date(y, o.getMonth(), o.getDate()); if (dt.getMonth() !== o.getMonth()) return;   // Feb 29 in a year without one stays put
+    d.date = iso(dt); d.guess = null; d.on = d.date <= tdy;
+  });
+  niRepaint(keep);
+};
 ACT.niGuess = () => {
-  // keep the options the manager already set
-  const keep = { pills: $('#niPills') && $('#niPills').checked, mode: (document.querySelector('input[name=niMode]:checked') || {}).value, blurb: $('#niUseBlurb') && $('#niUseBlurb').checked, logo: $('#niUseLogo') && $('#niUseLogo').checked };
+  const keep = niKeep();
   const known = NI.days.filter((d) => d.orig).map((d) => d.orig), back = known.length < 2 || known[0] >= known[known.length - 1];   // notes usually run newest first
   const used = new Set(NI.days.filter((d) => d.date).map((d) => d.date));
   const step = (ds, dir) => { let d = parse(ds); do { d = addDays(d, dir); } while (d.getDay() === 0 || d.getDay() === 6 || used.has(iso(d))); return iso(d); };
@@ -338,15 +364,11 @@ ACT.niGuess = () => {
     if (!ref) return;
     d.date = step(ref, dir); used.add(d.date); d.on = true; d.guess = { from: ref, back: dir < 0 };
   });
-  niPaint();
-  if (keep.pills != null) $('#niPills').checked = keep.pills;
-  if (keep.mode) { const r = document.querySelector('input[name=niMode][value=' + keep.mode + ']'); if (r) r.checked = true; }
-  if (keep.blurb != null && $('#niUseBlurb')) $('#niUseBlurb').checked = keep.blurb;
-  if (keep.logo != null && $('#niUseLogo')) $('#niUseLogo').checked = keep.logo;
+  niRepaint(keep);
 };
 const niCount = () => { const n = NI.days.filter((d) => d.on && d.date).length, g = $('#niGo'); if (g) { g.textContent = 'Import ' + n + ' day' + (n === 1 ? '' : 's'); g.disabled = !n; } };
 CHANGE.niOn = (el) => { const d = NI.days[+el.dataset.i]; d.on = el.checked; el.closest('.nirow').classList.toggle('off', !d.on); niCount(); };
-CHANGE.niDate = (el) => { const d = NI.days[+el.dataset.i]; d.date = el.value; if (d.guess) { d.guess = null; const g = el.closest('.nirow').querySelector('.niguess'); if (g) g.remove(); } if (d.date && !d.on) { d.on = true; const c = el.closest('.nirow').querySelector('input[type=checkbox]'); c.checked = true; el.closest('.nirow').classList.remove('off'); } niCount(); };
+CHANGE.niDate = (el) => { const d = NI.days[+el.dataset.i]; d.date = el.value; { const f = el.closest('.nirow').querySelector('.nifut'); if (f && d.date <= iso(todayD())) f.remove(); } if (d.guess) { d.guess = null; const g = el.closest('.nirow').querySelector('.niguess'); if (g) g.remove(); } if (d.date && !d.on) { d.on = true; const c = el.closest('.nirow').querySelector('input[type=checkbox]'); c.checked = true; el.closest('.nirow').classList.remove('off'); } niCount(); };
 ACT.niPeek = (b) => { const i = +b.dataset.i, box = $('#nipk' + i); if (box.hidden) box.innerHTML = niShow(niHtmlOf(NI.days[i].blocks, $('#niPills') && $('#niPills').checked)); box.hidden = !box.hidden; b.textContent = box.hidden ? 'Preview' : 'Hide preview'; };
 const niKeys = (html) => [...html.matchAll(/data-ni="(\d+)"/g)].map((m) => +m[1]);
 const niShow = (html) => html.replace(/<img data-ni="(\d+)" alt="">/g, (_, k) => (NI.pics[k] ? '<img src="' + NI.pics[k] + '" alt="">' : ''));   // preview only

@@ -10,11 +10,23 @@ const dur = (ms) => { const m = Math.round((ms || 0) / 60e3); return m < 60 ? m 
 const dot = (c) => '<span class="stdot" style="--st:' + esc(c) + '" aria-hidden="true"></span>';
 
 // ---------- my status: the pill in the sidebar ----------
-async function load() { try { ST.me = await api('GET', '/api/status/me'); } catch { ST.me = { on: false }; } return ST.me; }
+// the server's clock comes with each answer, so the Break and Lunch countdown doesn't depend on this computer's clock
+const gotMe = (m) => { ST.me = m; ST.skew = m && m.now ? Date.now() - m.now : 0; return m; };
+async function load() { try { gotMe(await api('GET', '/api/status/me')); } catch { ST.me = { on: false }; } return ST.me; }
+// on Break or Lunch: the time left of the team's limit, then how far over
+const leftMs = () => { const c = ST.me && ST.me.on && ST.me.current; return c && c.limit && c.since ? c.limit * 60e3 - (Date.now() - (ST.skew || 0) - c.since) : null; };
+const clock = (ms) => { const s = Math.abs(ms) / 1000, t = ms >= 0 ? Math.ceil(s) : Math.floor(s), m = Math.floor(t / 60); return (m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') : m) + ':' + String(t % 60).padStart(2, '0'); };
+const leftTxt = (ms) => (ms >= 0 ? clock(ms) + ' left of ' : clock(ms) + ' over the ') + ST.me.current.limit + (ms >= 0 ? ' min' : ' min limit');
+function tickPill() {
+  const ms = leftMs(); if (ms == null) return;
+  document.querySelectorAll('.stpill').forEach((el) => { el.classList.toggle('over', ms < 0); const s = el.querySelector('.stleft'); if (s) s.textContent = leftTxt(ms); });
+}
+setInterval(tickPill, 1000);
 function pill() {
   const m = ST.me; if (!m || !m.on) return '';
-  return '<div class="stpill noprint" style="--st:' + esc(m.current.color) + '"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" title="Your status: ' + esc(m.current.name) + '" aria-label="Your status: ' + esc(m.current.name) + '. Change it">' +
-      '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + esc(m.current.name) + '</b><small>' + since(m.current.since) + '</small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
+  const ms = leftMs();
+  return '<div class="stpill noprint' + (ms != null && ms < 0 ? ' over' : '') + '" style="--st:' + esc(m.current.color) + '"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" title="Your status: ' + esc(m.current.name) + '" aria-label="Your status: ' + esc(m.current.name) + '. Change it">' +
+      '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + esc(m.current.name) + '</b><small>' + (ms != null ? '<span class="stleft">' + leftTxt(ms) + '</span>' : since(m.current.since)) + '</small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
     '<div class="stmenu" id="stMenu" hidden role="menu"><p class="stmhead">Set your status</p>' + (m.breaks ? '<p class="stmleft">' + ic('hourglass') + '<span><b>' + esc(m.breaks.left) + '</b> today' + (m.breaks.window && !m.breaks.lunchTaken ? '<br>Lunch between ' + esc(m.breaks.window) : '') + '</span></p>' : '') + m.types.map((t) => '<button type="button" role="menuitemradio" aria-checked="' + (t.id === m.current.id) + '" class="' + (t.id === m.current.id ? 'on' : '') + '" data-act="stSet" data-id="' + t.id + '">' + dot(t.color) + '<span>' + esc(t.name) + '</span>' + (t.id === m.current.id ? '<span class="stcheck" aria-hidden="true">✓</span>' : t.pauses && m.builds ? '<small>pauses builds</small>' : '') + '</button>').join('') + '</div></div>';
 }
 const repaint = () => { document.querySelectorAll('.stpill').forEach((el) => { el.outerHTML = pill(); }); tabTitle(); };
@@ -22,14 +34,14 @@ ACT.stMenu = (b) => { const menu = b.parentNode.querySelector('.stmenu'); const 
 document.addEventListener('click', (e) => { if (!e.target.closest('.stpill')) document.querySelectorAll('.stmenu').forEach((x) => { x.hidden = true; }); });
 ACT.stSet = async (b) => {
   try {
-    const was = ST.me.current; ST.me = await api('PUT', '/api/status/me', { typeId: +b.dataset.id }); repaint();
+    const was = ST.me.current; gotMe(await api('PUT', '/api/status/me', { typeId: +b.dataset.id })); repaint();
     const now = ST.me.current, t = ST.me.types.find((x) => x.id === now.id), w = ST.me.types.find((x) => x.id === was.id);
     toast(ST.me.builds && t.pauses && !(w && w.pauses) ? 'You’re on ' + now.name + '. Your running builds are paused.' : ST.me.builds && !t.pauses && w && w.pauses ? 'You’re ' + now.name + '. Builds paused for your ' + w.name.toLowerCase() + ' are running again.' : 'You’re on ' + now.name + '.');
     if (/^#\/status/.test(location.hash) || /^#\/(home)?$/.test(location.hash) || /^#\/builds/.test(location.hash)) window.CD.route();
   } catch (e) { toast(e.message); }
 };
 // the open page checks in every 2 minutes; after 10 minutes without one, the server sets Offline
-async function ping() { if (!ST.me || !ST.me.on || !S.me) return; try { const before = ST.me.current.id; ST.me = await api('POST', '/api/status/ping'); if (ST.me.current.id !== before || true) repaint(); } catch {} }
+async function ping() { if (!ST.me || !ST.me.on || !S.me) return; try { const open = !!document.querySelector('.stmenu:not([hidden])'); gotMe(await api('POST', '/api/status/ping')); if (!open) repaint(); else tickPill(); } catch {} }
 setInterval(ping, 120e3);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ping(); });
 
@@ -50,7 +62,8 @@ async function viewStatus(tid, tab) {
 }
 CHANGE.stTeam = (el) => { location.hash = '#/status/' + el.value + '/' + ST.tab; };
 // Break and Lunch: how long, and whether it's past the team's limit
-const breakInfo = (p, d) => { const L = p.limits || d.limits, b = p.status.base, lim = L && (b === 'break' ? L.break : b === 'lunch' ? L.lunch : 0);   // someone on this team as an extra team has their home team's limits if (!p.since || (b !== 'break' && b !== 'lunch')) return null;
+const breakInfo = (p, d) => { const L = p.limits || d.limits, b = p.status.base, lim = L && (b === 'break' ? L.break : b === 'lunch' ? L.lunch : 0);   // someone on this team as an extra team has their home team's limits
+  if (!p.since || (b !== 'break' && b !== 'lunch')) return null;
   const m = Math.max(0, Math.floor(((d.now || Date.now()) - p.since) / 60e3)); return { m, over: lim ? m - lim : 0, lim }; };
 const board = (d, small) => {
   const counts = d.counts.filter((c) => c.count).map((c) => '<span class="stcount">' + dot(c.color) + '<b>' + c.count + '</b> ' + esc(c.name) + '</span>').join('');
@@ -64,10 +77,11 @@ async function paintHistory() {
   const bar = (by, total) => '<div class="stbar">' + by.filter((x) => T.get(x.id).base !== 'offline').map((x) => '<span style="--st:' + esc(T.get(x.id).color) + ';flex:' + x.ms + '" title="' + esc(T.get(x.id).name) + ': ' + dur(x.ms) + '"></span>').join('') + '</div>';
   const used = d.types.filter((t) => t.base !== 'offline' && d.people.some((p) => p.by.some((x) => x.id === t.id)));
   const table = d.people.length ? '<div class="scroll"><table><thead><tr><th>' + (d.mine ? 'You' : 'Agent') + '</th>' + used.map((t) => '<th class="num">' + dot(t.color) + esc(t.name) + '</th>').join('') + '<th class="num">Total</th><th style="width:30%"></th></tr></thead><tbody>' +
-    d.people.map((p) => '<tr' + (d.mine ? '' : ' class="sttr" data-act="stPerson" data-id="' + p.id + '"') + '><td>' + esc(p.name) + (p.left ? ' <span class="muted">(left the team)</span>' : '') + '</td>' + used.map((t) => { const x = p.by.find((y) => y.id === t.id); return '<td class="num">' + (x ? dur(x.ms) : '–') + '</td>'; }).join('') + '<td class="num"><b>' + dur(p.total) + '</b></td><td>' + bar(p.by, p.total) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">No history in this period.</p>';
+    d.people.map((p) => '<tr' + (d.mine ? '' : ' class="sttr" data-act="stPerson" data-id="' + p.id + '"') + '><td>' + esc(p.name) + (p.left ? ' <span class="muted">(left the team)</span>' : '') + (p.notes && !d.mine ? ' <span class="stnn" title="' + p.notes + (p.notes === 1 ? ' note' : ' notes') + ' on days in this period">' + ic('notes') + p.notes + '</span>' : '') + '</td>' + used.map((t) => { const x = p.by.find((y) => y.id === t.id); return '<td class="num">' + (x ? dur(x.ms) : '–') + '</td>'; }).join('') + '<td class="num"><b>' + dur(p.total) + '</b></td><td>' + bar(p.by, p.total) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">No history in this period.</p>';
   const who = d.person && d.people.find((p) => p.id === d.person);
   const daysBox = d.days && d.days.length ? '<section class="card"><div class="cardhead"><h2>' + (d.mine ? 'Day by day' : esc(who ? who.name : '') + ', day by day') + '</h2>' + (d.mine ? '' : '<button class="linkbtn" data-act="stPerson" data-id="">Close</button>') + '</div><div class="stdays">' +
-    d.days.filter((x) => x.by.length || new Date(x.day).getDay() % 6).map((x) => { const tot = x.by.reduce((s, y) => s + y.ms, 0), dd = new Date(x.day); return '<div class="stday"><span class="sub">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dd.getDay()] + ', ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][dd.getMonth()] + ' ' + dd.getDate() + '</span>' + (tot ? bar(x.by, tot) : '<div class="stbar empty"></div>') + '<span class="num">' + (tot ? dur(tot) : '–') + '</span></div>'; }).join('') + '</div>' +
+    d.days.filter((x) => x.by.length || new Date(x.day).getDay() % 6).map((x) => { const tot = x.by.reduce((s, y) => s + y.ms, 0), dd = new Date(x.day); return '<div class="stday"><span class="sub">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dd.getDay()] + ', ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][dd.getMonth()] + ' ' + dd.getDate() + '</span>' + (tot ? bar(x.by, tot) : '<div class="stbar empty"></div>') + '<span class="num">' + (tot ? dur(tot) : '–') + '</span>' +
+      '<div class="stdnotes" id="stdn' + x.date + '">' + dayNotesHtml(x, d) + '</div></div>'; }).join('') + '</div>' +
     '<p class="sub" style="font-size:12px;padding:0 20px 14px">' + used.map((t) => dot(t.color) + esc(t.name)).join(' &nbsp; ') + '</p></section>' : '';
   // a week: this one, last week, or any week before (‹ ›)
   const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], md = (t) => { const x = new Date(t); return M[x.getMonth()] + ' ' + x.getDate(); };
@@ -78,6 +92,23 @@ async function paintHistory() {
     (d.people.length ? '<button class="btn sm" data-act="stCsv">Download CSV</button>' : '') + '</span></div>' + table +
     (d.mine ? '' : '<p class="sub" style="font-size:12.5px;padding:0 20px 14px">Offline isn’t counted. Click someone to see their days.</p>') + '</section>' + daysBox;
 }
+// notes on a day: why the day looks the way it does (the agent's own, or the manager's), under that day's bar
+const dayNotesHtml = (x, d) => (x.notes || []).map((n) => '<p class="stdnote">' + ic('notes') + '<span><b>' + (n.mine ? 'You' : esc(n.by)) + ':</b> ' + esc(n.text) + '</span>' + (n.mine ? '<button class="ibtn del" data-act="stNoteDel" data-id="' + n.id + '" data-date="' + x.date + '" aria-label="Remove this note">✕</button>' : '') + '</p>').join('') +
+  (d.canNote ? '<button class="linkbtn stdadd" data-act="stNoteAdd" data-date="' + x.date + '">' + ((x.notes || []).length ? 'Add another note' : 'Add a note') + '</button>' : '');
+const dayNotesSet = (date, notes) => { const x = ST.hist && ST.hist.days && ST.hist.days.find((y) => y.date === date); if (!x) return; x.notes = notes; const box = $('#stdn' + date); if (box) box.innerHTML = dayNotesHtml(x, ST.hist); };
+ACT.stNoteAdd = (b) => {
+  const date = b.dataset.date, dd = new Date(date + 'T12:00:00');
+  modal('<h2>Note for ' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dd.getDay()] + ', ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][dd.getMonth()] + ' ' + dd.getDate() + '</h2><p class="sub" style="margin-bottom:10px">' + (ST.hist.mine ? 'Say why this day looks the way it does, like a long call that ran into lunch. Your manager and director can read it.' : 'Say why this day looks the way it does. The agent and your director can read it.') + '</p>' +
+    '<form data-form="stNote"><input type="hidden" name="date" value="' + esc(date) + '"><label class="f">Note<textarea name="text" rows="3" maxlength="500" required></textarea></label><p class="err"></p><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save note</button></div></form>');
+};
+FORM.stNote = async (fd) => {
+  const date = fd.date, r = await api('POST', '/api/teams/' + ST.team + '/status/day-notes', { date, text: fd.text, person: ST.hist.person });
+  closeModal(); dayNotesSet(date, r.notes); toast('Note saved.');
+};
+ACT.stNoteDel = async (b) => {
+  const id = b.dataset.id, date = b.dataset.date, url = '/api/teams/' + ST.team + '/status/day-notes/' + id + '/remove';
+  try { dayNotesSet(date, (await api('POST', url, {})).notes); toast('Note removed.', { label: 'Undo', fn: async () => { try { dayNotesSet(date, (await api('POST', url, { undo: true })).notes); } catch (e) { toast(e.message); } } }); } catch (e) { toast(e.message); }
+};
 CHANGE.stRange = (el) => { ST.range = el.value; ST.back = 0; paintHistory(); };
 ACT.stBack = (el) => { ST.back = Math.max(0, Math.min(56, ST.back + +el.dataset.d)); paintHistory(); };
 // the table as a spreadsheet: hours in each status (decimal), one row per person, the same rows the page shows
@@ -140,7 +171,10 @@ CHANGE.stBuildType = async (el) => { try { await api('PUT', '/api/teams/' + ST.t
 // on Home: just how many are on each status; the people are on the Team status page
 async function homeCard() {
   const ts = S.nav.status || []; if (!ts.length) return '';
+  // with Schedules on and "Agents see: the whole team", today's shifts sit in this card too, in place of a separate Team today card
+  const lanes = window.CDSCHED && window.CDSCHED.homeTeamParts ? (await window.CDSCHED.homeTeamParts()).filter((p) => p.whole) : [];
   const parts = await Promise.all(ts.slice(0, 3).map(async (t) => {
+    const tt = lanes.find((p) => p.id === t.id);
     const d = await api('GET', '/api/teams/' + t.id + '/status').catch(() => null); if (!d) return '';
     // the team at a glance: one bar split by status, then a count for each; Offline sits apart at the end.
     // With the manager's setting on, the Break and Lunch counts are the whole department's, marked with a ringed dot.
@@ -150,8 +184,9 @@ async function homeCard() {
     const seg = team.map((c) => '<span style="--st:' + esc(c.color) + ';flex:' + c.count + '" title="' + c.count + ' ' + esc(c.name) + '"></span>').join('');
     const chip = (c) => '<span class="stchip' + (c.dept ? ' dept' : '') + '"' + (c.dept ? ' title="' + c.count + ' on ' + esc(c.name) + ' across ' + esc(D.name) + '"' : '') + '><span class="stdot' + (c.dept ? ' ring' : '') + '" style="--st:' + esc(c.color) + '"></span><b>' + c.count + '</b>' + esc(c.name) + (c.dept ? '<span class="sr"> across ' + esc(D.name) + '</span>' : '') + '</span>';
     return '<section class="card dash sthome"><a class="sthead" href="#/status/' + t.id + '"><h2>Team right now' + (ts.length > 1 ? ' · ' + esc(t.name) : '') + '</h2><span class="sub">' + (total ? total + ' of ' + (total + off) + ' online' : 'Nobody’s online') + '</span><span class="starrow" aria-hidden="true">›</span></a>' +
-      '<div class="stsum">' + (d.people.length ? '<div class="stppl">' + d.people.slice(0, 14).map((p) => '<span class="stpp' + (p.off ? ' off' : '') + '" style="--st:' + esc(p.status.color) + '" title="' + esc(p.name + ' · ' + p.status.name) + '">' + window.CD.av(p.name, 'sm', p.id) + '</span>').join('') + (d.people.length > 14 ? '<span class="stppm">+' + (d.people.length - 14) + '</span>' : '') + '</div>' : '') + (total ? '<div class="stbar big">' + seg + '</div>' : '') + '<div class="stchips">' + shown.map(chip).join('') + (off ? '<span class="stchip off"><span class="stdot" style="--st:#94A3B8"></span><b>' + off + '</b>Offline</span>' : '') +
-        '</div>' + (mine && mine.breaks ? '<p class="stmine">' + ic('hourglass') + '<span>You: <b>' + esc(mine.breaks.left) + '</b> today' + (mine.breaks.window && !mine.breaks.lunchTaken ? ' · lunch between ' + esc(mine.breaks.window) : '') + '</span></p>' : '') + '</div></section>';
+      '<div class="stsum">' + (d.people.length && !tt ? '<div class="stppl">' + d.people.slice(0, 14).map((p) => '<span class="stpp' + (p.off ? ' off' : '') + '" style="--st:' + esc(p.status.color) + '" title="' + esc(p.name + ' · ' + p.status.name) + '">' + window.CD.av(p.name, 'sm', p.id) + '</span>').join('') + (d.people.length > 14 ? '<span class="stppm">+' + (d.people.length - 14) + '</span>' : '') + '</div>' : '') + (total ? '<div class="stbar big">' + seg + '</div>' : '') + '<div class="stchips">' + shown.map(chip).join('') + (off ? '<span class="stchip off"><span class="stdot" style="--st:#94A3B8"></span><b>' + off + '</b>Offline</span>' : '') +
+        '</div>' + (D ? '<p class="stdeptnote"><span class="stdot ring" aria-hidden="true"></span><span>Break and Lunch count everyone in <b>' + esc(D.name) + '</b>, not just this team.</span></p>' : '') + (mine && mine.breaks ? '<p class="stmine">' + ic('hourglass') + '<span>You: <b>' + esc(mine.breaks.left) + '</b> today' + (mine.breaks.window && !mine.breaks.lunchTaken ? ' · lunch between ' + esc(mine.breaks.window) : '') + '</span></p>' : '') +
+        (tt ? '<div class="sttt"><div class="between"><h3>Today’s schedule</h3><a href="#/schedule/' + t.id + '" class="dashlink">' + (S.me.role === 'agent' ? 'My schedule' : 'Schedule') + '</a></div>' + tt.html + '</div>' : '') + '</div></section>';
   }));
   return parts.join('');
 }
@@ -163,7 +198,7 @@ async function homeRows() {
   for (const { t, d } of lead) for (const p of d.people) {
     const base = p.status && p.status.base, lim = base === 'break' ? d.limits.break : base === 'lunch' ? d.limits.lunch : 0;
     if (!lim || !p.since) continue; const mins = Math.floor((d.now - p.since) / 60e3);
-    if (mins > lim) out.push({ icon: 'hourglass', team: tag ? t.name : '', text: '<b>' + esc(p.name) + '</b> is past the ' + esc(p.status.name) + ' limit: ' + mins + ' min, limit ' + lim, acts: '<a class="btn sm" href="#/status/' + t.id + '">Team status</a>' });
+    if (mins > lim) out.push({ icon: 'hourglass', adh: true, teamId: t.id, team: tag ? t.name : '', text: '<b>' + esc(p.name) + '</b> is past the ' + esc(p.status.name) + ' limit: ' + mins + ' min, limit ' + lim, acts: '<a class="btn sm" href="#/status/' + t.id + '">Team status</a>' });
   }
   return out;
 }

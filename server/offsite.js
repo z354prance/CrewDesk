@@ -154,7 +154,7 @@ module.exports = function setupOffsite(x) {
     requireAdmin(user); const b = body || {};
     if (restoring && restoring.running) throw new HttpError(409, 'Files are already being brought back.');
     let c = cfg();
-    if (b.url) { const url = String(b.url).trim().replace(/\/+$/, ''); c = { url: /^[a-z]+:\/\//i.test(url) ? url : 'https://' + url, username: String(b.username || '').trim(), password: String(b.password || ''), folder: String(b.folder || 'Crewdesk backups').trim() }; }
+    if (b.url) { const url = String(b.url).trim().replace(/\/+$/, ''); c = { url: /^[a-z]+:\/\//i.test(url) ? url : 'https://' + url, username: String(b.username || '').trim(), password: String(b.password || ''), folder: String(b.folder || 'CrewDesk backups').trim() }; }
     if (!c || !c.url || !c.username || !c.password) throw new HttpError(400, 'Fill in the Nextcloud address, username and app password.');
     const probe = q('SELECT sha FROM file_blobs WHERE remote=0 LIMIT 1').get();
     if (probe && !FS().hasLocal(probe.sha)) {   // check the connection and the folder on one file first

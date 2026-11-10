@@ -1,5 +1,5 @@
 'use strict';
-// Crewdesk Files (a module): Personal (My files), Team and Department levels under one page, with a switch at the top.
+// CrewDesk Files (a module): Personal (My files), Team and Department levels under one page, with a switch at the top.
 // The server (server/files.js) decides who can see and change what; this page only shows what it's given.
 (() => {
 const { ACT, CHANGE, FORM, $, modal, closeModal, toast, api, esc, route, shell, ask, S, loadNav, when, helpLink, md } = window.CD;

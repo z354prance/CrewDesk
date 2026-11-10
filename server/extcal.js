@@ -1,6 +1,6 @@
 'use strict';
 // Connected calendars: each person can show their own calendars from any CalDAV server (work, Nextcloud, iCloud, Fastmail...), read-only.
-// Crewdesk pulls the events every 15 minutes for a window around today and shows them in that person's Calendar and Home
+// CrewDesk pulls the events every 15 minutes for a window around today and shows them in that person's Calendar and Home
 // page only. Addresses that point back at this server itself (loopback, link-local) are refused.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -41,7 +41,7 @@ module.exports = function setupExtCal(x) {
   }
 
   // ---------- which addresses may be contacted: any http(s) server except this machine itself ----------
-  // (loopback and link-local addresses would let someone probe services on the Crewdesk server; private network
+  // (loopback and link-local addresses would let someone probe services on the CrewDesk server; private network
   // addresses stay allowed, since home and office calendar servers live there). CALDAV_ALLOW_LOCAL=true lifts this.
   const dns = require('node:dns').promises, net = require('node:net');
   const originOf = (u) => { try { return new URL(u).origin; } catch { return null; } };
@@ -53,7 +53,7 @@ module.exports = function setupExtCal(x) {
     if (process.env.CALDAV_ALLOW_LOCAL === 'true') return;
     const host = url.hostname.replace(/^\[|\]$/g, '');
     let addrs; try { addrs = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((a) => a.address); } catch { throw new HttpError(400, 'The server ' + host + ' couldn’t be found. Check the address.'); }
-    if (/^localhost$/i.test(host) || addrs.some(localIp)) throw new HttpError(400, 'That address points at the Crewdesk server itself, which isn’t allowed.');
+    if (/^localhost$/i.test(host) || addrs.some(localIp)) throw new HttpError(400, 'That address points at the CrewDesk server itself, which isn’t allowed.');
   }
   const cleanUrl = (u) => { u = String(u || '').trim(); if (u && !/^[a-z]+:\/\//i.test(u)) u = 'https://' + u; try { return new URL(u).href; } catch { bad('That server address isn’t valid.'); } };
 
@@ -69,7 +69,7 @@ module.exports = function setupExtCal(x) {
   async function dav(method, url, { user, pass, depth, body }) {
     for (let hop = 0; hop < 4; hop++) {
       await checkAddress(url);
-      const u = new URL(url), headers = { 'User-Agent': 'Crewdesk', Accept: 'application/xml, text/xml, text/calendar' };
+      const u = new URL(url), headers = { 'User-Agent': 'CrewDesk', Accept: 'application/xml, text/xml, text/calendar' };
       if (depth != null) headers.Depth = String(depth);
       if (body) headers['Content-Type'] = 'application/xml; charset=utf-8';
       const go = (auth) => fetch(url, { method, headers: { ...headers, ...(auth ? { Authorization: auth } : {}) }, body, redirect: 'manual', signal: AbortSignal.timeout(20000) });

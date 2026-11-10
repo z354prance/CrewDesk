@@ -49,6 +49,6 @@ test('cards someone added are kept on their account', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url);
   const r = await W.lani.put('/api/me/prefs', { home: { order: ['pins'], hidden: ['myatt'], added: ['weekahead', 'Bad Key', 'catchup'] } });
-  assert.deepEqual(r.json.prefs.home, { order: ['pins'], hidden: ['myatt'], half: [], full: [], added: ['weekahead', 'catchup'] });
+  assert.deepEqual(r.json.prefs.home, { order: ['pins'], hidden: ['myatt'], half: [], full: [], added: ['weekahead', 'catchup'], short: [], tall: [] });
   assert.deepEqual((await W.lani.get('/api/me')).json.user.prefs.home.added, ['weekahead', 'catchup']);
 });

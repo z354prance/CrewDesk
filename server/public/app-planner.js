@@ -157,7 +157,7 @@ function calRange() {
   const first = PL.month, start = addDays(first, -first.getDay());
   return [start, addDays(start, 41)];
 }
-// which time zone the calendar's times are in, when it isn't Crewdesk's own
+// which time zone the calendar's times are in, when it isn't CrewDesk's own
 function calZoneNote() {
   const Z = window.CDSCHED, p = (S.me && S.me.prefs) || {}; if (!Z) return '';
   const tz = p.tz || Z.DEVICE_TZ || S.me.homeTz; return tz && tz !== S.me.homeTz ? ' Times are in ' + esc(Z.tzName(tz)) + ' (change it in <a href="#/account">Account</a>).' : '';
@@ -289,7 +289,7 @@ function eventForm(ev, date) {
       '<div class="muted" id="evHint" style="font-size:12px"></div></div>' +
     '<div class="row"><label class="f">Start time (optional)<input type="time" name="start_time" value="' + (ev && ev.start_time || '') + '"></label><label class="f">End time<input type="time" name="end_time" value="' + (ev && ev.end_time || '') + '"></label></div>' +
     '<div class="fgrp">Alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">+ Add alert</button>' +
-      '<span class="fhelp">All-day events alert from 9:00 AM. Alerts ring while Crewdesk is open in a browser tab.</span></div>' +
+      '<span class="fhelp">All-day events alert from 9:00 AM. Alerts ring while CrewDesk is open in a browser tab.</span></div>' +
     '<label class="f">Category<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><span class="dot big" id="evCatDot"></span><select name="category_id" data-change="evCat" style="flex:1">' + PL.cats.map((c) => '<option value="' + c.id + '"' + (c.id === PL.ev.category ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="new">+ New category…</option></select></span></label>' +
     '<label class="f">Details<textarea name="details" rows="2" class="ta">' + esc(ev ? ev.details : '') + '</textarea></label><div class="err"></div>' +
     '<div class="acts" style="justify-content:space-between">' + (ev ? '<button type="button" class="btn danger" data-act="evDelete">Delete</button>' : '<span></span>') +
@@ -490,6 +490,6 @@ function md(src) {
   return out || '<p class="muted">Nothing to preview.</p>';
 }
 window.addEventListener('hashchange', () => { flushNote(); flushDayNote(); });
-{ const signOut = ACT.logout; ACT.logout = async () => { flushNote(); flushDayNote(); alertEvents = []; Object.assign(PL, { month: null, sel: null, data: null, notes: [], cur: null, nq: '' }); S.nav = { teams: [], oneones: false, unread: { team: { count: 0, mention: false }, oneone: 0 } }; dropComposer(); TN.team = null; OO.cur = null; const r = $('#ring'); if (r) r.innerHTML = ''; document.title = 'Crewdesk'; await signOut(); if (window.AT_THEME) AT_THEME.reset(); }; }
+{ const signOut = ACT.logout; ACT.logout = async () => { flushNote(); flushDayNote(); alertEvents = []; Object.assign(PL, { month: null, sel: null, data: null, notes: [], cur: null, nq: '' }); S.nav = { teams: [], oneones: false, unread: { team: { count: 0, mention: false }, oneone: 0 } }; dropComposer(); TN.team = null; OO.cur = null; const r = $('#ring'); if (r) r.innerHTML = ''; document.title = 'CrewDesk'; await signOut(); if (window.AT_THEME) AT_THEME.reset(); }; }
 window.addEventListener('beforeunload', () => { flushNote(); flushDayNote(); });
 

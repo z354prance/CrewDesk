@@ -147,8 +147,6 @@ function weekSummary(R) {
     const missing = wdays.filter((d) => !wt.notes.includes(d));
     bits.push(wdays.length ? 'Team notes on ' + (wdays.length - missing.length) + ' of ' + wdays.length + ' workdays' + (missing.length && missing.length < wdays.length ? ' <span class="muted">(not ' + missing.map((d) => WD[parse(d).getDay()].slice(0, 3)).join(', ') + ')</span>' : '') : 'No workdays');
     if (wt.files) bits.push(wt.files + ' new file' + (wt.files === 1 ? '' : 's') + ' in Files');
-    const ad = (R.adh || []).find((y) => y.id === wt.id);
-    if (ad) bits.push('<span class="wkadh"><span class="wkbar"><i class="' + (ad.pct >= 95 ? 'ok' : ad.pct >= 85 ? 'mid' : 'low') + '" style="width:' + ad.pct + '%"></i></span><b>' + ad.pct + '%</b> on schedule</span>');
     lines.push('<div class="wkteam"><a href="#/team/' + wt.id + '"><b>' + esc(wt.name) + '</b></a><span>' + bits.join(' · ') + '</span></div>');
   }
   const O = W.oneones, met = O.filter((o) => o.met), late = O.filter((o) => !o.last || o.last < iso(addDays(todayD(), -14))), due = O.filter((o) => !o.met && !o.skipped && !late.includes(o));
@@ -178,12 +176,14 @@ async function viewDashboard() {
     stl: window.CDSTATUS && window.CDSTATUS.homeRows && isMgr() ? window.CDSTATUS.homeRows().catch(() => []) : null,
     sched: window.CDSCHED ? window.CDSCHED.homeRows().catch(() => []) : null,
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
+    nt: S.me.role === 'manager' ? api('GET', '/api/manager/new-team').catch(() => null) : null,   // a manager who doesn't run a team yet can start one
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
-    adh: isMgr() && (S.nav.schedules || []).length ? Promise.all(S.nav.schedules.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/schedule/adherence?range=week&day=' + iso(addDays(mondayOf(t), -7))).then((r) => (r.onHome && r.team.pct != null ? { id: x.id, pct: r.team.pct } : null)).catch(() => null))).then((xs) => xs.filter(Boolean)) : null,
+    adh: isMgr() && (S.nav.schedules || []).length ? Promise.all(S.nav.schedules.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/schedule/adherence?range=week&day=' + iso(addDays(mondayOf(t), -7))).then((r) => (r.onHome ? { id: x.id, name: x.name, pct: r.team.pct } : null)).catch(() => null))).then((xs) => xs.filter(Boolean)) : null,   // only teams whose manager put adherence on Home
     admin: isAdmin() ? api('GET', '/api/admin/overview').catch(() => null) : null,
     fb: isAdmin() ? api('GET', '/api/admin/feedback').catch(() => null) : null,
     msg: S.nav.msg && !isAdmin() ? api('GET', '/api/messages').catch(() => null) : null,
-    tt: window.CDSCHED && window.CDSCHED.homeTeamToday && !isAdmin() ? window.CDSCHED.homeTeamToday().catch(() => '') : null,
+    // teams whose schedule already shows inside Team right now (while that card is on Home) are left out of Team today
+    tt: window.CDSCHED && window.CDSCHED.homeTeamToday && !isAdmin() ? window.CDSCHED.homeTeamToday({ merged: window.CDSTATUS && homeOn(homeLayout(), 'status') ? (S.nav.status || []).slice(0, 3).map((x) => x.id) : [] }).catch(() => '') : null,
   };
   const R = {}; for (const [k, p] of Object.entries(jobs)) R[k] = await p;
   if (gen !== DASHGEN) return;
@@ -229,6 +229,7 @@ async function viewDashboard() {
     if (fuN) arow(aic('checkc'), '<b>' + fuN + ' open 1x1 follow-up' + (fuN === 1 ? '' : 's') + '</b>: ' + fu.slice(0, 4).map((x) => '<a href="#/oneones/' + x.id + '">' + esc(x.with.name.split(' ')[0]) + '</a> (' + x.followups + ')').join(', ') + (fu.length > 4 ? ' and ' + (fu.length - 4) + ' more' : ''), '');
     if (mine.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
   }
+  if (R.nt && R.nt.can) arow(aic('teams'), '<b>You don’t run a team yet.</b> Name one and start adding your agents', '<a class="btn sm" href="#/attendance">Start your team</a>');
   if (isAdmin() && S.me.admin && S.me.admin.recoveryLeft <= 2) arow(aic('key'), S.me.admin.recoveryLeft ? 'Only <b>' + S.me.admin.recoveryLeft + ' recovery code' + (S.me.admin.recoveryLeft === 1 ? '' : 's') + '</b> left for your admin account' : '<b>Make recovery codes</b> for your admin account, so you can get back in if you forget your password', '<a class="btn sm" href="#/account">Account</a>');
   if (R.admin) {
     const A = R.admin;
@@ -244,8 +245,12 @@ async function viewDashboard() {
     R.files.followed.forEach((f) => arow(aic('folder'), '<b>' + f.count + ' new or changed file' + (f.count === 1 ? '' : 's') + '</b> in ' + esc(f.name), '<a class="btn sm" href="#/files/' + f.space + '/f/' + f.folder + '">Open</a>'));
   }
   (R.builds || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
-  (R.sched || []).forEach((x) => arow(aic(x.icon), x.text, x.acts, x.team));
-  (R.stl || []).forEach((x) => arow(aic(x.icon), x.text, x.acts, x.team));
+  // with adherence on Home for a team, its late starts and Break or Lunch overruns go on the Schedule adherence card instead
+  const adhOn = new Set((R.adh || []).map((y) => y.id)), adhRows = [], toAdh = (x) => x.adh && adhOn.has(x.teamId);
+  for (const x of (R.sched || []).concat(R.stl || [])) {
+    if (toAdh(x)) adhRows.push('<div class="arow">' + aic(x.icon) + '<span class="atext">' + x.text + (x.team ? ' <span class="atag">' + esc(x.team) + '</span>' : '') + '</span>' + (x.acts ? '<span class="aacts">' + x.acts + '</span>' : '') + '</div>');
+    else arow(aic(x.icon), x.text, x.acts, x.team);
+  }
   // a sign-up that looks like someone already on the roster (a nickname, a first name only)
   for (const u of (R.un && R.un.people) || []) for (const mt of u.matches || []) if (lsGet('at.dupno.' + u.id + '.' + mt.id, '') !== '1')
     arow(aic('userplus'), '<b>' + esc(u.name) + '</b> signed up' + (u.username ? ' as <b>' + esc(u.username) + '</b>' : '') + '. Is that <b>' + esc(mt.name) + '</b> on ' + esc(mt.teamName) + '?', '<span class="row" style="gap:6px"><button class="btn sm primary" data-act="dupLink" data-id="' + u.id + '" data-into="' + mt.id + '" data-name="' + esc(mt.name) + '">Same person</button><button class="btn sm" data-act="dupNo" data-id="' + u.id + '" data-into="' + mt.id + '">Not them</button></span>');
@@ -363,9 +368,12 @@ async function viewDashboard() {
     else { const drops = R.mine.entries.filter((e) => e.cat === 'absent' && iso(fallOff(e.date, c.s.months)) === iso(addDays(t, 1))); if (drops.length && tv2 < v) nudge = ic('sparkle') + ' Your ' + nice(parse(drops[0].date)) + ' absence drops off tomorrow, which puts you at ' + pct(tv2) + '.'; }
     const C = 2 * Math.PI * 40, f = Math.min(v, 0.08) / 0.08;
     const ring = '<svg class="daring lvr' + band(v) + '" viewBox="0 0 100 100" role="img" aria-label="' + pct(v) + ' absent; at risk at 4%, critical at 6%"><circle cx="50" cy="50" r="40" class="dar0"></circle>' +
-      (f > 0.005 ? '<circle cx="50" cy="50" r="40" class="dar1" stroke-dasharray="' + (f * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 50 50)"></circle>' : '') + '<text x="50" y="55" text-anchor="middle">' + pct(v) + '</text></svg>';
-    const facts = [v < 0.04 ? (room >= 0.25 ? ['Before 4%', '<b>' + hrs(Math.floor(room * 4) / 4) + ' hrs</b> you can still miss'] : ['Before 4%', 'You’re right at the edge']) : nxt ? ['Under ' + Math.round(nxt.th * 100) + '%', '<b>' + nice(nxt.date) + '</b>, if no more time is missed'] : null,
-      c.next ? ['Next drop-off', '<b>' + nice(c.next) + '</b>, your oldest entry'] : null, ['Lines', 'At risk at 4%, critical at 6%, over the last ' + c.s.months + ' months']].filter(Boolean);
+      (f > 0.005 ? '<circle cx="50" cy="50" r="40" class="dar1" stroke-dasharray="' + (f * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 50 50)"></circle>' : '') +
+      '<line class="darline darl1" x1="50" y1="83" x2="50" y2="97"><title>At risk at 4%</title></line><line class="darline darl3" x1="17" y1="50" x2="3" y2="50"><title>Critical at 6%</title></line>' +   // the two lines, on the ring's 0–8% scale
+      '<text x="50" y="55" text-anchor="middle">' + pct(v) + '</text></svg>';
+    const facts = [v < 0.04 ? (room >= 0.25 ? ['Room left', 'You can miss <b>' + hrs(Math.floor(room * 4) / 4) + (Math.floor(room * 4) === 4 ? ' more hr' : ' more hrs') + '</b> and stay under 4%'] : ['Room left', 'You’re right at 4%, with no room to miss more']) : nxt ? ['Back under ' + Math.round(nxt.th * 100) + '%', 'On <b>' + nice(nxt.date) + '</b>, if you don’t miss more time'] : null,
+      c.next ? ['Next drop-off', 'Your oldest entry drops off <b>' + nice(c.next) + '</b>'] : null,
+      ['Marks on the ring', '<span class="darkey darl1"></span>At risk at 4% <span class="darkey darl3"></span>Critical at 6%, over the last ' + c.s.months + ' months']].filter(Boolean);
     me.push({ k: 'myatt', label: 'My attendance', html: card('My attendance', link('#/me', 'Open attendance'), (nudge ? '<p class="dnudge">' + nudge + '</p>' : '') +
       '<div class="darow">' + ring + '<dl class="dafacts">' + facts.map((x) => '<div><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd></div>').join('') + '</dl></div>') });
   }
@@ -389,6 +397,12 @@ async function viewDashboard() {
   const back = '';   // Welcome back now greets agents at the top of Catch up
   // the rest of Home is tiles each person can arrange (Edit layout): order, half or full width, hidden
   const wkS = weekSummary(R), setup = setupTile(R.setup);
+  // Schedule adherence: its own card for teams whose manager turned it on (last week's number, and who's off plan right now)
+  const lastWk = iso(addDays(mondayOf(t), -7)), adhHref = (id) => '#/schedule/' + id + '/' + lastWk + '/adherence';
+  const adhCard = R.adh && R.adh.length ? card('Schedule adherence', link(adhHref(R.adh[0].id), 'Scheduled vs actual'),
+    '<div class="adhteams">' + R.adh.map((y) => '<a class="adhteam" href="' + adhHref(y.id) + '">' + (R.adh.length > 1 || isDir() ? '<b class="adhname">' + esc(y.name || 'Team') + '</b>' : '') +
+      (y.pct != null ? '<span class="wkbar adhbar"><i class="' + (y.pct >= 95 ? 'ok' : y.pct >= 85 ? 'mid' : 'low') + '" style="width:' + y.pct + '%"></i></span><span class="adhpct"><b>' + y.pct + '%</b> on schedule last week</span>' : '<span class="muted">No shifts were planned last week</span>') + '</a>').join('') + '</div>' +
+    '<h3 class="adhnow">Right now</h3>' + (adhRows.length ? adhRows.join('') : '<p class="aclear">' + ic('checkc') + ' Nobody’s late or past a Break or Lunch limit.</p>'), 'dattn dadh') : '';
   // Up next: the next few things on the calendar
   const n0 = S.homeHelpers.nowMin(), upn = (R.cal ? R.cal.events.filter((e) => e.occurs > ts || (e.occurs === ts && e.start_time && S.homeHelpers.mins(e.start_time) >= n0)) : []).slice(0, 6);
   const upnext = R.cal ? card('Up next', link('#/calendar', 'Open calendar'), upn.length ? upn.map((e) => '<a class="dupn" href="#/calendar" style="--ev:' + esc(col(e)) + '"><span class="dupd"><b>' + dayName(e.occurs, t) + '</b>' + (e.start_time ? tfmt(e.start_time) : 'All day') + '</span><span class="dupt">' + esc(e.title) + '</span></a>').join('') : '<p class="aclear">' + ic('checkc') + ' Nothing else on your calendar this week.</p>') : '';
@@ -402,7 +416,7 @@ async function viewDashboard() {
   const catchup = isAdmin() ? '' : card('Catch up', link('#/catchup', 'See all'), cuRows.length ? cuRows.join('') : '<p class="aclear">' + ic('checkc') + ' You’re all caught up.</p>', 'dattn');
   const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
     ...sections.filter((x) => x.k === 'managers'), catchup && { k: 'catchup', label: 'Catch up', html: catchup }, R.tt && { k: 'teamtoday', label: 'Team today', html: R.tt },
-    R.status && { k: 'status', label: 'Team right now', html: R.status }, wkS && { k: 'week', label: 'Last week', html: wkS }, ...sections.filter((x) => x.k !== 'managers'),
+    R.status && { k: 'status', label: 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard }, ...sections.filter((x) => x.k !== 'managers'),
     weekAhead && { k: 'weekahead', label: 'Week ahead', html: card('Week ahead', link('#/calendar', 'Open calendar'), weekAhead, 'dwk') }, upnext && { k: 'upnext', label: 'Up next', html: upnext }].filter((x) => x && x.html && cardAllowed(x.k, S.me.role));
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero tod-' + (nowZ().getHours() < 12 ? 'am' : nowZ().getHours() < 17 ? 'pm' : 'eve') + '"><div class="dhead"><div><h1>' + hello + ', <span class="dfirst">' + esc(first) + '</span></h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' +
     '<div class="qacts">' + qa + (R.cal ? '<a class="qbtn" href="#/calendar">' + icon('calendar') + 'Open calendar</a>' : '') + '<button type="button" class="qbtn dedit" data-act="homeEdit">' + icon('modules') + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></div></div>' +
@@ -458,6 +472,7 @@ const HOME_CARDS = {
   teamtoday: ['agent manager director', 'team', 'Everyone’s shift today on one time line', 'schedules'],
   status: ['agent manager director', 'team', 'Who’s on what right now', 'status'],
   week: ['manager director', 'team', 'A look back at last week, until you dismiss it', 'linechart'],
+  adherence: ['manager director', 'team', 'Last week’s schedule adherence, and who’s late or over a limit now', 'schedules'],
   managers: ['director', 'team', 'Every team in your department at a glance', 'building'],
   coverage: ['manager director', 'team', 'How many are in today, and who’s back', 'users'],
   teamcards: ['manager director', 'team', 'Who’s out, who’s close to a line, and shout-outs', 'teams'],
@@ -480,7 +495,7 @@ const HOME_FULL = new Set(['setup', 'reminders', 'managers', 'coverage', 'teamca
 const HOME_OLD = { team: ['coverage', 'teamcards', 'timeoff'], me: ['myatt', 'timehol', 'myshout', 'pins'], admin: ['accounts', 'adteams', 'adstorage', 'adactivity'] };   // cards that used to be one
 function homeLayout() {
   const h = (S.me && S.me.prefs && S.me.prefs.home) || {}, up = (v) => [...new Set((v || []).flatMap((k) => HOME_OLD[k] || [k]))];
-  return { order: up(h.order), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added) };
+  return { order: up(h.order), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added), short: up(h.short), tall: up(h.tall) };
 }
 const homeOn = (L, k) => !L.hidden.includes(k) && (!HOME_OFF.has(k) || L.added.includes(k));
 // what's on Home, in order, and what Add a card offers: pure, so the tests can check each role's cards
@@ -490,7 +505,7 @@ function homePlan(tiles, L, role) {
   return { shown: list.filter((x) => homeOn(L, x.k)), gallery: mine.map((x) => ({ k: x.k, label: x.label, group: HOME_CARDS[x.k][1], blurb: HOME_CARDS[x.k][2], icon: HOME_CARDS[x.k][3], on: homeOn(L, x.k) })) };
 }
 // a tiny drawing of each kind of card for Add a card
-const GAL_KIND = { myatt: 'ring', teamtoday: 'lanes', status: 'dots', timeoff: 'grid', weekahead: 'week', managers: 'boxes', teamcards: 'boxes', adteams: 'boxes', week: 'bars', coverage: 'bars', adstorage: 'bars', setup: 'steps' };
+const GAL_KIND = { adherence: 'bars', myatt: 'ring', teamtoday: 'lanes', status: 'dots', timeoff: 'grid', weekahead: 'week', managers: 'boxes', teamcards: 'boxes', adteams: 'boxes', week: 'bars', coverage: 'bars', adstorage: 'bars', setup: 'steps' };
 function galPrev(k) {
   const kind = GAL_KIND[k] || 'list', r = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
   const body = kind === 'ring' ? '<i class="gpring"></i><span class="gpl">' + r(2, () => '<i></i>') + '</span>'
@@ -507,11 +522,13 @@ function galPrev(k) {
 const GAL_GROUPS = [['you', 'For you'], ['team', 'Your team'], ['planner', 'Planner'], ['admin', 'Admin']];
 function homeTiles(tiles) {
   const L = homeLayout(), E = S.homeEdit, P = homePlan(tiles, L, S.me.role);
-  const wide = (k) => (L.full.includes(k) ? true : L.half.includes(k) ? false : HOME_FULL.has(k));
-  const grid = '<div class="dtiles">' + P.shown.map((x) => { const w = wide(x.k);
-    return '<div class="dtile' + (w ? ' full' : '') + '" data-tile="' + x.k + '"' + (E ? ' draggable="true"' : '') + '>' +
+  const wide = (k) => (L.full.includes(k) ? true : L.half.includes(k) ? false : HOME_FULL.has(k) || !!(P.shown.find((x) => x.k === k) || {}).wide);
+  // a card can stay at a fixed height (one box, or two boxes and the gap between them) and scroll, so a long one doesn't leave gaps beside it
+  const tall = (k) => (L.tall.includes(k) ? 2 : L.short.includes(k) ? 1 : 0), TALL = ['Height: fits', 'Height: 1 box', 'Height: 2 boxes'];
+  const grid = '<div class="dtiles">' + P.shown.map((x) => { const w = wide(x.k), h = tall(x.k);
+    return '<div class="dtile' + (w ? ' full' : '') + (h ? ' fixh fixh' + h : '') + '" data-tile="' + x.k + '"' + (E ? ' draggable="true"' : '') + '>' +
       (E ? '<div class="dtbar"><span class="dtgrip" aria-hidden="true">⋮⋮</span><b>' + esc(x.label) + '</b><span class="row" style="gap:6px;margin-left:auto">' +
-        '<button class="btn sm" data-act="tileWide" data-k="' + x.k + '">' + (w ? 'Make half width' : 'Make full width') + '</button><button class="btn sm" data-act="tileHide" data-k="' + x.k + '">Remove</button>' +
+        '<button class="btn sm" data-act="tileWide" data-k="' + x.k + '">' + (w ? 'Make half width' : 'Make full width') + '</button><button class="btn sm" data-act="tileTall" data-k="' + x.k + '" data-h="' + h + '" title="Keep this card at a fixed height. It scrolls when it has more to show.">' + TALL[h] + '</button><button class="btn sm" data-act="tileHide" data-k="' + x.k + '">Remove</button>' +
         '<button class="btn sm" data-act="tileMove" data-k="' + x.k + '" data-d="-1" aria-label="Move up">↑</button><button class="btn sm" data-act="tileMove" data-k="' + x.k + '" data-d="1" aria-label="Move down">↓</button></span></div>' : '') +
       x.html + '</div>'; }).join('') + (P.shown.length ? '' : '<div class="dtile full"><div class="card pad emptyc"><span class="emptyart">' + ic('modules') + '</span><p class="sub">Your Home has no cards. Use <b>Edit layout</b> › <b>Add a card</b> to put some back.</p></div></div>') + '</div>';
   if (!E) return grid;
@@ -519,7 +536,7 @@ function homeTiles(tiles) {
     GAL_GROUPS.map(([g, name]) => { const xs = P.gallery.filter((x) => x.group === g); return xs.length ? '<div class="dgalg"><p class="dgalk">' + name + '</p>' + xs.map((x) =>
       '<div class="dgalc' + (x.on ? ' on' : '') + '" data-q="' + esc((x.label + ' ' + x.blurb).toLowerCase()) + '">' + galPrev(x.k) + '<span class="dgalt"><b>' + esc(x.label) + '</b><span>' + esc(x.blurb) + '</span></span>' +
       (x.on ? '<span class="dgalon">' + ic('checkc') + ' On Home</span>' : '<button class="btn sm primary" data-act="tileShow" data-k="' + x.k + '">Add</button>') + '</div>').join('') + '</div>' : ''; }).join('') + '</aside>';
-  return '<div class="dedbar"><span>' + ic('modules') + ' Drag the cards to arrange your Home. Make one <b>half</b> or <b>full</b> width, <b>remove</b> what you don’t use, and add cards from the list.</span><span class="row" style="gap:8px"><button class="btn sm" data-act="homeReset">Reset layout</button><button class="btn sm primary" data-act="homeEdit">Done</button></span></div>' +
+  return '<div class="dedbar"><span>' + ic('modules') + ' Drag the cards to arrange your Home. Make one <b>half</b> or <b>full</b> width, set a <b>height</b> so a long card scrolls, <b>remove</b> what you don’t use, and add cards from the list.</span><span class="row" style="gap:8px"><button class="btn sm" data-act="homeReset">Reset layout</button><button class="btn sm primary" data-act="homeEdit">Done</button></span></div>' +
     '<div class="dedwrap">' + grid + gal + '</div>';
 }
 document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'dgalq') return; const v = e.target.value.trim().toLowerCase();
@@ -528,7 +545,8 @@ document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'dg
 async function saveHome(L) { S.me.prefs = Object.assign({}, S.me.prefs, { home: L }); route(); try { S.me.prefs = (await api('PUT', '/api/me/prefs', { home: L })).prefs; } catch (e) { toast(e.message); } }
 const tileOrder = () => [...document.querySelectorAll('.dtiles .dtile[data-tile]')].map((x) => x.dataset.tile);
 ACT.homeEdit = () => { S.homeEdit = !S.homeEdit; route(); };
-ACT.homeReset = () => { const was = homeLayout(); saveHome({ order: [], hidden: [], half: [], full: [], added: [] }); toast('Your Home is back to how it started.', { label: 'Undo', fn: () => saveHome(was) }); };
+ACT.tileTall = (b) => { const L = homeLayout(), k = b.dataset.k, next = (+b.dataset.h + 1) % 3; L.short = L.short.filter((x) => x !== k); L.tall = L.tall.filter((x) => x !== k); if (next === 1) L.short.push(k); if (next === 2) L.tall.push(k); saveHome(L); };
+ACT.homeReset = () => { const was = homeLayout(); saveHome({ order: [], hidden: [], half: [], full: [], added: [], short: [], tall: [] }); toast('Your Home is back to how it started.', { label: 'Undo', fn: () => saveHome(was) }); };
 ACT.tileHide = (b) => { const L = homeLayout(), k = b.dataset.k, label = (HOME_CARDS[k] ? b.closest('.dtile').querySelector('.dtbar b').textContent : k);
   L.hidden = [...new Set(L.hidden.concat(k))]; L.added = L.added.filter((x) => x !== k); saveHome(L);
   toast(label + ' is off your Home. Add it back from Add a card.', { label: 'Undo', fn: () => ACT.tileShow({ dataset: { k } }) }); };
@@ -601,7 +619,7 @@ ACT.dfWrite = async (b) => {
 };
 ACT.dOpenNote = (b) => { PL.cur = { id: +b.dataset.id }; location.hash = '#/notes'; };
 
-// ---------- Catch up: everything new across Crewdesk, with a preview of each, on one page ----------
+// ---------- Catch up: everything new across CrewDesk, with a preview of each, on one page ----------
 // Built from the same lists the sidebar badges and Home use, so it shows only what this person can already open.
 // Looking here never marks anything read; opening the item does, as usual.
 async function viewCatchUp() {

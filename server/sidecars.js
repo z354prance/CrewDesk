@@ -1,6 +1,6 @@
 'use strict';
-// The helpers that ship inside Crewdesk's Docker image and run as their own processes next to it, started and watched
-// by Crewdesk (restarted if they stop), and only while an admin has them turned on:
+// The helpers that ship inside CrewDesk's Docker image and run as their own processes next to it, started and watched
+// by CrewDesk (restarted if they stop), and only while an admin has them turned on:
 //  - snapshot: helper/snapshot/server.js, pictures of websites with Chromium (Website builds). Listens on 127.0.0.1 only,
 //    with a token made fresh at each start. Chromium itself only runs while it's taking pictures.
 //  - clamav: ClamAV's clamd (virus scanning for Files) plus freshclam, which keeps its definitions current. The
@@ -18,7 +18,7 @@ module.exports = function setupSidecars(x) {
   };
   const procs = {};
   // virus scanning runs at the lowest CPU priority: it still uses every spare moment (a big upload keeps it busy until it's
-  // done), but Crewdesk itself always goes first. Started through `nice`, so every thread it makes inherits it.
+  // done), but CrewDesk itself always goes first. Started through `nice`, so every thread it makes inherits it.
   const LOW = 19, NICE = which(['/usr/bin/nice', '/bin/nice', 'nice']);
   const lowly = (cmd, args) => (NICE ? [NICE, ['-n', String(LOW), cmd, ...args]] : [cmd, args]);
   // run a helper and keep it running: restarts with a growing pause if it stops, until stop() is called
@@ -56,7 +56,7 @@ module.exports = function setupSidecars(x) {
   function snapshotSync() {   // match the admin's switch
     const on = getSetting('snapshot_on', '0') === '1';
     if (!on) return stop('snapshot');
-    if (!chromePath() || !fs.existsSync(HELPER)) { procs.snapshot = { state: 'missing', msg: 'Chromium isn’t installed with this copy of Crewdesk. Use the Crewdesk Docker image, which includes it.' }; return; }
+    if (!chromePath() || !fs.existsSync(HELPER)) { procs.snapshot = { state: 'missing', msg: 'Chromium isn’t installed with this copy of CrewDesk. Use the CrewDesk Docker image, which includes it.' }; return; }
     if (procs.snapshot && procs.snapshot.child) return;
     keep('snapshot', process.execPath, [HELPER], { PORT: String(snap.port), HOST: '127.0.0.1', SNAPSHOT_TOKEN: snap.token, CHROME_PATH: chromePath() }, (l, st) => { if (/listening/.test(l)) { st.state = 'ready'; st.tries = 0; st.msg = ''; } });
   }
@@ -77,7 +77,7 @@ module.exports = function setupSidecars(x) {
   function avSync() {
     const on = getSetting('files_clamav_builtin', '0') === '1';
     if (!on) { stop('clamd'); stop('freshclam'); return; }
-    if (!clamd() || !freshclam()) { procs.clamd = { state: 'missing', msg: 'ClamAV isn’t installed with this copy of Crewdesk. Use the Crewdesk Docker image, which includes it.' }; return; }
+    if (!clamd() || !freshclam()) { procs.clamd = { state: 'missing', msg: 'ClamAV isn’t installed with this copy of CrewDesk. Use the CrewDesk Docker image, which includes it.' }; return; }
     avConfigs();
     const startAll = () => {
       keep('freshclam', freshclam(), ['--config-file=' + path.join(AV_DIR, 'freshclam.conf'), '--daemon', '--foreground'], {}, null, true);   // keeps the definitions current

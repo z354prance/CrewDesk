@@ -455,13 +455,13 @@ function paintBadges() {
   const ma = $('#bMsgAt'); if (ma) { ma.textContent = '@' + (u.msgAt > 1 ? u.msgAt : ''); ma.hidden = !u.msgAt; }   // Messages: you're @mentioned
   tabTitle();
 }
-// the browser tab: your status and how many unread notes and 1x1s you have, like "(2) Break · Crewdesk" (not while an alert is ringing)
+// the browser tab: your status and how many unread notes and 1x1s you have, like "(2) Break · CrewDesk" (not while an alert is ringing)
 function tabTitle() {
   const r = $('#ring'); if (r && r.children.length) return;
-  if (!S.me) { document.title = 'Crewdesk'; return; }
+  if (!S.me) { document.title = 'CrewDesk'; return; }
   const u = (S.nav && S.nav.unread) || { team: { count: 0 }, oneone: 0 }, n = ((u.team && u.team.count) || 0) + (u.oneone || 0) + (u.msg || 0);
   const st = window.CDSTATUS && window.CDSTATUS.me && window.CDSTATUS.me(), name = st && st.on && st.current ? st.current.name : '';
-  document.title = (n ? '(' + n + ') ' : '') + (name ? name + ' · ' : '') + 'Crewdesk';
+  document.title = (n ? '(' + n + ') ' : '') + (name ? name + ' · ' : '') + 'CrewDesk';
 }
 async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = Object.assign(r, { msg: S.nav.unread.msg || 0, msgAt: S.nav.unread.msgAt || 0 }); paintBadges(); cuLoad(); } catch {} }
 setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
@@ -494,7 +494,7 @@ async function viewTeamNotes(teamId, extra) {
   const A = d.access, today = d.today;
   const sh = A.shared;
   shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : team.shared ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← ' + (own.length ? 'Your team’s notes' : 'Team notes') + '</a>' : notesSwitch('team')) + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + helpLink(isDir() ? 'team-notes-director' : team.shared ? 'covering' : isMgr() ? 'writing-team-notes' : 'reading-team-notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>.' + (team.shared ? '' : ' Only people on this team' + (A.shareAdmin ? ' and anyone you share it with' : '') + ' can see them.') + '</p></div>' +
-    '<div class="row noprint">' + (!isDir() && others.length && !team.shared ? '<button class="btn" data-act="tnOthers">Other teams <span class="muted">' + others.length + '</span></button>' : '') + (A.shareAdmin || A.manage ? dropMenu('Manage', (A.shareAdmin ? '<button class="flmi" data-act="teamShare" data-id="' + team.id + '">Sharing</button>' : '') + (A.manage ? '<button class="flmi" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="flmi" data-act="tnHeader">Edit team header</button><button class="flmi" data-act="tnTemplate">Daily template</button><button class="flmi" data-act="tnImport">Import notes</button>' : '')) : '') +
+    '<div class="row noprint">' + (!isDir() && others.length && !team.shared ? '<button class="btn" data-act="tnOthers">Other teams <span class="muted">' + others.length + '</span></button>' : '') + (A.shareAdmin || A.manage ? dropMenu('Manage', (A.shareAdmin ? '<button class="flmi" data-act="teamShare" data-id="' + team.id + '">Sharing</button>' : '') + (A.manage ? '<button class="flmi" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="flmi" data-act="tnHeader">Edit team header</button><button class="flmi" data-act="tnTemplate">Daily template</button><button class="flmi" data-act="tnImport">Import notes</button><button class="flmi" data-act="tnBulk">Remove days</button>' : '')) : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
     (sh ? '<p class="banner info noprint" style="margin:0">' + (sh.readOnly ? 'Shared with your manager' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + '. You can read these notes.' : 'Shared with you' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[sh.level]) + (sh.until ? ' until ' + nice(parse(sh.until)) : ', ongoing') + '. You can read and write the notes.') + '</p>' : '') +
     (own.length > 1 && !isDir() && !team.shared ? '<div class="teamtabs noprint">' + own.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
@@ -532,7 +532,7 @@ async function viewDeptNotes(deptId, extra) {
   const A = d.access, today = d.today;
   shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : notesSwitch('dept')) +
     '<header class="between"><div><h1>' + esc(dept.name) + helpLink(isMgr() ? 'dept-notes-write' : 'dept-notes-read') + '</h1><p class="sub">Notes from the ' + esc(dept.name) + ' department meeting. Everyone in the department can read them; its managers' + (dept.director ? ' and director' : '') + ' write them.</p></div>' +
-    '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnHeader">Edit department header</button><button class="btn" data-act="tnImport">Import notes</button>' : '') +
+    '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnHeader">Edit department header</button><button class="btn" data-act="tnImport">Import notes</button><button class="btn" data-act="tnBulk">Remove days</button>' : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' Add meeting notes</button>' : '') + '</div></header>' +
     (ds.length > 1 ? '<div class="teamtabs noprint">' + ds.map((x) => '<button data-act="dnDept" data-id="' + x.id + '"' + (x.id === dept.id ? ' class="on"' : '') + '>' + esc(x.name) + (x.unread.count && x.id !== dept.id ? ' <span class="nbadge">' + x.unread.count + '</span>' : '') + '</button>').join('') + '</div>' : '') +
     teamHeader(d) +
@@ -661,7 +661,48 @@ ACT.tnSeen = (b) => {
   const rows = TN.data.members.map((m) => { const s = seen.get(m.name); return '<div class="between" style="align-items:center"><span>' + esc(m.name) + '</span><span class="muted">' + (s ? (s.current ? ic('checkc') + ' Seen ' : ic('repeat') + ' Saw an earlier version ') + when(s.at) : '— Not yet') + '</span></div>'; });
   modal('<h2>Who has seen these notes</h2><p class="sub" style="margin-bottom:10px">' + nice(parse(n.date)) + '. “Earlier version” means they looked before the last edit.</p><div class="list">' + rows.join('') + '</div><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
 };
-ACT.tnDel = async (b) => { if (!(await ask('Delete this day’s notes for everyone? This can’t be undone.', 'Delete these notes', true))) return; await api('DELETE', TN.base + '/notes/' + b.dataset.id); toast('Deleted.'); route(); };
+// removing a day (or several, from Manage › Remove days) can be undone for 10 minutes
+async function tnRemoveDays(ids) {
+  const base = TN.base, r = await api('POST', base + '/notes/remove', { ids });
+  toast('Removed ' + r.removed + (r.removed === 1 ? ' day' : ' days') + ' of notes.', { label: 'Undo', fn: async () => {
+    try { const u = await api('POST', base + '/notes/restore', { batch: r.batch }); toast(u.skipped ? 'Put back ' + u.restored + '. ' + u.skipped + (u.skipped === 1 ? ' day was' : ' days were') + ' written again since, so ' + (u.skipped === 1 ? 'it was' : 'they were') + ' left alone.' : 'Put back.'); } catch (e) { toast(e.message); }
+    route(); } });
+  route();
+}
+ACT.tnDel = (b) => tnRemoveDays([+b.dataset.id]);
+ACT.tnBulk = async () => {
+  const r = await api('GET', TN.base + '/notes/days');
+  TN.bulk = { days: r.days, today: r.today, on: new Set() };
+  tnBulkPaint();
+};
+function tnBulkPaint() {
+  const B = TN.bulk, fut = B.days.filter((d) => d.date > B.today), yr = (d) => d.slice(0, 4);
+  const added = {}; B.days.forEach((d) => { added[d.added] = (added[d.added] || 0) + 1; });
+  const batches = Object.keys(added).filter((k) => added[k] >= 5).sort().reverse().slice(0, 6);   // days added together are usually one import
+  modal('<h2>Remove days of notes</h2><p class="sub" style="margin-bottom:10px">Tick the days to remove' + (TN.kind === 'dept' ? ' from the department’s notes' : '') + '. They’re removed for everyone, and you can undo it for 10 minutes.</p>' +
+    (B.days.length ? '<div class="tnbpick"><span class="muted">Select</span><button class="btn sm" data-act="tnBulkPick" data-k="all">All ' + B.days.length + '</button>' +
+      (fut.length ? '<button class="btn sm" data-act="tnBulkPick" data-k="future">Dated after today (' + fut.length + ')</button>' : '') +
+      batches.map((k) => '<button class="btn sm" data-act="tnBulkPick" data-k="added" data-d="' + k + '">Added ' + nice(parse(k)) + ' (' + added[k] + ')</button>').join('') +
+      '<button class="btn sm" data-act="tnBulkPick" data-k="none">None</button></div>' +
+      '<div class="nilist tnblist">' + B.days.map((d) => '<label class="nirow tnbrow"><span class="nichk"><input type="checkbox" data-change="tnBulkOn" data-id="' + d.id + '"' + (B.on.has(d.id) ? ' checked' : '') + '></span>' +
+        '<b class="tnbdate">' + nice(parse(d.date)) + ', ' + yr(d.date) + (d.date > B.today ? ' <span class="tag warn">After today</span>' : '') + '</b>' +
+        '<span class="nisnip"><span>' + (esc(d.snip) || '<i class="muted">Pictures or a table only</i>') + '</span><em class="muted tnbby">' + (d.by ? 'Last changed by ' + esc(d.by) + ' · ' : '') + 'added ' + nice(parse(d.added)) + '</em></span></label>').join('') + '</div>'
+      : '<div class="emptyc"><span class="emptyart">' + ic('teamnotes') + '</span><p class="sub">There are no notes to remove.</p></div>') +
+    '<p class="err" id="tnbErr"></p><div class="acts"><button class="btn" data-act="closeModal">Cancel</button>' + (B.days.length ? '<button class="btn danger" data-act="tnBulkGo" id="tnbGo" disabled>Remove</button>' : '') + '</div>', true);
+  tnBulkCount();
+}
+function tnBulkCount() { const n = TN.bulk.on.size, g = $('#tnbGo'); if (g) { g.disabled = !n; g.textContent = n ? 'Remove ' + n + (n === 1 ? ' day' : ' days') : 'Remove'; } }
+CHANGE.tnBulkOn = (el) => { const id = +el.dataset.id; if (el.checked) TN.bulk.on.add(id); else TN.bulk.on.delete(id); tnBulkCount(); };
+ACT.tnBulkPick = (b) => {
+  const B = TN.bulk, k = b.dataset.k;
+  if (k === 'none') B.on.clear(); else B.days.filter((d) => k === 'all' || (k === 'future' && d.date > B.today) || (k === 'added' && d.added === b.dataset.d)).forEach((d) => B.on.add(d.id));
+  document.querySelectorAll('.tnblist input[type=checkbox]').forEach((c) => { c.checked = B.on.has(+c.dataset.id); });
+  tnBulkCount();
+};
+ACT.tnBulkGo = async (b) => {
+  b.disabled = true;
+  try { const ids = [...TN.bulk.on]; closeModal(); await tnRemoveDays(ids); } catch (e) { toast(e.message); }
+};
 ACT.tnTakers = () => {
   const d = TN.data, agents = d.members.filter((m) => m.id !== S.me.id);
   modal('<h2>Note takers</h2><p class="sub" style="margin-bottom:10px">Managers can always add notes. Pick the agents on ' + esc(d.team.name) + ' who can add and edit them too.</p><form data-form="tnTakers"><div class="list">' +

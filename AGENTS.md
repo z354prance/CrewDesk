@@ -1,6 +1,6 @@
-# Working on Crewdesk (notes for AI assistants and developers)
+# Working on CrewDesk (notes for AI assistants and developers)
 
-Crewdesk is a small self-hosted web app for a support crew: attendance on a rolling 6-month window, team notes,
+CrewDesk is a small self-hosted web app for a support crew: attendance on a rolling 6-month window, team notes,
 private 1x1s, a personal calendar/notes planner, and CalDAV sync. Read `docs/ARCHITECTURE.md` before changing
 anything structural; this file is the short list of rules.
 
@@ -54,7 +54,7 @@ anything structural; this file is the short list of rules.
   `/api/cal` moves every event into the viewer's zone (`zoneView`/`viewOccurrences` in `server.js`; repeating events one occurrence at
   a time); saving from the app stores it in the person's zone. CalDAV and calendar files name each event's own zone; events coming in
   from phones and files are stored in the server's zone.
-- **Single sign-on** (`server/sso.js`) only proves who someone is; roles stay in Crewdesk. It never links to an admin
+- **Single sign-on** (`server/sso.js`) only proves who someone is; roles stay in CrewDesk. It never links to an admin
   account automatically (admins link from Account), keeps password sign-in working, and must keep checking the
   id_token's signature, issuer, audience, expiry and nonce, plus state and PKCE.
 - **Backups from Account** (`/api/me/export|import`, `server/teamdata.js`): a person only ever exports or imports their own
@@ -92,14 +92,14 @@ anything structural; this file is the short list of rules.
   scanning on, uploads wait for it and anything flagged goes to `data/files-quarantine`, never into Files.
 - **Helpers inside the image** (`server/sidecars.js`): ClamAV (clamd + freshclam, definitions in `data/clamav`) and the
   website snapshot helper (`helper/snapshot/server.js`, Chromium over the DevTools Protocol, no npm packages) ship in
-  Crewdesk's Docker image and run as their own processes only while an admin has them on. They listen on 127.0.0.1
+  CrewDesk's Docker image and run as their own processes only while an admin has them on. They listen on 127.0.0.1
   only; the snapshot helper takes a fresh token at each start and opens public addresses only (every request the page
   makes is checked; `SNAPSHOT_ALLOW_PRIVATE=true` is for tests). `EXTRAS=no` builds the image without them.
 - **Health and off-site copies** (`server/health.js`, `server/offsite.js`): admins only. Health shows sizes, dates and
   states, never names or contents; the version (`server/version.txt`, written by the deploy script) goes to admins only
   (`/api/me` adds `admin` for admins, nothing for anyone else). The weekly restore check opens a throwaway copy of the
   newest backup and never touches live data. Off-site copies are plain (the owner's own Nextcloud; the point is that
-  admins can't see team data inside Crewdesk, not secrecy of the backup); the Nextcloud password never comes back
+  admins can't see team data inside CrewDesk, not secrecy of the backup); the Nextcloud password never comes back
   from the API.
 - **Website builds** (`server/builds.js`, front end `public/builds.js`; team module `builds`): only an admin (`/api/admin/teams/:id/modules`)
   or the team's director turns it on; the team's manager sees it locked and runs it once it's on. Agents are the team's agents
@@ -117,6 +117,8 @@ anything structural; this file is the short list of rules.
   every status change goes through `set()`, which pauses running builds on Away/Break/Lunch/Offline (reason `status:<name>`) and
   resumes only those on the way back (`BUILDS.statusPause/statusResume`). A status the manager added pauses too when its `st_types.pauses`
   is ticked (never the team's build status); it's read at each change, so a change to it applies from each agent's next status change. `status.*` audit entries are hidden from the admin's log.
+  Notes on a day (`st_day_notes`, `/status/day-notes`): the agent writes on their own days (home team only), the team's manager on any of its agents' days; the agent, manager and
+  director read them, each person removes only their own (soft, for Undo); never shares or admins, and the audit log holds no text. On Break or Lunch, `/api/status/me` carries the limit and the server's clock for the pill's countdown.
 - **Schedules** (`server/schedules.js`, front end `public/schedules.js`; team module `schedules`, which keeps `status` on): the team's
   manager edits a draft (`sc_days` layer `draft`) and publishes it (layer `pub`); the director reads everything; an agent gets their own
   published days, and everyone's published days only when the manager turns on `sc_settings.team_view` (never a draft; time off
@@ -151,7 +153,7 @@ anything structural; this file is the short list of rules.
   1x1 and Files rules); planner results are the person's own. Admins get no team data. Add new content types here too.
 - **Extra teams** (cross-trained agents; `team_members`, view `team_people`, `/api/people/:id/extra-teams`): an agent's home team
   (`people.team_id`) keeps their attendance, person record, 1x1s and schedule. They can also be on up to two extra teams (`MAX_EXTRA`) in
-  the home team's department, set only by the home team's director or an admin (who still never sees team data). An extra team gives the
+  the home team's department, set by the home team's manager (its owner, never a share) or director, or an admin (who still never sees team data); an extra team's own manager can only take the agent off that one team. The home team itself changes only through a director or an admin (`/api/people/:id/move`). An extra team gives the
   agent that team's notes, team channel, Files and Shared notes, through `personTeams()` and `team_people`; it never gives that team's
   manager `personAccess` (attendance stays on `people.team_id`). The view drops an extra row that no longer qualifies, and `pruneExtras()`
   deletes it after moves and department changes. `person.team_added` / `person.team_removed` hold the team only.
@@ -172,6 +174,9 @@ anything structural; this file is the short list of rules.
   logged). Last resort on the machine itself: `server/recover-admin.js`.
 - **Profile pictures** (`/api/me/photo`, `/api/photos`, `user_photos`): optional, each person sets only their own; checked by
   their bytes (PNG, JPEG or WebP, 300 KB), served with a sandbox CSP to anyone signed in (never to people who aren't).
+- **Removing days of notes** (`/notes/days|remove|restore` for teams and departments, in `teamnotes.js`): whoever manages the notes removes one or many days; they wait
+  in `notes_removed` for 10 minutes (the Undo), with who had seen them, reactions and mentions, then go for good. A restore never overwrites a day written again since. Audit entries hold a count only.
+- **A manager's own team** (`POST /api/manager/teams`): a manager who owns no team creates one, in the department of the team their own record is on (none otherwise). Departments and deleting teams stay with directors and admins.
 - **Deleting an account** (`POST /api/admin/users/:id/delete`): admins only, never their own or the last admin, and
   only with the username typed to confirm. Their planner, 1x1s and sign-in go; teams and departments they ran stay
   without a manager or director; their attendance record stays on the team unless the admin asks to erase it.

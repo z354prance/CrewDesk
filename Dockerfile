@@ -1,5 +1,5 @@
-# Crewdesk: no npm dependencies; uses Node's built-in SQLite.
-# The image also carries two helpers that run as their own processes next to Crewdesk, only while an admin turns them
+# CrewDesk: no npm dependencies; uses Node's built-in SQLite.
+# The image also carries two helpers that run as their own processes next to CrewDesk, only while an admin turns them
 # on (Storage & backups): Chromium for Website snapshots (helper/snapshot) and ClamAV for Files virus scanning.
 # Build without them (a smaller image, e.g. for a machine with little memory): docker compose build --build-arg EXTRAS=no
 FROM node:24-alpine

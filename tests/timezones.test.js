@@ -47,6 +47,6 @@ test('time zones in the planner', async (t) => {
     await L.post('/api/cal/events', { title: 'Berlin call', date: '2026-12-01', start_time: '15:00' });
     const ics = (await L.get('/api/cal/export?format=ics')).text;
     assert.match(ics, /TZID:Europe\/Berlin/); assert.match(ics, /DTSTART;TZID=Europe\/Berlin:20261201T150000/);
-    assert.match(ics, /TZID:America\/Chicago/, 'and older events keep Crewdesk’s own');
+    assert.match(ics, /TZID:America\/Chicago/, 'and older events keep CrewDesk’s own');
   });
 });

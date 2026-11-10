@@ -29,10 +29,15 @@ document.addEventListener('click', (e) => { const m = $('#attCols'); if (m && !m
 CHANGE.attCol = (el) => { const V = attView(), k = el.value; saveView({ hide: el.checked ? V.hide.filter((x) => x !== k) : V.hide.concat(k) }); };
 async function viewHome(teamId, peekId) {
   const [{ teams }, un] = await Promise.all([api('GET', '/api/teams'), api('GET', '/api/unassigned')]); S.teams = teams; S.unassigned = un.people;
+  const nt = S.me.role === 'manager' && !teams.some((t) => t.level === 'owner') ? await api('GET', '/api/manager/new-team').catch(() => null) : null;
+  // a manager who doesn't run a team yet can start their own
+  const startTeam = nt && nt.can ? '<section class="card pad"><h2>Start your team</h2><p class="sub" style="margin:4px 0 12px">Name your team and you can start adding agents. ' + (nt.department ? 'It goes in the <b>' + esc(nt.department) + '</b> department.' : 'Your director or an admin puts it in a department.') + ' After that, your director or an admin makes any changes to the team itself, like its name.</p>' +
+    '<form data-form="startTeam" class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="f" style="margin:0;flex:1;min-width:220px">Team name<input name="name" maxlength="80" required autocomplete="off"></label><button class="btn primary" type="submit">Create team</button><p class="err" style="flex-basis:100%;margin:0"></p></form></section>' : '';
+  if (!teams.length && startTeam) return shell('attendance', '<h1>Welcome, ' + esc(S.me.name.split(' ')[0]) + '</h1>' + startTeam + '<div class="card pad"><p class="sub">Or wait for one: an admin can assign you a team, or another manager can share theirs with you.</p></div>');
   if (!teams.length) return shell('attendance', '<h1>Welcome, ' + esc(S.me.name.split(' ')[0]) + '</h1><div class="card pad"><p class="sub">You don’t have any teams yet. ' + (isDir() ? 'Create one under <a href="#/director">Managers &amp; teams</a>.' : isAdmin() ? 'Create one under <a href="#/admin/teams">Teams &amp; access</a>. Teams that have a director are overseen by that director, and their managers run them as usual.' : 'An admin can assign you a team, or another manager can share theirs with you.') + '</p></div>' +
     (S.unassigned.length ? '<div class="card pad"><p class="sub">' + S.unassigned.length + ' ' + (S.unassigned.length === 1 ? 'person is' : 'people are') + ' tracking without a team. Once you have a team you can add them from here.</p></div>' : ''));
   const team = teams.find((t) => t.id === +teamId) || teams.find((t) => t.level === 'owner') || teams[0];
-  const [{ people, team: tInfo, extras, extraCands }, { changes }] = await Promise.all([api('GET', '/api/teams/' + team.id), api('GET', '/api/changes')]);
+  const [{ people, team: tInfo, extras, extraCands, extraRemove }, { changes }] = await Promise.all([api('GET', '/api/teams/' + team.id), api('GET', '/api/changes')]);
   Object.assign(team, { ownerId: tInfo.ownerId, canResetOwner: tInfo.canResetOwner });   // a director can give the team's manager a temporary password
   const key = S.showTrue ? 'tv' : 'rv';
   const all = attRows(people), V = attView(), rows = all, shown = viewRows(all, V);   // the numbers count everyone; the list follows the saved view
@@ -56,7 +61,7 @@ async function viewHome(teamId, peekId) {
         shown.map((r) => '<tr>' + (canManage ? '<td class="chk"><input type="checkbox" data-change="sel" value="' + r.p.id + '" aria-label="Select ' + esc(r.p.name) + '"' + (S.sel.has(r.p.id) ? ' checked' : '') + '></td>' : '') + '<td class="aname"><a href="' + (splitOK() ? '#/team/' + team.id + '/p/' + r.p.id : '#/person/' + r.p.id) + '"' + (+peekId === r.p.id ? ' aria-current="true" class="peekon"' : '') + ' title="' + esc(r.p.name) + '" style="color:inherit;font-weight:600;text-decoration:none">' + esc(r.p.name) + '</a>' + (r.edited ? '<span class="tag agent" title="Changed by the agent">agent edit</span>' : '') + '</td>' +
           (V.hide.includes('absent') ? '' : '<td><span class="badge lv' + lv(r.v) + '">' + pct(r.v) + '</span></td>') + (V.hide.includes('missed') ? '' : '<td class="num">' + hrs(r.c.missed) + '</td>') + (V.hide.includes('pto') ? '' : '<td class="num">' + hrs(r.c.pto) + '</td>') + (V.hide.includes('trend') ? '' : '<td>' + spark(r.tr) + '</td>') + (V.hide.includes('next') ? '' : '<td class="muted">' + (r.c.next ? MON[r.c.next.getMonth()] + ' ' + r.c.next.getDate() : '—') + '</td>') + '</tr>').join('') +
         '</tbody></table></div>' + (!shown.length && all.length ? '<p class="empty">Nobody matches <b>' + esc(VIEW_SHOW[V.show]) + '</b>. <button class="linkbtn" data-act="attShowAll">Show everyone</button></p>' : '') : '<p class="empty">No one on this team yet.' + (canManage ? ' Use <b>Add person</b> or <b>Actions › Import</b>.' : '') + '</p>') + '</section>' +
-      '<aside class="aside">' + attentionCard(rows) + alsoOnCard(team, extras || [], extraCands) + unassignedCard(teams) + '<section class="card pad"><h2 style="margin-bottom:8px">Recent agent changes</h2><div class="list">' + (changes.length ? changes.slice(0, 6).map((c) => '<div><b>' + esc(c.who) + '</b> ' + describe(c) + '<div class="muted" style="font-size:12px">' + when(c.at) + '</div></div>').join('') : '<div class="muted">No changes by agents yet.</div>') + '</div></section>' +
+      '<aside class="aside">' + startTeam + attentionCard(rows) + alsoOnCard(team, extras || [], extraCands, extraRemove) + unassignedCard(teams) + '<section class="card pad"><h2 style="margin-bottom:8px">Recent agent changes</h2><div class="list">' + (changes.length ? changes.slice(0, 6).map((c) => '<div><b>' + esc(c.who) + '</b> ' + describe(c) + '<div class="muted" style="font-size:12px">' + when(c.at) + '</div></div>').join('') : '<div class="muted">No changes by agents yet.</div>') + '</div></section>' +
       '<section class="card pad"><h2 style="margin-bottom:8px">Upcoming holidays</h2><div class="list">' + (upcoming.length ? upcoming.map((h) => '<div class="between" style="align-items:center"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span></div>').join('') : '<div class="muted">None in the next 4 months.</div>') + '</div></section></aside></div>');
   if (S.homeTeam !== team.id) S.sel.clear();
   S.homeTeam = team.id; bulkBar();
@@ -204,6 +209,11 @@ function attentionCard(rows) {
     down.map(({ r, o }) => '<div>' + link(r) + ' drops under ' + Math.round(o.th * 100) + '% on ' + nice(o.date) + '<div class="muted" style="font-size:12px">' + (o.th === 0.06 ? 'Leaves Critical' : 'Leaves At risk') + ' if no more time is missed</div></div>').join('') +
     '</div></section>';
 }
+FORM.startTeam = async (fd) => {
+  const r = await api('POST', '/api/manager/teams', { name: fd.name });
+  S.nav.teams = []; if (typeof loadNav === 'function') await loadNav().catch(() => {});
+  toast('Your team is ready' + (r.department ? ', in ' + r.department : '') + '. Add your agents next.'); location.hash = '#/team/' + r.id;
+};
 function unassignedCard(teams) {
   const mine = teams.filter((t) => ['admin', 'owner', 'director', 'edit'].includes(t.level));
   if (!S.unassigned.length || !mine.length) return '';
@@ -222,7 +232,7 @@ ACT.flipMetric = () => { S.showTrue = !S.showTrue; route(); };
 const addPersonUser = (f, l) => (String(f) + String(l)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 36);
 ACT.addPerson = (b) => modal('<h2>Add a person</h2><form data-form="addPerson"><input type="hidden" name="team" value="' + b.dataset.id + '">' +
   '<div class="row" style="gap:12px;align-items:flex-start"><label class="f" style="flex:1">First name<input name="first" required maxlength="40" autocomplete="off"></label><label class="f" style="flex:1">Last name<input name="last" required maxlength="40" autocomplete="off"></label></div>' +
-  '<p class="sub" style="font-size:13px">Username: <b class="mono" id="apUser">—</b><br>They get a temporary password to sign in and see their own record. If the username is taken, Crewdesk adds a number.</p>' +
+  '<p class="sub" style="font-size:13px">Username: <b class="mono" id="apUser">—</b><br>They get a temporary password to sign in and see their own record. If the username is taken, CrewDesk adds a number.</p>' +
   '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Add</button></div></form>');
 document.addEventListener('input', (e) => {
   const f = e.target.closest && e.target.closest('form[data-form="addPerson"]'); if (!f) return;
@@ -352,11 +362,11 @@ async function viewPerson(id) {
   if ($('#p1x1')) personOneOnes(person);
 }
 // agents whose extra team this is: names and home teams only (their attendance stays with their home team); a director adds and removes
-function alsoOnCard(team, extras, cands) {
+function alsoOnCard(team, extras, cands, canRemove) {
   if (!extras.length && !cands) return '';
   return '<section class="card pad"><h2 style="margin-bottom:4px">Also on this team</h2><p class="sub" style="font-size:12.5px;margin:0 0 8px">Cross-trained agents from other teams. Their attendance and 1x1s stay with their home team.</p>' +
     (extras.length ? '<div class="list">' + extras.map((x) => '<div class="between" style="align-items:center"><span class="whoav">' + av(x.name, 'sm') + '<span><b>' + esc(x.name) + '</b><div class="muted" style="font-size:12px">Home: ' + esc(x.home) + '</div></span></span>' +
-      (cands ? '<button class="linkbtn" style="font-size:13px" data-act="extraRemove" data-pid="' + x.id + '" data-tid="' + team.id + '" data-tname="' + esc(team.name) + '" data-name="' + esc(x.name) + '">Remove</button>' : '') + '</div>').join('') + '</div>' : '<p class="muted" style="margin:0">No one yet.</p>') +
+      (cands || canRemove ? '<button class="linkbtn" style="font-size:13px" data-act="extraRemove"' + (cands ? '' : ' data-ask="1"') + ' data-pid="' + x.id + '" data-tid="' + team.id + '" data-tname="' + esc(team.name) + '" data-name="' + esc(x.name) + '">Remove</button>' : '') + '</div>').join('') + '</div>' : '<p class="muted" style="margin:0">No one yet.</p>') +
     (cands && cands.length ? '<label class="f" style="margin-top:10px">Add someone<select data-change="extraAdd2" data-tid="' + team.id + '" data-tname="' + esc(team.name) + '"><option value="">Choose an agent…</option>' + cands.map((c) => '<option value="' + c.id + '" data-name="' + esc(c.name) + '">' + esc(c.name) + ' (' + esc(c.home) + ')</option>').join('') + '</select></label>' : '') + '</section>';
 }
 CHANGE.extraAdd2 = async (el) => { if (!el.value) return; const o = el.options[el.selectedIndex]; try { await extraSet(el.value, el.dataset.tid, true, o.dataset.name, el.dataset.tname); } catch (e) { el.value = ''; toast(e.message); } };
@@ -377,7 +387,15 @@ async function extraSet(pid, tid, on, name, tname) {
   toast((on ? name + ' is now also on ' : name + ' is off ') + tname + '.', { label: 'Undo', fn: async () => { try { await extraSet(pid, tid, !on, name, tname); } catch (e) { toast(e.message); } } });
 }
 CHANGE.extraAdd = async (el) => { if (!el.value) return; const tname = el.options[el.selectedIndex].text; try { await extraSet(el.dataset.pid, el.value, true, el.dataset.name, tname); } catch (e) { el.value = ''; toast(e.message); } };
-ACT.extraRemove = async (b) => { try { await extraSet(b.dataset.pid, b.dataset.tid, false, b.dataset.name, b.dataset.tname); } catch (e) { toast(e.message); } };
+ACT.extraRemove = async (b) => {
+  try {
+    if (b.dataset.ask) {   // this team's manager can take someone off it, but only their home team's manager or the director adds them back
+      if (!(await ask('Take ' + b.dataset.name + ' off ' + b.dataset.tname + '? Only their home team’s manager or your director can add them back.', 'Remove'))) return;
+      await api('DELETE', '/api/people/' + b.dataset.pid + '/extra-teams/' + b.dataset.tid); route(); toast(b.dataset.name + ' is off ' + b.dataset.tname + '.'); return;
+    }
+    await extraSet(b.dataset.pid, b.dataset.tid, false, b.dataset.name, b.dataset.tname);
+  } catch (e) { toast(e.message); }
+};
 // a manager's or director's view of an agent: their 1x1s, right on the agent's page
 async function personOneOnes(person) {
   const box = $('#p1x1'), [W, L] = await Promise.all([api('GET', '/api/oneones/with/' + person.userId).catch(() => null), api('GET', '/api/oneones').catch(() => null)]); if (!box || !W || !L) return;
@@ -496,7 +514,7 @@ FORM.personSettings = async (d) => { await api('PATCH', '/api/people/' + S.perso
 ACT.renamePerson = () => {
   const p = S.person.person;
   modal('<h2>Edit name</h2><form data-form="renamePerson"><label class="f">Full name<input name="name" value="' + esc(p.name) + '" maxlength="80" required></label>' +
-    '<p class="sub" style="font-size:13px;margin:0">' + (p.username ? 'Changes it everywhere in Crewdesk, including how ' + esc(p.name) + ' shows up for the team. They still sign in as <b>' + esc(p.username) + '</b>.' : 'Changes it everywhere in Crewdesk.') + '</p>' +
+    '<p class="sub" style="font-size:13px;margin:0">' + (p.username ? 'Changes it everywhere in CrewDesk, including how ' + esc(p.name) + ' shows up for the team. They still sign in as <b>' + esc(p.username) + '</b>.' : 'Changes it everywhere in CrewDesk.') + '</p>' +
     '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
   const i = $('#modalBody input[name=name]'); if (i) i.select();
 };
@@ -625,7 +643,7 @@ function ctReview() {
   }).join('');
   modal('<h2>Review company data</h2><p class="sub" style="font-size:13px">' + bits.join('. ') + '.</p>' +
     (rows.length ? '<div class="scroll" style="max-height:52vh;overflow:auto;margin:10px -24px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)"><table><thead><tr><th class="chk"><span class="sr">Include</span></th><th>Date</th><th>From the company data</th><th class="num">Hours</th><th>Add as</th></tr></thead><tbody>' + body + '</tbody></table></div>'
-      : '<div class="banner info" style="margin:12px 0">Nothing new: everything in this file is already in Crewdesk.</div>') +
+      : '<div class="banner info" style="margin:12px 0">Nothing new: everything in this file is already in CrewDesk.</div>') +
     '<div class="err"></div><div class="acts">' + '<button class="btn" data-act="ctBack" style="margin-right:auto">Change who’s who</button>' + '<button class="btn" data-act="closeModal">' + (rows.length ? 'Cancel' : 'Close') + '</button>' + (rows.length ? '<button class="btn primary" data-act="ctAdd" id="ctAdd"></button>' : '') + '</div>', true);
   ctCount();
 }
@@ -636,8 +654,8 @@ function ctCompareBox(r, i) {
   const mine = r.day.map((e) => '<div style="font-size:13px"><b>' + hrs(e.hours) + ' hrs</b> ' + ctLabel(e.cat, e.type) + (e.note ? '<div class="muted" style="font-size:12px">' + esc(e.note) + '</div>' : '') + '</div>').join('');
   const theirs = '<div style="font-size:13px"><b>' + hrs(r.hours) + ' hrs</b> ' + ctLabel(r.cat, r.type) + '<div class="muted" style="font-size:12px">' + (r.kind === 'absent' ? 'Absent' : 'Scheduled') + ' · ' + esc(r.earning || 'time off') + '</div></div>';
   const opt = (v, l, dis) => '<label style="display:flex;gap:8px;align-items:center;font-size:13px' + (dis ? ';color:var(--faint)' : '') + '"><input type="radio" style="height:auto;width:auto;margin:0" name="ctp' + i + '" value="' + v + '" data-change="ctPick" data-i="' + i + '"' + (r.pick === v ? ' checked' : '') + (dis ? ' disabled' : '') + '>' + l + '</label>';
-  return '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 8px">' + card('In Crewdesk, ' + nice(parse(r.date)), mine) + card('From the company data', theirs) + '</div>' +
-    '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:6px">' + opt('keep', 'Keep what’s in Crewdesk') + opt('add', 'Add the company’s entry too') + opt('replace', 'Replace it with the company’s' + (one ? '' : ' (only when there’s one entry that day)'), !one) + '</div>';
+  return '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 8px">' + card('In CrewDesk, ' + nice(parse(r.date)), mine) + card('From the company data', theirs) + '</div>' +
+    '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:6px">' + opt('keep', 'Keep what’s in CrewDesk') + opt('add', 'Add the company’s entry too') + opt('replace', 'Replace it with the company’s' + (one ? '' : ' (only when there’s one entry that day)'), !one) + '</div>';
 }
 ACT.ctCompare = (b) => { const tr = $('#ctc' + b.dataset.i); tr.hidden = !tr.hidden; b.textContent = tr.hidden ? 'Compare' : 'Done'; };
 CHANGE.ctPick = (el) => { const r = CT.rows[+el.dataset.i]; r.pick = el.value; $('#ctt' + el.dataset.i).textContent = ctPickLabel(r); ctCount(); };

@@ -824,6 +824,71 @@ module.exports = function setupTeamNotes(x) {
   });
   route('GET', '/api/notes-unread', ({ user }) => ({ team: unreadFor(user), oneone: oneoneUnread(user) }));
 
+  // ---------- removing several days at once (team and department notes), with Undo ----------
+  // Removed days wait in notes_removed for 10 minutes (the Undo), with who had seen them, reactions and mentions, then go for good.
+  db.exec(`CREATE TABLE IF NOT EXISTS notes_removed(id INTEGER PRIMARY KEY, scope TEXT NOT NULL, scope_id INTEGER NOT NULL, batch TEXT NOT NULL, removed_by INTEGER, removed_at INTEGER NOT NULL, data TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS notes_removed_batch ON notes_removed(batch);`);
+  const UNDO_MS = 10 * 60e3;
+  const NOTE_KINDS = {
+    team: { t: 'team_notes', key: 'team_id', pre: 'team_note_', who: (user, id) => need(user, id, 'manage').team.id, log: (n, id) => ['team.notes_removed', { team: id, detail: { count: n } }], back: (n, id) => ['team.notes_restored', { team: id, detail: { count: n } }] },
+    dept: { t: 'dept_notes', key: 'department_id', pre: 'dept_note_', who: (user, id) => dneed(user, id, 'manage').dept.id, log: (n, id) => ['dept.notes_removed', { detail: { department: id, count: n } }], back: (n, id) => ['dept.notes_restored', { detail: { department: id, count: n } }] },
+  };
+  const sweepRemoved = () => { q('DELETE FROM notes_removed WHERE removed_at<?').run(now() - UNDO_MS); };
+  sweepRemoved(); setInterval(() => { try { sweepRemoved(); } catch { /* next time */ } }, 5 * 60e3).unref();
+  for (const [scope, K] of Object.entries(NOTE_KINDS)) {
+    const base = scope === 'team' ? '/api/teams/:id/notes' : '/api/departments/:id/notes';
+    // every day that has notes, newest first, for the "Remove days" list (whoever manages the notes)
+    route('GET', base + '/days', ({ user, params }) => {
+      const id = K.who(user, params.id);
+      return { today: localToday(), days: q('SELECT id, date, text, updated_by, created_at FROM ' + K.t + ' WHERE ' + K.key + "=? AND html<>'' ORDER BY date DESC").all(id)
+        .map((n) => ({ id: n.id, date: n.date, snip: (n.text || '').replace(/\s+/g, ' ').trim().slice(0, 140), by: n.updated_by ? nameOf(n.updated_by) : null, added: localDay(n.created_at) })) };
+    });
+    route('POST', base + '/remove', ({ user, params, body }) => {
+      const id = K.who(user, params.id), ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(Number).filter(Number.isInteger))];
+      if (!ids.length) bad('Choose at least one day.'); if (ids.length > 2000) bad('That is more than 2,000 days. Remove them in parts.');
+      const batch = crypto.randomBytes(12).toString('hex'); let n = 0;
+      sweepRemoved();
+      db.exec('BEGIN');
+      try {
+        for (const nid of ids) {
+          const note = q('SELECT * FROM ' + K.t + ' WHERE id=? AND ' + K.key + '=?').get(nid, id); if (!note) continue;   // only this team's (or department's) days
+          const data = { note, seen: q('SELECT * FROM ' + K.pre + 'seen WHERE note_id=?').all(nid), reacts: q('SELECT * FROM ' + K.pre + 'reacts WHERE note_id=?').all(nid), mentions: q('SELECT * FROM ' + K.pre + 'mentions WHERE note_id=?').all(nid) };
+          q('INSERT INTO notes_removed(scope,scope_id,batch,removed_by,removed_at,data) VALUES(?,?,?,?,?,?)').run(scope, id, batch, user.id, now(), JSON.stringify(data));
+          q('DELETE FROM ' + K.t + ' WHERE id=?').run(nid); n++;
+        }
+        db.exec('COMMIT');
+      } catch (err) { db.exec('ROLLBACK'); throw err; }
+      if (!n) bad('Those days are already gone.');
+      audit(user.id, ...K.log(n, id));   // a count only, never dates or text
+      return { removed: n, batch, undoMinutes: UNDO_MS / 60e3 };
+    });
+    // Undo: puts the days back as they were, unless someone has written that day again in the meantime
+    route('POST', base + '/restore', ({ user, params, body }) => {
+      const id = K.who(user, params.id), rows = q('SELECT * FROM notes_removed WHERE batch=? AND scope=? AND scope_id=? AND removed_at>=?').all(String(body.batch || ''), scope, id, now() - UNDO_MS);
+      if (!rows.length) bad('It’s too late to undo that. The days were removed more than 10 minutes ago.');
+      const res = { restored: 0, skipped: 0 };
+      db.exec('BEGIN');
+      try {
+        for (const r of rows) {
+          const d = json(r.data, null), n = d && d.note; q('DELETE FROM notes_removed WHERE id=?').run(r.id); if (!n) continue;
+          const cur = q('SELECT id, html FROM ' + K.t + ' WHERE ' + K.key + '=? AND date=?').get(id, n.date);
+          if (cur && cur.html.trim()) { res.skipped++; continue; }
+          if (cur) q('DELETE FROM ' + K.t + ' WHERE id=?').run(cur.id);
+          const free = !q('SELECT 1 FROM ' + K.t + ' WHERE id=?').get(n.id);
+          const nid = q('INSERT INTO ' + K.t + '(id,' + K.key + ',date,html,text,version,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+            .run(free ? n.id : null, id, n.date, n.html, n.text, n.version, n.contributors, n.created_by, n.created_at, n.updated_by, n.updated_at).lastInsertRowid;
+          for (const s of d.seen || []) q('INSERT OR IGNORE INTO ' + K.pre + 'seen(note_id,user_id,version,at) VALUES(?,?,?,?)').run(nid, s.user_id, s.version, s.at);
+          for (const s of d.reacts || []) q('INSERT OR IGNORE INTO ' + K.pre + 'reacts(note_id,user_id,emoji,at) VALUES(?,?,?,?)').run(nid, s.user_id, s.emoji, s.at);
+          for (const s of d.mentions || []) q('INSERT OR IGNORE INTO ' + K.pre + 'mentions(note_id,user_id) VALUES(?,?)').run(nid, s.user_id);
+          res.restored++;
+        }
+        db.exec('COMMIT');
+      } catch (err) { db.exec('ROLLBACK'); throw err; }
+      audit(user.id, ...K.back(res.restored, id));
+      return res;
+    });
+  }
+
   // search across everything (/api/search, in server.js): only what this person can already read, by the same rules as each page
   function searchIn(user, like, take) {
     const out = { teamNotes: [], deptNotes: [], oneones: [] };

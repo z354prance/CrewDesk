@@ -240,7 +240,7 @@ test('website builds', async (t) => {
     await W.admin.patch('/api/teams/' + B, { departmentId: W.dept });
     assert.strictEqual((await W.tay.post('/api/teams/' + A + '/shares', { userId: W.ids.max, level: 'full' })).status, 200);
     const shared = await W.max.get('/api/teams/' + A + '/backup?parts=attendance,builds'); assert.strictEqual(shared.status, 200); assert.strictEqual(shared.json.builds, undefined);
-    // restored on another Crewdesk: added once, people matched by username, links and pictures kept
+    // restored on another CrewDesk: added once, people matched by username, links and pictures kept
     const srv2 = await startServer(); t.after(() => srv2.stop()); const W2 = await seed(srv2.url), A2 = W2.teams.A;
     await W2.admin.put('/api/admin/teams/' + A2 + '/modules', { module: 'builds', on: true });
     const body = JSON.stringify(data), send = (c, dry) => c.req('POST', '/api/teams/' + A2 + '/backup?parts=builds&dry=' + (dry ? 1 : 0), body, { 'Content-Type': 'text/plain' });

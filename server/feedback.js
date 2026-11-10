@@ -28,7 +28,7 @@ module.exports = function feedback({ db, q, now, route, bad, HttpError, audit, g
       if (!m) bad('Attach a PNG, JPG or WebP screenshot.');
       shot = Buffer.from(m[2], 'base64');
       if (shot.length > SHOT_MAX) bad('That screenshot is too big. Try a smaller one.');
-      mime = shotMime(shot); if (!mime) bad('That file isn’t a picture Crewdesk can show.');   // checked by its bytes, not its name
+      mime = shotMime(shot); if (!mime) bad('That file isn’t a picture CrewDesk can show.');   // checked by its bytes, not its name
     }
     const page = String(b.page || '').slice(0, 200).replace(/[\x00-\x1F\x7F]/g, ''), agent = String(b.agent || '').slice(0, 300);
     const id = q('INSERT INTO feedback(user_id,text,page,agent,shot,shot_mime,created_at) VALUES(?,?,?,?,?,?,?)').run(user.id, text, page, agent, shot, mime, now()).lastInsertRowid;

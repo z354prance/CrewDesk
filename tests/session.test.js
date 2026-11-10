@@ -1,6 +1,6 @@
 'use strict';
 // Staying signed in: a tab that keeps checking in renews the session and the browser's cookie, so nobody is signed out
-// while Crewdesk is open; a session left alone still ends after 8 hours.
+// while CrewDesk is open; a session left alone still ends after 8 hours.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs'), path = require('node:path');

@@ -1,5 +1,5 @@
 'use strict';
-// Crewdesk server: Node built-ins only (http, crypto, node:sqlite).
+// CrewDesk server: Node built-ins only (http, crypto, node:sqlite).
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -304,7 +304,7 @@ function getSession(req, res) {
 }
 // look and feel, chosen under Account › Personalization (stored per account, so it follows people between devices)
 const PALETTES = ['crewdesk', 'ocean', 'lagoon', 'grove', 'ember', 'iris', 'orchid', 'slate', 'aurora', 'sunset'], TEXT_SIZES = [90, 100, 110, 125];
-// time zones: a person's own choice, else the one their device last reported, else Crewdesk's (the server's TZ)
+// time zones: a person's own choice, else the one their device last reported, else CrewDesk's (the server's TZ)
 const validZone = (tz) => { if (typeof tz !== 'string' || !tz || tz.length > 64) return false; try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
 const HOME_TZ = validZone(process.env.TZ || '') ? process.env.TZ : 'America/Chicago';
 const userTz = (u) => { const p = readPrefs(u); return p.tz || p.devTz || HOME_TZ; };
@@ -316,7 +316,7 @@ const atZ = (tz, day, min) => { const [y, m, d] = day.split('-').map(Number), gu
   let ms = guess - offAt(guess); ms = guess - offAt(ms); return ms; };
 // Home's layout: which tiles, in what order, half or full width, hidden (short keys only)
 const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const keys = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && /^[a-z]{2,20}$/.test(k)))].slice(0, 30) : []);
-  return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full), added: keys(h.added) }; };
+  return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full), added: keys(h.added), short: keys(h.short), tall: keys(h.tall) }; };   // short/tall: cards kept at a fixed height (they scroll)
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5) }; };
 function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
@@ -572,7 +572,7 @@ route('POST', '/api/logout', { auth: 'any' }, async ({ sess, req, res }) => {
   return { ok: true, redirect };
 });
 
-// --- admin recovery codes: nobody inside Crewdesk can reset the last admin, so each admin keeps printed one-time codes.
+// --- admin recovery codes: nobody inside CrewDesk can reset the last admin, so each admin keeps printed one-time codes.
 // A code (with the admin's username) sets a new password from the sign-in page, and can turn off two-step sign-in too.
 // Admins only; everyone else gets a temporary password from their manager, director or an admin.
 const recoveryLeft = (uid) => q('SELECT COUNT(*) c FROM recovery_codes WHERE user_id=? AND used_at IS NULL').get(uid).c;
@@ -622,7 +622,7 @@ route('PUT', '/api/me/photo', ({ user, body }) => {
   const m = /^data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String((body && body.data) || ''));
   if (!m) bad('Choose a picture (PNG, JPG or WebP).');
   const buf = Buffer.from(m[2], 'base64'); if (buf.length > PHOTO_MAX) bad('That picture is too big. Try a smaller one.');
-  const mime = photoMime(buf); if (!mime) bad('That file isn’t a picture Crewdesk can show.');   // checked by its bytes, not its name
+  const mime = photoMime(buf); if (!mime) bad('That file isn’t a picture CrewDesk can show.');   // checked by its bytes, not its name
   q('INSERT INTO user_photos(user_id,data,mime,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET data=excluded.data, mime=excluded.mime, updated_at=excluded.updated_at').run(user.id, buf, mime, now());
   audit(user.id, 'me.photo_set');
   return { ok: true, v: now() };
@@ -668,7 +668,7 @@ route('POST', '/api/me/totp/start', ({ user }) => {
   if (user.totp_enabled) bad('Two-step sign-in is already on.');
   const secret = b32encode(crypto.randomBytes(20));
   q('UPDATE users SET totp_secret=? WHERE id=?').run(secret, user.id);
-  return { secret, uri: 'otpauth://totp/' + encodeURIComponent('Crewdesk:' + user.username) + '?secret=' + secret + '&issuer=' + encodeURIComponent('Crewdesk') };
+  return { secret, uri: 'otpauth://totp/' + encodeURIComponent('CrewDesk:' + user.username) + '?secret=' + secret + '&issuer=' + encodeURIComponent('CrewDesk') };
 });
 route('POST', '/api/me/totp/confirm', ({ user, body }) => {
   if (user.totp_enabled || !user.totp_secret) bad('Start the setup first.');
@@ -712,7 +712,7 @@ route('GET', '/api/teams/:id', ({ user, params }) => {
   const extraCands = lvl === 'director' && t.department_id ? q(`SELECT p.id, p.name, h.name AS home FROM people p JOIN teams h ON h.id=p.team_id LEFT JOIN users u ON u.person_id=p.id
     WHERE p.deleted=0 AND h.department_id=? AND h.id<>? AND (u.id IS NULL OR u.role='agent') AND p.id NOT IN (SELECT person_id FROM team_members WHERE team_id=?)
       AND (SELECT COUNT(*) FROM team_members x WHERE x.person_id=p.id) < ? ORDER BY p.name COLLATE NOCASE`).all(t.department_id, t.id, t.id, MAX_EXTRA) : null;
-  return { extras, extraCands, team: { id: t.id, name: t.name, level: lvl, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null, ownerId: t.owner_id || null, canResetOwner: !!t.owner_id && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(t.owner_id)) }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: byPerson.get(p.id) || [] })) };
+  return { extras, extraCands, extraRemove: lvl === 'director' || lvl === 'owner', team: { id: t.id, name: t.name, level: lvl, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null, ownerId: t.owner_id || null, canResetOwner: !!t.owner_id && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(t.owner_id)) }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: byPerson.get(p.id) || [] })) };
 });
 route('POST', '/api/teams/:id/people', ({ user, params, body }) => {
   const lvl = teamLevel(user, +params.id); if (!canManageTeam(lvl)) deny();
@@ -725,7 +725,7 @@ route('GET', '/api/people/:id', ({ user, params }) => {
   const a = personAccess(user, +params.id); if (!a.view) deny();
   const team = a.p.team_id ? q('SELECT id, name FROM teams WHERE id=?').get(a.p.team_id) : null;
   const linked = q('SELECT id, username FROM users WHERE person_id=?').get(a.p.id);
-  const home = team && q('SELECT * FROM teams WHERE id=?').get(team.id), canExtras = user.role === 'director' && !!home && home.director_id === user.id && !(linked && q("SELECT 1 FROM users WHERE id=? AND role<>'agent'").get(linked.id));
+  const home = team && q('SELECT * FROM teams WHERE id=?').get(team.id), canExtras = user.role !== 'admin' && extrasBy(user, home) && !(linked && q("SELECT 1 FROM users WHERE id=? AND role<>'agent'").get(linked.id));
   return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, extraTeams: extraTeamsOf(a.p.id), canExtras, extraOptions: canExtras ? extraOptions(a.p, home) : [], username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own, canResetPassword: !!linked && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(linked.id)) },
     entries: entriesFor([a.p.id], sinceDate(38)) };
 });
@@ -758,11 +758,14 @@ route('POST', '/api/people/:id/move', ({ user, params, body }) => {
   audit(user.id, 'person.moved', { person: p.id, team: t ? t.id : null, detail: { from: p.team_id, to: t ? t.id : null } });
   return { ok: true, extrasRemoved: pruneExtras() };   // an extra team that's now their home team, or outside the new department, goes
 });
-// ---------- extra teams (cross-trained agents): set by the home team's director, or an admin ----------
-function extrasAccess(user, personId) {
+// ---------- extra teams (cross-trained agents): set by the home team's manager or director, or an admin ----------
+// The home team itself only ever changes through a director or an admin. An extra team's own manager can take the agent off
+// that one team (`offTeam`), nothing else. A manager a team is shared with never sets extra teams.
+const extrasBy = (user, home) => user.role === 'admin' || (!!home && ((user.role === 'director' && home.director_id === user.id) || (user.role === 'manager' && home.owner_id === user.id)));
+function extrasAccess(user, personId, offTeam) {
   const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+personId); if (!p) deny();
   const home = p.team_id ? q('SELECT * FROM teams WHERE id=?').get(p.team_id) : null;
-  if (user.role !== 'admin' && !(user.role === 'director' && home && home.director_id === user.id)) deny();
+  if (!extrasBy(user, home) && !(offTeam && user.role === 'manager' && (q('SELECT owner_id FROM teams WHERE id=?').get(+offTeam) || {}).owner_id === user.id)) deny();
   return { p, home };
 }
 // the teams an agent could still be added to: the home team's department, not the home team, not one they're already on
@@ -782,7 +785,7 @@ route('POST', '/api/people/:id/extra-teams', ({ user, params, body }) => {
   return { ok: true };
 });
 route('DELETE', '/api/people/:id/extra-teams/:tid', ({ user, params }) => {
-  const { p } = extrasAccess(user, params.id);
+  const { p } = extrasAccess(user, params.id, params.tid);
   if (q('DELETE FROM team_members WHERE person_id=? AND team_id=?').run(p.id, +params.tid).changes) {
     audit(user.id, 'person.team_removed', { person: p.id, team: +params.tid });
     if (MSG) MSG.syncTeam(+params.tid);
@@ -928,7 +931,7 @@ route('POST', '/api/admin/users', async ({ user, body, sess }) => {
   if (user.role !== 'admin') { if (role !== 'agent' || !canManageTeam(teamLevel(user, teamId))) deny(); }
   // managers and directors (Add person) give a first and last name; the username is the two run together, lowercase
   const lead = user.role !== 'admin', first = lead ? personName(body.first, 'First name') : '', last = lead ? personName(body.last, 'Last name') : '';
-  if (lead && !nameToUsername(first, last)) bad('Use letters or numbers in the first or last name, so Crewdesk can make a username.');
+  if (lead && !nameToUsername(first, last)) bad('Use letters or numbers in the first or last name, so CrewDesk can make a username.');
   let username = lead ? '' : str(body.username, 40, 'Username'); if (!lead && !/^[A-Za-z0-9._-]+$/.test(username)) bad('Usernames can use letters, numbers, dots, dashes and underscores.');
   if (!lead && q('SELECT 1 FROM users WHERE username=?').get(username)) bad('That username is taken.');
   const name = lead ? first + ' ' + last : str(body.name, 80, 'Name'), temp = tempPassword();
@@ -1204,6 +1207,22 @@ route('GET', '/api/director', ({ user }) => {
       .map((a) => { const o = owns(a.id); return { ...a, manages: o.map((t) => ({ id: t.id, name: t.name, mine: mineIds.has(t.id) })) }; }),
   };
 });
+// A manager who doesn't run a team yet (newly promoted, say) starts their own. It lands in the department of the team they
+// came from, so that department's director oversees it right away; with no such team it has no department until a director or
+// an admin places it. Everything after that (name, manager, department, deleting it) stays with the director and admins.
+const newTeamDept = (user) => (user.person_id ? q('SELECT d.id, d.name FROM people p JOIN teams t ON t.id=p.team_id JOIN departments d ON d.id=t.department_id WHERE p.id=? AND p.deleted=0').get(user.person_id) : null) || null;
+const canStartTeam = (user) => user.role === 'manager' && !q('SELECT 1 FROM teams WHERE owner_id=?').get(user.id);
+route('GET', '/api/manager/new-team', ({ user }) => { if (user.role !== 'manager') deny(); const d = newTeamDept(user); return { can: canStartTeam(user), department: d ? d.name : null }; });
+route('POST', '/api/manager/teams', ({ user, body }) => {
+  if (user.role !== 'manager') deny();
+  if (!canStartTeam(user)) bad('You already run a team. Your director or an admin sets up any others.');
+  const name = str(body.name, 80, 'Team name');
+  if (q('SELECT 1 FROM teams WHERE name=?').get(name)) bad('A team with that name already exists.');
+  const d = newTeamDept(user);
+  const r = q('INSERT INTO teams(name,owner_id,department_id,created_at) VALUES(?,?,?,?)').run(name, user.id, d ? d.id : null, now()); syncDirectors();
+  audit(user.id, 'team.created', { team: r.lastInsertRowid, detail: { name, manager: user.name } });
+  return { id: r.lastInsertRowid, department: d ? d.name : null };
+});
 route('POST', '/api/director/teams', ({ user, body }) => {
   requireDirector(user);
   const name = str(body.name, 80, 'Team name');
@@ -1421,7 +1440,7 @@ function cleanEvent(b) {
     return { minutes: m, sound: SOUNDS.includes(a.sound) ? a.sound : bad('Choose an alert sound.') };
   }));
   e.details = String(b.details ?? '').slice(0, 10000);
-  e.tz = validZone(b.tz) ? b.tz : null;   // the time zone its clock times are in (none: Crewdesk's own)
+  e.tz = validZone(b.tz) ? b.tz : null;   // the time zone its clock times are in (none: CrewDesk's own)
   return e;
 }
 const EV_COLS = ['category_id', 'title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details', 'tz'];
@@ -1434,7 +1453,7 @@ function plusMonths(d, n) {
   return new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), last)));
 }
 // ---------- time zones in the planner ----------
-// Each event's clock times are in its own zone (cal_events.tz; none means Crewdesk's own, HOME_TZ). Everyone sees their calendar in
+// Each event's clock times are in its own zone (cal_events.tz; none means CrewDesk's own, HOME_TZ). Everyone sees their calendar in
 // their own zone (userTz): an event made in another zone is moved for them. Saving an event puts it in the person's zone.
 const tmin = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5), thhmm = (m) => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
 const dayDiff = (a, b) => Math.round((D(a) - D(b)) / 86400e3);
@@ -1527,7 +1546,7 @@ route('GET', '/api/cal/export', { raw: true }, ({ user, url, res }) => {
     const lines = [['Title', 'Category', 'Start date', 'Start time', 'End date', 'End time', 'All day', 'Repeats', 'Details']]
       .concat(rows.map((e) => [e.title, e.categoryName, e.date, e.start_time || '', e.end_date || (e.end_time && e.end_time < e.start_time ? ds(new Date(D(e.date).getTime() + 86400e3)) : e.date), e.end_time || '', e.start_time ? 'No' : 'Yes', repeats(e), e.details]));
     body = '\uFEFF' + lines.map((l) => l.map(cell).join(',')).join('\r\n') + '\r\n'; type = 'text/csv; charset=utf-8'; ext = '.csv';
-  } else { body = dav.exportIcs(rows, cat ? cat.name : 'Crewdesk'); type = 'text/calendar; charset=utf-8'; ext = '.ics'; }
+  } else { body = dav.exportIcs(rows, cat ? cat.name : 'CrewDesk'); type = 'text/calendar; charset=utf-8'; ext = '.ics'; }
   res.writeHead(200, { 'Content-Type': type, 'Content-Disposition': 'attachment; filename="' + base + ext + '"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(body);
 });
@@ -1562,9 +1581,9 @@ route('POST', '/api/me/import', { stream: true }, async ({ user, req, url }) => 
   const text = await readText(req, 30e6), dry = url.searchParams.get('dry') === '1';
   const want = new Set((url.searchParams.get('parts') || 'events,notes,absences').split(','));
   let data = null, kind;
-  if (/^\s*\{/.test(text)) { try { data = JSON.parse(text); } catch { bad('That file couldn’t be read. Choose a file you exported from Crewdesk, or a calendar (.ics) file.'); } if (data.crewdesk !== 'personal-export') bad('That isn’t a Crewdesk export. Use “Export my data” to make one.'); kind = 'crewdesk'; }
+  if (/^\s*\{/.test(text)) { try { data = JSON.parse(text); } catch { bad('That file couldn’t be read. Choose a file you exported from CrewDesk, or a calendar (.ics) file.'); } if (data.crewdesk !== 'personal-export') bad('That isn’t a CrewDesk export. Use “Export my data” to make one.'); kind = 'crewdesk'; }
   else if (/BEGIN:VCALENDAR/i.test(text.slice(0, 2000))) kind = 'ics';
-  else bad('Choose a file you exported from Crewdesk (.json) or a calendar file (.ics).');
+  else bad('Choose a file you exported from CrewDesk (.json) or a calendar file (.ics).');
 
   const cats = categories(user.id), byName = new Map(cats.map((c) => [c.name.toLowerCase(), c]));
   const res = { kind, from: kind === 'crewdesk' ? { name: String(data.from && data.from.name || ''), exported: String(data.exported || '') } : null,
@@ -1746,7 +1765,7 @@ route('DELETE', '/api/me/dav', ({ user }) => {
 });
 TNX = require('./teamnotes.js')({ db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
 MODS = require('./modules.js')({ db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin });
-SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });   // helpers that run inside Crewdesk's Docker image (snapshots, virus scanning)
+SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
 FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
 require('./teamdata.js')({ BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
@@ -1878,7 +1897,7 @@ function checkRestoreDb(file) {
     const ok = (() => { try { return x.prepare('PRAGMA integrity_check').get(); } catch { return null; } })();
     if (!ok || Object.values(ok)[0] !== 'ok') throw new HttpError(400, 'The database in that file is damaged.');
     const tables = new Set(x.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
-    if (!['users', 'people', 'entries'].every((t) => tables.has(t))) throw new HttpError(400, 'That isn’t a Crewdesk (or Absence Tracker) backup.');
+    if (!['users', 'people', 'entries'].every((t) => tables.has(t))) throw new HttpError(400, 'That isn’t a CrewDesk (or Absence Tracker) backup.');
     const n = (sql) => { try { return x.prepare(sql).get().c; } catch { return 0; } };
     const admins = n("SELECT COUNT(*) c FROM users WHERE role='admin' AND disabled=0");
     return { users: n('SELECT COUNT(*) c FROM users'), admins, people: n('SELECT COUNT(*) c FROM people WHERE deleted=0'), teams: n('SELECT COUNT(*) c FROM teams'), entries: n('SELECT COUNT(*) c FROM entries'),
@@ -1914,7 +1933,7 @@ async function restoreUpload(req, who, keep) {
     if (head.toString('latin1') === 'SQLite format 3\0') fs.renameSync(up, pending);   // a bare database file
     else {
       const ents = tarEntries(up), dbe = ents.find((e) => /(^|\/)(crewdesk|absence)\.db$/.test(e.name));
-      if (!dbe) throw new HttpError(400, 'That file has no Crewdesk database in it. Use the file from “Download a backup”.');
+      if (!dbe) throw new HttpError(400, 'That file has no CrewDesk database in it. Use the file from “Download a backup”.');
       try { await BACKUP_INTEGRITY.verifyArchive(up, ents); } catch (e) { throw new HttpError(400, e.message); }
       copyOut(up, dbe.offset, dbe.size, pending);
       fs.mkdirSync(IMG, { recursive: true });
@@ -1937,7 +1956,7 @@ function restartForRestore(res) {
 }
 let restoring = false;
 // Admin > Storage & backups > Import: replaces all data with a backup's. Their password is asked again because this
-// overwrites everything. A company setting up its own Crewdesk creates its admin first, then imports.
+// overwrites everything. A company setting up its own CrewDesk creates its admin first, then imports.
 route('POST', '/api/admin/restore', { stream: true }, async ({ req, res, user, sess }) => {
   requireAdmin(user);
   if (restoring) throw new HttpError(409, 'An import is already running.');
@@ -1953,5 +1972,5 @@ route('POST', '/api/admin/restore', { stream: true }, async ({ req, res, user, s
     restartForRestore(res); return { ok: true, summary };
   } finally { restoring = false; }
 });
-if (require.main === module) server.listen(PORT, () => console.log('Crewdesk listening on ' + PORT + ', data in ' + DATA_DIR));
+if (require.main === module) server.listen(PORT, () => console.log('CrewDesk listening on ' + PORT + ', data in ' + DATA_DIR));
 module.exports = { server, db, totpAt, b32decode, backupNow, pruneBackups, nightly, listBackups };

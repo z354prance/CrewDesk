@@ -1,5 +1,5 @@
 'use strict';
-// Website snapshots: the helper ships inside Crewdesk and runs as its own process, started by Crewdesk when an admin
+// Website snapshots: the helper ships inside CrewDesk and runs as its own process, started by CrewDesk when an admin
 // turns it on. These tests run it the same way, with the Chromium installed here.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -19,7 +19,7 @@ test('the helper only opens public addresses', () => {
   for (const ip of ['8.8.8.8', '1.1.1.1', '172.32.0.1', '2606:4700::1111']) assert.ok(!H.privateIp(ip), ip);
 });
 
-test('website snapshots, run by Crewdesk', { skip: !haveChrome && 'Chromium isn’t installed here' }, async (t) => {
+test('website snapshots, run by CrewDesk', { skip: !haveChrome && 'Chromium isn’t installed here' }, async (t) => {
   const site = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<title>Finished site</title><body style="margin:0"><div style="height:2400px;background:#2F5BEA">Done</div></body>'); });
   await new Promise((r) => site.listen(0, '127.0.0.1', r));
   const srv = await startServer({ CHROME_PATH: chromePath, SNAPSHOT_ALLOW_PRIVATE: 'true', SNAPSHOT_PORT: String(await freePort()) }); const W = await seed(srv.url);
@@ -36,7 +36,7 @@ test('website snapshots, run by Crewdesk', { skip: !haveChrome && 'Chromium isn�
     assert.strictEqual((await W.tay.post('/api/admin/snapshot/test', { url: page })).status, 403);
   });
 
-  await t.test('a test picture is a full-page WebP, like Crewdesk’s other pictures', async () => {
+  await t.test('a test picture is a full-page WebP, like CrewDesk’s other pictures', async () => {
     const r = await W.admin.post('/api/admin/snapshot/test', { url: page });
     assert.strictEqual(r.status, 200, r.text);
     assert.match(r.json.image, /^data:image\/webp;base64,UklGR/);

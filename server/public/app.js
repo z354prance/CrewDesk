@@ -1,6 +1,6 @@
 'use strict';
 // Basics shared by every screen: helpers, the attendance calculation, the page layout, search, sign-in and first-run setup.
-// Crewdesk's front end is split into app*.js files that share one set of names (no wrapper around them; see AGENTS.md).
+// CrewDesk's front end is split into app*.js files that share one set of names (no wrapper around them; see AGENTS.md).
 // ---------- basics ----------
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,7 +12,7 @@ async function api(method, path, body) {
   const timer = setTimeout(() => controller.abort(), method === 'GET' ? 30000 : 120000);
   try {
     const r = await fetch(path, { method, signal: controller.signal, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'AbsenceTracker' }, body: body ? JSON.stringify(body) : undefined });
-    let j = {}; try { j = await r.json(); } catch { if (r.ok && r.status !== 204) throw new Error('Crewdesk returned an incomplete response. Check the page before trying again.'); }
+    let j = {}; try { j = await r.json(); } catch { if (r.ok && r.status !== 204) throw new Error('CrewDesk returned an incomplete response. Check the page before trying again.'); }
     if (r.status === 401 && !/^\/api\/(login|setup)/.test(path)) { S.me = null; location.hash = '#/login'; throw new Error(j.error || 'Please sign in.'); }
     if (!r.ok) { const err = new Error(j.error || 'Something went wrong.'); Object.assign(err, j, { message: j.error || 'Something went wrong.' }); throw err; }
     return j;
@@ -45,11 +45,11 @@ function modal(html, wide) {
   $('#modalBody').innerHTML = html; $('#modal').hidden = false;
   const title = box.querySelector('h1,h2,h3');
   if (title) { title.id = title.id || 'modalTitle'; box.setAttribute('aria-labelledby', title.id); box.removeAttribute('aria-label'); }
-  else { box.removeAttribute('aria-labelledby'); box.setAttribute('aria-label', 'Crewdesk dialog'); }
+  else { box.removeAttribute('aria-labelledby'); box.setAttribute('aria-label', 'CrewDesk dialog'); }
   const focus = box.querySelector('input:not([type=hidden]):not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled)');
   (focus || box).focus();
 }
-// a Crewdesk-styled "are you sure?" that sits on top of any open window; resolves true or false
+// a CrewDesk-styled "are you sure?" that sits on top of any open window; resolves true or false
 function ask(msg, okLabel, danger) {
   return new Promise((done) => {
     const m = String(msg).match(/^(.+?\?)\s+([\s\S]+)$/), title = m ? m[1] : msg, body = m ? m[2] : '';
@@ -89,7 +89,7 @@ document.addEventListener('change', (e) => { const el = e.target.closest('[data-
 // ---------- scripts only some pages need: loaded the first time they're used (same ?v= as the page) ----------
 const SCRIPT_V = (() => { const el = document.querySelector('script[src*="/app.js"]'); const m = el && /[?&]v=([\w.-]+)/.exec(el.src); return m ? m[1] : ''; })();
 const loadedJs = new Map();
-const needJs = (name) => { if (!loadedJs.has(name)) loadedJs.set(name, new Promise((ok, no) => { const el = document.createElement('script'); el.src = '/' + name + '.js?v=' + SCRIPT_V; el.onload = () => ok(); el.onerror = () => { loadedJs.delete(name); no(new Error('Couldn’t load part of Crewdesk. Check your connection and try again.')); }; document.head.appendChild(el); })); return loadedJs.get(name); };
+const needJs = (name) => { if (!loadedJs.has(name)) loadedJs.set(name, new Promise((ok, no) => { const el = document.createElement('script'); el.src = '/' + name + '.js?v=' + SCRIPT_V; el.onload = () => ok(); el.onerror = () => { loadedJs.delete(name); no(new Error('Couldn’t load part of CrewDesk. Check your connection and try again.')); }; document.head.appendChild(el); })); return loadedJs.get(name); };
 // buttons handled by a script that isn't loaded yet: load it, then hand the click to it
 const lazyHandlers = (file, map) => { for (const [kind, names] of Object.entries(map)) { const H = kind === 'ACT' ? ACT : CHANGE; for (const n of names) { const stub = async (...a) => { await needJs(file); if (H[n] !== stub) return H[n](...a); }; H[n] = stub; } } };
 // ---------- dates & the absenteeism calculation ----------
@@ -291,7 +291,7 @@ const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox
 const railOn = () => document.documentElement.getAttribute('data-nav') === 'rail';
 ACT.navRail = async () => { const on = !railOn(); document.documentElement.setAttribute('data-nav', on ? 'rail' : ''); if (window.AT_THEME) AT_THEME.use(Object.assign({}, AT_THEME.look(), { nav: on ? 'rail' : null })); route();
   try { S.me.prefs = (await api('PUT', '/api/me/prefs', { nav: on ? 'rail' : null })).prefs; } catch {} };
-// the sidebar's time zone line: the zone Crewdesk shows this person's times in (Account choice, else this device, else the server's)
+// the sidebar's time zone line: the zone CrewDesk shows this person's times in (Account choice, else this device, else the server's)
 function sideZone() {
   let dev = null; try { dev = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
   const tz = (S.me.prefs && S.me.prefs.tz) || dev || S.me.homeTz, name = window.CDSCHED ? window.CDSCHED.tzName(tz) : String(tz).split('/').pop().replace(/_/g, ' ');
@@ -338,7 +338,7 @@ function shell(active, inner) {
     '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Personal notes', 'notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/health', 'Health', 'health', 'health') + a('#/admin/activity', 'Activity', 'activity', 'activity') + '</div>' : '') +
     '<form class="sidesearch bottom" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' +
-    '<div class="me"><div class="mebtns">' + (S.me.feedback ? '<button type="button" class="fbbtn" data-act="fbOpen" title="Send feedback to the admins" aria-label="Send feedback">' + ic('feedback') + '<span>Feedback</span></button>' : '') + '<button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button></div><div class="meid">' + av(S.me.name, 'lg', S.me.id) + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div>' + sideZone() + (isAdmin() && S.me.admin ? '<a class="mever" href="#/admin/health" title="The version of Crewdesk running here">Version ' + esc(S.me.admin.version) + '</a>' : '') + '</div></nav>' +
+    '<div class="me"><div class="mebtns">' + (S.me.feedback ? '<button type="button" class="fbbtn" data-act="fbOpen" title="Send feedback to the admins" aria-label="Send feedback">' + ic('feedback') + '<span>Feedback</span></button>' : '') + '<button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button></div><div class="meid">' + av(S.me.name, 'lg', S.me.id) + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div>' + sideZone() + (isAdmin() && S.me.admin ? '<a class="mever" href="#/admin/health" title="The version of CrewDesk running here">Version ' + esc(S.me.admin.version) + '</a>' : '') + '</div></nav>' +
     phoneBar() + '<main class="content" id="main"><div class="page">' + adminAlerts(active) + inner + '</div></main>' + phoneNav(active) + '</div>';
   S.painted = routing; paintBadges(); titleChip(active);
 }
@@ -431,14 +431,14 @@ ACT.srGo = (b) => {
 const adminAlerts = (active) => { const al = isAdmin() && S.me.admin ? S.me.admin.alerts || [] : []; if (!al.length || active === 'health') return '';
   return '<div class="banner ' + (al.some((x) => x.level === 'bad') ? 'err' : 'warn') + ' noprint admalert">' + al.map((x) => esc(x.text)).join(' ') + ' <a href="#/admin/health">Open Health</a></div>'; };
 // phones: a slim top bar and bottom tabs; the full menu slides in from the left
-// the Crewdesk logo, drawn inline so its colors follow the theme (--brand1/--brand2); onDark is for the sidebar
+// the CrewDesk logo, drawn inline so its colors follow the theme (--brand1/--brand2); onDark is for the sidebar
 let logoN = 0;
 const logo = (onDark, cls) => { const g = 'lg' + (++logoN);
-  return '<svg class="cdlogo' + (cls ? ' ' + cls : '') + '" viewBox="0 0 300 64" preserveAspectRatio="xMinYMid slice" role="img" aria-label="Crewdesk"><defs><linearGradient id="' + g + '" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58"><stop offset="0" style="stop-color:var(--brand1)"/><stop offset="1" style="stop-color:var(--brand2)"/></linearGradient></defs>' +
+  return '<svg class="cdlogo' + (cls ? ' ' + cls : '') + '" viewBox="0 0 300 64" preserveAspectRatio="xMinYMid slice" role="img" aria-label="CrewDesk"><defs><linearGradient id="' + g + '" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58"><stop offset="0" style="stop-color:var(--brand1)"/><stop offset="1" style="stop-color:var(--brand2)"/></linearGradient></defs>' +
     '<g fill="none" stroke="url(#' + g + ')" stroke-width="5.5" stroke-linecap="round"><path d="M45.41 43.25A17.5 17.5 0 0 1 18.59 43.25"/><path d="M15.56 37.99A17.5 17.5 0 0 1 28.96 14.77"/><path d="M35.04 14.77A17.5 17.5 0 0 1 48.44 37.99"/></g>' +
     '<g fill="url(#' + g + ')"><circle cx="32" cy="58.4" r="4.6"/><circle cx="9.14" cy="18.8" r="4.6"/><circle cx="54.86" cy="18.8" r="4.6"/></g>' +
     '<circle cx="32" cy="32" r="7.5" fill="none" stroke-width="5" style="stroke:' + (onDark ? '#E2E8F0' : 'var(--ink)') + '"/>' +
-    '<text x="76" y="42" font-family="Inter Variable, Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.6" style="fill:' + (onDark ? '#F1F5F9' : 'var(--ink)') + '">Crew<tspan font-weight="500" style="fill:' + (onDark ? 'color-mix(in srgb,var(--brand1) 35%,#94A3B8)' : 'var(--faint)') + '">desk</tspan></text></svg>'; };
+    '<text x="76" y="42" font-family="Inter Variable, Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.6" style="fill:' + (onDark ? '#F1F5F9' : 'var(--ink)') + '">Crew<tspan font-weight="500" style="fill:' + (onDark ? 'color-mix(in srgb,var(--brand1) 35%,#94A3B8)' : 'var(--faint)') + '">Desk</tspan></text></svg>'; };
 const phoneBar = () => '<header class="mbar noprint"><button class="mbtn" data-act="navOpen" aria-label="Open the menu">' + icon('menu') + '</button><a href="#/home" class="mlogo">' + logo(true) + '</a><a class="mbtn" href="#/search" aria-label="Search">' + icon('search') + '</a></header>';
 function phoneNav(active) {
   const att = isMgr() ? ['#/attendance', 'attendance', isDir() ? 'Teams' : 'Team'] : S.me.personId && !isAdmin() ? ['#/me', 'me', 'Attendance'] : null;
@@ -460,9 +460,9 @@ const themeLabel = () => (themeNow() === 'dark' ? '\u2600\ufe0e Light mode' : '\
 const refreshThemeBtns = () => document.querySelectorAll('[data-act=theme]').forEach((x) => { x.textContent = themeLabel(); x.setAttribute('aria-pressed', themeNow() === 'dark'); });
 ACT.theme = () => { const t = themeNow() === 'dark' ? 'light' : 'dark'; if (S.me) return saveLook({ scheme: t }); AT_THEME.set(t); refreshThemeBtns(); };
 function authPage(inner) {
-  // wide screens: the theme's colors and a few words about Crewdesk beside the form; small screens: just the form
+  // wide screens: the theme's colors and a few words about CrewDesk beside the form; small screens: just the form
   const art = '<aside class="authart" aria-hidden="true"><div class="aalogo">' + logo(true) + '</div><div class="aamid"><h1>Your team’s day, in one place.</h1><p>Attendance, notes, 1x1s, schedules and more, for the people you work with.</p>' +
-    '<div class="aacards"><div class="aacard c1"><span></span><i></i><i></i></div><div class="aacard c2"><span></span><i></i><i></i><i></i></div><div class="aacard c3"><b></b><b></b><b></b></div></div></div><p class="aafoot">Crewdesk</p></aside>';
+    '<div class="aacards"><div class="aacard c1"><span></span><i></i><i></i></div><div class="aacard c2"><span></span><i></i><i></i><i></i></div><div class="aacard c3"><b></b><b></b><b></b></div></div></div><p class="aafoot">CrewDesk</p></aside>';
   $('#app').innerHTML = '<button class="themebtn auththeme" data-act="theme">' + themeLabel() + '</button><div class="auth">' + art + '<main class="formside"><header class="brand">' + logo(false) + '</header><div class="box">' + inner + '</div></main></div>';
   const f = $('#app input'); if (f) f.focus();
 }
@@ -473,11 +473,11 @@ function viewSetup() {
     '<label class="f">Your name<input name="name" required autocomplete="name"></label><label class="f">Username<input name="username" required autocomplete="username"></label>' +
     '<label class="f">Password (10+ characters)<input name="password" type="password" required autocomplete="new-password"></label><label class="f">Confirm password<input name="password2" type="password" required autocomplete="new-password"></label>' +
     '<div class="err"></div><button class="btn primary" type="submit">Create admin account</button>' +
-    '<div class="setrest"><b>Bringing data over from another Crewdesk?</b><span>Create your admin account first. Then go to <b>Admin › Storage &amp; backups</b> and choose <b>Import from a backup</b>. Your account stays as an admin after the import.</span></div></form>');
+    '<div class="setrest"><b>Bringing data over from another CrewDesk?</b><span>Create your admin account first. Then go to <b>Admin › Storage &amp; backups</b> and choose <b>Import from a backup</b>. Your account stays as an admin after the import.</span></div></form>');
 }
 // ---------- restore from a backup: first-run setup (empty install) or Admin > Storage & backups ----------
 ACT.restoreOpen = () => {
-  modal('<h2>Import from a backup</h2><p class="sub" style="margin-bottom:10px">Use the <b>.tar</b> file from <b>Download a backup</b> on the other Crewdesk (a <b>.db</b> file works too, without pictures). Everything comes over: accounts and passwords, teams, attendance, team notes, 1x1s, calendars and pictures.</p>' +
+  modal('<h2>Import from a backup</h2><p class="sub" style="margin-bottom:10px">Use the <b>.tar</b> file from <b>Download a backup</b> on the other CrewDesk (a <b>.db</b> file works too, without pictures). Everything comes over: accounts and passwords, teams, attendance, team notes, 1x1s, calendars and pictures.</p>' +
     '<ul class="restlist"><li><b>All data here is replaced</b> by the backup’s. What’s here now is kept in <code>data/backups</code> on the server.</li><li>Your account <b>' + esc(S.me.username) + '</b> stays an admin and you stay signed in' + ' (if the backup has a <b>' + esc(S.me.username) + '</b> too, yours takes it over).</li><li>Everyone else signs in with their usual username and password.</li></ul>' +
     '<form data-form="restore" class="restform"><label class="f">Backup file<input type="file" name="file" accept=".tar,.db" required style="height:auto;padding:8px"></label>' +
     '<label class="f">Your password<input type="password" name="password" required autocomplete="current-password"></label>' +
@@ -537,7 +537,7 @@ ACT.ssoGo = (b) => { const r = b.closest('form').querySelector('[name=remember]'
 const SSO_MSG = { denied: 'Single sign-on was canceled.', expired: 'That sign-in took too long or was started in another tab. Try again.',
   failed: 'Single sign-on didn’t work. Try again or use your password. If it keeps happening, tell your admin (the details are in the activity log).',
   disabled: 'This account has been disabled. Contact an admin.', off: 'Single sign-on isn’t set up on this site.', busy: 'Too many attempts. Wait a few minutes and try again.',
-  taken: 'That single sign-on account is already linked to a different Crewdesk account.', linked: 'Your single sign-on account is linked. You can use it on the sign-in page now.', new: 'Welcome! Your account is ready. A manager can add you to their team.' };
+  taken: 'That single sign-on account is already linked to a different CrewDesk account.', linked: 'Your single sign-on account is linked. You can use it on the sign-in page now.', new: 'Welcome! Your account is ready. A manager can add you to their team.' };
 const ssoNote = (() => { const v = new URLSearchParams(location.search).get('sso'); if (v) history.replaceState(null, '', location.pathname + location.hash); return SSO_MSG[v] ? v : null; })();
 function viewSignup() {
   authPage('<form data-form="signup"><div><h2 style="font-size:24px">Create your account</h2><p class="sub">Track your own attendance. A manager can add you to their team later.</p></div>' +

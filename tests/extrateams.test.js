@@ -1,5 +1,5 @@
 'use strict';
-// Cross-trained agents: up to two extra teams in the home team's department, set by the home team's director or an admin.
+// Cross-trained agents: up to two extra teams in the home team’s department, set by the home team’s manager or director, or an admin.
 // An extra team gives the agent a seat on it (team notes, the team channel, Files, Shared notes) but never gives that
 // team's manager the agent's attendance, record or 1x1s.
 const test = require('node:test');
@@ -24,13 +24,14 @@ test('extra teams', async (t) => {
   const E = (await W.admin.post('/api/admin/teams', { name: 'Team E', departmentId: D2 })).json.id;
   const ext = (pid) => '/api/people/' + pid + '/extra-teams', lp = W.ids.laniPerson;
 
-  await t.test('only the home team’s director and admins add extra teams', async () => {
-    for (const [who, c] of [['lani', W.lani], ['tay', W.tay], ['cora', cora.s], ['drew', drew.s]]) assert.strictEqual((await c.post(ext(lp), { teamId: C })).status, 403, who);
+  await t.test('only the home team’s manager and director, and admins, add extra teams', async () => {
+    for (const [who, c] of [['lani', W.lani], ['cora', cora.s], ['max', W.max], ['drew', drew.s]]) assert.strictEqual((await c.post(ext(lp), { teamId: C })).status, 403, who);
     const r = await W.dina.post(ext(lp), { teamId: C }); assert.strictEqual(r.status, 200, r.text);
     const p = (await W.dina.get('/api/people/' + lp)).json.person;
     assert.deepStrictEqual(p.extraTeams.map((x) => x.name), ['Team C']); assert.strictEqual(p.canExtras, true);
     assert.ok(p.extraOptions.some((x) => x.id === F) && !p.extraOptions.some((x) => x.id === C || x.id === A || x.id === E));
-    assert.strictEqual((await W.tay.get('/api/people/' + lp)).json.person.canExtras, false, 'the home manager sees them, can’t change them');
+    const tp = (await W.tay.get('/api/people/' + lp)).json.person;
+    assert.strictEqual(tp.canExtras, true, 'the home team’s manager sets them too'); assert.ok(tp.extraOptions.some((x) => x.id === F));
   });
 
   await t.test('same department only, never the home team, two at most', async () => {

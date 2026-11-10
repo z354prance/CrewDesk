@@ -1,5 +1,5 @@
 'use strict';
-// The admin's Health page: one place to see that Crewdesk is OK. Disk space, the nightly backup, the weekly check that
+// The admin's Health page: one place to see that CrewDesk is OK. Disk space, the nightly backup, the weekly check that
 // the newest backup really restores, file storage, the helpers, and which version is running. Sizes, dates and states
 // only: never names or contents of anyone's data. The version number is for admins only.
 module.exports = function setupHealth(x) {
@@ -49,7 +49,7 @@ module.exports = function setupHealth(x) {
       for (const t of TABLES) { if (!have.has(t)) out.problems.push('The backup is missing the ' + t + ' table.'); else out.counts[t] = x.prepare('SELECT COUNT(*) c FROM ' + t).get().c; }
       if (out.counts.users === 0) out.problems.push('The backup has no accounts in it.');
       const live = q('SELECT COUNT(*) c FROM users').get().c;
-      if (out.counts.users != null && out.counts.users < live * 0.5) out.problems.push('The backup has far fewer accounts (' + out.counts.users + ') than Crewdesk does now (' + live + ').');
+      if (out.counts.users != null && out.counts.users < live * 0.5) out.problems.push('The backup has far fewer accounts (' + out.counts.users + ') than CrewDesk does now (' + live + ').');
       // pictures and files the backup's database needs: each must be in the backup (hard links, so cheap to check)
       const imgDir = path.join(b.full, 'images'), imgs = fs.existsSync(imgDir) ? new Set(fs.readdirSync(imgDir)) : new Set();
       out.counts.pictures = imgs.size;
@@ -98,7 +98,7 @@ module.exports = function setupHealth(x) {
   // ---------- what the page and the banner show ----------
   function alerts() {
     const out = [], d = disk(), st = readJson('backup_status'), ck = readJson('backup_check'), bk = listBackups()[0];
-    if (d && d.level !== 'ok') out.push({ level: d.level, text: 'The drive Crewdesk uses is ' + Math.round(d.used) + '% full.' });
+    if (d && d.level !== 'ok') out.push({ level: d.level, text: 'The drive CrewDesk uses is ' + Math.round(d.used) + '% full.' });
     if (st && !st.ok) out.push({ level: 'bad', text: 'Last night’s backup didn’t finish.' });
     else if (bk ? bk.date < new Date(Date.now() - 2 * 86400e3).toLocaleDateString('en-CA') : now() - (q('SELECT MIN(created_at) t FROM users').get().t || now()) > 26 * 3600e3) out.push({ level: 'warn', text: bk ? 'The last backup is from ' + bk.date + '.' : 'There are no backups yet.' });
     // (a brand-new install isn't warned before its first night)

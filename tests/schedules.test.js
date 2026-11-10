@@ -131,7 +131,7 @@ test('schedules', async (t) => {
     const l = (await W.lani.get(base + '?week=' + nx)).json; assert.strictEqual(l.tz, 'America/Los_Angeles'); assert.strictEqual(l.myTz, 'America/New_York');
     assert.deepStrictEqual(l.mine[nx].start, 480, 'stored as planned, in the team’s zone');
     const m = (await W.tay.get(base + '?week=' + nx)).json; assert.strictEqual(m.agents.find((g) => g.id === W.ids.lani).tz, 'America/New_York');
-    // the server runs in Chicago here: an 8am Pacific shift is 10am–7pm in Crewdesk's own calendar time
+    // the server runs in Chicago here: an 8am Pacific shift is 10am–7pm in CrewDesk's own calendar time
     const ev = (await W.lani.get('/api/cal?from=' + nx + '&to=' + nx)).json.events.find((e) => e.title === 'Work shift');
     assert.strictEqual(ev.start_time, '11:00', 'in her Calendar at 11am, her own time'); assert.match(ev.details, /11am–8pm Builds/, 'block times in her own zone (Eastern)');
     assert.strictEqual((await W.lani.put('/api/me/prefs', { devTz: 'Asia/Manila' })).json.prefs.devTz, 'Asia/Manila');

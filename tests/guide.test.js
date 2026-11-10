@@ -31,7 +31,7 @@ test('every role has a guide, and links inside it go somewhere', () => {
 });
 
 test('admins’ topics never describe team data as theirs', () => {
-  for (const t of G.topics.filter((x) => x.roles.includes('admin') && x.area !== 'Running Crewdesk'))
+  for (const t of G.topics.filter((x) => x.roles.includes('admin') && x.area !== 'Running CrewDesk'))
     assert.ok(!['Attendance', 'Team notes', 'Department notes', '1x1s'].includes(t.area), t.id);
 });
 

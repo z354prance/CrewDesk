@@ -1,5 +1,5 @@
 'use strict';
-// Test helpers: start a throwaway Crewdesk server and talk to it like a browser would.
+// Test helpers: start a throwaway CrewDesk server and talk to it like a browser would.
 // No dependencies: Node's built-in test runner, fetch and child_process.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');

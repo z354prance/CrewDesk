@@ -80,7 +80,7 @@ Open the site right away: **the first visitor creates the admin account**. Then:
 
 Managers give their agents temporary passwords, directors their department's agents and managers, and admins everyone, including other admins. Each admin also keeps printed **recovery codes** (Account › Recovery codes): on the sign-in page, **use a recovery code** sets a new password, and can turn off two-step sign-in. Make them right after setup; Home reminds you when two or fewer are left.
 
-As a last resort, with no codes left, recover an admin on the machine Crewdesk runs on:
+As a last resort, with no codes left, recover an admin on the machine CrewDesk runs on:
 
 ```sh
 sudo docker exec absence-tracker node server/recover-admin.js                     # lists the admin accounts
@@ -130,20 +130,20 @@ From a downloaded `.tar`: unpack it (`tar xf crewdesk-2026-10-20.tar`), then use
 
 ## How big it gets
 
-A crew of 2,000 people with two years of history comes to roughly 300 MB of database plus pictures. The nightly backups keep up to 17 copies (7 daily, 4 weekly, 6 monthly); pictures are shared between copies, so plan on a few GB for `data/` at that size. Crewdesk is light on the disk otherwise: it writes in small pieces and doesn't rewrite anything that hasn't changed.
+A crew of 2,000 people with two years of history comes to roughly 300 MB of database plus pictures. The nightly backups keep up to 17 copies (7 daily, 4 weekly, 6 monthly); pictures are shared between copies, so plan on a few GB for `data/` at that size. CrewDesk is light on the disk otherwise: it writes in small pieces and doesn't rewrite anything that hasn't changed.
 
 ## Files
 
 Files (a module: team, department and personal folders) keeps each file's contents once in `data/files/`, named by its SHA-256. Limits, blocked file types and per-space sizes are under *Admin* → **Storage & backups** → **Files**.
 
-- **Nextcloud:** under **Where files are kept**, enter the Nextcloud address, a service account's username, an app password (Nextcloud → Settings → Security) and a folder name (default `Crewdesk`). Crewdesk checks it can sign in and make the folder, then moves every file there in the background, checking each copy's size, and keeps its own copies 30 more days. Nextcloud only holds the bytes; folders, names, access, versions and the recycle bin stay in Crewdesk, and nobody should change that folder in Nextcloud. **Move files back to this server** brings everything home, each copy checked by its SHA-256. A Nextcloud on the same machine as Crewdesk needs `FILES_ALLOW_LOCAL: "true"` in `docker-compose.yml`.
-- **Virus scanning (optional):** ClamAV comes inside the Crewdesk image. Turn on **Virus scanning** under *Admin* → **Storage & backups**. The first time, it downloads its virus definitions (about 300 MB, into `data/clamav/`, from database.clamav.net) and then keeps them current. Uploads wait for the scan; anything flagged is set aside in `data/files-quarantine/` and listed for admins (date, finding and size only). It needs about 1 to 1.5 GB of memory, so leave it off on a machine with less to spare.
+- **Nextcloud:** under **Where files are kept**, enter the Nextcloud address, a service account's username, an app password (Nextcloud → Settings → Security) and a folder name (default `CrewDesk`). CrewDesk checks it can sign in and make the folder, then moves every file there in the background, checking each copy's size, and keeps its own copies 30 more days. Nextcloud only holds the bytes; folders, names, access, versions and the recycle bin stay in CrewDesk, and nobody should change that folder in Nextcloud. **Move files back to this server** brings everything home, each copy checked by its SHA-256. A Nextcloud on the same machine as CrewDesk needs `FILES_ALLOW_LOCAL: "true"` in `docker-compose.yml`.
+- **Virus scanning (optional):** ClamAV comes inside the CrewDesk image. Turn on **Virus scanning** under *Admin* → **Storage & backups**. The first time, it downloads its virus definitions (about 300 MB, into `data/clamav/`, from database.clamav.net) and then keeps them current. Uploads wait for the scan; anything flagged is set aside in `data/files-quarantine/` and listed for admins (date, finding and size only). It needs about 1 to 1.5 GB of memory, so leave it off on a machine with less to spare.
 - **Website snapshots (for Website builds):** Chromium comes inside the image too. Turn on **Website snapshots** under **Storage & backups** and use **Take a test picture**. Its browser only runs while it's taking a picture (about 300 to 500 MB each) and only opens public websites.
-- Both helpers run as their own processes inside the Crewdesk container, started and watched by Crewdesk, only while they're on. They make the image about 400 MB bigger; `sudo docker compose build --build-arg EXTRAS=no` builds it without them.
+- Both helpers run as their own processes inside the CrewDesk container, started and watched by CrewDesk, only while they're on. They make the image about 400 MB bigger; `sudo docker compose build --build-arg EXTRAS=no` builds it without them.
 
 ### Off-site copies (Nextcloud)
 
-Under *Admin* → **Storage & backups** → **Off-site copy**, Crewdesk can copy each nightly backup to Nextcloud after it's made: the database and pictures as one `crewdesk-<date>.tar` (the same file **Download a backup** gives), and each file in Files once (`files/<sha256>`), kept by the same 7 days / 4 weeks / 6 months rule. It can use the same Nextcloud Files is connected to, or another one. To restore on a new machine: install Crewdesk, create your admin account, **Import from a backup** with the newest `crewdesk-<date>.tar` from that folder, then **Bring back files** under *Restoring from the off-site copy* (each file is checked by its SHA-256).
+Under *Admin* → **Storage & backups** → **Off-site copy**, CrewDesk can copy each nightly backup to Nextcloud after it's made: the database and pictures as one `crewdesk-<date>.tar` (the same file **Download a backup** gives), and each file in Files once (`files/<sha256>`), kept by the same 7 days / 4 weeks / 6 months rule. It can use the same Nextcloud Files is connected to, or another one. To restore on a new machine: install CrewDesk, create your admin account, **Import from a backup** with the newest `crewdesk-<date>.tar` from that folder, then **Bring back files** under *Restoring from the off-site copy* (each file is checked by its SHA-256).
 
 *Admin* → **Health** shows the last backup, the weekly restore check (a throwaway copy of the newest backup is opened and checked), the off-site copy, drive space and the version running.
 
@@ -151,8 +151,8 @@ Under *Admin* → **Storage & backups** → **Off-site copy**, Crewdesk can copy
 
 Everything people use in the app (accounts and passwords, teams, attendance, team notes, 1x1s, calendars, holidays and pictures) moves as one file. Machine settings like the port and time zone stay in `docker-compose.yml` and are set up fresh on the new install.
 
-1. On the current Crewdesk: **Admin › Storage & backups › Download a backup**. You get `crewdesk-YYYY-MM-DD.tar`.
-2. On the new machine: install Crewdesk (steps 1 to 4 above), open the site and **create your own admin account** on the welcome page.
+1. On the current CrewDesk: **Admin › Storage & backups › Download a backup**. You get `crewdesk-YYYY-MM-DD.tar`.
+2. On the new machine: install CrewDesk (steps 1 to 4 above), open the site and **create your own admin account** on the welcome page.
 3. Go to **Admin › Storage & backups › Import from a backup**, choose the `.tar` file and enter your password.
 4. The app checks the file, swaps the data in and restarts by itself (Docker's `restart: unless-stopped` brings it back in a few seconds).
 
@@ -163,47 +163,47 @@ After the import:
 - What the new install had before the import is kept in `data/backups/before-restore-<time>.db`.
 - Connected calendars come over, but their saved passwords can't be read on the new machine (the key isn't in the backup): people re-enter their password once under Account.
 
-**Moving the whole data folder instead** keeps everything exactly as it was, including Files, nightly backups, virus definitions and `secret.key` (so connected calendar passwords keep working): stop Crewdesk on the old machine (`docker compose stop`), copy `data/` across with its hard links (`tar -cf` on one side, `tar -xpf` on the other), check the files arrived (for example a `sha256sum` list made before the copy), make the new copy owned by uid 1000 (`chown -R 1000:1000 data`), then install and start Crewdesk next to it. Keep the old machine's copy, stopped, until the new one is working.
+**Moving the whole data folder instead** keeps everything exactly as it was, including Files, nightly backups, virus definitions and `secret.key` (so connected calendar passwords keep working): stop CrewDesk on the old machine (`docker compose stop`), copy `data/` across with its hard links (`tar -cf` on one side, `tar -xpf` on the other), check the files arrived (for example a `sha256sum` list made before the copy), make the new copy owned by uid 1000 (`chown -R 1000:1000 data`), then install and start CrewDesk next to it. Keep the old machine's copy, stopped, until the new one is working.
 
-If a reverse proxy sits in front of Crewdesk and the upload fails with "too large", raise the proxy's upload size limit for the import, or copy the files by hand as shown under **Restore a backup** above.
+If a reverse proxy sits in front of CrewDesk and the upload fails with "too large", raise the proxy's upload size limit for the import, or copy the files by hand as shown under **Restore a backup** above.
 
 ## Connected calendars (CalDAV)
 
-Anyone can show their own calendars from another CalDAV server in Crewdesk, read-only (Calendar, Home timeline and "Up next"): a work calendar, Nextcloud, iCloud, Fastmail, Radicale and so on.
+Anyone can show their own calendars from another CalDAV server in CrewDesk, read-only (Calendar, Home timeline and "Up next"): a work calendar, Nextcloud, iCloud, Fastmail, Radicale and so on.
 
 1. **Account › Connected calendars**: enter the calendar server's address, username and password (an app password where the provider offers one), then pick the calendars to show and their colors.
-2. Crewdesk reads each calendar every 15 minutes, from a month back to six months ahead. Only that person sees the events. Nothing is ever written to the other calendar.
+2. CrewDesk reads each calendar every 15 minutes, from a month back to six months ahead. Only that person sees the events. Nothing is ever written to the other calendar.
 
 Things to know:
-- **The Crewdesk server must be able to reach the calendar server.** A calendar on a company intranet works only when Crewdesk runs inside that network.
-- **Addresses that point back at the Crewdesk server itself** (localhost, 127.x, link-local) are refused, so the feature can't be used to probe the server's own services. Home and office network addresses (192.168.x, 10.x) are allowed. Set `CALDAV_ALLOW_LOCAL: "true"` only if you run a calendar server on the same machine.
+- **The CrewDesk server must be able to reach the calendar server.** A calendar on a company intranet works only when CrewDesk runs inside that network.
+- **Addresses that point back at the CrewDesk server itself** (localhost, 127.x, link-local) are refused, so the feature can't be used to probe the server's own services. Home and office network addresses (192.168.x, 10.x) are allowed. Set `CALDAV_ALLOW_LOCAL: "true"` only if you run a calendar server on the same machine.
 - **Passwords** are stored encrypted with a key kept in `data/secret.key` (created automatically, never included in backups). After moving to a new machine, people re-enter their password once (Account shows an "Update password" button), or copy `data/secret.key` across, or set the same `CALDAV_SECRET_KEY` on both.
 - **Internal certificates:** if a calendar server uses a certificate from a company's own certificate authority, give Node that CA: save it (PEM) next to `docker-compose.yml`, mount it, and set `NODE_EXTRA_CA_CERTS` (see the commented lines in `docker-compose.yml`).
 - Microsoft Exchange/Outlook doesn't offer CalDAV. Google Calendar's CalDAV needs Google sign-in (OAuth), which isn't supported.
 
 ## Single sign-on (Keycloak)
 
-People can sign in with the company's Keycloak (or any OpenID Connect provider) as well as with their password. Password sign-in keeps working for everyone, and roles, teams and departments are still managed in Crewdesk.
+People can sign in with the company's Keycloak (or any OpenID Connect provider) as well as with their password. Password sign-in keeps working for everyone, and roles, teams and departments are still managed in CrewDesk.
 
 1. **In Keycloak**, in the realm people sign in to, go to **Clients › Create client**:
    - Client type **OpenID Connect**, Client ID for example `crewdesk`.
    - Turn on **Client authentication**; keep **Standard flow** on (the other flows can be off).
-   - **Valid redirect URIs:** `https://<your Crewdesk address>/api/sso/callback`
-   - **Valid post logout redirect URIs:** `https://<your Crewdesk address>/`
-   - **Web origins:** `https://<your Crewdesk address>`
+   - **Valid redirect URIs:** `https://<your CrewDesk address>/api/sso/callback`
+   - **Valid post logout redirect URIs:** `https://<your CrewDesk address>/`
+   - **Web origins:** `https://<your CrewDesk address>`
    - Copy the **Client secret** from the client's **Credentials** tab.
-2. **In Crewdesk**, as an admin: **Users & roles › Sign-in options › Single sign-on**. Enter the issuer address (`https://<keycloak>/realms/<realm>`), the client ID and secret, and optionally the button text, then **Turn on single sign-on**. The card shows the exact addresses to paste into Keycloak.
+2. **In CrewDesk**, as an admin: **Users & roles › Sign-in options › Single sign-on**. Enter the issuer address (`https://<keycloak>/realms/<realm>`), the client ID and secret, and optionally the button text, then **Turn on single sign-on**. The card shows the exact addresses to paste into Keycloak.
 
 What happens when someone signs in this way:
-- **The first time**, Crewdesk links them to the existing account with the same username (Keycloak's username; for an email address, the part before the @). If there isn't one, it creates a new **agent** account with no team, which shows up under unassigned people for a manager to add.
+- **The first time**, CrewDesk links them to the existing account with the same username (Keycloak's username; for an email address, the part before the @). If there isn't one, it creates a new **agent** account with no team, which shows up under unassigned people for a manager to add.
 - **Admin accounts are never linked automatically.** An admin links their own from **Account › Single sign-on** while signed in. Anyone else can link or unlink theirs there too.
 - Accounts made by single sign-on have no password. People can set one under Account, or an admin can reset it, so they can still sign in if Keycloak is down.
-- Signing out of Crewdesk also signs them out of Keycloak.
-- Keycloak handles its own two-step sign-in; Crewdesk's two-step codes apply to password sign-ins.
+- Signing out of CrewDesk also signs them out of Keycloak.
+- Keycloak handles its own two-step sign-in; CrewDesk's two-step codes apply to password sign-ins.
 
 Things to know:
-- **Both the browser and the Crewdesk server must reach Keycloak.** The browser is sent to Keycloak to sign in, and the server talks to Keycloak directly to finish the sign-in. With an internal certificate, set `NODE_EXTRA_CA_CERTS` as for connected calendars.
-- **Crewdesk works out its own address** from the request (through the reverse proxy's `X-Forwarded-*` headers). If the redirect address shown in the card is wrong, set `PUBLIC_URL` (for example `https://crewdesk.example.com`).
+- **Both the browser and the CrewDesk server must reach Keycloak.** The browser is sent to Keycloak to sign in, and the server talks to Keycloak directly to finish the sign-in. With an internal certificate, set `NODE_EXTRA_CA_CERTS` as for connected calendars.
+- **CrewDesk works out its own address** from the request (through the reverse proxy's `X-Forwarded-*` headers). If the redirect address shown in the card is wrong, set `PUBLIC_URL` (for example `https://crewdesk.example.com`).
 - The client secret is encrypted with `data/secret.key`, like calendar passwords. After a move to a new machine, an admin enters it again (unless `secret.key` or `CALDAV_SECRET_KEY` moves too).
 - Failed SSO sign-ins are recorded in the admin's activity log with the reason.
 

@@ -5,14 +5,14 @@
 // ---------- profile picture: optional; shown instead of your initials, to everyone signed in ----------
 function photoBox() {
   const has = !!photoOf(S.me.name, S.me.id);
-  return '<div class="phrow">' + av(S.me.name, 'xl', S.me.id) + '<div><h2>Profile picture</h2><p class="sub" style="font-size:13px;margin:4px 0 10px">' + (has ? 'People see your picture next to your name around Crewdesk.' : 'Optional. Without one, people see your initials.') + '</p>' +
+  return '<div class="phrow">' + av(S.me.name, 'xl', S.me.id) + '<div><h2>Profile picture</h2><p class="sub" style="font-size:13px;margin:4px 0 10px">' + (has ? 'People see your picture next to your name around CrewDesk.' : 'Optional. Without one, people see your initials.') + '</p>' +
     '<div class="row" style="gap:8px"><label class="btn sm">' + (has ? 'Change picture' : 'Add a picture') + '<input type="file" accept="image/png,image/jpeg,image/webp" data-change="photoPick" hidden></label>' + (has ? '<button class="btn sm" data-act="photoDel">Remove</button>' : '') + '</div></div></div>';
 }
 // the picture is cropped to a square and shrunk in the browser before it's sent (a small WebP)
 CHANGE.photoPick = async (el) => {
   const f = el.files && el.files[0]; if (!f) return;
   try {
-    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That file isn’t a picture Crewdesk can read.')); i.src = URL.createObjectURL(f); });
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That file isn’t a picture CrewDesk can read.')); i.src = URL.createObjectURL(f); });
     const n = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas'); c.width = c.height = 256;
     c.getContext('2d').drawImage(img, (img.naturalWidth - n) / 2, (img.naturalHeight - n) / 2, n, n, 0, 0, 256, 256); URL.revokeObjectURL(img.src);
     let data = c.toDataURL('image/webp', 0.85); if (!/^data:image\/webp/.test(data)) data = c.toDataURL('image/jpeg', 0.85);
@@ -51,12 +51,12 @@ CHANGE.myFiles = async (el) => { try { await api('POST', '/api/files/me/enable',
 // ---------- personalization: color scheme, color theme, text size, colorblind-friendly status colors ----------
 // The account keeps the choice; theme.js keeps a copy in the browser so the first paint is right.
 // Theme ids match PALETTES in server.js and the color themes in app.css. sw = [light accent, dark accent, sidebar].
-const PALETTES = [['crewdesk', 'Crewdesk', '#2F5BEA', '#7B96FF', '#0F172A'], ['ocean', 'Ocean', '#0369A1', '#38BDF8', '#0B1E2D'], ['lagoon', 'Lagoon', '#0F766E', '#2DD4BF', '#0A1F1E'],
+const PALETTES = [['crewdesk', 'CrewDesk', '#2F5BEA', '#7B96FF', '#0F172A'], ['ocean', 'Ocean', '#0369A1', '#38BDF8', '#0B1E2D'], ['lagoon', 'Lagoon', '#0F766E', '#2DD4BF', '#0A1F1E'],
   ['grove', 'Grove', '#15803D', '#4ADE80', '#0D1F14'], ['ember', 'Ember', '#C2410C', '#FB923C', '#1F130D'], ['iris', 'Iris', '#6D28D9', '#A78BFA', '#1A1230'],
   ['orchid', 'Orchid', '#BE185D', '#F472B6', '#22101A'], ['slate', 'Slate', '#334155', '#CBD5E1', '#18181B'],
   ['aurora', 'Aurora', '#0E7490', '#22D3EE', '#0B1426'], ['sunset', 'Sunset', '#BE123C', '#FB7185', '#24111A']];
 const TEXT_SIZES = [[90, 'Smaller'], [100, 'Standard'], [110, 'Larger'], [125, 'Largest']];
-// what the account says, with anything unset falling back to Crewdesk Light
+// what the account says, with anything unset falling back to CrewDesk Light
 const myLook = () => { const p = (S.me && S.me.prefs) || {}; return { scheme: p.scheme || 'light', palette: p.palette || null, size: p.size || 100, cb: !!p.cb, density: p.density || null, nav: p.nav || null }; };
 const applyLook = () => { if (window.AT_THEME) AT_THEME.use(myLook()); };
 async function saveLook(change) {
@@ -68,7 +68,7 @@ function lookPaint() {
   const box = $('#lookBox'); if (!box) return;
   const L = myLook(), cur = L.palette || 'crewdesk';
   const sch = (k, label, pic) => '<button class="schpick' + (L.scheme === k ? ' on' : '') + '" data-act="lookScheme" data-v="' + k + '" aria-pressed="' + (L.scheme === k) + '"><span class="schpic ' + pic + '"><i></i><b></b></span><span>' + label + '</span></button>';
-  box.innerHTML = '<h2>Personalization</h2><p class="sub" style="font-size:13px;margin:2px 0 14px">Choose how Crewdesk looks for you, on every device you sign in on.</p>' +
+  box.innerHTML = '<h2>Personalization</h2><p class="sub" style="font-size:13px;margin:2px 0 14px">Choose how CrewDesk looks for you, on every device you sign in on.</p>' +
     '<h3 class="lookh">Color scheme</h3><div class="schrow">' + sch('system', 'System', 'sys') + sch('light', 'Light', 'lt') + sch('dark', 'Dark', 'dk') + '</div>' +
     '<h3 class="lookh">Theme</h3><div class="palgrid">' + PALETTES.map((p) => '<button class="palpick' + (p[0] === cur ? ' on' : '') + '" data-act="lookPalette" data-v="' + p[0] + '" aria-pressed="' + (p[0] === cur) + '">' + swatch(p) + '<span>' + p[1] + (p[0] === 'crewdesk' ? '<em>Default</em>' : '') + '</span></button>').join('') + '</div>' +
     '<h3 class="lookh">Readability</h3><div class="lookrows">' +
@@ -101,10 +101,10 @@ async function dataPaint() {
   box.innerHTML = '<details class="databox"><summary><span><b>Backup &amp; restore</b><span class="muted" style="font-size:13px;display:block;font-weight:400">Download a copy of your ' + (S.dataTeams.length ? 'own and your team’s ' : S.dataDepts.length ? 'own and your department’s ' : '') + 'information, or bring a copy back in.</span></span></summary>' +
     '<div class="datarow"><div><b>Your calendar' + (S.me.role === 'agent' ? ', notes and absence entries' : ' and notes') + '</b><p class="sub" style="font-size:13px">Only yours. Calendar files also open in Outlook, Google Calendar and Apple Calendar.</p></div>' +
       '<span class="row" style="gap:8px"><button class="btn sm" data-act="myExport">Download</button><button class="btn sm" data-act="myImport">Import</button></span></div>' +
-    (S.dataTeams.length ? '<div class="datarow"><div><b>' + (S.dataTeams.length > 1 ? 'A team' : esc(S.dataTeams[0].name)) + '</b><p class="sub" style="font-size:13px">The roster and attendance, team notes' + (S.me.role === 'manager' ? ' and your 1x1s with the team' : isDir() ? ' and your 1x1s with its manager' : '') + ', pictures included. For moving to a new Crewdesk or getting things back after a mistake.</p></div>' +
+    (S.dataTeams.length ? '<div class="datarow"><div><b>' + (S.dataTeams.length > 1 ? 'A team' : esc(S.dataTeams[0].name)) + '</b><p class="sub" style="font-size:13px">The roster and attendance, team notes' + (S.me.role === 'manager' ? ' and your 1x1s with the team' : isDir() ? ' and your 1x1s with its manager' : '') + ', pictures included. For moving to a new CrewDesk or getting things back after a mistake.</p></div>' +
       '<span class="row" style="gap:8px">' + (S.dataTeams.length > 1 ? '<select id="dataTeam" style="height:34px" aria-label="Team">' + S.dataTeams.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select>' : '') +
       '<button class="btn sm" data-act="teamExport">Download</button><button class="btn sm" data-act="teamImport">Restore</button></span></div>' : '') +
-    (S.dataDepts.length ? '<div class="datarow"><div><b>' + (S.dataDepts.length > 1 ? 'A department' : esc(S.dataDepts[0].name)) + '</b><p class="sub" style="font-size:13px">Every team in the department (rosters and attendance, team notes) and your 1x1s with your managers, pictures included. For moving to a new Crewdesk or getting things back after a mistake.</p></div>' +
+    (S.dataDepts.length ? '<div class="datarow"><div><b>' + (S.dataDepts.length > 1 ? 'A department' : esc(S.dataDepts[0].name)) + '</b><p class="sub" style="font-size:13px">Every team in the department (rosters and attendance, team notes) and your 1x1s with your managers, pictures included. For moving to a new CrewDesk or getting things back after a mistake.</p></div>' +
       '<span class="row" style="gap:8px">' + (S.dataDepts.length > 1 ? '<select id="dataDept" style="height:34px" aria-label="Department">' + S.dataDepts.map((d) => '<option value="' + d.id + '">' + esc(d.name) + '</option>').join('') + '</select>' : '') +
       '<button class="btn sm" data-act="deptExport">Download</button><button class="btn sm" data-act="deptImport">Restore</button></span></div>' : '') +
     '<p class="sub" style="font-size:12px;margin:10px 0 0">Importing only adds what’s missing. It never changes or deletes anything that’s already here, so it’s safe to run twice.</p></details>';
@@ -128,7 +128,7 @@ const dataTeam = () => { const sel = $('#dataTeam'); return S.dataTeams.find((t)
 ACT.myExport = async () => {
   const cats = (await api('GET', '/api/cal/categories').catch(() => ({ categories: [] }))).categories;
   modal('<h2>Download a copy</h2><form data-form="myExport" style="display:flex;flex-direction:column;gap:14px;margin-top:12px"><fieldset class="expfmt"><legend>What to download</legend>' +
-      '<label><input type="radio" name="format" value="json" checked data-change="expFmt"><span><b>Everything (.json)</b><br><span class="muted">Your calendar, notes' + (S.me.role === 'agent' ? ' and absence entries' : '') + ', to import into Crewdesk later or somewhere else.</span></span></label>' +
+      '<label><input type="radio" name="format" value="json" checked data-change="expFmt"><span><b>Everything (.json)</b><br><span class="muted">Your calendar, notes' + (S.me.role === 'agent' ? ' and absence entries' : '') + ', to import into CrewDesk later or somewhere else.</span></span></label>' +
       '<label><input type="radio" name="format" value="ics" data-change="expFmt"><span><b>Calendar file (.ics)</b><br><span class="muted">Your events, for Outlook, Google Calendar, Apple Calendar or Thunderbird.</span></span></label>' +
       '<label><input type="radio" name="format" value="csv" data-change="expFmt"><span><b>Calendar spreadsheet (.csv)</b><br><span class="muted">Your events, for Excel or Google Sheets.</span></span></label></fieldset>' +
     (cats.length > 1 ? '<label class="f" id="expCat" hidden>Events from<select name="cat"><option value="all">All categories</option>' + cats.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('') + '</select></label>' : '') +
@@ -157,7 +157,7 @@ ACT.teamImport = () => impModal('team');
 function impModal(kind) {
   S.imp = { kind, team: kind === 'team' ? dataTeam() : null, dept: kind === 'dept' ? dataDept() : null, text: null };
   modal('<h2>' + (kind === 'team' ? 'Restore ' + esc(S.imp.team.name) : kind === 'dept' ? 'Restore ' + esc(S.imp.dept.name) : 'Import into your account') + '</h2><p class="sub" style="margin-bottom:12px">' +
-    (kind === 'team' ? 'Choose a team file downloaded from Crewdesk (this team or another one). People are matched by username, then by name.' : kind === 'dept' ? 'Choose a department file downloaded from Crewdesk. Teams are matched by name, and a team that isn’t here yet is created in your department. People are matched by username, then by name.' : 'Choose a file you downloaded from Crewdesk (.json), or a calendar file (.ics) from Outlook, Google Calendar or another app.') +
+    (kind === 'team' ? 'Choose a team file downloaded from CrewDesk (this team or another one). People are matched by username, then by name.' : kind === 'dept' ? 'Choose a department file downloaded from CrewDesk. Teams are matched by name, and a team that isn’t here yet is created in your department. People are matched by username, then by name.' : 'Choose a file you downloaded from CrewDesk (.json), or a calendar file (.ics) from Outlook, Google Calendar or another app.') +
     ' You’ll see what will be added before anything changes.</p>' +
     '<label class="f">File<input type="file" accept="' + (kind !== 'me' ? '.json' : '.json,.ics') + '" data-change="impFile" style="height:auto;padding:8px"></label><div class="err" id="impErr"></div><div id="impPrev"></div>');
 }
@@ -204,7 +204,7 @@ CHANGE.impFile = async (el) => {
           : S.me.role === 'manager' ? (P.oneones.manager ? 'Added as your 1x1s. 1x1s a director held with the manager are left for the director to restore.' : 'Added as your 1x1s. Agents need a sign-in on this team.') : 'Only managers and directors can import 1x1s.') : '') +
       (P.has.builds ? box('builds', impNum(P.builds, 'website build', 'website builds'), P.builds.allowed && P.builds.add > 0, P.builds.allowed ? 'People are matched by username; anyone who isn’t here shows as a former member.' : 'Only the team’s manager or its director can restore website builds.') : '') + '</fieldset>';
   } else {
-    h = '<p style="margin:12px 0 6px"><b>' + (P.kind === 'ics' ? 'Calendar file' + (P.calName ? ' “' + esc(P.calName) + '”' : '') : 'Crewdesk export' + (P.from && P.from.name ? ' from ' + esc(P.from.name) : '')) + '</b></p>' +
+    h = '<p style="margin:12px 0 6px"><b>' + (P.kind === 'ics' ? 'Calendar file' + (P.calName ? ' “' + esc(P.calName) + '”' : '') : 'CrewDesk export' + (P.from && P.from.name ? ' from ' + esc(P.from.name) : '')) + '</b></p>' +
       '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px"><fieldset class="expfmt"><legend>Add</legend>' + box('events', impNum(P.events, 'event', 'events'), P.events.add > 0, P.newCategories.length ? 'New calendar categories: ' + P.newCategories.map(esc).join(', ') + '.' : '') +
       (P.kind === 'crewdesk' ? box('notes', impNum(P.notes, 'note', 'notes'), P.notes.add > 0) + ((P.absences.add || P.absences.skip || P.absences.bad) ? box('absences', P.absences.allowed ? impNum(P.absences, 'absence entry', 'absence entries') : 'Absence entries', P.absences.allowed && P.absences.add > 0, P.absences.allowed ? 'Added to your own attendance record. Your manager sees them as entries you added.' : 'Only agents with an attendance record can import absence entries.') : '') : '') + '</fieldset>' +
       (P.kind === 'ics' ? '<label class="f">Add events to<select name="cat">' + (await api('GET', '/api/cal/categories')).categories.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('') + '</select></label>' : '');
@@ -245,7 +245,7 @@ async function extPaint() {
   const box = $('#extBox'); if (!box) return;
   const E = await api('GET', '/api/extcal').catch(() => null); if (!E) return;
   S.ext = E; box.hidden = false;
-  box.innerHTML = '<h2>Connected calendars</h2><p class="sub" style="margin:4px 0 12px">Show events from another calendar (work, Nextcloud, iCloud, Fastmail or any CalDAV server) in Crewdesk’s Calendar and on Home, read-only. Only you see them. Crewdesk checks for changes every 15 minutes and never changes anything there.</p>' +
+  box.innerHTML = '<h2>Connected calendars</h2><p class="sub" style="margin:4px 0 12px">Show events from another calendar (work, Nextcloud, iCloud, Fastmail or any CalDAV server) in CrewDesk’s Calendar and on Home, read-only. Only you see them. CrewDesk checks for changes every 15 minutes and never changes anything there.</p>' +
     (E.cals.length ? '<div class="extlist">' + E.cals.map((c) => '<div class="extrow"><input type="color" value="' + esc(c.color) + '" data-change="extColor" data-id="' + c.id + '" aria-label="Color for ' + esc(c.name) + '">' +
       '<span class="extinfo"><b>' + esc(c.name) + '</b> <span class="muted" style="font-size:12px">' + esc(hostOf(c.url)) + ' · ' + esc(c.username) + '</span>' +
       '<span class="' + (c.error ? 'exterr' : 'muted') + '" style="font-size:12px;display:block">' + (c.error ? esc(c.error) : c.lastOk ? 'Updated ' + ago(c.lastOk) + ' · ' + c.events + ' event' + (c.events === 1 ? '' : 's') : 'Not updated yet') + '</span></span>' +
@@ -276,7 +276,7 @@ FORM.extAdd = async (d, f) => {
 CHANGE.extColor = async (el) => { await api('PATCH', '/api/extcal/' + el.dataset.id, { color: el.value }); toast('Color saved.'); };
 CHANGE.extShow = async (el) => { await api('PATCH', '/api/extcal/' + el.dataset.id, { enabled: el.checked }); toast(el.checked ? 'Shown in your Calendar.' : 'Hidden from your Calendar.'); };
 ACT.extSync = async (b) => { b.disabled = true; b.textContent = 'Updating…'; try { const r = await api('POST', '/api/extcal/' + b.dataset.id + '/sync'); toast('Updated: ' + r.events + ' events.'); } catch (e) { toast(e.message); } extPaint(); };
-ACT.extDel = async (b) => { const c = S.ext.cals.find((x) => x.id === +b.dataset.id); if (!(await ask('Stop showing ' + c.name + '? Its events leave your Crewdesk calendar and the saved password is deleted. Nothing changes on the calendar itself.', 'Remove', true))) return; await api('DELETE', '/api/extcal/' + c.id); extPaint(); };
+ACT.extDel = async (b) => { const c = S.ext.cals.find((x) => x.id === +b.dataset.id); if (!(await ask('Stop showing ' + c.name + '? Its events leave your CrewDesk calendar and the saved password is deleted. Nothing changes on the calendar itself.', 'Remove', true))) return; await api('DELETE', '/api/extcal/' + c.id); extPaint(); };
 ACT.extPw = (b) => modal('<h2>Update your work password</h2><form data-form="extPw"><input type="hidden" name="id" value="' + b.dataset.id + '"><label class="f">Work password<input name="password" type="password" required autocomplete="off"></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save and update</button></div></form>');
 FORM.extPw = async (d) => { await api('PATCH', '/api/extcal/' + d.id, { password: d.password }); try { await api('POST', '/api/extcal/' + d.id + '/sync'); toast('Updated.'); } catch (e) { toast(e.message); } closeModal(); extPaint(); };
 function tfaBox() {
@@ -303,7 +303,7 @@ async function recPaint() {
 }
 ACT.recMake = () => modal('<h2>Make recovery codes</h2><p class="sub">You get 10 new codes. Any codes you made before stop working.</p><form data-form="recMake"><label class="f">Your password<input name="password" type="password" required autocomplete="current-password"></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Make codes</button></div></form>');
 FORM.recMake = async (d) => {
-  const r = await api('POST', '/api/me/recovery', d); S.codes = 'Crewdesk recovery codes for ' + S.me.username + ' (' + location.host + ')\nEach works once, on the sign-in page under “use a recovery code”.\n\n' + r.codes.join('\n') + '\n';
+  const r = await api('POST', '/api/me/recovery', d); S.codes = 'CrewDesk recovery codes for ' + S.me.username + ' (' + location.host + ')\nEach works once, on the sign-in page under “use a recovery code”.\n\n' + r.codes.join('\n') + '\n';
   modal('<h2>Save your recovery codes</h2><p>Each code works once. Keep them somewhere safe and away from this computer: printed, or in a password manager. You won’t see them again.</p><div class="codes mono">' + r.codes.map((c) => '<span>' + c + '</span>').join('') + '</div>' +
     '<div class="acts"><button class="btn" data-act="copyCodes">Copy</button><button class="btn" data-act="recDownload">Download</button><button class="btn primary" data-act="recDone">I’ve saved them</button></div>');
 };

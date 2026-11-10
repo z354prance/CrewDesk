@@ -1,6 +1,6 @@
 'use strict';
-// Crewdesk website snapshot helper: takes a full-page picture of a public web page.
-// It ships inside Crewdesk's Docker image and runs as its own process, started by Crewdesk (server/sidecars.js) on
+// CrewDesk website snapshot helper: takes a full-page picture of a public web page.
+// It ships inside CrewDesk's Docker image and runs as its own process, started by CrewDesk (server/sidecars.js) on
 // 127.0.0.1 with a fresh token, only while an admin has Website snapshots turned on. Chromium only runs while it's
 // taking pictures (about 300 to 500 MB of memory each) and closes after a few idle minutes.
 // Plain Node.js, no npm packages: it drives Chromium over the DevTools Protocol.
@@ -77,7 +77,7 @@ function startChrome() {
 const browser = async () => chrome || startChrome();
 
 async function snapshot({ url, width = 1366, maxHeight = 12000, quality = 80, format = 'webp' }) {
-  format = format === 'jpeg' ? 'jpeg' : 'webp';   // WebP, like the rest of Crewdesk's pictures: about a third smaller than JPEG
+  format = format === 'jpeg' ? 'jpeg' : 'webp';   // WebP, like the rest of CrewDesk's pictures: about a third smaller than JPEG
   let u; try { u = new URL(String(url)); } catch { throw Object.assign(new Error('That isn’t a web address.'), { status: 400 }); }
   if (!/^https?:$/.test(u.protocol)) throw Object.assign(new Error('Only http:// and https:// addresses can be pictured.'), { status: 400 });
   if (u.username || u.password) throw Object.assign(new Error('Addresses with a username or password in them aren’t allowed.'), { status: 400 });
@@ -142,7 +142,7 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   if (!CHROME) { console.error('Chromium wasn’t found. Set CHROME_PATH.'); process.exit(1); }
   if (!TOKEN) console.warn('SNAPSHOT_TOKEN isn’t set: anyone who can reach this helper can use it. Set one in docker-compose.yml.');
-  server.listen(PORT, HOST, () => console.log('Crewdesk snapshot helper listening on ' + HOST + ':' + PORT));
+  server.listen(PORT, HOST, () => console.log('CrewDesk snapshot helper listening on ' + HOST + ':' + PORT));
   process.on('SIGTERM', () => { try { chrome && chrome.proc.kill(); } catch {} process.exit(0); });
 }
 function stop() { try { if (chrome) { chrome.ws.close(); chrome.proc.kill('SIGKILL'); } } catch {} chrome = null; }

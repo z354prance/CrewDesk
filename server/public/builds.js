@@ -122,7 +122,7 @@ document.addEventListener('modalclosed', () => { if (/^#\/builds\/\d+\/\w+\/b\/\
 document.addEventListener('keydown', (e) => { const r = e.target.closest && e.target.closest('.wbrow[data-act]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openBuild(+r.dataset.id); } });
 ACT.wbClock = async (el) => { try { await api('POST', base() + '/' + el.dataset.id + '/' + el.dataset.k); toast(el.dataset.k === 'pause' ? 'Paused. Resume when you’re back on it.' : 'Running again.'); await reload(!!WB.open && !$('#modal').hidden); } catch (e) { toast(e.message); } };
 ACT.wbComplete = async (el) => {
-  if (!(await ask('Mark this build complete? ' + (WB.d.snapshots ? 'Crewdesk takes a picture of the live site, and ' : '') + 'it goes into the team’s Completed builds library.', 'Complete'))) return;
+  if (!(await ask('Mark this build complete? ' + (WB.d.snapshots ? 'CrewDesk takes a picture of the live site, and ' : '') + 'it goes into the team’s Completed builds library.', 'Complete'))) return;
   try { await api('POST', base() + '/' + el.dataset.id + '/complete'); toast('Completed. It’s in the library now.'); WB.open = { id: +el.dataset.id }; await reload(true); } catch (e) { toast(e.message); }
 };
 ACT.wbSnap = async () => { try { await api('POST', base() + '/' + WB.open.id + '/snapshot'); toast('Taking the picture…'); await openBuild(WB.open.id); setTimeout(() => { if (WB.open && !$('#modal').hidden) openBuild(WB.open.id); }, 15000); } catch (e) { toast(e.message); } };
@@ -132,7 +132,7 @@ const upload = (path, file, onp) => new Promise((ok, no) => {
   x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 200) ok(j); else no(new Error(j.error || 'The upload didn’t work.')); };
   x.onerror = () => no(new Error('The upload didn’t finish. Check your connection and try again.')); x.send(file);
 });
-// a screenshot is saved small, like the rest of Crewdesk's pictures: WebP, at most 1,600 pixels wide (kept as it is if that isn't smaller)
+// a screenshot is saved small, like the rest of CrewDesk's pictures: WebP, at most 1,600 pixels wide (kept as it is if that isn't smaller)
 const smallShot = (file) => new Promise((ok) => {
   const fr = new FileReader(); fr.onerror = () => ok(file);
   fr.onload = () => { const img = new Image(); img.onerror = () => ok(file); img.onload = () => {

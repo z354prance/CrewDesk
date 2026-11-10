@@ -60,7 +60,7 @@ test('files', async (t) => {
     assert.strictEqual((await W.tay.get('/api/files/node/' + fileId + '/download')).text, '%PDF-1.4 hello');
   });
 
-  await t.test('nothing stored ever runs inside Crewdesk', async () => {
+  await t.test('nothing stored ever runs inside CrewDesk', async () => {
     const h = (await up(W.lani, S, 'page.html', '<script>alert(1)</script>')).json.item;
     const r = await W.lani.get('/api/files/node/' + h.id + '/download?inline=1');
     assert.strictEqual(r.headers.get('content-type'), 'application/octet-stream');

@@ -37,7 +37,7 @@ test('backup & restore', async (t) => {
     assert.ok(csv.text.includes('Night shift,Planner,2026-10-05,22:00,2026-10-06,06:30,No,Weekly on Mon, Wed') || csv.text.includes('"Weekly on Mon, Wed"'));
   });
 
-  await t.test('importing my file on another Crewdesk: preview, add, and a second run adds nothing', async () => {
+  await t.test('importing my file on another CrewDesk: preview, add, and a second run adds nothing', async () => {
     const text = JSON.stringify(mine);
     const dry = (await upload(B.lani, '/api/me/import?dry=1', text)).json;
     assert.deepStrictEqual([dry.events.add, dry.notes.add, dry.absences.add, dry.absences.allowed], [2, 1, 1, true]);
@@ -87,7 +87,7 @@ test('backup & restore', async (t) => {
     assert.deepStrictEqual(d.oneones, [], 'the director can back up the team, without the agents’ 1x1s');
   });
 
-  await t.test('restoring on another Crewdesk matches people and brings everything back', async () => {
+  await t.test('restoring on another CrewDesk matches people and brings everything back', async () => {
     const TB = B.teams.A, text = JSON.stringify(teamFile);
     assert.strictEqual((await upload(B.admin, '/api/teams/' + TB + '/backup?dry=1', text)).status, 403);
     assert.strictEqual((await upload(B.max, '/api/teams/' + TB + '/backup?dry=1', text)).status, 403);

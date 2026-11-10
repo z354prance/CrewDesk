@@ -1,12 +1,12 @@
 'use strict';
 // Where Files' bytes live. Each file's contents are kept once, named by their SHA-256.
-//  - Crewdesk's own disk: data/files/<sha>.
+//  - CrewDesk's own disk: data/files/<sha>.
 //  - Nextcloud (plain storage): <server>/remote.php/dav/files/<user>/<folder>/<sha[0..1]>/<sha>, under one service
-//    account. Crewdesk keeps the folders, names, access, versions and the bin; Nextcloud only holds the bytes.
+//    account. CrewDesk keeps the folders, names, access, versions and the bin; Nextcloud only holds the bytes.
 // Switching to Nextcloud moves everything there in the background (each copy checked by its size, local copies kept
 // 30 more days); switching back brings everything home (each copy checked by its SHA-256). Nothing waits on it:
-// new uploads land on Crewdesk's disk first and follow within seconds, and reads come from wherever a copy is.
-// Optional virus scanning: ClamAV's clamd, which ships inside Crewdesk's Docker image (server/sidecars.js runs it);
+// new uploads land on CrewDesk's disk first and follow within seconds, and reads come from wherever a copy is.
+// Optional virus scanning: ClamAV's clamd, which ships inside CrewDesk's Docker image (server/sidecars.js runs it);
 // anything it flags is set aside, never saved as a file.
 module.exports = function setupFileStore(x) {
   const { db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc, dec } = x;
@@ -30,14 +30,14 @@ module.exports = function setupFileStore(x) {
   const ncCfg = () => { const r = getSetting('files_nc', ''); if (!r) return null; try { const c = JSON.parse(r); return { ...c, password: c.password ? dec(c.password) : '' }; } catch { return null; } };
   const backend = () => (getSetting('files_backend', 'local') === 'nc' && ncCfg() ? 'nc' : 'local');
   const localIp = (ip) => { ip = ip.replace(/^::ffff:/i, ''); if (net.isIPv4(ip)) { const [a, b] = ip.split('.').map(Number); return a === 127 || a === 0 || (a === 169 && b === 254); } const v = ip.toLowerCase(); return v === '::1' || v === '::' || /^fe[89ab]/.test(v); };
-  async function checkAddress(u) {   // never the Crewdesk server itself (FILES_ALLOW_LOCAL=true lifts this, for tests and same-machine setups)
+  async function checkAddress(u) {   // never the CrewDesk server itself (FILES_ALLOW_LOCAL=true lifts this, for tests and same-machine setups)
     let url; try { url = new URL(u); } catch { throw new HttpError(400, 'That Nextcloud address isn’t valid.'); }
     if (!/^https?:$/.test(url.protocol)) throw new HttpError(400, 'The Nextcloud address needs to start with https:// (or http://).');
     if (url.username || url.password) throw new HttpError(400, 'Put the username and app password in their own boxes, not in the address.');
     if (process.env.FILES_ALLOW_LOCAL === 'true') return;
     const host = url.hostname.replace(/^\[|\]$/g, '');
     let addrs; try { addrs = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((a) => a.address); } catch { throw new HttpError(400, 'The server ' + host + ' couldn’t be found. Check the address.'); }
-    if (/^localhost$/i.test(host) || addrs.some(localIp)) throw new HttpError(400, 'That address points at the Crewdesk server itself, which isn’t allowed.');
+    if (/^localhost$/i.test(host) || addrs.some(localIp)) throw new HttpError(400, 'That address points at the CrewDesk server itself, which isn’t allowed.');
   }
   const davBase = (c) => c.url.replace(/\/+$/, '') + '/remote.php/dav/files/' + encodeURIComponent(c.username) + '/' + c.folder.split('/').filter(Boolean).map(encodeURIComponent).join('/') + '/';
   const auth = (c) => 'Basic ' + Buffer.from(c.username + ':' + c.password).toString('base64');
@@ -48,7 +48,7 @@ module.exports = function setupFileStore(x) {
     return r;
   }
   const made = new Set();
-  async function ensureDir(c, rel) {   // Crewdesk's folder (and any folders above it), then the two-letter subfolder
+  async function ensureDir(c, rel) {   // CrewDesk's folder (and any folders above it), then the two-letter subfolder
     const root = c.url.replace(/\/+$/, '') + '/remote.php/dav/files/' + encodeURIComponent(c.username) + '/', segs = c.folder.split('/').filter(Boolean).map(encodeURIComponent);
     const want = segs.map((_, i) => root + segs.slice(0, i + 1).join('/') + '/').concat(rel ? [davBase(c) + rel + '/'] : []);
     for (const u of want) {
@@ -93,7 +93,7 @@ module.exports = function setupFileStore(x) {
   }
   const has = (sha) => hasLocal(sha) || !!(blob(sha) || {}).remote;
   const sizeOf = (sha) => { const b = blob(sha); return b ? b.size : hasLocal(sha) ? fs.statSync(lp(sha)).size : 0; };
-  // a readable stream of the contents (or part of them), from Crewdesk's disk when there's a copy, else from Nextcloud
+  // a readable stream of the contents (or part of them), from CrewDesk's disk when there's a copy, else from Nextcloud
   async function open(sha, range) {
     if (hasLocal(sha)) return fs.createReadStream(lp(sha), range || {});
     const c = ncCfg(); if (!c || !(blob(sha) || {}).remote) throw new HttpError(404, 'That file’s contents are missing. Restore it from a backup.');
@@ -126,7 +126,7 @@ module.exports = function setupFileStore(x) {
           catch (e) { q('UPDATE file_blobs SET tries=tries+1, error=? WHERE sha=?').run(String(e.message).slice(0, 300), b.sha); }
         }
         for (const b of q('SELECT sha FROM file_blobs WHERE remote=1 AND local=1 AND local_until<?').all(now())) { if (hasLocal(b.sha)) fs.rmSync(lp(b.sha), { force: true }); q('UPDATE file_blobs SET local=0 WHERE sha=?').run(b.sha); }
-      } else if (c) {   // back to Crewdesk's disk: bring home anything that's only on Nextcloud
+      } else if (c) {   // back to CrewDesk's disk: bring home anything that's only on Nextcloud
         for (const b of q('SELECT sha FROM file_blobs WHERE local=0 AND remote=1 AND tries<? ORDER BY at LIMIT 20').all(MAX_TRIES)) {
           try { await download(c, b.sha); q('UPDATE file_blobs SET local=1, local_until=NULL, error=NULL, tries=0 WHERE sha=?').run(b.sha); }
           catch (e) { q('UPDATE file_blobs SET tries=tries+1, error=? WHERE sha=?').run(String(e.message).slice(0, 300), b.sha); }
@@ -167,7 +167,7 @@ module.exports = function setupFileStore(x) {
   function retry() { q('UPDATE file_blobs SET tries=0, error=NULL WHERE error IS NOT NULL'); kick(); return status(); }
 
   // ---------- virus scanning (optional): clamd's INSTREAM ----------
-  // the scanner: the one Crewdesk runs itself (server/sidecars.js), or another clamd by address (files_clamav / CLAMAV_ADDRESS)
+  // the scanner: the one CrewDesk runs itself (server/sidecars.js), or another clamd by address (files_clamav / CLAMAV_ADDRESS)
   const scanCfg = () => {
     const onDown = getSetting('files_clamav_down', 'allow');
     if (getSetting('files_clamav_builtin', '0') === '1') { const i = x.SIDE.avInfo(); return { host: i.host, port: i.port, onDown, builtin: true, state: i.state, msg: i.msg, installed: i.installed }; }

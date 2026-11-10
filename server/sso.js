@@ -1,8 +1,8 @@
 'use strict';
 // Single sign-on with Keycloak (or any OpenID Connect provider), as an alternative to passwords.
 // Authorization-code flow with PKCE, a confidential or public client, id_token signature checked against the
-// provider's published keys. Roles stay in Crewdesk: SSO only proves who someone is.
-//  - an SSO identity (issuer + subject) is linked to one Crewdesk account (sso_links)
+// provider's published keys. Roles stay in CrewDesk: SSO only proves who someone is.
+//  - an SSO identity (issuer + subject) is linked to one CrewDesk account (sso_links)
 //  - first sign-in: link to the account with the same username (never an admin; admins link from Account),
 //    otherwise create a new agent account with no team
 //  - password sign-in keeps working for everyone
@@ -77,7 +77,7 @@ module.exports = function setupSso(x) {
   const ssoCookie = (res, v, age) => res.appendHeader('Set-Cookie', ['at_sso=' + (v || ''), 'Path=/api/sso', 'HttpOnly', 'SameSite=Lax', COOKIE_SECURE ? 'Secure' : '', 'Max-Age=' + (v ? age : 0)].filter(Boolean).join('; '));
   const back = (res, to) => {   // a same-site page hop, so the new SameSite=Strict session cookie is sent on the next request
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Referrer-Policy': 'no-referrer' });
-    res.end('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' + to + '"><title>Crewdesk</title><p style="font:16px system-ui;margin:40px">Signing you in… <a href="' + to + '">Continue</a></p>');
+    res.end('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' + to + '"><title>CrewDesk</title><p style="font:16px system-ui;margin:40px">Signing you in… <a href="' + to + '">Continue</a></p>');
   };
   const redirect = (res, to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
 

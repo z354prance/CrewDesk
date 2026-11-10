@@ -207,7 +207,7 @@ ACT.fbGrab = async () => {
 const fbPageName = () => { const h = $('#main .page>header h1') || $('#main .page>h1'), on = $('nav.side a.on'); return h ? h.textContent.replace('?', '').trim() : on ? on.title : ''; };   // the page's title, else the sidebar's open link
 ACT.fbOpen = () => {
   S.fbShot = null; S.fbFrom = { hash: location.hash || '#/home', name: fbPageName() };
-  modal('<h2>Send feedback</h2><p class="sub">Tell us what went wrong or what would make Crewdesk better. Admins read what you send, screenshot included, so leave out anything private.</p>' +
+  modal('<h2>Send feedback</h2><p class="sub">Tell us what went wrong or what would make CrewDesk better. Admins read what you send, screenshot included, so leave out anything private.</p>' +
     '<form data-form="fbSend" class="fbform"><label class="f">What happened?<textarea name="text" rows="6" maxlength="4000" required placeholder="What you were doing, what you expected, and what happened instead"></textarea></label>' +
     '<div class="fbshot" id="fbShot">' + fbShotHtml() + '</div>' +
     '<p class="muted fbfrom">' + ic('link') + ' Sent with the page you’re on: <b>' + esc(S.fbFrom.name || S.fbFrom.hash) + '</b></p><p class="err" role="alert"></p>' +
@@ -223,7 +223,7 @@ function fbShrink(src, type) {
       if (out.length * 0.75 > FB_MAX) out = c.toDataURL('image/jpeg', 0.8);   // a big PNG goes as a JPEG
       ok(out);
     };
-    img.onerror = () => no(new Error('That file isn’t a picture Crewdesk can show.'));
+    img.onerror = () => no(new Error('That file isn’t a picture CrewDesk can show.'));
     img.src = src;
   });
 }
@@ -283,7 +283,7 @@ async function viewGuide(id) {
   } else art = '<h2>Welcome to the guide</h2><p>Choose a topic, or search for what you want to do. You only see what applies to you' + (role !== S.me.role ? ' (right now, what an agent sees)' : '') + '.</p>' +
       '<div class="gstart">' + topics.filter((x) => x.area === 'Getting started').map((x) => '<a class="card pad" href="#/guide/' + x.id + '"><b>' + esc(x.title) + '</b><span class="sub">' + gMd(x.intro) + '</span></a>').join('') + '</div>' +
       (news.length ? '<p class="sub" style="margin-top:16px"><a href="#/guide/whats-new">What’s new</a>: ' + gMd(news[0].text) + '</p>' : '');
-  shell('guide', '<header class="between"><div><h1>User guide</h1><p class="sub">How to do things in Crewdesk' + (isMgr() ? ', as ' + (role === 'agent' ? 'an agent sees it' : 'a ' + S.me.role) : '') + '.</p></div>' +
+  shell('guide', '<header class="between"><div><h1>User guide</h1><p class="sub">How to do things in CrewDesk' + (isMgr() ? ', as ' + (role === 'agent' ? 'an agent sees it' : 'a ' + S.me.role) : '') + '.</p></div>' +
     (isMgr() ? '<label class="gas"><input type="checkbox" data-change="guideAs"' + (S.guideAs ? ' checked' : '') + '>See what agents see</label>' : '') + '</header>' +
     '<div class="guide' + (cur ? ' hasart' : '') + '"><aside class="glist card pad"><input type="search" id="gq" placeholder="Search the guide" value="' + esc(S.guideQ || '') + '" autocomplete="off">' + list + '</aside>' +
     '<article class="gart card pad">' + (cur ? '<a href="#/guide" class="gback">← All topics</a>' : '') + art + '</article></div>');

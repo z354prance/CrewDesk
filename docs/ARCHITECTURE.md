@@ -1,14 +1,14 @@
-# Crewdesk architecture
+# CrewDesk architecture
 
-A map of how Crewdesk is put together, for developers and AI assistants. The rules to follow are in `AGENTS.md`.
+A map of how CrewDesk is put together, for developers and AI assistants. The rules to follow are in `AGENTS.md`.
 
 ## The pieces
 
 ```
 server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore
 server/teamnotes.js    team notes (one rich page per team per day), 1x1s, pictures, the HTML sanitizer, director status
-server/dav.js          CalDAV server: people's calendar apps sync with their Crewdesk planner (app passwords)
-server/extcal.js       CalDAV client: shows a person's other calendars (any CalDAV server) read-only in Crewdesk
+server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords)
+server/extcal.js       CalDAV client: shows a person's other calendars (any CalDAV server) read-only in CrewDesk
 server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE)
 server/teamdata.js     team and department backup & restore: JSON files with rosters, attendance, team notes, shared notes, 1x1s and pictures
 server/modules.js      team modules a manager turns on per team (admin switch for everyone), and the Shared notes module
@@ -81,7 +81,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 |---|---|
 | `users` | accounts: username, name, password hash, `role` (agent/manager/director/admin), two-step, `person_id`, CalDAV app password |
 | `sessions` | signed-in browsers; `sso_idt` keeps the id_token of an SSO sign-in for signing out of Keycloak |
-| `sso_links` | single sign-on identity (issuer + subject) → one Crewdesk account |
+| `sso_links` | single sign-on identity (issuer + subject) → one CrewDesk account |
 | `people` | attendance records (an agent's record; can exist without a sign-in), `team_id`, settings (weeks/days/hours/months) |
 | `entries` | attendance entries: date, hours, `cat` absent/planned, type, note, soft-deleted |
 | `dept_notes`, `dept_note_seen`, `dept_note_reacts`, `dept_note_mentions`, `dept_board` | department meeting notes: the same shape as team notes, keyed by `department_id`; pictures use scope `dept` |
@@ -95,6 +95,8 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `note_images` | pictures in team notes and 1x1s (files in `data/images/`, named by SHA-256, stored once) |
 | `cal_events`, `cal_categories`, `notes` | the personal planner |
 | `msg_convs`, `msg_members`, `msg_msgs`, `msg_rev`, `msg_mentions` | Messages: a chat (`direct` with a unique `pair`, `group` with an `owner_id` who removes people, or `team` with a unique `team_id`, its members kept in step with the team by `syncTeam()`); `msg_mentions` holds who a message @mentions (and the text matched); `msg_reacts` the icon reactions; `msg_msgs.files` the Files node ids attached (shown by name only through `FILES.canOpen()`); `msg_members.muted`; members with `since_id` (what they can see), `read_id`, `hidden` and a soft `left_at` for Undo; messages with a `rev` from the one counter in `msg_rev`, so `/changes?since=` catches a tab up |
+| `notes_removed` | days of team or department notes removed in the last 10 minutes (the Undo), each with its seen rows, reactions and mentions as JSON; swept every 5 minutes |
+| `st_day_notes` | notes on a day of someone's status history (`team_id`, `user_id`, `day`, text, soft `deleted_at` for Undo) |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
 | `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |
 

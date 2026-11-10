@@ -1,6 +1,6 @@
 // Applies the saved look before the page draws (no flash): color scheme (System/Light/Dark), color theme, text size
 // and colorblind-friendly status colors. The account keeps the real choice (Account › Personalization); this copy in
-// the browser only makes the first paint right. Unless someone picks otherwise, Crewdesk is Crewdesk Light.
+// the browser only makes the first paint right. Unless someone picks otherwise, CrewDesk is CrewDesk Light.
 (function () {
   var root = document.documentElement, mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   function read() {
@@ -11,7 +11,7 @@
   function apply() {
     var l = read(), scheme = l.scheme === 'dark' ? 'dark' : l.scheme === 'system' && mq && mq.matches ? 'dark' : 'light';   // the default is light
     root.setAttribute('data-theme', scheme);
-    root.setAttribute('data-palette', l.palette || 'crewdesk');   // the default is Crewdesk
+    root.setAttribute('data-palette', l.palette || 'crewdesk');   // the default is CrewDesk
     if (l.cb) root.setAttribute('data-cb', ''); else root.removeAttribute('data-cb');
     root.style.zoom = l.size && l.size !== 100 ? l.size / 100 : '';
     if (l.density === 'compact') root.setAttribute('data-density', 'compact'); else root.removeAttribute('data-density');
@@ -25,7 +25,7 @@
     // the light/dark button in the sidebar: an explicit choice that overrides System
     set: function (t) { var l = read(); l.scheme = t; save(l); },
     use: function (l) { save({ scheme: l.scheme || 'light', palette: l.palette || null, size: l.size || 100, cb: !!l.cb, density: l.density || null, nav: l.nav || null }); },
-    // on sign-out: back to Crewdesk Light, so the next person doesn't inherit it
+    // on sign-out: back to CrewDesk Light, so the next person doesn't inherit it
     reset: function () { try { localStorage.removeItem('at-look'); localStorage.removeItem('at-theme'); } catch (e) {} apply(); },
   };
 })();
