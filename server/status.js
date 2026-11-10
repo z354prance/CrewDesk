@@ -297,8 +297,61 @@ module.exports = function setupStatus(x) {
     present(user, home); set(user.id, home, bt.id, 'build');
   }
   // signing in and signing out: Offline. Everyone starts the day by picking their status.
-  function signedIn(user) { const t = teamOf(user); if (t && MODS.isOn(t, 'status')) { types(t); set(user.id, t, baseType(t, 'offline').id, 'auto'); } }
-  const signedOut = (user) => { if (user) goOffline(user.id); };
+  function signedIn(user) { mgrOffline(user); const t = teamOf(user); if (t && MODS.isOn(t, 'status')) { types(t); set(user.id, t, baseType(t, 'offline').id, 'auto'); } }
+  const signedOut = (user) => { if (user) { goOffline(user.id); mgrOffline(user); } };
+
+  // ---------- managers' own status: a manager's choice, shown to their agents and their director ----------
+  // Separate from Team status (which is only ever agents'): a manager who turns sharing on picks Available, Away or Offline
+  // themselves. Like agents, they start Offline at sign-in and go Offline on sign-out or after 10 minutes without a check-in.
+  // Seen by agents on the teams they run (extra teams too) and by those teams' director; never other managers, shares or admins.
+  db.exec(`CREATE TABLE IF NOT EXISTS mgr_presence(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, shared INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'offline', since INTEGER NOT NULL, last_seen INTEGER NOT NULL)`);
+  const MGR = { available: ['Available', '#16A34A'], away: ['Away', '#D97706'], offline: ['Offline', '#64748B'] };
+  const mgrRow = (id) => q('SELECT * FROM mgr_presence WHERE user_id=?').get(id);
+  function mgrOffline(user) { if (user && user.role === 'manager') q("UPDATE mgr_presence SET state='offline', since=? WHERE user_id=? AND state<>'offline'").run(now(), user.id); }
+  const mgrSweep = () => { q("UPDATE mgr_presence SET state='offline', since=? WHERE state<>'offline' AND last_seen<?").run(now(), now() - IDLE); q("DELETE FROM mgr_presence WHERE user_id IN (SELECT id FROM users WHERE role<>'manager' OR disabled=1)").run(); };
+  setInterval(() => { try { mgrSweep(); } catch (e) { console.error(e); } }, Math.min(60e3, IDLE / 3)).unref();
+  const mgrState = (r) => ({ state: r.state, name: MGR[r.state][0], color: MGR[r.state][1], since: r.since });
+  function mgrMe(user) {
+    if (user.role !== 'manager') return { on: false };
+    const r = mgrRow(user.id);
+    if (r && r.shared) q('UPDATE mgr_presence SET last_seen=? WHERE user_id=?').run(now(), user.id);
+    return { on: true, shared: !!(r && r.shared), now: now(), current: r && r.shared ? mgrState(r) : null, states: Object.entries(MGR).map(([k, v]) => ({ state: k, name: v[0], color: v[1] })) };
+  }
+  route('GET', '/api/presence/me', ({ user }) => mgrMe(user));
+  route('POST', '/api/presence/ping', ({ user }) => mgrMe(user));
+  route('PUT', '/api/presence/me', ({ user, body }) => {
+    if (user.role !== 'manager') deny();
+    let r = mgrRow(user.id);
+    if (body.shared !== undefined) {
+      if (body.shared && !r) q("INSERT INTO mgr_presence(user_id,shared,state,since,last_seen) VALUES(?,1,'offline',?,?)").run(user.id, now(), now());
+      else if (r) q("UPDATE mgr_presence SET shared=?, state='offline', since=?, last_seen=? WHERE user_id=?").run(body.shared ? 1 : 0, now(), now(), user.id);
+      audit(user.id, body.shared ? 'status.manager_shared' : 'status.manager_unshared', {});
+      r = mgrRow(user.id);
+    }
+    if (body.state !== undefined) {
+      if (!r || !r.shared) bad('Turn on sharing your status first.');
+      if (!MGR[body.state]) bad('Pick a status.');
+      if (r.state !== body.state) q('UPDATE mgr_presence SET state=?, since=?, last_seen=? WHERE user_id=?').run(body.state, now(), now(), user.id);
+    }
+    return mgrMe(user);
+  });
+  // the managers this person can see: an agent's own (home and extra teams), a director's, or a manager's own row
+  route('GET', '/api/presence/managers', ({ user }) => {
+    let teams = [];
+    if (user.role === 'agent' && user.person_id) teams = personTeams(user.person_id);
+    else if (user.role === 'director') teams = q('SELECT id FROM teams WHERE director_id=?').all(user.id).map((t) => t.id);
+    else if (user.role === 'manager') teams = q('SELECT id FROM teams WHERE owner_id=?').all(user.id).map((t) => t.id);
+    const by = new Map();
+    for (const id of teams) {
+      const t = q("SELECT t.name, u.id, u.name AS mgr FROM teams t JOIN users u ON u.id=t.owner_id AND u.disabled=0 AND u.role='manager' WHERE t.id=?").get(id); if (!t) continue;
+      if (user.role === 'manager' && t.id !== user.id) continue;
+      const r = mgrRow(t.id); if (!r || !r.shared) continue;
+      if (!by.has(t.id)) by.set(t.id, { ...mgrState(r), label: MGR[r.state][0], id: t.id, name: t.mgr, teams: [], me: t.id === user.id });
+      by.get(t.id).teams.push(t.name);
+    }
+    return { now: now(), managers: [...by.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+  });
   const teams = (user) => { if (user.role === 'admin' || !MODS.allowed('status')) return [];
     return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='status' ORDER BY t.name COLLATE NOCASE").all().map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role); };
   route('GET', '/api/status/teams', ({ user }) => ({ teams: teams(user) }));

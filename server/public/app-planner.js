@@ -66,9 +66,79 @@ function checkAlerts() {
     });
   }
 }
+// --- timers: each person's own countdowns (the Timers card on Home). They ring on any page while CrewDesk is open. ---
+const TM = { list: [], skew: 0, rung: new Set() };
+const timersSet = (r) => { if (r && r.timers) { TM.list = r.timers; TM.skew = Date.now() - r.now; } return TM.list; };
+const timerLeft = (t) => (t.endsAt ? t.endsAt - (Date.now() - TM.skew) : t.leftMs);
+const timerClock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return (h ? h + ':' + pad(m) : m) + ':' + pad(s % 60); };
+const timerLen = (secs) => { const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), s = secs % 60; return [h && h + ' hr', m && m + ' min', s && s + ' sec'].filter(Boolean).join(' '); };
+async function timersLoad() { if (!S.me || S.me.mustChange) return; try { timersSet(await api('GET', '/api/me/timers')); } catch {} }
+function timerRing(t) {
+  let box = $('#ring'); if (!box) { box = document.createElement('div'); box.id = 'ring'; box.setAttribute('aria-live', 'assertive'); document.body.appendChild(box); }
+  const card = document.createElement('div'); card.className = 'ringcard tmring'; card.dataset.tm = t.id;
+  card.innerHTML = '<div class="muted" style="font-size:12px">' + ic('hourglass') + ' Timer done</div><b>' + esc(t.name) + '</b><div class="muted">' + timerLen(t.secs) + '</div>' + (!soundReady() ? '<div class="muted" style="font-size:12px">Click anywhere to hear the alarm.</div>' : '') +
+    '<div class="acts"><button class="btn sm" data-r="again">Start again</button><button class="btn sm primary" data-r="ok">Dismiss</button></div>';
+  box.appendChild(card);
+  // the alarm repeats until it's answered (15 minutes at most); if the browser hasn't allowed sound yet, it waits for the first click
+  const began = Date.now(), loop = () => { if (!card.isConnected || Date.now() - began > 15 * 60e3) return; let d = 0; if (soundReady()) d = playSound('alarm'); card._t = setTimeout(loop, (d + 1.5) * 1000); };
+  loop();
+  card.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-r]'); if (!b) return; clearTimeout(card._t); card.remove(); tabTitle();
+    try { timersSet(await api('PATCH', '/api/me/timers/' + t.id, { action: 'reset' })); if (b.dataset.r === 'again') timersSet(await api('PATCH', '/api/me/timers/' + t.id, { action: 'start' })); } catch {}
+    timersPaint();
+  });
+  document.title = 'Timer done: ' + t.name;
+}
+function timersTick() {
+  if (!S.me) return;
+  for (const t of TM.list) {
+    const left = timerLeft(t), done = !!t.endsAt && left <= 0, key = t.id + ':' + t.endsAt;
+    document.querySelectorAll('[data-timer="' + t.id + '"]').forEach((el) => {
+      const c = el.querySelector('.tmclock'), b = el.querySelector('.tmbar i'); if (c) c.textContent = done ? 'Done' : timerClock(left);
+      el.classList.toggle('done', done); el.classList.toggle('run', !!t.endsAt && !done); if (b) b.style.width = Math.max(0, Math.min(100, 100 - (left / (t.secs * 1000)) * 100)) + '%';
+    });
+    if (done && !TM.rung.has(key) && left > -12 * 3600e3) { TM.rung.add(key); if (!document.querySelector('.tmring[data-tm="' + t.id + '"]')) timerRing(t); }   // one that ended long ago just shows Done
+  }
+}
+setInterval(timersTick, 500);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') timersLoad().then(timersPaint); });
+function timersCard() {
+  const row = (t) => { const left = timerLeft(t), done = !!t.endsAt && left <= 0, run = !!t.endsAt && !done, fresh = !t.endsAt && t.leftMs >= t.secs * 1000;
+    return '<div class="tmrow' + (done ? ' done' : run ? ' run' : '') + '" data-timer="' + t.id + '"><span class="tmname"><b>' + esc(t.name) + '</b><small>' + timerLen(t.secs) + '</small></span><span class="tmclock">' + (done ? 'Done' : timerClock(left)) + '</span>' +
+      '<span class="tmacts">' + (done ? '<button class="btn sm primary" data-act="tmDo" data-a="reset" data-id="' + t.id + '">Dismiss</button>' : run ? '<button class="btn sm" data-act="tmDo" data-a="pause" data-id="' + t.id + '">Pause</button>' : '<button class="btn sm primary" data-act="tmDo" data-a="start" data-id="' + t.id + '">' + (fresh ? 'Start' : 'Resume') + '</button>') +
+      (!done && !fresh ? '<button class="btn sm" data-act="tmDo" data-a="reset" data-id="' + t.id + '">Reset</button>' : '') + '<button class="ibtn" data-act="tmEdit" data-id="' + t.id + '" aria-label="Change this timer" title="Change this timer">' + ic('pencil') + '</button></span>' +
+      '<span class="tmbar"><i style="width:' + Math.max(0, Math.min(100, 100 - (left / (t.secs * 1000)) * 100)) + '%"></i></span></div>'; };
+  return '<section class="card pad dash dtimers"><div class="between"><h2>Timers</h2><button class="linkbtn dashlink" data-act="tmEdit" data-id="">+ New timer</button></div>' +
+    (TM.list.length ? TM.list.map(row).join('') : '<p class="sub" style="margin:0">No timers yet. Add one for a break, a callback, or anything you want a nudge for. The alarm rings while CrewDesk is open in a tab.</p>') + '</section>';
+}
+function timersPaint() { document.querySelectorAll('.dtimers').forEach((el) => { el.outerHTML = timersCard(); }); }
+ACT.tmDo = async (b) => {
+  try { timersSet(await api('PATCH', '/api/me/timers/' + b.dataset.id, { action: b.dataset.a })); audio(); const c = document.querySelector('.tmring[data-tm="' + b.dataset.id + '"]'); if (c && b.dataset.a === 'reset') { clearTimeout(c._t); c.remove(); tabTitle(); } timersPaint(); } catch (e) { toast(e.message); }
+};
+ACT.tmEdit = (b) => {
+  const t = TM.list.find((x) => x.id === +b.dataset.id) || null, secs = t ? t.secs : 15 * 60;
+  modal('<h2>' + (t ? 'Change timer' : 'New timer') + '</h2><form data-form="tmSave"><input type="hidden" name="id" value="' + (t ? t.id : '') + '">' +
+    '<label class="f">Name<input name="name" maxlength="40" placeholder="Break, callback, tea…" value="' + esc(t ? t.name : '') + '"></label>' +
+    '<div class="row"><label class="f">Hours<input type="number" name="h" min="0" max="24" value="' + Math.floor(secs / 3600) + '"></label><label class="f">Minutes<input type="number" name="m" min="0" max="59" value="' + Math.floor((secs % 3600) / 60) + '"></label><label class="f">Seconds<input type="number" name="s" min="0" max="59" value="' + (secs % 60) + '"></label></div>' +
+    '<div class="row tmquick" style="gap:6px">' + [5, 10, 15, 30, 60].map((m) => '<button type="button" class="btn sm" data-act="tmQuick" data-m="' + m + '">' + (m === 60 ? '1 hr' : m + ' min') + '</button>').join('') + '</div>' +
+    (t ? '' : '<label class="nicb" style="margin-top:10px"><input type="checkbox" name="start" checked> Start it right away</label>') + '<div class="err"></div>' +
+    '<div class="acts" style="justify-content:space-between">' + (t ? '<button type="button" class="btn danger" data-act="tmDel" data-id="' + t.id + '">Remove</button>' : '<span></span>') + '<span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
+};
+ACT.tmQuick = (b) => { const f = b.closest('form'), m = +b.dataset.m; f.elements.h.value = Math.floor(m / 60); f.elements.m.value = m % 60; f.elements.s.value = 0; };
+FORM.tmSave = async (d) => {
+  const secs = (+d.h || 0) * 3600 + (+d.m || 0) * 60 + (+d.s || 0); if (secs < 5) throw new Error('Set a length of at least 5 seconds.');
+  const old = d.id ? TM.list.find((x) => x.id === +d.id) : null;
+  timersSet(d.id ? await api('PATCH', '/api/me/timers/' + d.id, old && old.secs === secs ? { name: d.name } : { name: d.name, secs }) : await api('POST', '/api/me/timers', { name: d.name, secs, start: !!d.start }));
+  audio(); closeModal(); timersPaint();
+};
+ACT.tmDel = async (b) => {
+  const t = TM.list.find((x) => x.id === +b.dataset.id); if (!t) return;
+  timersSet(await api('DELETE', '/api/me/timers/' + t.id)); closeModal(); timersPaint();
+  toast('“' + t.name + '” removed.', { label: 'Undo', fn: async () => { try { timersSet(await api('POST', '/api/me/timers', { name: t.name, secs: t.secs })); timersPaint(); } catch (e) { toast(e.message); } } });
+};
 function startAlerts() {
   if (alertTimers) return;
-  refreshAlerts().then(checkAlerts);
+  refreshAlerts().then(checkAlerts); timersLoad();
   alertTimers = [setInterval(checkAlerts, 15e3), setInterval(refreshAlerts, 5 * 60e3)];
 }
 function whenText(ev) {
@@ -113,7 +183,7 @@ ACT.plNotify = async () => { if ('Notification' in window) await Notification.re
 
 // --- categories (each one is its own calendar in calendar apps) ---
 PL.cats = [];
-const catOf = (e) => (e.ext ? { id: 'ext', name: e.cal + ' (connected)', color: e.color } : PL.cats.find((c) => c.id === e.category_id) || PL.cats[0] || { name: '', color: '#2F5BEA' });
+const catOf = (e) => (e.shared ? { id: 'ext', name: e.cal + (e.shared === 'dept' ? ' (department event)' : ' (team event)'), color: e.color } : e.ext ? { id: 'ext', name: e.cal + ' (connected)', color: e.color } : PL.cats.find((c) => c.id === e.category_id) || PL.cats[0] || { name: '', color: '#2F5BEA' });
 const evStyle = (e) => ' style="--ev:' + esc(catOf(e).color) + '"';
 const hiddenKey = () => 'at.hiddenCats.' + (S.me ? S.me.id : '');
 const hiddenCats = () => { try { return JSON.parse(lsGet(hiddenKey(), '[]')) || []; } catch { return []; } };
@@ -166,7 +236,7 @@ async function viewCalendar() {
   flushNote();
   if (!PL.month) { const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); }
   const [a, b] = calRange();
-  PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories;
+  PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories; PL.scopes = PL.data.scopes || [];
   shell('calendar', '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.' + calZoneNote() + '</p></div>' +
     '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
     '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">+ Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button><span class="flmenu"><button class="btn" data-act="flmToggle" aria-haspopup="true">' + ic('bell') + ' Alerts ' + ic('chevdown') + '</button>' + alertSettings() + '</span></div></header>' +
@@ -243,6 +313,13 @@ ACT.calEdit = (b) => {
     return modal('<h2>' + esc(e.title) + '</h2><p class="sub"><span class="extdot" style="--ev:' + esc(e.color) + '"></span>' + esc(e.cal) + ' · from a connected calendar</p><p style="margin:10px 0">' + when + '</p>' + (e.details ? '<p class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</p>' : '') +
       '<p class="sub" style="font-size:13px">To change it, use the calendar it comes from. Changes show up here within 15 minutes.</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
   }
+  if (b.dataset.id[0] === 't') {   // a team or department event: whoever can change it gets the form, everyone else just reads it
+    const e = PL.data.events.find((x) => x.id === b.dataset.id && x.occurs === b.dataset.o); if (!e) return;
+    if (e.canEdit) return eventForm(e);
+    const when = e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : nice(parse(e.occurs)) + (e.start_time ? ', ' + tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : ', all day');
+    return modal('<h2>' + esc(e.title) + '</h2><p class="sub"><span class="extdot" style="--ev:' + esc(e.color) + '"></span>' + esc(e.cal) + ' · ' + (e.shared === 'dept' ? 'for everyone in the department' : 'for everyone on the team') + (e.by ? ', added by ' + esc(e.by) : '') + '</p><p style="margin:10px 0">' + when + repeatText(e) + '</p>' + (e.details ? '<p class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</p>' : '') +
+      '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+  }
   eventForm(PL.data.events.find((e) => e.id === +b.dataset.id && e.occurs === b.dataset.o));
 };
 
@@ -273,13 +350,16 @@ ACT.davCopy = (b) => { const el = $('#' + b.dataset.id); el.select(); try { navi
 
 // --- event form (modal) ---
 function eventForm(ev, date) {
-  const series = !!ev && ev.repeat !== 'none';
+  const shared = !!ev && !!ev.shared, series = !!ev && ev.repeat !== 'none' && !shared;   // a team event changes as a whole series
+  const scopes = PL.scopes || [], forSel = scopes.length && (!ev || shared) ? '<label class="f">For<select name="forwho" data-change="evFor">' + (shared ? '' : '<option value="">Just me</option>') +
+    scopes.map((s) => '<option value="' + s.scope + ':' + s.id + '"' + (shared && ev.shared === s.scope && ev.scopeId === s.id ? ' selected' : '') + '>Everyone ' + (s.scope === 'dept' ? 'in the ' + esc(s.name) + ' department' : 'on ' + esc(s.name)) + '</option>').join('') +
+    '</select><span class="fhelp" id="evForHelp" hidden>It shows on each person’s calendar and Home. They can’t change it, and it has no alerts.</span></label>' : '';
   PL.ev = { ev, alerts: ev ? ev.alerts.map((a) => ({ ...a })) : [{ minutes: 10, sound: PL.sound }], weekdays: ev ? ev.weekdays.slice() : [], category: ev ? ev.category_id : (PL.lastCat && PL.cats.some((c) => c.id === PL.lastCat) ? PL.lastCat : PL.cats[0] && PL.cats[0].id) };
   const o = (arr, cur) => arr.map(([v, l]) => '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + l + '</option>').join('');
   modal('<h2>' + (ev ? 'Edit event' : 'New event') + '</h2><form data-form="calEvent" id="evForm">' +
     (series ? '<div class="banner info" style="font-size:13px">This event repeats. Change:<label class="radio"><input type="radio" name="scope" value="one" data-change="evScope" checked> Only ' + nice(parse(ev.occurs)) + '</label>' +
       '<label class="radio"><input type="radio" name="scope" value="all" data-change="evScope"> Every event in the series</label></div>' : '') +
-    '<label class="f">Title<input name="title" required maxlength="200" value="' + esc(ev ? ev.title : '') + '"></label>' +
+    '<label class="f">Title<input name="title" required maxlength="200" value="' + esc(ev ? ev.title : '') + '"></label>' + forSel +
     '<div class="row"><label class="f">Date<input type="date" name="date" required value="' + (series ? ev.occurs : ev ? ev.date : date || iso(todayD())) + '"></label>' +
     '<label class="f" id="evEndF">Ends on (optional)<input type="date" name="end_date" value="' + (ev && ev.end_date || '') + '"></label>' +
     '<label class="f" id="evRepeatF">Repeats<select name="repeat" data-change="evRepeat">' + o([['none', 'Never'], ['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']], ev ? ev.repeat : 'none') + '</select></label></div>' +
@@ -288,16 +368,19 @@ function eventForm(ev, date) {
       '<div class="row" style="align-items:center">Ends<select name="ends" data-change="evRepeat" style="height:34px">' + o([['never', 'Never'], ['on', 'On date']], ev && ev.until ? 'on' : 'never') + '</select><input type="date" name="until" value="' + (ev && ev.until || '') + '" style="height:34px"></div>' +
       '<div class="muted" id="evHint" style="font-size:12px"></div></div>' +
     '<div class="row"><label class="f">Start time (optional)<input type="time" name="start_time" value="' + (ev && ev.start_time || '') + '"></label><label class="f">End time<input type="time" name="end_time" value="' + (ev && ev.end_time || '') + '"></label></div>' +
-    '<div class="fgrp">Alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">+ Add alert</button>' +
+    '<div class="fgrp" id="evAlertsF">Alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">+ Add alert</button>' +
       '<span class="fhelp">All-day events alert from 9:00 AM. Alerts ring while CrewDesk is open in a browser tab.</span></div>' +
-    '<label class="f">Category<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><span class="dot big" id="evCatDot"></span><select name="category_id" data-change="evCat" style="flex:1">' + PL.cats.map((c) => '<option value="' + c.id + '"' + (c.id === PL.ev.category ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="new">+ New category…</option></select></span></label>' +
+    '<label class="f" id="evCatF">Category<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><span class="dot big" id="evCatDot"></span><select name="category_id" data-change="evCat" style="flex:1">' + PL.cats.map((c) => '<option value="' + c.id + '"' + (c.id === PL.ev.category ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="new">+ New category…</option></select></span></label>' +
     '<label class="f">Details<textarea name="details" rows="2" class="ta">' + esc(ev ? ev.details : '') + '</textarea></label><div class="err"></div>' +
     '<div class="acts" style="justify-content:space-between">' + (ev ? '<button type="button" class="btn danger" data-act="evDelete">Delete</button>' : '<span></span>') +
     '<span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
   const f = $('#evForm');
   ['interval', 'until', 'date'].forEach((n) => f.elements[n].addEventListener('input', evRepeatUI));
-  renderEvAlerts(); evCatDot(); evRepeatUI(); f.elements.title.focus();
+  renderEvAlerts(); evCatDot(); evRepeatUI(); evForUI(); f.elements.title.focus();
 }
+// "For": a team or department event has no alerts or category of its own
+function evForUI() { const f = $('#evForm'), on = !!(f && f.elements.forwho && f.elements.forwho.value); for (const id of ['evAlertsF', 'evCatF']) { const el = $('#' + id); if (el) el.hidden = on; } const h = $('#evForHelp'); if (h) h.hidden = !on; }
+CHANGE.evFor = () => evForUI();
 function evRepeatUI() {
   const f = $('#evForm'); if (!f) return;
   const one = PL.ev.ev && PL.ev.ev.repeat !== 'none' && f.elements.scope && f.elements.scope.value === 'one';
@@ -360,6 +443,12 @@ FORM.calEvent = async (d) => {
   if (d.end_date && d.end_date < d.date) throw new Error('The event ends before it starts.');
   const body = { title: d.title, date: d.date, end_date: d.repeat === 'none' && d.end_date && d.end_date !== d.date ? d.end_date : null, start_time: d.start_time || null, end_time: d.end_time || null, repeat: d.repeat, interval: +d.interval || 1, weekdays: st.weekdays,
     until: d.ends === 'on' && d.until ? d.until : null, details: d.details, category_id: st.category, alerts: st.alerts };
+  if (d.forwho || (ev && ev.shared)) {   // for a team or a department: kept apart from your own events
+    const [scope, scopeId] = (d.forwho || ev.shared + ':' + ev.scopeId).split(':'), tb = { ...body, scope, scopeId: +scopeId }; delete tb.category_id; delete tb.alerts;
+    if (ev) await api('PATCH', '/api/cal/team-events/' + String(ev.id).slice(1), tb); else await api('POST', '/api/cal/team-events', tb);
+    PL.sel = d.date; const dd = parse(d.date); PL.month = new Date(dd.getFullYear(), dd.getMonth(), 1);
+    closeModal(); toast('Saved. It’s on everyone’s calendar now.'); refreshAlerts(); route(); return;
+  }
   PL.lastCat = st.category;
   if (one) {   // split this one day off the series: skip it there, save it as its own event
     await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
@@ -373,6 +462,11 @@ ACT.evDelete = async () => {
   const ev = PL.ev.ev, f = $('#evForm'), one = ev.repeat !== 'none' && f.elements.scope && f.elements.scope.value === 'one';
   // no "are you sure": it's done, and Undo puts it back
   const after = () => { refreshAlerts(); route(); };
+  if (ev.shared) {
+    const tid = String(ev.id).slice(1); await api('DELETE', '/api/cal/team-events/' + tid);
+    closeModal(); toast('“' + ev.title + '” is off everyone’s calendar.', { label: 'Undo', fn: async () => { try { await api('POST', '/api/cal/team-events/' + tid + '/restore'); toast('Put back.'); } catch (e) { toast(e.message); } after(); } });
+    return after();
+  }
   if (one) {
     await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
     closeModal(); toast('Skipped on ' + nice(parse(ev.occurs)) + '.', { label: 'Undo', fn: async () => { await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions }); toast('Put back.'); after(); } });

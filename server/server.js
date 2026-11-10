@@ -636,6 +636,33 @@ route('GET', '/api/photos/:id', { raw: true }, ({ params, res }) => {
   res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': r.mime, 'Content-Length': r.data.length, 'Cache-Control': 'private, max-age=86400', 'Content-Security-Policy': "default-src 'none'; sandbox" });
   res.end(r.data);
 });
+// ---------- timers: each person's own countdown timers (the Timers card on Home), up to 12 ----------
+// A running timer holds when it ends; a paused or new one holds what's left. The alarm itself is the browser's job.
+db.exec(`CREATE TABLE IF NOT EXISTS user_timers(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, secs INTEGER NOT NULL,
+  ends_at INTEGER, left_ms INTEGER, sort INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS user_timers_user ON user_timers(user_id);`);
+const timerOut = (t) => ({ id: t.id, name: t.name, secs: t.secs, endsAt: t.ends_at, leftMs: t.ends_at ? null : t.left_ms == null ? t.secs * 1000 : t.left_ms });
+const timersOf = (user) => ({ now: now(), timers: q('SELECT * FROM user_timers WHERE user_id=? ORDER BY sort, id').all(user.id).map(timerOut) });
+const timerSecs = (v) => { const n = Math.round(+v); if (!(n >= 5 && n <= 24 * 3600)) bad('A timer runs from 5 seconds to 24 hours.'); return n; };
+route('GET', '/api/me/timers', ({ user }) => timersOf(user));
+route('POST', '/api/me/timers', ({ user, body }) => {
+  if (q('SELECT COUNT(*) c FROM user_timers WHERE user_id=?').get(user.id).c >= 12) bad('You can keep up to 12 timers. Remove one first.');
+  const secs = timerSecs(body.secs), name = String(body.name ?? '').trim().slice(0, 40) || 'Timer';
+  q('INSERT INTO user_timers(user_id,name,secs,ends_at,left_ms,sort,created_at) VALUES(?,?,?,?,?,?,?)').run(user.id, name, secs, body.start ? now() + secs * 1000 : null, null, now(), now());
+  return timersOf(user);
+});
+route('PATCH', '/api/me/timers/:id', ({ user, params, body }) => {
+  const t = q('SELECT * FROM user_timers WHERE id=? AND user_id=?').get(+params.id, user.id) || deny();
+  if (body.name != null) q('UPDATE user_timers SET name=? WHERE id=?').run(String(body.name).trim().slice(0, 40) || 'Timer', t.id);
+  if (body.secs != null) q('UPDATE user_timers SET secs=?, ends_at=NULL, left_ms=NULL WHERE id=?').run(timerSecs(body.secs), t.id);
+  const left = t.ends_at ? Math.max(0, t.ends_at - now()) : t.left_ms == null ? t.secs * 1000 : t.left_ms;
+  if (body.action === 'start') { if (!t.ends_at) q('UPDATE user_timers SET ends_at=?, left_ms=NULL WHERE id=?').run(now() + (left > 0 ? left : t.secs * 1000), t.id); }
+  else if (body.action === 'pause') { if (t.ends_at) q('UPDATE user_timers SET ends_at=NULL, left_ms=? WHERE id=?').run(left, t.id); }
+  else if (body.action === 'reset') q('UPDATE user_timers SET ends_at=NULL, left_ms=NULL WHERE id=?').run(t.id);   // also how a finished timer's alarm is dismissed
+  else if (body.action != null) bad('Choose start, pause or reset.');
+  return timersOf(user);
+});
+route('DELETE', '/api/me/timers/:id', ({ user, params }) => { q('DELETE FROM user_timers WHERE id=? AND user_id=?').run(+params.id, user.id); return timersOf(user); });
 route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
   const cur = readPrefs(user), b = body || {}, next = { ...cur };
   if (b.scheme !== undefined) { if (!['light', 'dark', 'system'].includes(b.scheme)) throw new HttpError(400, 'Choose System, Light or Dark.'); next.scheme = b.scheme; }
@@ -1282,7 +1309,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1523,11 +1550,12 @@ route('GET', '/api/cal', ({ user, url }) => {
   const cats = categories(user.id), events = [], vz = userTz(user), wide = (d, n) => ds(plusDays(D(d), n));
   for (const r of q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR COALESCE(end_date,date)>=?)").all(user.id, wide(to, 1), wide(from, -1))) events.push(...viewOccurrences(eventOut(r), from, to, vz));
   if (EXT) events.push(...EXT.eventsFor(user, from, to, (ev, f, t) => viewOccurrences(ev, f, t, vz)));   // their company calendars, read-only
+  events.push(...teamEventsFor(user, from, to, vz));   // their teams' and department's events, read-only here
   events.sort((a, b) => (a.occurs + (a.start_time || '') + a.title).localeCompare(b.occurs + (b.start_time || '') + b.title));
   // the person's own absence entries, read-only
   const absences = user.person_id ? q('SELECT id, date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date').all(user.person_id, from, to) : [];
   const dayNotes = q('SELECT id, title, body, date FROM notes WHERE user_id=? AND date BETWEEN ? AND ? ORDER BY updated_at DESC').all(user.id, from, to);
-  return { events, absences, dayNotes, categories: cats.map(catOut) };
+  return { events, absences, dayNotes, categories: cats.map(catOut), scopes: eventPostScopes(user) };
 });
 // download my own events (all categories, or one) as a calendar file or a spreadsheet. Only ever the signed-in person's.
 route('GET', '/api/cal/export', { raw: true }, ({ user, url, res }) => {
@@ -1680,6 +1708,66 @@ route('PATCH', '/api/cal/events/:id', ({ user, params, body }) => {
 route('DELETE', '/api/cal/events/:id', ({ user, params }) => {
   const ev = ownEvent(user, params.id); q('DELETE FROM cal_events WHERE id=? AND user_id=?').run(ev.id, user.id); return { ok: true };
 });
+// ---------- team and department events: one event on the calendar of everyone on a team, or in a department ----------
+// A team's manager posts to their team; a director to their department or any team in it. Everyone on the team (agents on it as
+// an extra team too), its manager and its director see a team's events; a department's events reach its director, the managers of
+// its teams and their agents. They're kept apart from cal_events, so nobody's own planner is touched: /api/cal adds them for the
+// viewer, read-only, in the viewer's time zone. Whoever posted one, or could post to the same place, changes or removes it.
+// Never shares, never admins; audit entries (`teamevent.*`) hold no titles and are hidden from the admin's log. Not in CalDAV.
+db.exec(`CREATE TABLE IF NOT EXISTS team_events(id INTEGER PRIMARY KEY, scope TEXT NOT NULL, scope_id INTEGER NOT NULL, ev TEXT NOT NULL, tz TEXT, created_by INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER);
+  CREATE INDEX IF NOT EXISTS team_events_scope ON team_events(scope, scope_id);`);
+function eventPostScopes(user) {   // where this person may post
+  if (user.role === 'manager') return q('SELECT id, name FROM teams WHERE owner_id=? ORDER BY name COLLATE NOCASE').all(user.id).map((t) => ({ scope: 'team', id: t.id, name: t.name }));
+  if (user.role === 'director') return q('SELECT id, name FROM departments WHERE director_id=? ORDER BY name COLLATE NOCASE').all(user.id).map((d) => ({ scope: 'dept', id: d.id, name: d.name }))
+    .concat(q('SELECT id, name FROM teams WHERE director_id=? ORDER BY name COLLATE NOCASE').all(user.id).map((t) => ({ scope: 'team', id: t.id, name: t.name })));
+  return [];
+}
+function eventViewScopes(user) {   // whose events this person sees
+  const teams = user.role === 'agent' ? personTeams(user.person_id) : user.role === 'manager' ? q('SELECT id FROM teams WHERE owner_id=?').all(user.id).map((t) => t.id)
+    : user.role === 'director' ? q('SELECT id FROM teams WHERE director_id=?').all(user.id).map((t) => t.id) : [];
+  const depts = new Set(user.role === 'director' ? q('SELECT id FROM departments WHERE director_id=?').all(user.id).map((d) => d.id) : []);
+  for (const id of teams) { const t = q('SELECT department_id d FROM teams WHERE id=?').get(id); if (t && t.d) depts.add(t.d); }
+  return { teams, depts: [...depts] };
+}
+const TEAM_EV_COLOR = { team: '#7C3AED', dept: '#0E7490' };
+function teamEventOut(r, user, post) {
+  let e = {}; try { e = JSON.parse(r.ev) || {}; } catch {}
+  const name = (q(r.scope === 'dept' ? 'SELECT name FROM departments WHERE id=?' : 'SELECT name FROM teams WHERE id=?').get(r.scope_id) || {}).name || '';
+  return { ...eventOut({ ...e, exceptions: '[]', alerts: '[]' }), id: 't' + r.id, ext: true, shared: r.scope, scopeId: r.scope_id, cal: name, color: TEAM_EV_COLOR[r.scope], tz: r.tz, category_id: null,
+    by: (q('SELECT name FROM users WHERE id=?').get(r.created_by) || {}).name || null, canEdit: r.created_by === user.id || post.some((s) => s.scope === r.scope && s.id === r.scope_id) };
+}
+function teamEventsFor(user, from, to, vz) {
+  const v = eventViewScopes(user), post = eventPostScopes(user), out = [];
+  const rows = (scope, ids) => (ids.length ? q('SELECT * FROM team_events WHERE scope=? AND deleted_at IS NULL AND scope_id IN (' + ids.map(() => '?').join(',') + ')').all(scope, ...ids) : []);
+  for (const r of rows('team', v.teams).concat(rows('dept', v.depts))) out.push(...viewOccurrences(teamEventOut(r, user, post), from, to, vz));
+  return out;
+}
+const teamEventBody = (b) => { const e = cleanEvent({ ...b, alerts: [], exceptions: [], category_id: null }); delete e.tz; delete e.category_id; delete e.color; return e; };
+const teamEventScope = (user, b) => eventPostScopes(user).find((s) => s.scope === b.scope && s.id === +b.scopeId) || deny();
+function teamEventRow(user, id) {
+  const r = q('SELECT * FROM team_events WHERE id=?').get(+id); if (!r) deny();
+  if (r.created_by !== user.id && !eventPostScopes(user).some((s) => s.scope === r.scope && s.id === r.scope_id)) deny();
+  return r;
+}
+route('POST', '/api/cal/team-events', ({ user, body }) => {
+  const s = teamEventScope(user, body), e = teamEventBody(body);
+  q('DELETE FROM team_events WHERE deleted_at IS NOT NULL AND deleted_at<?').run(now() - 10 * 60e3);   // removed ones go for good after the Undo
+  const id = q('INSERT INTO team_events(scope,scope_id,ev,tz,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(s.scope, s.id, JSON.stringify(e), myZone(user), user.id, now(), now()).lastInsertRowid;
+  audit(user.id, 'teamevent.added', { team: s.scope === 'team' ? s.id : null, detail: { scope: s.scope } });
+  return { id: 't' + id };
+});
+route('PATCH', '/api/cal/team-events/:id', ({ user, params, body }) => {
+  const r = teamEventRow(user, params.id), vz = userTz(user), old = zoneView(teamEventOut(r, user, []), vz);   // as they see it, so a change lands in their zone
+  const s = body.scope ? teamEventScope(user, body) : { scope: r.scope, id: r.scope_id };
+  q('UPDATE team_events SET scope=?, scope_id=?, ev=?, tz=?, updated_at=?, deleted_at=NULL WHERE id=?').run(s.scope, s.id, JSON.stringify(teamEventBody({ ...old, ...body })), myZone(user), now(), r.id);
+  audit(user.id, 'teamevent.changed', { team: s.scope === 'team' ? s.id : null, detail: { scope: s.scope } });
+  return { id: 't' + r.id };
+});
+route('DELETE', '/api/cal/team-events/:id', ({ user, params }) => {
+  const r = teamEventRow(user, params.id); q('UPDATE team_events SET deleted_at=? WHERE id=?').run(now(), r.id);
+  audit(user.id, 'teamevent.removed', { team: r.scope === 'team' ? r.scope_id : null, detail: { scope: r.scope } }); return { ok: true };
+});
+route('POST', '/api/cal/team-events/:id/restore', ({ user, params }) => { const r = teamEventRow(user, params.id); q('UPDATE team_events SET deleted_at=NULL WHERE id=?').run(r.id); return { ok: true }; });
 route('GET', '/api/cal/categories', ({ user }) => ({ categories: categories(user.id).map(catOut) }));
 route('POST', '/api/cal/categories', ({ user, body }) => { categories(user.id); return { category: catOut(addCategory(user.id, body.name, body.color)) }; });
 route('PATCH', '/api/cal/categories/:id', ({ user, params, body }) => {

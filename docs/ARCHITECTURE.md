@@ -95,6 +95,9 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `note_images` | pictures in team notes and 1x1s (files in `data/images/`, named by SHA-256, stored once) |
 | `cal_events`, `cal_categories`, `notes` | the personal planner |
 | `msg_convs`, `msg_members`, `msg_msgs`, `msg_rev`, `msg_mentions` | Messages: a chat (`direct` with a unique `pair`, `group` with an `owner_id` who removes people, or `team` with a unique `team_id`, its members kept in step with the team by `syncTeam()`); `msg_mentions` holds who a message @mentions (and the text matched); `msg_reacts` the icon reactions; `msg_msgs.files` the Files node ids attached (shown by name only through `FILES.canOpen()`); `msg_members.muted`; members with `since_id` (what they can see), `read_id`, `hidden` and a soft `left_at` for Undo; messages with a `rev` from the one counter in `msg_rev`, so `/changes?since=` catches a tab up |
+| `user_timers` | each person's countdown timers for Home's Timers card: `secs`, and either `ends_at` (running) or `left_ms` (paused) |
+| `mgr_presence` | a manager's shared status: `shared`, `state` (available/away/offline), `since`, `last_seen` |
+| `team_events` | events for a whole team or department (`scope` team/dept, `scope_id`, the event as JSON in `ev`, `tz`, soft `deleted_at`); added to `/api/cal` for whoever may see them |
 | `notes_removed` | days of team or department notes removed in the last 10 minutes (the Undo), each with its seen rows, reactions and mentions as JSON; swept every 5 minutes |
 | `st_day_notes` | notes on a day of someone's status history (`team_id`, `user_id`, `day`, text, soft `deleted_at` for Undo) |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |

@@ -12,7 +12,36 @@ const dot = (c) => '<span class="stdot" style="--st:' + esc(c) + '" aria-hidden=
 // ---------- my status: the pill in the sidebar ----------
 // the server's clock comes with each answer, so the Break and Lunch countdown doesn't depend on this computer's clock
 const gotMe = (m) => { ST.me = m; ST.skew = m && m.now ? Date.now() - m.now : 0; return m; };
-async function load() { try { gotMe(await api('GET', '/api/status/me')); } catch { ST.me = { on: false }; } return ST.me; }
+async function load() {
+  try { gotMe(await api('GET', '/api/status/me')); } catch { ST.me = { on: false }; }
+  if (S.me && S.me.role === 'manager') { try { ST.mgr = await api('GET', '/api/presence/me'); } catch { ST.mgr = null; } } else ST.mgr = null;
+  return ST.me;
+}
+// a manager's own status: off until they share it; then Available, Away or Offline, seen by their agents and director
+function mgrPill() {
+  const g = ST.mgr; if (!g || !g.on) return '';
+  const c = g.current, col = c ? c.color : '#64748B';
+  return '<div class="stpill mgr noprint' + (g.shared ? '' : ' unshared') + '" style="--st:' + esc(col) + '"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" title="' + (c ? 'Your status: ' + esc(c.name) : 'Your status isn’t shared') + '">' +
+      '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + (c ? esc(c.name) : 'Status not shared') + '</b><small>' + (c ? since(c.since) : 'Click to share it') + '</small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
+    '<div class="stmenu" id="stMenu" hidden role="menu">' + (g.shared ? '<p class="stmhead">Set your status</p>' + g.states.map((t) => '<button type="button" role="menuitemradio" aria-checked="' + (t.state === c.state) + '" class="' + (t.state === c.state ? 'on' : '') + '" data-act="mgrSet" data-s="' + t.state + '">' + dot(t.color) + '<span>' + esc(t.name) + '</span>' + (t.state === c.state ? '<span class="stcheck" aria-hidden="true">✓</span>' : '') + '</button>').join('') +
+        '<button type="button" class="stmoff" data-act="mgrShare" data-on="0">Stop sharing my status</button>'
+      : '<p class="stmhead">Your status</p><p class="stmnote">Share a status (Available, Away or Offline) with your agents and your director. You set it yourself, and you start each day Offline.</p><button type="button" class="stmoff" data-act="mgrShare" data-on="1">Share my status</button>') + '</div></div>';
+}
+ACT.mgrSet = async (b) => { try { ST.mgr = await api('PUT', '/api/presence/me', { state: b.dataset.s }); repaint(); toast('You’re ' + ST.mgr.current.name + '.'); if (/^#\/(home)?$/.test(location.hash)) window.CD.route(); } catch (e) { toast(e.message); } };
+ACT.mgrShare = async (b) => {
+  const on = b.dataset.on === '1';
+  try { ST.mgr = await api('PUT', '/api/presence/me', { shared: on }); repaint();
+    toast(on ? 'Your agents and director can see your status now. Pick one from the top of the sidebar.' : 'Your status isn’t shared any more.', { label: 'Undo', fn: async () => { try { ST.mgr = await api('PUT', '/api/presence/me', { shared: !on }); repaint(); } catch (e) { toast(e.message); } } });
+  } catch (e) { toast(e.message); }
+};
+// Home: the managers this person can see, with their status
+async function homeManagers() {
+  if (!S.me || S.me.role === 'manager' || S.me.role === 'admin') return '';
+  const r = await api('GET', '/api/presence/managers').catch(() => null); if (!r || !r.managers.length) return '';
+  return '<section class="card pad dash"><div class="between"><h2>' + (r.managers.length === 1 ? 'Your manager' : 'Managers') + '</h2><span class="muted" style="font-size:12.5px">' + r.managers.filter((m) => m.state !== 'offline').length + ' of ' + r.managers.length + ' online</span></div><div class="mgrlist">' +
+    r.managers.map((m) => '<div class="mgrrow' + (m.state === 'offline' ? ' off' : '') + '"><span class="stpp' + (m.state === 'offline' ? ' off' : '') + '" style="--st:' + esc(m.color) + '">' + window.CD.av(m.name, 'sm', m.id) + '</span><span class="mgrwho"><b>' + esc(m.name) + '</b><small>' + esc(m.teams.join(', ')) + '</small></span><span class="mgrst">' + dot(m.color) + MGRN(m) + ' <small>' + since(m.since) + '</small></span></div>').join('') + '</div></section>';
+}
+const MGRN = (m) => ({ available: 'Available', away: 'Away', offline: 'Offline' }[m.state] || '');
 // on Break or Lunch: the time left of the team's limit, then how far over
 const leftMs = () => { const c = ST.me && ST.me.on && ST.me.current; return c && c.limit && c.since ? c.limit * 60e3 - (Date.now() - (ST.skew || 0) - c.since) : null; };
 const clock = (ms) => { const s = Math.abs(ms) / 1000, t = ms >= 0 ? Math.ceil(s) : Math.floor(s), m = Math.floor(t / 60); return (m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') : m) + ':' + String(t % 60).padStart(2, '0'); };
@@ -23,7 +52,7 @@ function tickPill() {
 }
 setInterval(tickPill, 1000);
 function pill() {
-  const m = ST.me; if (!m || !m.on) return '';
+  const m = ST.me; if (!m || !m.on) return mgrPill();
   const ms = leftMs();
   return '<div class="stpill noprint' + (ms != null && ms < 0 ? ' over' : '') + '" style="--st:' + esc(m.current.color) + '"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" title="Your status: ' + esc(m.current.name) + '" aria-label="Your status: ' + esc(m.current.name) + '. Change it">' +
       '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + esc(m.current.name) + '</b><small>' + (ms != null ? '<span class="stleft">' + leftTxt(ms) + '</span>' : since(m.current.since)) + '</small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
@@ -41,7 +70,9 @@ ACT.stSet = async (b) => {
   } catch (e) { toast(e.message); }
 };
 // the open page checks in every 2 minutes; after 10 minutes without one, the server sets Offline
-async function ping() { if (!ST.me || !ST.me.on || !S.me) return; try { const open = !!document.querySelector('.stmenu:not([hidden])'); gotMe(await api('POST', '/api/status/ping')); if (!open) repaint(); else tickPill(); } catch {} }
+async function ping() {
+  if (S.me && ST.mgr && ST.mgr.shared) { try { const open = !!document.querySelector('.stmenu:not([hidden])'); ST.mgr = await api('POST', '/api/presence/ping'); if (!open) repaint(); } catch {} }
+  if (!ST.me || !ST.me.on || !S.me) return; try { const open = !!document.querySelector('.stmenu:not([hidden])'); gotMe(await api('POST', '/api/status/ping')); if (!open) repaint(); else tickPill(); } catch {} }
 setInterval(ping, 120e3);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ping(); });
 
@@ -202,5 +233,5 @@ async function homeRows() {
   }
   return out;
 }
-window.CDSTATUS = { viewStatus, pill, load, homeCard, homeRows, me: () => ST.me, refresh: async () => { await load(); repaint(); } };
+window.CDSTATUS = { viewStatus, pill, load, homeCard, homeRows, homeManagers, me: () => ST.me, refresh: async () => { await load(); repaint(); } };
 })();

@@ -285,6 +285,13 @@ td.chk input,th.chk input{vertical-align:middle}
 #ring{position:fixed;right:18px;bottom:18px;z-index:70;display:flex;flex-direction:column;gap:10px;width:min(340px,calc(100% - 36px))}
 .ringcard{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-left:5px solid var(--ev);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.25);padding:14px 16px;display:flex;flex-direction:column;gap:2px;animation:ringin .25s ease}
 .ringcard b{font-size:15px}
+.ringcard.tmring{--ev:var(--c1)}
+.tmrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px 14px;padding:10px 0;border-top:1px solid var(--line2)}.dtimers>.between+.tmrow{border-top:0}
+.tmname{display:flex;flex-direction:column;min-width:0}.tmname b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tmname small{font-size:12px;color:var(--muted)}
+.tmclock{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--muted);min-width:76px;text-align:right}.tmrow.run .tmclock{color:var(--ink)}.tmrow.done .tmclock{color:var(--c2)}
+.tmacts{display:flex;gap:6px;align-items:center}.tmacts .ibtn svg{width:15px;height:15px}
+.tmbar{grid-column:1/-1;height:4px;border-radius:99px;background:var(--panel2);overflow:hidden}.tmbar i{display:block;height:100%;background:var(--accent);border-radius:99px}.tmrow.done .tmbar i{background:var(--c2)}
+.tmrow.done{animation:tmdone 1.6s ease-in-out infinite}@keyframes tmdone{50%{background:color-mix(in srgb,var(--c2) 10%,transparent)}}
 .ringcard .acts{display:flex;justify-content:space-between;margin-top:10px}
 @keyframes ringin{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}
 @media print{#ring{display:none}}
@@ -1114,6 +1121,11 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .stbtn:hover{background:color-mix(in srgb,var(--st) 24%,transparent)}.stbtn:focus-visible{outline:2px solid var(--navlink);outline-offset:2px}
 .stlamp{width:12px;height:12px;border-radius:50%;background:var(--st);flex:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--st) 28%,transparent)}
 .stleft{font-variant-numeric:tabular-nums;color:#CBD5E1}
+.stpill.unshared .stlamp{background:none;box-shadow:inset 0 0 0 2px #64748B}.stpill.unshared .stbtn{border-style:dashed}
+.stmnote{margin:0;padding:2px 12px 8px;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.stmenu .stmoff{justify-content:center;font-weight:600;color:var(--accent);border-top:1px solid var(--line2);margin-top:4px}
+.mgrlist{display:flex;flex-direction:column;gap:10px}.mgrrow{display:flex;align-items:center;gap:12px;font-size:14px}.mgrrow.off .mgrwho b{color:var(--muted)}
+.mgrwho{display:flex;flex-direction:column;min-width:0;flex:1}.mgrwho small,.mgrst small{font-size:12px;color:var(--muted)}.mgrst{white-space:nowrap;color:var(--ink)}
 .stpill.over .stbtn{animation:stover 2.4s ease-in-out infinite}.stpill.over .stleft{color:color-mix(in srgb,var(--c1) 65%,#fff)}
 @keyframes stover{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--st) 0%,transparent);background:color-mix(in srgb,var(--st) 16%,transparent)}50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--st) 26%,transparent);background:color-mix(in srgb,var(--st) 30%,transparent)}}
 @media (prefers-reduced-motion:reduce){.stpill.over .stbtn{animation:none;background:color-mix(in srgb,var(--st) 30%,transparent)}}

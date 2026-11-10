@@ -174,6 +174,12 @@ anything structural; this file is the short list of rules.
   logged). Last resort on the machine itself: `server/recover-admin.js`.
 - **Profile pictures** (`/api/me/photo`, `/api/photos`, `user_photos`): optional, each person sets only their own; checked by
   their bytes (PNG, JPEG or WebP, 300 KB), served with a sandbox CSP to anyone signed in (never to people who aren't).
+- **Managers' own status** (`mgr_presence`, `/api/presence/*`, in `server/status.js`): separate from Team status. A manager who turns sharing on sets Available, Away or Offline
+  themselves; they start Offline at sign-in and go Offline on sign-out or after 10 minutes without a check-in. Seen only by agents on the teams they run (extra teams too) and those teams' director; never other managers, shares or admins.
+- **Team and department events** (`team_events`, `/api/cal/team-events`): a team's manager posts to their team, a director to their department or its teams. `/api/cal` adds them, read-only, for the
+  team's agents (extra teams too), manager and director, or everyone in the department, in the viewer's zone. They never become `cal_events` rows (planner data stays owner-only), aren't in CalDAV, and
+  `teamevent.*` audit entries hold no titles and are hidden from the admin's log.
+- **Timers** (`user_timers`, `/api/me/timers`): each person's own, up to 12; nobody else reads them. The alarm is the browser's job (`timerRing` in `app-planner.js`).
 - **Removing days of notes** (`/notes/days|remove|restore` for teams and departments, in `teamnotes.js`): whoever manages the notes removes one or many days; they wait
   in `notes_removed` for 10 minutes (the Undo), with who had seen them, reactions and mentions, then go for good. A restore never overwrites a day written again since. Audit entries hold a count only.
 - **A manager's own team** (`POST /api/manager/teams`): a manager who owns no team creates one, in the department of the team their own record is on (none otherwise). Departments and deleting teams stay with directors and admins.

@@ -176,6 +176,8 @@ async function viewDashboard() {
     stl: window.CDSTATUS && window.CDSTATUS.homeRows && isMgr() ? window.CDSTATUS.homeRows().catch(() => []) : null,
     sched: window.CDSCHED ? window.CDSCHED.homeRows().catch(() => []) : null,
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
+    mgrs: window.CDSTATUS && window.CDSTATUS.homeManagers ? window.CDSTATUS.homeManagers().catch(() => '') : null,   // managers who share their status
+    timers: api('GET', '/api/me/timers').catch(() => null),
     nt: S.me.role === 'manager' ? api('GET', '/api/manager/new-team').catch(() => null) : null,   // a manager who doesn't run a team yet can start one
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
     adh: isMgr() && (S.nav.schedules || []).length ? Promise.all(S.nav.schedules.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/schedule/adherence?range=week&day=' + iso(addDays(mondayOf(t), -7))).then((r) => (r.onHome ? { id: x.id, name: x.name, pct: r.team.pct } : null)).catch(() => null))).then((xs) => xs.filter(Boolean)) : null,   // only teams whose manager put adherence on Home
@@ -416,7 +418,8 @@ async function viewDashboard() {
   const catchup = isAdmin() ? '' : card('Catch up', link('#/catchup', 'See all'), cuRows.length ? cuRows.join('') : '<p class="aclear">' + ic('checkc') + ' You’re all caught up.</p>', 'dattn');
   const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
     ...sections.filter((x) => x.k === 'managers'), catchup && { k: 'catchup', label: 'Catch up', html: catchup }, R.tt && { k: 'teamtoday', label: 'Team today', html: R.tt },
-    R.status && { k: 'status', label: 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard }, ...sections.filter((x) => x.k !== 'managers'),
+    R.status && { k: 'status', label: 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, R.mgrs && { k: 'mgrs', label: 'Managers', html: R.mgrs },
+    R.timers && { k: 'timers', label: 'Timers', html: (timersSet(R.timers), timersCard()) }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard }, ...sections.filter((x) => x.k !== 'managers'),
     weekAhead && { k: 'weekahead', label: 'Week ahead', html: card('Week ahead', link('#/calendar', 'Open calendar'), weekAhead, 'dwk') }, upnext && { k: 'upnext', label: 'Up next', html: upnext }].filter((x) => x && x.html && cardAllowed(x.k, S.me.role));
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero tod-' + (nowZ().getHours() < 12 ? 'am' : nowZ().getHours() < 17 ? 'pm' : 'eve') + '"><div class="dhead"><div><h1>' + hello + ', <span class="dfirst">' + esc(first) + '</span></h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' +
     '<div class="qacts">' + qa + (R.cal ? '<a class="qbtn" href="#/calendar">' + icon('calendar') + 'Open calendar</a>' : '') + '<button type="button" class="qbtn dedit" data-act="homeEdit">' + icon('modules') + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></div></div>' +
@@ -472,6 +475,8 @@ const HOME_CARDS = {
   teamtoday: ['agent manager director', 'team', 'Everyone’s shift today on one time line', 'schedules'],
   status: ['agent manager director', 'team', 'Who’s on what right now', 'status'],
   week: ['manager director', 'team', 'A look back at last week, until you dismiss it', 'linechart'],
+  mgrs: ['agent director', 'team', 'Whether your managers are around right now, when they share it', 'users'],
+  timers: ['agent manager director admin', 'planner', 'Your own countdown timers, with an alarm', 'hourglass'],
   adherence: ['manager director', 'team', 'Last week’s schedule adherence, and who’s late or over a limit now', 'schedules'],
   managers: ['director', 'team', 'Every team in your department at a glance', 'building'],
   coverage: ['manager director', 'team', 'How many are in today, and who’s back', 'users'],
@@ -490,7 +495,7 @@ const HOME_CARDS = {
   adfeedback: ['admin', 'admin', 'What people sent with the Feedback button', 'feedback'],
 };
 const cardAllowed = (k, role) => !!HOME_CARDS[k] && HOME_CARDS[k][0].split(' ').includes(role);
-const HOME_OFF = new Set(['weekahead', 'upnext', 'catchup']);   // in Add a card, not on Home until someone adds it
+const HOME_OFF = new Set(['weekahead', 'upnext', 'catchup', 'timers']);   // in Add a card, not on Home until someone adds it
 const HOME_FULL = new Set(['setup', 'reminders', 'managers', 'coverage', 'teamcards', 'teamtoday']);   // full width unless someone makes them half
 const HOME_OLD = { team: ['coverage', 'teamcards', 'timeoff'], me: ['myatt', 'timehol', 'myshout', 'pins'], admin: ['accounts', 'adteams', 'adstorage', 'adactivity'] };   // cards that used to be one
 function homeLayout() {
