@@ -211,8 +211,9 @@ ACT.fbGrab = async () => {
 };
 const fbPageName = () => { const h = $('#main .page>header h1') || $('#main .page>h1'), on = $('nav.side a.on'); return h ? h.textContent.replace('?', '').trim() : on ? on.title : ''; };   // the page's title, else the sidebar's open link
 ACT.fbOpen = () => {
+  if (!S.me.feedback || S.me.fbNew) return ACT.fbMine();   // with the button off, it only shows up for replies; a new reply opens first
   S.fbShot = null; S.fbFrom = { hash: location.hash || '#/home', name: fbPageName() };
-  modal('<h2>Send feedback</h2><p class="sub">Tell us what went wrong or what would make CrewDesk better. Admins read what you send, screenshot included, so leave out anything private.</p>' +
+  modal('<div class="between" style="align-items:baseline"><h2>Send feedback</h2><button type="button" class="linkbtn" data-act="fbMine">Your feedback and replies</button></div><p class="sub">Tell us what went wrong or what would make CrewDesk better. Admins read what you send, screenshot included, so leave out anything private.</p>' +
     '<form data-form="fbSend" class="fbform"><label class="f">What happened?<textarea name="text" rows="6" maxlength="4000" required placeholder="What you were doing, what you expected, and what happened instead"></textarea></label>' +
     '<div class="fbshot" id="fbShot">' + fbShotHtml() + '</div>' +
     '<p class="muted fbfrom">' + ic('link') + ' Sent with the page you’re on: <b>' + esc(S.fbFrom.name || S.fbFrom.hash) + '</b></p><p class="err" role="alert"></p>' +
@@ -254,6 +255,36 @@ FORM.fbSend = async (d) => {
   const f = S.fbFrom || {};
   await api('POST', '/api/feedback', { text: d.text, shot: S.fbShot || null, page: (f.name ? f.name + ' · ' : '') + (f.hash || ''), agent: navigator.userAgent + ' · ' + innerWidth + 'x' + innerHeight + ' · ' + themeNow() });
   S.fbShot = null; closeModal(); toast('Thanks! Your feedback was sent.');
+};
+// ---------- your own feedback and the admins' replies (back and forth until an admin marks it done) ----------
+function fbBadge(n) {
+  S.me.fbNew = n; const b = $('#bFb'); if (b) { b.hidden = !n; b.textContent = n || ''; }
+  const h = $('#fbHomeNote'); if (h && !n) h.remove();
+}
+const fbThread = (x, mine) => (x.replies || []).map((r) => {
+  const me = mine ? !r.admin : r.admin;
+  return '<div class="fbrep' + (me ? ' me' : '') + '">' + av(r.name, 'sm', r.userId) + '<div><span class="fbrwho"><b>' + esc(mine && !r.admin ? 'You' : r.name) + '</b>' + (r.admin ? ' <span class="muted">Admin</span>' : '') + ' · ' + when(r.at) + '</span><div class="fbrtext">' + esc(r.text) + '</div></div></div>';
+}).join('');
+const fbReplyForm = (id, admin) => '<form class="fbreply" data-form="' + (admin ? 'fbAdminReply' : 'fbMyReply') + '" data-id="' + id + '"><textarea name="text" rows="3" maxlength="4000" required placeholder="' + (admin ? 'Write a reply. Only this person and admins see it.' : 'Write back to the admins') + '"></textarea><p class="err" role="alert"></p>' +
+  '<div class="row" style="gap:8px;align-items:center"><button class="btn primary sm" type="submit">' + 'Send reply</button>' + (admin ? '<label class="fbdonecb"><input type="checkbox" name="done" value="1"> Mark done after sending</label>' : '') + '</div></form>';
+ACT.fbMine = async () => {
+  let r; try { r = await api('GET', '/api/feedback/mine'); } catch (e) { return toast(e.message); }
+  const items = r.items, fresh = items.filter((x) => x.newReply);
+  const one = (x) => '<section class="fbmine' + (x.newReply ? ' new' : '') + '"><div class="between" style="align-items:baseline"><span class="muted">' + when(x.at) + (x.page ? ' · ' + esc(x.page.split(' · ')[0]) : '') + '</span>' +
+    (x.doneAt ? '<span class="pill ok">Done</span>' : x.newReply ? '<span class="pill info">New reply</span>' : x.replies.length ? '<span class="pill neu">Open</span>' : '<span class="pill neu">Sent</span>') + '</div>' +
+    '<div class="fbtext sm">' + esc(x.text) + '</div>' + (x.shot ? '<p class="muted" style="font-size:12px">' + ic('image') + ' Screenshot attached</p>' : '') + fbThread(x, true) +
+    (x.replies.length && !x.doneAt ? fbReplyForm(x.id, false) : x.doneAt && x.replies.length ? '<p class="muted" style="font-size:12.5px">An admin marked this done. Send new feedback if there’s more.</p>' : '') + '</section>';
+  modal('<div class="between" style="align-items:baseline"><h2>Your feedback</h2>' + (r.on ? '<button type="button" class="linkbtn" data-act="fbOpenNew">Send new feedback</button>' : '') + '</div>' +
+    '<p class="sub">What you sent with the Feedback button, and what the admins wrote back. Only you and the admins see these.</p>' +
+    (items.length ? '<div class="fbmines">' + items.map(one).join('') + '</div>' : '<div class="emptyc"><span class="emptyart">' + ic('feedback') + '</span><p class="sub">You haven’t sent any feedback yet.</p></div>') +
+    '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-act="closeModal">Close</button></div>', true);
+  let n = S.me.fbNew; for (const x of fresh) { try { n = (await api('POST', '/api/feedback/' + x.id + '/seen')).n; } catch {} }
+  fbBadge(n);
+};
+ACT.fbOpenNew = () => { S.me.fbNew = 0; ACT.fbOpen(); };
+FORM.fbMyReply = async (d, f) => {
+  await api('POST', '/api/feedback/' + f.dataset.id + '/replies', { text: d.text });
+  toast('Reply sent.'); await ACT.fbMine();
 };
 // ---------- user guide (text in guide.js) ----------
 // Shows only the topics for the reader's role and the features in use. Managers and directors can switch to the agent view.

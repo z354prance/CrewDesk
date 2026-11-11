@@ -2380,3 +2380,19 @@ nav.side .me .fbbtn:hover span,nav.side .me .fbbtn:focus-visible span{text-decor
 /* keyboard shortcuts list (? on any page) */
 .modal kbd,.keystbl kbd{display:inline-block;min-width:22px;text-align:center;font-family:inherit;font-size:12px;font-weight:600;line-height:20px;color:var(--ink);background:var(--accent-soft);border:1px solid var(--line2);border-radius:var(--r-xs);padding:0 6px}
 .keystbl{width:100%;margin-top:10px}.keystbl td{padding:6px 8px;border-bottom:1px solid var(--line)}.keystbl td:first-child{width:90px;white-space:nowrap}
+/* replies to feedback: the person's own list, the admin's conversation, the Home notice */
+.fbmines{display:flex;flex-direction:column;gap:12px;max-height:62vh;overflow:auto;margin-top:10px;padding-right:4px}
+.fbmine{border:1px solid var(--line);border-radius:var(--r-card);padding:12px 14px}.fbmine.new{border-color:var(--accent-line);background:var(--accent-soft)}
+.fbmine .muted{font-size:12.5px}.fbtext.sm{font-size:13.5px;margin:8px 0;max-height:22vh}
+.fbh3{font-size:13px;margin:14px 0 4px;color:var(--muted);font-weight:600}
+.fbrep{display:flex;gap:10px;align-items:flex-start;margin:10px 0}.fbrep>div{min-width:0;flex:1}
+.fbrwho{font-size:12.5px;color:var(--muted)}.fbrwho b{color:var(--ink)}
+.fbrtext{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;line-height:1.5;margin-top:3px;padding:8px 12px;border-radius:var(--r-md);background:var(--panel2);display:inline-block;max-width:100%}
+.fbrep.me .fbrtext{background:var(--accent-soft)}
+.fbreply{margin-top:10px}.fbreply textarea{width:100%;resize:vertical}.fbdonecb{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.fbgot{width:100%;text-align:left;font:inherit;cursor:pointer}.fbgot>.ico{width:22px;height:22px;color:var(--accent);flex:none}.fbgot>span:nth-child(2){flex:1}
+.fbrow .fbside .pill{font-size:11px}
+nav.side .me .fbbtn .nbadge{margin-left:2px}
+.pill.info{background:var(--accent-soft);color:var(--accent-deep)}
+.fbreply textarea{font:inherit;font-size:14px;padding:9px 12px;border:1px solid var(--line2);border-radius:var(--r-sm);background:var(--panel);color:var(--ink);min-height:70px}
+.fbreply .err:empty{display:none}.fbreply .row{margin-top:8px}

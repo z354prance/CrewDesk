@@ -211,7 +211,7 @@ anything structural; this file is the short list of rules.
   While it's on, everyone signed in sees **Feedback** in the sidebar next to Dark mode and can send a description and one
   screenshot (checked by its bytes, PNG/JPEG/WebP, 3 MB; served to admins only with a sandbox CSP). This is the one place people knowingly
   send something to admins, so the dialog says plainly that admins read it, screenshot included. Only admins list, mark done or delete it
-  (the Home **Feedback** card); a delete can be undone for 10 minutes. `feedback.*` audit entries hold no text.
+  (the Home **Feedback** card); a delete can be undone for 10 minutes. Admins can reply (`feedback_replies`, `/api/feedback/:id/replies`): only the person who sent it and admins read the conversation (`/api/feedback/mine` is the person's own); the person writes back until an admin marks it done, and an admin's reply opens it again unless sent with `done`. It never goes through Messages (admins still have none). `fbNew` on `/api/me` counts conversations with an unread admin reply. `feedback.*` audit entries hold no text.
 - **The activity log keeps a year** (`AUDIT_DAYS` in `server.js`): older rows go in the nightly job and at start-up. That includes each attendance record's change history, which is longer than the 6-month window anyway.
 - **Drift checks** (`tests/drift.test.js`): every `ic()`/`icon()` name exists in `ICONS` and every icon is used; every `A › B` menu path in a guide topic names text the app shows. News lines are history and aren't checked.
 - **Managers', directors' and admins' own attendance is not tracked:** their records are hidden from rosters,

@@ -188,6 +188,7 @@ async function viewDashboard() {
     adh: isMgr() && (S.nav.schedules || []).length ? Promise.all(S.nav.schedules.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/schedule/adherence?range=week&day=' + iso(addDays(mondayOf(t), -7))).then((r) => (r.onHome ? { id: x.id, name: x.name, pct: r.team.pct } : null)).catch(() => null))).then((xs) => xs.filter(Boolean)) : null,   // only teams whose manager put adherence on Home
     admin: isAdmin() ? api('GET', '/api/admin/overview').catch(() => null) : null,
     fb: isAdmin() ? api('GET', '/api/admin/feedback').catch(() => null) : null,
+    fbn: !isAdmin() ? api('GET', '/api/feedback/new').catch(() => null) : null,   // replies to your own feedback
     msg: S.nav.msg && !isAdmin() ? api('GET', '/api/messages').catch(() => null) : null,
     // teams whose schedule already shows inside Team right now (while that card is on Home) are left out of Team today
     tt: window.CDSCHED && window.CDSCHED.homeTeamToday && !isAdmin() ? window.CDSCHED.homeTeamToday(isDir() && (S.nav.status || []).length > 1 ? { merged: window.CDSTATUS && homeOn(homeLayout(), 'status') ? S.nav.status.slice(0, 12).map((x) => x.id) : [], all: true } : { merged: window.CDSTATUS && homeOn(homeLayout(), 'status') ? (S.nav.status || []).slice(0, 3).map((x) => x.id) : [] }).catch(() => '') : null,
@@ -438,7 +439,7 @@ async function viewDashboard() {
     weekAhead && { k: 'weekahead', label: 'Week ahead', html: card('Week ahead', link('#/calendar', 'Open calendar'), weekAhead, 'dwk') }, upnext && { k: 'upnext', label: 'Up next', html: upnext }].filter((x) => x && (x.html || x.empty) && cardAllowed(x.k, S.me.role));
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero tod-' + (nowZ().getHours() < 12 ? 'am' : nowZ().getHours() < 17 ? 'pm' : 'eve') + '"><div class="dhead"><div><h1>' + hello + ', <span class="dfirst">' + esc(first) + '</span></h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' +
     '<div class="qacts">' + qa + (R.cal ? '<a class="qbtn" href="#/calendar">' + icon('calendar') + 'Open calendar</a>' : '') + '<button type="button" class="qbtn dedit" data-act="homeEdit">' + icon('modules') + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></div></div>' +
-    coverNotice(R.nav) + hero + '</section>' + back + (R.cards ? window.CDCARDS.homeBanner(R.cards) : '') + homeTiles(tiles) + '</div>');
+    coverNotice(R.nav) + hero + '</section>' + back + (R.cards ? window.CDCARDS.homeBanner(R.cards) : '') + fbHomeNote(R.fbn) + homeTiles(tiles) + '</div>');
   layoutTimeline();
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);
@@ -456,13 +457,18 @@ function fbCard(F) {
   S.fbItems = F.items; const open = F.items.filter((x) => !x.doneAt), done = F.items.filter((x) => x.doneAt), list = S.fbShowDone ? done : open, TAKE = 6;
   const row = (x) => '<button type="button" class="fbrow' + (x.doneAt ? ' done' : '') + '" data-act="fbView" data-id="' + x.id + '">' + av(x.name, '', x.userId) +
     '<span class="fbmain"><b>' + esc(x.name) + '</b><span class="fbsnip">' + esc(x.text.length > 160 ? x.text.slice(0, 160) + '…' : x.text) + '</span>' + (x.page ? '<span class="muted">' + esc(x.page) + '</span>' : '') + '</span>' +
-    '<span class="fbside">' + (x.shot ? '<span title="Has a screenshot" aria-label="Has a screenshot">' + ic('image') + '</span>' : '') + when(x.at) + '</span></button>';
+    '<span class="fbside">' + (x.newReply ? '<span class="pill info">New reply</span>' : x.replies && x.replies.length ? '<span title="Replies">' + ic('chat') + x.replies.length + '</span>' : '') + (x.shot ? '<span title="Has a screenshot" aria-label="Has a screenshot">' + ic('image') + '</span>' : '') + when(x.at) + '</span></button>';
   const head = done.length || S.fbShowDone ? '<button class="linkbtn dashlink" data-act="fbDoneList">' + (S.fbShowDone ? 'New (' + open.length + ')' : 'Done (' + done.length + ')') + '</button>' : '';
   const body = list.length ? '<p class="dsent">' + (S.fbShowDone ? '<b>' + done.length + '</b> marked done.' : '<b>' + open.length + '</b> new.') + '</p><div class="fblist">' + list.slice(0, S.fbAll ? 200 : TAKE).map(row).join('') + '</div>' +
       (list.length > TAKE && !S.fbAll ? '<button class="btn sm ghost" data-act="fbMore" style="margin-top:6px">Show ' + (list.length - TAKE) + ' more</button>' : '')
     : '<div class="emptyc"><span class="emptyart">' + ic('feedback') + '</span><p class="sub">' + (S.fbShowDone ? 'Nothing marked done yet.' : 'No new feedback.') +
       (F.on ? '' : ' The Feedback button is off. Turn it on in <a href="#/admin/users" data-act="fbSettings">Users &amp; roles › Sign-in options</a>.') + '</p></div>';
   return card('Feedback', head, body, 'dfb');
+}
+// a reply from an admin to your own feedback: a notice at the top of Home until you read it
+function fbHomeNote(x) {
+  if (!x) return ''; if (S.me.fbNew !== x.n) setTimeout(() => fbBadge(x.n));
+  return x.n ? '<button type="button" class="cdgot fbgot" id="fbHomeNote" data-act="fbMine">' + ic('feedback') + '<span><b>An admin replied to your feedback.</b> ' + (x.n === 1 ? 'Read it and write back if you like.' : x.n + ' conversations have new replies.') + '</span><span class="btn sm primary">Read it</span></button>' : '';
 }
 ACT.fbDoneList = () => { S.fbShowDone = !S.fbShowDone; S.fbAll = false; route(); };
 ACT.fbMore = () => { S.fbAll = true; route(); };
@@ -474,8 +480,17 @@ ACT.fbView = (b) => {
     '<div class="fbtext">' + esc(x.text) + '</div>' +
     (x.shot ? '<a href="/api/admin/feedback/' + x.id + '/shot" target="_blank" rel="noopener" title="Open the screenshot full size"><img class="fbimg" src="/api/admin/feedback/' + x.id + '/shot" alt="Screenshot sent with this feedback"></a>' : '') +
     (x.agent ? '<p class="muted fbagent">' + esc(x.agent) + '</p>' : '') +
-    '<div class="row" style="gap:8px;margin-top:12px"><button class="btn primary" data-act="fbDone" data-id="' + x.id + '" data-done="' + (x.doneAt ? '0' : '1') + '">' + ic('checkc') + (x.doneAt ? ' Mark as new' : ' Mark done') + '</button>' +
+    (x.replies && x.replies.length ? '<h3 class="fbh3">Conversation</h3>' + fbThread(x, false) : '') +
+    (x.userId ? fbReplyForm(x.id, true) : '<p class="muted" style="font-size:12.5px">This person’s account was removed, so replies are off.</p>') +
+    '<div class="row" style="gap:8px;margin-top:12px"><button class="btn' + (x.userId ? '' : ' primary') + '" data-act="fbDone" data-id="' + x.id + '" data-done="' + (x.doneAt ? '0' : '1') + '">' + ic('checkc') + (x.doneAt ? ' Mark as new' : ' Mark done') + '</button>' +
     '<button class="btn" data-act="fbDel" data-id="' + x.id + '">Delete</button><button class="btn ghost" data-act="closeModal">Close</button></div>', true);
+  if (x.newReply) api('POST', '/api/admin/feedback/' + x.id + '/seen').then(() => { x.newReply = false; }).catch(() => {});   // opening it marks the person's replies read
+};
+FORM.fbAdminReply = async (d, f) => {
+  const id = +f.dataset.id, r = await api('POST', '/api/feedback/' + id + '/replies', { text: d.text, done: !!d.done });
+  const F = await api('GET', '/api/admin/feedback'); S.fbItems = F.items;
+  toast(r.doneAt ? 'Reply sent and marked done.' : 'Reply sent. They’ll see it on Home.');
+  ACT.fbView({ dataset: { id } }); route();
 };
 async function fbMark(id, done) { await api('PATCH', '/api/admin/feedback/' + id, { done }); route(); }
 ACT.fbDone = async (b) => { const id = +b.dataset.id, done = b.dataset.done === '1'; closeModal(); await fbMark(id, done); toast(done ? 'Marked done.' : 'Moved back to new.', { label: 'Undo', fn: () => fbMark(id, !done) }); };

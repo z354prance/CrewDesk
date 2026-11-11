@@ -721,6 +721,7 @@ function describe(h) {
     case 'feedback.done': return 'marked feedback done';
     case 'feedback.reopened': return 'reopened feedback';
     case 'feedback.deleted': return 'deleted feedback';
+    case 'feedback.replied': return 'replied to feedback' + (d.done ? ' and marked it done' : '');
     case 'settings.feedback': return 'turned the Feedback button ' + (d.on ? 'on' : 'off');
     default: return esc(h.action.replace(/[._]/g, ' ')) + (d.user ? ' · ' + esc(d.user) : '') + (d.name ? ' · ' + esc(d.name) : '');
   }
