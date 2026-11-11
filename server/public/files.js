@@ -17,8 +17,9 @@ async function viewFiles(sp, folder, bin) {
   FL.lv = await api('GET', '/api/files');
   if (!FL.lv.on) return shell('files', '<h1>Files</h1><div class="card pad emptyc"><span class="emptyart">' + ic('files') + '</span><p class="sub">An admin has turned Files off for now.</p></div>');
   const spaces = allSpaces();
-  if (!sp) {   // land on the team's files when there are some, then the department's, then My files
-    const first = (FL.lv.teams[0] || (FL.lv.depts || []).find((d) => d.id) || (FL.lv.me && FL.lv.me.id ? FL.lv.me : null));
+  if (!sp) {   // agents land on My files; leads on their team's files, then the department's, then My files
+    const mine = FL.lv.me && FL.lv.me.id ? FL.lv.me : null;
+    const first = (S.me.role === 'agent' && mine) || FL.lv.teams[0] || (FL.lv.depts || []).find((d) => d.id) || mine;
     if (first) { location.replace(hashFor(first.id)); return; }
     if (FL.lv.shared) { location.replace('#/files/shared'); return; }
     return paintOff();
