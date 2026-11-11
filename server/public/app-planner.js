@@ -3,7 +3,6 @@
 // Part of the front end; shares names with the other app*.js files (see app.js).
 // ---------- planner: personal calendar, notes and alerts ----------
 // Everything here is private to the signed-in person (the server only ever returns their own rows).
-const EV_COLORS = ['blue', 'green', 'red', 'orange', 'purple', 'gray'];
 const SOUND_NAMES = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
 const soundLabel = (s) => (s === 'none' ? 'Silent' : s[0].toUpperCase() + s.slice(1));
 const ALERT_TIMES = [[0, 'At time of event'], [5, '5 minutes before'], [10, '10 minutes before'], [15, '15 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before'], [2880, '2 days before'], [10080, '1 week before']];

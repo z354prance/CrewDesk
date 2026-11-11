@@ -24,4 +24,15 @@ test('last week on Home', async (t) => {
   assert.deepStrictEqual((await W.max.get('/api/home/week?from=' + mon)).json.teams.map((x) => x.name), ['Team B']);
   for (const c of [W.lani, W.admin]) assert.deepStrictEqual((await c.get('/api/home/week?from=' + mon)).json, { teams: [], oneones: [] });
   assert.strictEqual((await W.tay.get('/api/home/week?from=nope')).status, 400);
+
+  // follow-ups left open for two weeks or more: a count for the thread's manager, never the text
+  await W.tay.post('/api/oneones/' + th + '/followups', { text: 'Review the callback script' });
+  await W.tay.post('/api/oneones/' + th + '/followups', { text: 'Fresh one' });
+  assert.strictEqual((await W.tay.get('/api/home/week?from=' + mon)).json.oneones.find((o) => o.name === 'Lani K').oldFollowups, 0, 'new ones don’t count');
+  const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(require('node:path').join(srv.dir, 'absence.db'));
+  db.prepare("UPDATE oneone_followups SET created_at=? WHERE text='Review the callback script'").run(Date.now() - 15 * 86400e3); db.close();
+  const r2 = (await W.tay.get('/api/home/week?from=' + mon)).json;
+  assert.strictEqual(r2.oneones.find((o) => o.name === 'Lani K').oldFollowups, 1);
+  assert.ok(!JSON.stringify(r2).includes('callback'), 'no follow-up text');
+  assert.ok(!(await W.dina.get('/api/home/week?from=' + mon)).json.oneones.some((o) => o.name === 'Lani K'), 'the director only sees their own 1x1s here');
 });

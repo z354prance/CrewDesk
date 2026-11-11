@@ -403,6 +403,26 @@ document.addEventListener('keydown', (e) => {   // "/" jumps to the search box
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || $('.overlay:not([hidden])') || $('#flViewer')) return;
   const i = document.querySelector('.sidesearch input'); if (i && i.offsetParent) { e.preventDefault(); i.focus(); i.select(); } else if (S.me) { e.preventDefault(); location.hash = '#/search'; }
 });
+// Keyboard shortcuts: press g, then a letter, to go to a page (only pages in your sidebar); ? lists them
+const KEYS_GO = [['h', 'Home', ['#/home']], ['u', 'Catch up', ['#/catch-up']], ['m', 'Messages', ['#/messages']], ['t', 'Today', ['#/today']],
+  ['n', 'Team notes', ['#/team-notes']], ['1', '1x1s', ['#/oneones']], ['o', 'Team overview, or your attendance', ['#/attendance', '#/me']], ['b', 'Bulletin', ['#/bulletin']],
+  ['f', 'Files', ['#/files']], ['c', 'Calendar', ['#/calendar']], ['p', 'Personal notes', ['#/notes']], ['a', 'Account', ['#/account']]];
+let keyG = 0;
+const keyHref = (hrefs) => hrefs.find((h) => h === '#/account' || document.querySelector('nav.side a[href="' + h + '"]:not([hidden])'));
+function keysHelp() {
+  const rows = KEYS_GO.filter((k) => keyHref(k[2])).map((k) => '<tr><td><kbd>g</kbd> <kbd>' + k[0] + '</kbd></td><td>' + esc(k[1]) + '</td></tr>').join('');
+  modal('<h2>Keyboard shortcuts</h2><p class="sub">Press <kbd>g</kbd>, then a letter, to jump to a page. They don’t work while you’re typing in a box.</p><table class="keystbl"><tbody>' + rows +
+    '<tr><td><kbd>/</kbd></td><td>Search everything</td></tr><tr><td><kbd>?</kbd></td><td>This list</td></tr></tbody></table><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-act="closeModal">Close</button></div>');
+}
+document.addEventListener('keydown', (e) => {
+  if (!S.me || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || !$('#modal').hidden || $('.overlay:not([hidden])') || $('#flViewer') || document.querySelector('.askov')) { keyG = 0; return; }
+  if (e.key === '?') { e.preventDefault(); keyG = 0; return keysHelp(); }
+  if (keyG && Date.now() - keyG < 1500) {
+    keyG = 0; const k = KEYS_GO.find((x) => x[0] === e.key.toLowerCase()), h = k && keyHref(k[2]);
+    if (h) { e.preventDefault(); location.hash = h; } return;
+  }
+  keyG = e.key === 'g' && !e.shiftKey ? Date.now() : 0;
+});
 const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link' };
 const mark = (text, term) => { const t = esc(text || ''), q = esc(term); if (!q) return t; const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + q.length) + '</mark>' + t.slice(i + q.length); };
 async function viewSearch(term) {

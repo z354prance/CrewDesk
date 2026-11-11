@@ -93,7 +93,6 @@ CHANGE.lookCb = (el) => saveLook({ cb: el.checked });
 CHANGE.lookDensity = (el) => saveLook({ density: el.checked ? 'compact' : null });
 ACT.lookReset = () => saveLook({ scheme: 'light', palette: null, size: 100, cb: false, density: null });
 // ---------- backup & restore: my own things, and (for managers) a whole team ----------
-const fileSlug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 async function dataPaint() {
   const box = $('#dataBox'); if (!box) return;
   const T = isAdmin() || isDir() ? { teams: [] } : await api('GET', '/api/teams').catch(() => ({ teams: [] }));

@@ -113,7 +113,7 @@ Levels: under 4% green, 4% / 5% warnings, 6% critical.
 
 ## Background jobs (server.js / extcal.js)
 
-- 2:15 AM nightly: clean up unused pictures (7-day grace), `VACUUM`, back up (`data/backups/YYYY-MM-DD/`, pictures
+- 2:15 AM nightly (and once at start-up for the first step): remove activity-log rows older than a year (`pruneAudit`, `AUDIT_DAYS`), clean up unused pictures (7-day grace), `VACUUM`, back up (`data/backups/YYYY-MM-DD/`, pictures
   hard-linked), prune to 7 daily / 4 weekly / 6 monthly.
 - Every 5 minutes: refresh connected calendars that are due (each every 15 minutes).
 - Every 10 minutes: drop expired sessions and old rate-limit entries.
@@ -134,6 +134,7 @@ duplicate names across the files and the load order.
 - **Routing:** hash routes (`#/home`, `#/team/3`, `#/person/5`, `#/oneones/2`, `#/admin/users`, ...) handled by
   `route()`, which calls a `view...()` function. Each view fetches what it needs with `api(method, path, body)` and
   renders with `shell(activeNavKey, html)`.
+- **Keyboard shortcuts** (`KEYS_GO` in `app.js`): **g** then a letter goes to a page, only when its link is in the sidebar; **?** lists them; **/** focuses search.
 - **Events:** delegated, by data attribute. `data-act="name"` → `ACT.name(el, event)` on click;
   `data-form="name"` → `FORM.name(formData, form)` on submit (thrown errors show in the form's `.err`);
   `data-change="name"` → `CHANGE.name(el)`. Add handlers to those objects; don't attach listeners per element.

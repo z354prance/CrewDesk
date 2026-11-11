@@ -68,7 +68,6 @@ module.exports = function setupBuilds(x) {
     return { ...t, b, mine: t.role === 'agent' && b.agent_id === user.id && b.status === 'active' };
   }
   const managerOnly = (t) => { if (t.role !== 'manager') throw new HttpError(403, 'Only the team’s manager can do that.'); };
-  const doerOnly = (t) => { if (!(t.mine || (t.role === 'manager' && t.b.status === 'active'))) throw new HttpError(403, t.b.status === 'done' ? 'This build is complete.' : 'Only the agent working on this build can do that.'); };
 
   // ---------- types and working hours ----------
   function types(teamId) {
@@ -177,7 +176,6 @@ module.exports = function setupBuilds(x) {
       mine: b.agent_id === user.id && b.status === 'active',
     };
   }
-  const fmtWhen = (t) => new Date(t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
   // the teams this person uses Website builds on (the sidebar)
   function myTeams(user) {

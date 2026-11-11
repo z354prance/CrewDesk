@@ -709,8 +709,8 @@ module.exports = function setupTeamNotes(x) {
       let files = 0; try { files = q("SELECT COUNT(*) c FROM file_nodes n JOIN file_spaces s ON s.id=n.space_id WHERE s.team_id=? AND n.kind='file' AND n.deleted_at IS NULL AND n.created_at>=? AND n.created_at<?").get(t.id, t0, t1).c; } catch {}
       return { id: t.id, name: t.name, notes, files };
     });
-    const oneones = q('SELECT t.id, u.name, (SELECT MAX(date) FROM oneone_entries e WHERE e.thread_id=t.id) AS last, (SELECT COUNT(*) FROM oneone_entries e WHERE e.thread_id=t.id AND e.date BETWEEN ? AND ?) AS week, t.skip_week FROM oneone_threads t JOIN users u ON u.id=t.agent_id WHERE t.manager_id=? AND u.disabled=0 ORDER BY u.name')
-      .all(from, to, user.id).map((r) => ({ name: r.name, last: r.last, met: r.week > 0, skipped: r.skip_week === from }));
+    const oneones = q('SELECT t.id, u.name, (SELECT MAX(date) FROM oneone_entries e WHERE e.thread_id=t.id) AS last, (SELECT COUNT(*) FROM oneone_entries e WHERE e.thread_id=t.id AND e.date BETWEEN ? AND ?) AS week, t.skip_week, (SELECT COUNT(*) FROM oneone_followups f WHERE f.thread_id=t.id AND f.done_at IS NULL AND f.deleted_at IS NULL AND f.created_at<?) AS oldfu FROM oneone_threads t JOIN users u ON u.id=t.agent_id WHERE t.manager_id=? AND u.disabled=0 ORDER BY u.name')
+      .all(from, to, now() - 14 * 86400e3, user.id).map((r) => ({ name: r.name, last: r.last, met: r.week > 0, skipped: r.skip_week === from, oldFollowups: r.oldfu }));   // follow-ups open 2+ weeks: a count only
     return { from, to, teams, oneones };
   });
   // ---------- department notes: the notes for a department's (monthly) all-hands ----------

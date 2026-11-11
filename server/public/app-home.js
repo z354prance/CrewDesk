@@ -107,7 +107,6 @@ function weekStrip(R, t, col) {
 }
 // the repeating work-schedule kind of event (daily, or weekly on 3+ days)
 const routine = (e) => e.repeat === 'daily' || (e.repeat === 'weekly' && (e.weekdays || []).length >= 3);
-const evEnd = (e) => (e.end_time ? S.homeHelpers.mins(e.end_time) : S.homeHelpers.mins(e.start_time) + 1);
 // today's timed events are all over
 const dayDone = (items) => items.length > 0 && items.every((x) => Math.max(x.en, x.s + 1) <= S.homeHelpers.nowMin());
 // workdays: Monday to Friday, not a company holiday
@@ -143,6 +142,9 @@ function weekSummary(R) {
         else if (down) crossed.push('<a href="#/person/' + p.id + '">' + esc(p.name) + '</a> dropped under ' + Math.round(down * 100) + '%');
       }
       if (crossed.length) bits.push(crossed.join(', '));
+      // still under 4% but within a day's work of it now
+      const close = ppl.filter((p) => { const c = calc(p.settings, p.entries), v = S.showTrue ? c.tv : c.rv, base = S.showTrue ? c.scheduled : c.scheduled - c.pto; return v < 0.04 && base > 0 && 0.04 * base - c.missed <= 8; });
+      if (close.length) bits.push('<span class="dwarn">close to 4%: ' + close.map((p) => '<a href="#/person/' + p.id + '">' + esc(p.name) + '</a>').join(', ') + '</span>');
     }
     const missing = wdays.filter((d) => !wt.notes.includes(d));
     bits.push(wdays.length ? 'Team notes on ' + (wdays.length - missing.length) + ' of ' + wdays.length + ' workdays' + (missing.length && missing.length < wdays.length ? ' <span class="muted">(not ' + missing.map((d) => WD[parse(d).getDay()].slice(0, 3)).join(', ') + ')</span>' : '') : 'No workdays');
@@ -151,7 +153,8 @@ function weekSummary(R) {
   }
   const O = W.oneones, met = O.filter((o) => o.met), late = O.filter((o) => !o.last || o.last < iso(addDays(todayD(), -14))), due = O.filter((o) => !o.met && !o.skipped && !late.includes(o));
   const oo = O.length ? '<div class="wkteam"><b>1x1s</b><span>' + met.length + ' of ' + (O.length - O.filter((o) => o.skipped).length) + ' held' + (due.length ? ' · missed last week: ' + due.map((o) => esc(o.name.split(' ')[0])).join(', ') : '') +
-    (late.length ? ' · <span class="dwarn">none in 2+ weeks: ' + late.map((o) => esc(o.name.split(' ')[0])).join(', ') + '</span>' : '') + '</span></div>' : '';
+    (late.length ? ' · <span class="dwarn">none in 2+ weeks: ' + late.map((o) => esc(o.name.split(' ')[0])).join(', ') + '</span>' : '') +
+    (O.some((o) => o.oldFollowups) ? ' · follow-ups open 2+ weeks: ' + O.filter((o) => o.oldFollowups).map((o) => esc(o.name.split(' ')[0]) + ' (' + o.oldFollowups + ')').join(', ') : '') + '</span></div>' : '';
   return '<section class="card pad dash dweek"><div class="between"><h2>Last week <span class="muted" style="font-weight:500;font-size:14px">' + nice(f) + ' – ' + nice(l) + '</span></h2><button class="linkbtn" data-act="weekDone" data-k="' + key + '">Got it</button></div>' + lines.join('') + oo + '</section>';
 }
 ACT.weekDone = (b) => { lsSet(b.dataset.k, '1'); b.closest('.dweek').remove(); };
@@ -482,8 +485,7 @@ ACT.fbDel = async (b) => { const id = +b.dataset.id; closeModal(); await api('DE
 const HOME_CARDS = {
   attention: ['agent manager director admin', 'you', 'Late starts, notes and 1x1s waiting, and other to-dos', 'alert'],
   celebrate: ['manager director', 'team', 'Birthdays and work anniversaries coming up in the next 3 weeks, with Start a card', 'gift'],
-  bulletin: ['agent manager director', 'team', 'New announcements and polls from your manager or director, with Got it and voting right on Home', 'megaphone'],
-  links: ['agent manager director', 'team', 'Your team’s quick links: the queue, the wiki and other pages you open every day', 'link'],
+  bulletin: ['agent manager director', 'team', 'New announcements and polls from your manager or director, with Got it and voting right on Home, plus your team’s quick links', 'megaphone'],
   onboard: ['agent manager director', 'team', 'A new agent’s first-steps checklist, or how far along your new agents are', 'checkc'],
   catchup: ['agent manager director', 'you', 'New messages, notes and schedule changes, with a preview', 'inbox'],
   reminders: ['agent manager director', 'team', 'Your team’s reminders, until they expire', 'pin'],
@@ -515,9 +517,10 @@ const cardAllowed = (k, role) => !!HOME_CARDS[k] && HOME_CARDS[k][0].split(' ').
 const HOME_OFF = new Set(['weekahead', 'upnext', 'catchup', 'timers']);   // in Add a card, not on Home until someone adds it
 const HOME_FULL = new Set(['setup', 'reminders', 'managers', 'coverage', 'teamcards', 'teamtoday']);   // full width unless someone makes them half
 const HOME_OLD = { team: ['coverage', 'teamcards', 'timeoff'], me: ['myatt', 'timehol', 'myshout', 'pins'], admin: ['accounts', 'adteams', 'adstorage', 'adactivity'] };   // cards that used to be one
+const HOME_GONE = { links: 'bulletin' };   // cards folded into another: their place in the order passes on; hiding, sizes and folds don't
 function homeLayout() {
-  const h = (S.me && S.me.prefs && S.me.prefs.home) || {}, up = (v) => [...new Set((v || []).flatMap((k) => HOME_OLD[k] || [k]))];
-  return { order: up(h.order), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added), short: up(h.short), tall: up(h.tall), fold: up(h.fold), open: up(h.open) };
+  const h = (S.me && S.me.prefs && S.me.prefs.home) || {}, up = (v, ord) => [...new Set((v || []).flatMap((k) => HOME_OLD[k] || (HOME_GONE[k] ? (ord ? [HOME_GONE[k]] : []) : [k])))];
+  return { order: up(h.order, true), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added), short: up(h.short), tall: up(h.tall), fold: up(h.fold), open: up(h.open) };
 }
 // folded to one line: cards someone folded, and for directors (whose Home runs long) a few lower cards until they open them
 const HOME_FOLD = { director: new Set(['timeoff', 'pins', 'timehol']) };

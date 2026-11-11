@@ -67,3 +67,11 @@ test('empty cards stay off Home but in Add a card; directors start with a few ca
   assert.equal(H.homeFolded(H.homeLayout(), 'attention'), true, 'anyone can fold a card');
   assert.equal(H.homeFolded(H.homeLayout(), 'timeoff'), false, 'managers don’t start folded');
 });
+
+test('Quick links is part of the Bulletin card now; old layouts that mention it still read well', () => {
+  assert.ok(!H.HOME_CARDS.links, 'no separate Quick links card');
+  const a = plan('agent', { order: ['links', 'attention'] });
+  assert.deepEqual(a.shown.slice(0, 2).map((x) => x.k), ['bulletin', 'attention'], 'Bulletin takes the old card’s place');
+  const b = plan('agent', { hidden: ['links'] });
+  assert.ok(b.shown.some((x) => x.k === 'bulletin'), 'hiding the old Quick links card doesn’t hide the Bulletin');
+});

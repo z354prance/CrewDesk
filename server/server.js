@@ -385,7 +385,10 @@ function pruneBackups() {
   for (const f of fs.readdirSync(BACKUP_DIR)) if (/^absence-.*-download\.db$/.test(f) || /^\.download-/.test(f)) fs.rmSync(path.join(BACKUP_DIR, f), { recursive: true, force: true });   // leftovers from downloads
   for (const f of fs.readdirSync(BACKUP_DIR)) { const m = f.match(/^before-update-(\d{4}-\d{2}-\d{2})/); if (m && ago(m[1]) > 30) fs.rmSync(path.join(BACKUP_DIR, f), { force: true }); }   // safety copies made by the install script
 }
+const AUDIT_DAYS = 365;   // the activity log (and each record's change history) keeps a year
+function pruneAudit() { return Number(q('DELETE FROM audit WHERE at<?').run(now() - AUDIT_DAYS * 86400e3).changes) || 0; }
 function nightly() {
+  try { const n = pruneAudit(); if (n) console.log('activity log: removed ' + n + ' entries older than a year'); } catch (e) { console.error('activity log trim failed', e); }
   if (TNX) { const r = TNX.cleanupImages(7); if (r.pictures || r.files) console.log('cleaned up ' + r.pictures + ' unused pictures, ' + r.files + ' files'); }
   // compact only when there's real space to win back (a whole rewrite of the database otherwise); the backup itself is always compact
   const pg = (k) => db.prepare('PRAGMA ' + k).get()[k], free = pg('freelist_count'), pages = pg('page_count');
@@ -399,6 +402,7 @@ function nightly() {
   if (OFFSITE) OFFSITE.run().catch((e) => console.error('off-site copy failed', e));   // then the off-site copy, in the background
 }
 let lastBackupDay = '';
+try { pruneAudit(); } catch (e) { console.error('activity log trim failed', e); }   // also at start, so a server that's been off catches up
 setInterval(() => { const d = new Date(); if (d.getHours() === 2 && d.getMinutes() >= 15 && lastBackupDay !== today()) { lastBackupDay = today(); try { nightly(); } catch (e) { console.error('backup failed', e); } } }, 60e3).unref();
 // a .tar stream (no extra packages): used for the backup download, database + pictures together
 function tarHeader(name, size, mtime) {
@@ -2158,4 +2162,4 @@ route('POST', '/api/admin/restore', { stream: true }, async ({ req, res, user, s
   } finally { restoring = false; }
 });
 if (require.main === module) server.listen(PORT, () => console.log('CrewDesk listening on ' + PORT + ', data in ' + DATA_DIR));
-module.exports = { server, db, totpAt, b32decode, backupNow, pruneBackups, nightly, listBackups };
+module.exports = { server, db, totpAt, b32decode, backupNow, pruneBackups, nightly, listBackups, pruneAudit, AUDIT_DAYS };
