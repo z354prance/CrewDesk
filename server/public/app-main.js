@@ -259,7 +259,7 @@ FORM.fbSend = async (d) => {
 // ---------- your own feedback and the admins' replies (back and forth until an admin marks it done) ----------
 function fbBadge(n) {
   S.me.fbNew = n; const b = $('#bFb'); if (b) { b.hidden = !n; b.textContent = n || ''; }
-  const h = $('#fbHomeNote'); if (h && !n) h.remove();
+  const h = $('#fbHomeNote'); if (h && typeof fbNoteHtml === 'function') h.outerHTML = fbNoteHtml(n);
 }
 const fbThread = (x, mine) => (x.replies || []).map((r) => {
   const me = mine ? !r.admin : r.admin;
@@ -286,6 +286,41 @@ FORM.fbMyReply = async (d, f) => {
   await api('POST', '/api/feedback/' + f.dataset.id + '/replies', { text: d.text });
   toast('Reply sent.'); await ACT.fbMine();
 };
+// ---------- live updates for Feedback ----------
+// Feedback events ride on Messages' live connection when you have Messages; admins (and anyone without Messages) get
+// one small /api/live connection instead, so a tab never holds two. An event is just "feedback N changed": the open
+// card, conversation, badge and Home notice re-read it, keeping whatever you've typed in a reply box.
+let LIVE = null, fbLiveT = 0;
+function liveConnect() {
+  const msgOn = !!(window.CDMSG && window.CDMSG.on());
+  if (LIVE && (msgOn || !S.me)) { LIVE.close(); LIVE = null; }
+  if (LIVE || !S.me || S.me.mustChange || msgOn || typeof EventSource === 'undefined') return;
+  const es = LIVE = new EventSource('/api/live');
+  es.addEventListener('feedback', () => fbLive());
+  es.addEventListener('hello', () => { if (es.hadHello) fbLive(); es.hadHello = true; });   // back after a drop: catch up
+  es.onerror = () => { if (!S.me && LIVE === es) { es.close(); LIVE = null; } };
+}
+document.addEventListener('cd:feedback', () => fbLive());   // the same event, from Messages' connection
+function fbLive() { clearTimeout(fbLiveT); fbLiveT = setTimeout(() => fbLiveRun().catch(() => {}), 250); }
+const fbKeep = async (paint) => {   // redraw a Feedback window without losing a half-written reply
+  const drafts = [...document.querySelectorAll('#modal .fbreply')].map((f) => [f.dataset.id, f.querySelector('textarea').value, f.querySelector('textarea') === document.activeElement]);
+  await paint();
+  for (const [id, v, focus] of drafts) { const t = document.querySelector('#modal .fbreply[data-id="' + id + '"] textarea'); if (t) { t.value = v; if (focus) { t.focus(); t.setSelectionRange(v.length, v.length); } } }
+};
+async function fbLiveRun() {
+  if (!S.me) return;
+  const open = !$('#modal').hidden;
+  if (isAdmin()) {
+    const F = await api('GET', '/api/admin/feedback'), card = $('.dfb');
+    if (card && typeof fbCard === 'function') card.outerHTML = fbCard(F); else S.fbItems = F.items;
+    if (open && S.fbOpenId && $('#modal .fbreply[data-form="fbAdminReply"], #modal .fbtext')) {
+      if (F.items.some((x) => x.id === S.fbOpenId)) await fbKeep(() => ACT.fbView({ dataset: { id: S.fbOpenId } }));
+    }
+    return;
+  }
+  if (open && $('#modal .fbmines')) return fbKeep(() => ACT.fbMine());
+  fbBadge((await api('GET', '/api/feedback/new')).n);
+}
 // ---------- user guide (text in guide.js) ----------
 // Shows only the topics for the reader's role and the features in use. Managers and directors can switch to the agent view.
 const GUIDE = () => window.CREWDESK_GUIDE || { areas: [], topics: [], news: [] };

@@ -468,13 +468,15 @@ function fbCard(F) {
 // a reply from an admin to your own feedback: a notice at the top of Home until you read it
 function fbHomeNote(x) {
   if (!x) return ''; if (S.me.fbNew !== x.n) setTimeout(() => fbBadge(x.n));
-  return x.n ? '<button type="button" class="cdgot fbgot" id="fbHomeNote" data-act="fbMine">' + ic('feedback') + '<span><b>An admin replied to your feedback.</b> ' + (x.n === 1 ? 'Read it and write back if you like.' : x.n + ' conversations have new replies.') + '</span><span class="btn sm primary">Read it</span></button>' : '';
+  return fbNoteHtml(x.n);
 }
+const fbNoteHtml = (n) => (n ? '<button type="button" class="cdgot fbgot" id="fbHomeNote" data-act="fbMine">' + ic('feedback') + '<span><b>An admin replied to your feedback.</b> ' + (n === 1 ? 'Read it and write back if you like.' : n + ' conversations have new replies.') + '</span><span class="btn sm primary">Read it</span></button>' : '<span id="fbHomeNote" hidden></span>');   // a placeholder, so a live reply can show up here
 ACT.fbDoneList = () => { S.fbShowDone = !S.fbShowDone; S.fbAll = false; route(); };
 ACT.fbMore = () => { S.fbAll = true; route(); };
 ACT.fbSettings = () => { S.utab = 'signin'; location.hash = '#/admin/users'; };
 ACT.fbView = (b) => {
   const x = (S.fbItems || []).find((f) => f.id === +b.dataset.id); if (!x) return;
+  S.fbOpenId = x.id;   // which conversation is open, for live updates
   const role = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' }[x.role] || '';
   modal('<h2>Feedback from ' + esc(x.name) + '</h2><p class="sub">' + [role + (x.username ? ' · ' + esc(x.username) : ''), when(x.at), x.page ? 'from ' + esc(x.page) : ''].filter(Boolean).join(' · ') + '</p>' +
     '<div class="fbtext">' + esc(x.text) + '</div>' +

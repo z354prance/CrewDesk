@@ -55,3 +55,14 @@ test('menu paths in the User guide match names in the app', () => {
   }
   assert.deepStrictEqual(missing, []);
 });
+
+// an open tab picks up settings other people change (Dev, the Feedback button, modules): the sidebar is rebuilt from
+// fresh data when you come back to the tab and every few minutes, without redrawing the page
+test('open tabs re-read the account and the sidebar', () => {
+  const notes = read('app-notes.js');
+  assert.match(notes, /async function syncSession\(/);
+  assert.match(notes, /visibilitychange[^\n]*syncSession\(\)/);
+  assert.match(notes, /setInterval\(\(\) => \{[^\n]*syncSession\(\)/);
+  assert.match(APP, /function sideHtml\(active\)/, 'the sidebar can be drawn on its own');
+  assert.match(read('app.css'), /\.wbtabs\{[^}]*overflow-y:hidden/, 'tab bars never show a vertical scroll bar');
+});

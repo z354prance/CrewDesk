@@ -466,6 +466,7 @@ function connect() {
   const es = new EventSource('/api/messages/stream'); M.es = es;
   es.addEventListener('hello', () => { if (M.es !== es) return; paintConnection('live'); if (M.hello) { refreshList(); syncOpen(); } M.hello = true; });   // a reconnect: catch up on what happened meanwhile
   es.addEventListener('msg', onMsg); es.addEventListener('conv', onConv);
+  es.addEventListener('feedback', () => document.dispatchEvent(new CustomEvent('cd:feedback')));   // Feedback changed: app-main.js refreshes what's open
   es.addEventListener('status', () => { if (window.CDSTATUS && window.CDSTATUS.live) window.CDSTATUS.live(); });   // Team status: someone's status changed
   es.onerror = () => {
     if (M.es !== es) return; paintConnection('reconnecting');

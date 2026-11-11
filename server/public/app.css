@@ -1092,8 +1092,8 @@ mark{background:color-mix(in srgb,var(--accent) 22%,transparent);color:inherit;b
 a.flmi{text-decoration:none;display:block}label.flmi{display:block}
 @media (max-width:640px){.fltbtns{width:100%}.fltbtns .flmenu:last-child{margin-left:auto}}
 /* Website builds */
-.wbtabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
-.wbtabs a{padding:10px 14px;font-weight:600;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.wbtabs{display:flex;gap:4px;box-shadow:inset 0 -1px 0 var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:none}   /* the line is a shadow, so the tabs' underline sits on it without overflowing (no stray scroll bar) */
+.wbtabs a{padding:10px 14px;font-weight:600;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
 .wbtabs a.on{color:var(--ink);border-bottom-color:var(--accent)}.wbtabs a .muted{font-weight:500;margin-left:2px}
 .wbrow{display:flex;gap:14px;align-items:center;padding:12px 20px;border-top:1px solid var(--line2);cursor:pointer}.wbrow:first-child{border-top:0}
 .wbrow:hover{background:var(--panel2)}.wbrow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -2396,3 +2396,4 @@ nav.side .me .fbbtn .nbadge{margin-left:2px}
 .pill.info{background:var(--accent-soft);color:var(--accent-deep)}
 .fbreply textarea{font:inherit;font-size:14px;padding:9px 12px;border:1px solid var(--line2);border-radius:var(--r-sm);background:var(--panel);color:var(--ink);min-height:70px}
 .fbreply .err:empty{display:none}.fbreply .row{margin-top:8px}
+.sctag.mgr{background:var(--accent-soft);color:var(--accent-deep);margin-left:4px}.scgrid tr.scmgr th{background:var(--accent-soft)}

@@ -446,6 +446,7 @@ async function loadNav() {
     S.nav.files = !!(fl.on && ((fl.me && fl.me.id) || fl.teams.length || fl.depts.some((d) => d.id) || fl.shared));
     S.nav.filesOn = !!fl.on;
     S.nav.unread.oneone = o.threads.reduce((n, x) => n + x.unread, 0);
+    if (typeof liveConnect === 'function') liveConnect();   // live updates for people without Messages (admins)
     cuLoad();   // Catch up's extra counts (schedule, builds, files, back from time off) for the sidebar link
   } catch {}
 }
@@ -471,7 +472,26 @@ function tabTitle() {
   document.title = (n ? '(' + n + ') ' : '') + (name ? name + ' · ' : '') + 'CrewDesk';
 }
 async function refreshBadges() { try { const r = await api('GET', '/api/notes-unread'); S.nav.unread = Object.assign(r, { msg: S.nav.unread.msg || 0, msgAt: S.nav.unread.msgAt || 0 }); paintBadges(); cuLoad(); } catch {} }
-setInterval(() => { if (S.me && !S.me.mustChange) refreshBadges(); }, 5 * 60e3);
+// Settings other people change (an admin turning Dev or the Feedback button on, a manager turning a module on, a new
+// team or department) reach a tab that's already open: every few minutes, and when you come back to the tab, CrewDesk
+// reads your account and the sidebar again and redraws the sidebar if anything in it changed. The page itself is left
+// alone (nothing you're typing is touched); it picks up the change the next time it's opened.
+let syncAt = 0, syncing = false;
+async function syncSession(force) {
+  if (!S.me || S.me.mustChange || syncing || (!force && Date.now() - syncAt < 60e3)) return;
+  syncing = true; syncAt = Date.now();
+  try {
+    const before = $('nav.side') ? sideHtml(S.active) : null, role = S.me.role;
+    const r = await api('GET', '/api/me'); if (!S.me) return;
+    if (r.user.role !== role || !!r.user.devAs !== !!S.me.devAs) { location.reload(); return; }   // a different role (or Dev account): start fresh
+    S.me = Object.assign(S.me, r.user);
+    await loadNav(); await refreshBadges();
+    const nav = $('nav.side'), now2 = nav ? sideHtml(S.active) : null;
+    if (nav && before !== now2 && !nav.contains(document.activeElement)) { nav.outerHTML = now2; paintBadges(); }
+  } catch {} finally { syncing = false; }
+}
+setInterval(() => { if (S.me && !S.me.mustChange) syncSession(); }, 5 * 60e3);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncSession(); });
 const navNotesLinks = (a) => { const inner =
   (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team overview', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'Attendance', 'me', 'attendance') : '') +
   // Today: a lead's daily page built on Team status (and Schedules when it's on), so it sits with the team, not the switchable modules

@@ -6,7 +6,9 @@
 // Admins can reply to what someone sent, and the person can answer back until an admin marks it done (feedback_replies).
 // Only the person who sent it and admins see a reply; it never goes through Messages, which admins don't have.
 // Audit entries hold no text.
-module.exports = function feedback({ db, q, now, route, bad, HttpError, audit, getSetting, setSetting, requireAdmin, rateLimit, SEC_HEADERS }) {
+module.exports = function feedback({ db, q, now, route, bad, HttpError, audit, getSetting, setSetting, requireAdmin, rateLimit, SEC_HEADERS, live }) {
+  // live: a small 'feedback' event (just the id) to the admins and the person who sent it, so open cards and conversations refresh
+  const changed = (id, ownerId) => { try { if (live) live(q("SELECT id FROM users WHERE role='admin' AND disabled=0").all().map((r) => r.id).concat(ownerId ? [ownerId] : []), 'feedback', { id }); } catch {} };
   db.exec(`CREATE TABLE IF NOT EXISTS feedback(
     id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, text TEXT NOT NULL, page TEXT NOT NULL DEFAULT '',
     agent TEXT NOT NULL DEFAULT '', shot BLOB, shot_mime TEXT, created_at INTEGER NOT NULL, done_at INTEGER, deleted_at INTEGER)`);
@@ -29,6 +31,7 @@ module.exports = function feedback({ db, q, now, route, bad, HttpError, audit, g
   const newFor = (userId) => q(`SELECT COUNT(*) AS n FROM feedback f WHERE f.user_id=? AND f.deleted_at IS NULL
     AND EXISTS (SELECT 1 FROM feedback_replies r WHERE r.feedback_id=f.id AND r.admin=1 AND r.created_at>COALESCE(f.user_seen, 0))`).get(userId).n;
   const replyText = (v) => { const t = String(v || '').trim(); if (!t) bad('Write a reply first.'); if (t.length > TEXT_MAX) bad('Keep it under ' + TEXT_MAX.toLocaleString('en-US') + ' characters.'); return t; };   // deleted ones go for good after the Undo
+  const owner = (id) => (q('SELECT user_id FROM feedback WHERE id=?').get(+id) || {}).user_id || null;
   const one = (id) => { const r = q('SELECT id FROM feedback WHERE id=?').get(+id); if (!r) throw new HttpError(404, 'That feedback is gone.'); return r; };
 
   route('POST', '/api/feedback', ({ user, body }) => {
@@ -47,7 +50,7 @@ module.exports = function feedback({ db, q, now, route, bad, HttpError, audit, g
     }
     const page = String(b.page || '').slice(0, 200).replace(/[\x00-\x1F\x7F]/g, ''), agent = String(b.agent || '').slice(0, 300);
     const id = q('INSERT INTO feedback(user_id,text,page,agent,shot,shot_mime,created_at) VALUES(?,?,?,?,?,?,?)').run(user.id, text, page, agent, shot, mime, now()).lastInsertRowid;
-    audit(user.id, 'feedback.sent', { detail: { shot: !!shot } });
+    audit(user.id, 'feedback.sent', { detail: { shot: !!shot } }); changed(null, null);
     return { ok: true, id };
   });
 
@@ -69,18 +72,18 @@ module.exports = function feedback({ db, q, now, route, bad, HttpError, audit, g
   route('PATCH', '/api/admin/feedback/:id', ({ user, params, body }) => {
     requireAdmin(user); one(params.id);
     q('UPDATE feedback SET done_at=? WHERE id=?').run(body && body.done ? now() : null, +params.id);
-    audit(user.id, body && body.done ? 'feedback.done' : 'feedback.reopened');
+    audit(user.id, body && body.done ? 'feedback.done' : 'feedback.reopened'); changed(+params.id, owner(params.id));
     return { ok: true };
   });
   route('DELETE', '/api/admin/feedback/:id', ({ user, params }) => {
     requireAdmin(user); one(params.id);
     q('UPDATE feedback SET deleted_at=? WHERE id=?').run(now(), +params.id);
-    audit(user.id, 'feedback.deleted');
+    audit(user.id, 'feedback.deleted'); changed(+params.id, owner(params.id));
     return { ok: true };
   });
   route('POST', '/api/admin/feedback/:id/restore', ({ user, params }) => {
     requireAdmin(user); one(params.id);
-    q('UPDATE feedback SET deleted_at=NULL WHERE id=?').run(+params.id);
+    q('UPDATE feedback SET deleted_at=NULL WHERE id=?').run(+params.id); changed(+params.id, owner(params.id));
     return { ok: true };
   });
 
@@ -110,7 +113,7 @@ module.exports = function feedback({ db, q, now, route, bad, HttpError, audit, g
     q('INSERT INTO feedback_replies(feedback_id,user_id,admin,text,created_at) VALUES(?,?,?,?,?)').run(f.id, user.id, admin ? 1 : 0, text, t);
     if (admin) q('UPDATE feedback SET admin_seen=?, done_at=? WHERE id=?').run(t, b.done ? t : null, f.id);   // an admin's reply opens it again, unless they mark it done with it
     else q('UPDATE feedback SET user_seen=? WHERE id=?').run(t, f.id);
-    audit(user.id, 'feedback.replied', admin && b.done ? { detail: { done: true } } : {});
+    audit(user.id, 'feedback.replied', admin && b.done ? { detail: { done: true } } : {}); changed(f.id, f.user_id);
     return { ok: true, replies: repliesOf(f.id), doneAt: admin && b.done ? t : f.done_at };
   });
   return { isOn, newFor, set: (on) => setSetting('feedback', on ? '1' : '0'), openCount: () => q('SELECT COUNT(*) AS n FROM feedback WHERE done_at IS NULL AND deleted_at IS NULL').get().n };

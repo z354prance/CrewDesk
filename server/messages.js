@@ -212,11 +212,23 @@ module.exports = function setupMessages(x) {
     set.add(res);
     req.on('close', () => { set.delete(res); if (!set.size) streams.delete(user.id); });
   });
+  // the same live connection for people without Messages (admins, someone not on a team yet): it only ever carries
+  // events meant for them, like Feedback changing. Never message events: those are pushed to conversation members only.
+  route('GET', '/api/live', { raw: true }, ({ user, req, res, sess }) => {
+    if (!user) throw new HttpError(401, 'Please sign in.');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff', Connection: 'keep-alive' });
+    res.write('retry: 4000\n\n'); send(res, 'hello', { live: true });
+    res.cdSess = sess.s.token_hash; res.cdLive = true;
+    let set = streams.get(user.id); if (!set) streams.set(user.id, (set = new Set()));
+    if (set.size >= 8) { const oldest = set.values().next().value; set.delete(oldest); try { oldest.end(); } catch {} }
+    set.add(res);
+    req.on('close', () => { set.delete(res); if (!set.size) streams.delete(user.id); });
+  });
   // every 25 seconds: a comment line keeps the connection open through proxies; a stream whose sign-in ended is closed
   setInterval(() => {
     for (const [uid, set] of streams) for (const res of set) {
       const s = q('SELECT expires FROM sessions WHERE token_hash=?').get(res.cdSess), u = userById(uid);
-      if (!s || s.expires < now() || !u || !enabled(u)) { set.delete(res); try { res.end(); } catch {} continue; }
+      if (!s || s.expires < now() || !u || (!res.cdLive && !enabled(u)) || (res.cdLive && u.disabled)) { set.delete(res); try { res.end(); } catch {} continue; }
       try { res.write(': ping\n\n'); } catch {}
     }
   }, +process.env.MSG_PING_MS || 25e3).unref();
