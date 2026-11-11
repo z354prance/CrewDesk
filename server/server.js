@@ -1812,9 +1812,11 @@ const ownNote = (user, id) => q('SELECT * FROM notes WHERE id=? AND user_id=?').
 // Deleting a folder moves its notes and its folders up one level, so nothing is lost.
 function folderKit(table, ownerCol, notesTable, notesOwnerCol, withBy) {
   if (!q('PRAGMA table_info(' + table + ')').all().some((c) => c.name === 'parent_id')) db.exec('ALTER TABLE ' + table + ' ADD COLUMN parent_id INTEGER');
-  const DEEP = 5, T = table, O = ownerCol;
+  // folders keep the order someone dragged them into (pos); ones never arranged go after, by name
+  if (!q('PRAGMA table_info(' + table + ')').all().some((c) => c.name === 'pos')) db.exec('ALTER TABLE ' + table + ' ADD COLUMN pos REAL');
+  const DEEP = 5, T = table, O = ownerCol, FORDER = 'pos IS NULL, pos, name COLLATE NOCASE, id';
   const get = (owner, id) => q('SELECT * FROM ' + T + ' WHERE id=? AND ' + O + '=?').get(+id, owner);
-  const list = (owner) => q('SELECT id, name, parent_id AS parent FROM ' + T + ' WHERE ' + O + '=? ORDER BY name COLLATE NOCASE').all(owner);
+  const list = (owner) => q('SELECT id, name, parent_id AS parent FROM ' + T + ' WHERE ' + O + '=? ORDER BY ' + FORDER).all(owner);
   const own = (owner, id) => { if (id == null || id === '' || id === 0) return null; const f = get(owner, id); if (!f) bad('That folder doesn’t exist any more. Choose another.'); return f.id; };
   const chain = (owner, id) => { const out = []; let f = id ? get(owner, id) : null; for (let i = 0; f && i < 20; i++) { out.unshift(f); f = f.parent_id ? get(owner, f.parent_id) : null; } return out; };
   const below = (owner, id) => { const kids = q('SELECT id FROM ' + T + ' WHERE parent_id=? AND ' + O + '=?').all(id, owner); return kids.length ? 1 + Math.max(...kids.map((k) => below(owner, k.id))) : 0; };
@@ -1829,8 +1831,16 @@ function folderKit(table, ownerCol, notesTable, notesOwnerCol, withBy) {
     if (q('SELECT COUNT(*) c FROM ' + T + ' WHERE ' + O + '=?').get(owner).c >= 300) bad('That’s the limit of 300 folders.');
     return insert(owner, n, p, userId);
   }
+  // put a folder among its brothers and sisters: just before or after another one, or at the end
+  function placeAmong(owner, id, parent, target, after) {
+    const sibs = q('SELECT id FROM ' + T + ' WHERE ' + O + '=? AND COALESCE(parent_id,0)=? ORDER BY ' + FORDER).all(owner, parent || 0).map((r) => r.id).filter((x) => x !== id);
+    let at = target != null ? sibs.indexOf(target) : -1; at = at < 0 ? sibs.length : at + (after ? 1 : 0);
+    sibs.splice(at, 0, id); tx(() => sibs.forEach((x, i) => q('UPDATE ' + T + ' SET pos=? WHERE id=?').run(i, x)));
+  }
+  // b: { name, parent } as before, or { target, after } to sit next to another folder (taking its parent), or { parent, atEnd }
   function update(owner, id, b) {
     const f = get(owner, id); if (!f) deny();
+    if (b.target != null) { const t = get(owner, b.target); if (!t) bad('That folder doesn’t exist any more. Choose another.'); if (t.id === f.id) return; b = { ...b, parent: t.parent_id || null }; }
     const name = b.name != null ? clean(b.name) : f.name; let parent = f.parent_id;
     if (b.parent !== undefined) {
       parent = own(owner, b.parent);
@@ -1839,6 +1849,7 @@ function folderKit(table, ownerCol, notesTable, notesOwnerCol, withBy) {
     }
     if (clash(owner, parent, name, f.id)) bad('There’s already a folder called “' + name + '” there.');
     q('UPDATE ' + T + ' SET name=?, parent_id=? WHERE id=?').run(name, parent, f.id);
+    if (b.target != null || b.atEnd) placeAmong(owner, f.id, parent, b.target != null ? +b.target : null, !!b.after);
   }
   function remove(owner, id) {
     const f = get(owner, id); if (!f) deny();

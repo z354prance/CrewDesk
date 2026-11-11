@@ -483,7 +483,7 @@ async function viewNotes() {
   flushDayNote();
   [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => r.notes), api('GET', '/api/notes/folders').then((r) => r.folders)]);
   if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null;
-  shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you. Markdown works: # heading, **bold**, - list, - [ ] checkbox.</p></div><button class="btn" data-act="nfOpen" data-kind="me">Import</button></header>' +
+  shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you.</p></div><button class="btn" data-act="nfOpen" data-kind="me">Import</button></header>' +
     '<div class="notesgrid withfp' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card fpane" id="nfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">+ New</button></div><div id="nselbar"></div><div id="nitems"></div></section>' +
     '<section class="card neditor" id="neditor"></section></div>');
   let tm; $('#nq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { PL.nq = e.target.value.trim(); PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; renderNoteList(); }, 250); });
@@ -517,7 +517,7 @@ function fpHtml(A) {
     row('all', 'All notes', A.notes.length, A.allIcon || 'notes', 0, null, null) + (pins ? row('pinned', 'Pinned', pins, 'pin', 0, null, null) : '') +
     branch(0, 0) + (A.folders.length ? row('none', 'No folder', cnt((n) => !n.folderId), 'inbox', 0, null, '') : '') +
     (A.months && A.months.length ? '<p class="fpsub">By month</p>' + A.months.map((m) => row('m' + m.k, m.label, m.n, 'calendar', 0, null, null)).join('') : '') +
-    (W ? '<p class="fpnote">' + (A.folders.length ? 'Drag a note up or down the list to change the order, or onto a folder to move it.' : 'Drag a note up or down the list to change the order. Make folders with <b>+ Folder</b>, then drag notes onto them.') + '</p>' : '') + '</div>';
+    (W ? '<p class="fpnote">' + (A.folders.length ? 'Drag a note up or down the list to change the order, or onto a folder to move it. Drag a folder above or below another to reorder, or onto one to put it inside.' : 'Drag a note up or down the list to change the order. Make folders with <b>+ Folder</b>, then drag notes onto them.') + '</p>' : '') + '</div>';
 }
 function fpPaint(key) { const A = FPA[key], box = A && $(A.box); if (box) box.innerHTML = fpHtml(A); }
 ACT.fpView = (b) => { const A = FPA[b.dataset.k]; if (A) A.setView(b.dataset.v); };
@@ -607,25 +607,51 @@ async function fpArrange(A, moving, target, after) {
 }
 document.addEventListener('dragover', (e) => {
   const t = fpRowTarget(e); fpRowClear(t && t.w); if (t) { e.preventDefault(); t.w.classList.toggle('dropa', t.after); t.w.classList.toggle('dropb', !t.after); return; }
-  if (!FPD) return; const r = e.target.closest && e.target.closest('[data-fdrop]'); document.querySelectorAll('.fprow.drop').forEach((x) => { if (x !== r) x.classList.remove('drop'); });
+  if (!FPD) return; const r = e.target.closest && e.target.closest('[data-fdrop]'); document.querySelectorAll('.fprow.drop,.fprow.dropb,.fprow.dropa').forEach((x) => { if (x !== r) x.classList.remove('drop', 'dropb', 'dropa'); });
   if (!r || r.dataset.fk !== FPD.k) return;
-  if (FPD.folder && r.dataset.fdrop && fpUnder(FPA[FPD.k].folders, FPD.folder).has(+r.dataset.fdrop)) return;   // not into itself
-  e.preventDefault(); r.classList.add('drop');
+  const z = FPD.folder ? fpZone(e, r) : 'into'; if (!z) return;
+  e.preventDefault(); r.classList.toggle('drop', z === 'into'); r.classList.toggle('dropb', z === 'before'); r.classList.toggle('dropa', z === 'after');
 });
+// a folder dragged over a folder row: its top edge puts it above, its bottom edge below, the middle inside (not into itself)
+function fpZone(e, r) {
+  const A = FPA[FPD.k], under = fpUnder(A.folders, FPD.folder), id = r.dataset.fdrop ? +r.dataset.fdrop : null;
+  if (id == null) return 'into';   // No folder: the top level
+  if (id === FPD.folder) return null;
+  const t = A.folders.find((f) => f.id === id), box = r.getBoundingClientRect(), y = (e.clientY - box.top) / box.height;
+  if (y < 0.3 || y > 0.7) return under.has(t && t.parent) ? null : y < 0.3 ? 'before' : 'after';
+  return under.has(id) ? null : 'into';
+}
 document.addEventListener('drop', async (e) => {
   const t = fpRowTarget(e); if (t) { const D = FPD; FPD = null; document.body.classList.remove('fpdragging'); e.preventDefault(); fpRowClear(); await fpArrange(FPA[D.k], D.notes, t.id, t.after); return; }
-  if (!FPD) return; const r = e.target.closest && e.target.closest('[data-fdrop]'), D = FPD; FPD = null; document.body.classList.remove('fpdragging');
-  if (!r || r.dataset.fk !== D.k) return; e.preventDefault(); r.classList.remove('drop');
+  if (!FPD) return; const r = e.target.closest && e.target.closest('[data-fdrop]'), D = FPD;
+  const z = r && r.dataset.fk === D.k ? (D.folder ? fpZone(e, r) : 'into') : null;
+  FPD = null; document.body.classList.remove('fpdragging'); document.querySelectorAll('.fprow.drop,.fprow.dropb,.fprow.dropa').forEach((x) => x.classList.remove('drop', 'dropb', 'dropa'));
+  if (!z) return; e.preventDefault();
   const A = FPA[D.k], to = r.dataset.fdrop ? +r.dataset.fdrop : null;
   try {
-    if (D.notes) await fpMoveNotes(A, D.notes, to);
-    else if (D.folder !== to) {
-      const f = A.folders.find((x) => x.id === D.folder), was = f.parent || null; if (was === to) return;
-      await A.api('PATCH', A.base + '/folders/' + f.id, { parent: to }); if (to) (FPOPEN[A.key] ||= new Set()).add(to); await A.reload();
-      toast('Moved “' + f.name + '” to ' + (to ? '“' + fpPath(A.folders, to) + '”' : 'the top level') + '.', { label: 'Undo', fn: async () => { try { await A.api('PATCH', A.base + '/folders/' + f.id, { parent: was }); await A.reload(); } catch (e2) { toast(e2.message); } } });
-    }
+    if (D.notes) return await fpMoveNotes(A, D.notes, to);
+    await fpPlaceFolder(A, D.folder, to, z);
   } catch (err) { toast(err.message); }
 });
+// moving or reordering a folder by dragging: asks first, then Undo puts it back where it was
+async function fpPlaceFolder(A, id, to, z) {
+  const f = A.folders.find((x) => x.id === id); if (!f) return;
+  const t = to ? A.folders.find((x) => x.id === to) : null, was = f.parent || null;
+  const sibs = A.folders.filter((x) => (x.parent || null) === was), next = sibs[sibs.indexOf(f) + 1];   // where it sits now, for Undo
+  let msg, body;
+  if (z === 'into') {
+    if (was === to) return toast(to ? '“' + f.name + '” is already in “' + t.name + '”.' : '“' + f.name + '” is already at the top level.');
+    msg = to ? 'Put “' + f.name + '” inside “' + fpPath(A.folders, to) + '”? Its notes and folders go with it.' : 'Move “' + f.name + '” to the top level? Its notes and folders go with it.';
+    body = { parent: to, atEnd: true };
+  } else {
+    const same = (t.parent || null) === was, where = (z === 'before' ? 'above' : 'below') + ' “' + t.name + '”';
+    msg = same ? 'Move “' + f.name + '” ' + where + '?' : 'Move “' + f.name + '” ' + where + ', in ' + (t.parent ? '“' + fpPath(A.folders, t.parent) + '”' : 'the top level') + '? Its notes and folders go with it.';
+    body = { target: to, after: z === 'after' };
+  }
+  if (!(await ask(msg, z === 'into' ? 'Move folder' : 'Move it'))) return;
+  await A.api('PATCH', A.base + '/folders/' + f.id, body); if (body.parent) (FPOPEN[A.key] ||= new Set()).add(body.parent); await A.reload();
+  toast('Moved “' + f.name + '”.', { label: 'Undo', fn: async () => { try { await A.api('PATCH', A.base + '/folders/' + f.id, next ? { target: next.id, after: false } : { parent: was, atEnd: true }); await A.reload(); } catch (e2) { toast(e2.message); } } });
+}
 // personal notes' adapter
 function noteFP() {
   return (FPA.me = Object.assign(FPA.me || {}, {
@@ -655,7 +681,7 @@ function renderEditor() {
     '<button class="btn sm" data-act="notePreview">' + (PL.preview ? 'Edit' : 'Preview') + '</button>' + (PL.preview ? '' : '<button class="btn sm" data-act="notePic" title="Add a picture (or paste one into the note)">' + ic('image') + ' Picture</button>') + '<span class="muted" id="nState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="noteDelete">Delete</button></div>' +
     '<input id="nTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '"><div class="row" style="padding:0 20px;align-items:center;font-size:13px;flex-wrap:wrap" ><span class="muted">Linked day</span><input type="date" id="nDate" value="' + (n.date || '') + '" style="height:32px">' +
       '<span class="muted" style="margin-left:8px">Folder</span><select data-change="noteFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + fpOptions(PL.folders, n.folder_id) + '</select></div>' +
-    (PL.preview ? '<div class="nprev" id="nPrev">' + md(n.body) + '</div>' : '<textarea id="nBody" class="nbody" aria-label="Note" placeholder="Write here…">' + esc(n.body) + '</textarea>');
+    (PL.preview ? '<div class="nprev" id="nPrev">' + md(n.body) + '</div>' : fmtBar('nBody') + '<textarea id="nBody" class="nbody" aria-label="Note" placeholder="Write here…">' + esc(n.body) + '</textarea>');
   const sched = () => { $('#nState').textContent = 'Saving…'; clearTimeout(PL.saveTimer); PL.saveTimer = setTimeout(saveNote, 700); };
   $('#nTitle').addEventListener('input', sched); $('#nDate').addEventListener('change', sched); if ($('#nBody')) { $('#nBody').addEventListener('input', sched); notePicWire($('#nBody'), () => ({ kind: 'me' })); }
 }
@@ -710,7 +736,9 @@ async function notePicInsert(ta, where, file) {
     ta.dispatchEvent(new Event('input')); toast('Picture added.');
   } catch (e) { toast(e.message); }
 }
-const notePlain = (s) => String(s || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '[picture]');   // list previews show "[picture]", not the address
+// list previews: "[picture]" instead of the address, and the text without its formatting marks
+const notePlain = (s) => String(s || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '[picture]').replace(/\[([^\]]+)\]\((https?:[^)]*)\)/g, '$1')
+  .replace(/^\s*(#{1,3}\s+|[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+|>\s?|```.*|(-{3,}|\*{3,}|_{3,})\s*$)/gm, '').replace(/\*\*([^*]+)\*\*|~~([^~]+)~~|`([^`]+)`|\*([^*]+)\*/g, (m, a, b, c, d) => a || b || c || d);
 function notePicWire(ta, where) {
   if (!ta) return;
   ta.addEventListener('focus', () => { ta.dataset.touched = '1'; });
@@ -723,8 +751,45 @@ function notePicPick(ta, where) {
   inp.addEventListener('change', () => { if (inp.files[0]) notePicInsert(ta, where, inp.files[0]); }); inp.click();
 }
 ACT.notePic = () => notePicPick($('#nBody'), { kind: 'me' });
+// ---------- the formatting bar over a note (personal and shared notes): it writes the same Markdown the note is kept in ----------
+const FMT = [['bold', '<b>B</b>', 'Bold (Ctrl+B)'], ['italic', '<i>I</i>', 'Italic (Ctrl+I)'], ['strike', '<s>S</s>', 'Strikethrough'], ['sep'],
+  ['h1', 'H1', 'Big heading'], ['h2', 'H2', 'Heading'], ['h3', 'H3', 'Small heading'], ['sep'],
+  ['bullet', ic('list'), 'Bulleted list'], ['number', ic('olist'), 'Numbered list'], ['task', ic('checkc'), 'Checklist'], ['quote', ic('quote'), 'Quote'], ['sep'],
+  ['link', ic('link'), 'Link (Ctrl+K)'], ['code', ic('code'), 'Code'], ['rule', ic('hrule'), 'Divider line']];
+const fmtBar = (id) => '<div class="fmtbar" role="toolbar" aria-label="Formatting">' + FMT.map((x) => x[0] === 'sep' ? '<span class="fmtsep"></span>'
+  : '<button type="button" class="fmtb fmt-' + x[0] + '" data-act="fmt" data-k="' + x[0] + '" data-t="' + id + '" title="' + x[2] + '" aria-label="' + x[2] + '">' + x[1] + '</button>').join('') + '</div>';
+function fmtApply(ta, k) {
+  const v = ta.value, a = ta.selectionStart, b = ta.selectionEnd, sel = v.slice(a, b);
+  const put = (text, s0, s1) => { ta.focus(); ta.setRangeText(text, a, b, 'end'); ta.setSelectionRange(a + s0, a + s1); ta.dispatchEvent(new Event('input', { bubbles: true })); };
+  const wrap = (m, ph) => {
+    if (v.slice(a - m.length, a) === m && v.slice(b, b + m.length) === m) {   // already wrapped: take it off
+      ta.focus(); ta.setRangeText(sel, a - m.length, b + m.length, 'select'); ta.dispatchEvent(new Event('input', { bubbles: true })); return; }
+    const t = sel || ph; put(m + t + m, m.length, m.length + t.length);
+  };
+  if (k === 'bold') return wrap('**', 'bold text');
+  if (k === 'italic') return wrap('*', 'italic text');
+  if (k === 'strike') return wrap('~~', 'struck text');
+  if (k === 'link') { const t = sel || 'link text'; return put('[' + t + '](https://)', t.length + 3, t.length + 11); }
+  if (k === 'code') { if (sel.includes('\n')) return put('```\n' + sel + '\n```', 4, 4 + sel.length); return wrap('`', 'code'); }
+  if (k === 'rule') { const pre = a && v[a - 1] !== '\n' ? '\n' : ''; return put(pre + '---\n', pre.length + 4, pre.length + 4); }
+  // line formats: every line the selection touches gets (or loses) the prefix
+  const s = v.lastIndexOf('\n', a - 1) + 1, eRaw = v.indexOf('\n', b > a && v[b - 1] === '\n' ? b - 1 : b), e = eRaw < 0 ? v.length : eRaw;
+  const lines = v.slice(s, e).split('\n'), strip = (l) => l.replace(/^(#{1,3}\s+|\s*[-*]\s+\[[ xX]\]\s+|\s*[-*]\s+|\s*\d+[.)]\s+|>\s?)/, '');
+  const pre = { h1: () => '# ', h2: () => '## ', h3: () => '### ', bullet: () => '- ', task: () => '- [ ] ', quote: () => '> ', number: (i) => (i + 1) + '. ' }[k];
+  if (!pre) return;
+  const has = (l, i) => (k === 'number' ? /^\s*\d+[.)]\s+/.test(l) : k === 'bullet' ? /^\s*[-*]\s+(?!\[[ xX]\])/.test(l) : l.startsWith(pre(i)));
+  const off = lines.every((l, i) => !l.trim() || has(l, i)), out = lines.map((l, i) => (!l.trim() && lines.length > 1 ? l : off ? strip(l) : pre(i) + strip(l))).join('\n');
+  ta.focus(); ta.setRangeText(out, s, e, 'end'); if (a === b && lines.length === 1) ta.setSelectionRange(s + out.length, s + out.length); else ta.setSelectionRange(s, s + out.length);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+ACT.fmt = (b) => { const ta = document.getElementById(b.dataset.t); if (ta) fmtApply(ta, b.dataset.k); };
+document.addEventListener('keydown', (e) => {
+  const ta = e.target; if (!(e.ctrlKey || e.metaKey) || e.altKey || !ta || ta.tagName !== 'TEXTAREA' || !ta.closest('.neditor')) return;
+  const k = { b: 'bold', i: 'italic', k: 'link' }[e.key.toLowerCase()]; if (k && !e.shiftKey) { e.preventDefault(); fmtApply(ta, k); }
+});
 function md(src) {
-  const inline = (s) => esc(s).replace(/!\[([^\]]*)\]\((\/api\/(?:notes\/images\/\d+|teams\/\d+\/shared-notes\/images\/\d+|files\/node\/\d+\/download\?inline=1))\)/g, '<img class="nimg" src="$2" alt="$1" loading="lazy">')   // only CrewDesk's own picture addresses.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+  const inline = (s) => esc(s).replace(/!\[([^\]]*)\]\((\/api\/(?:notes\/images\/\d+|teams\/\d+\/shared-notes\/images\/\d+|files\/node\/\d+\/download\?inline=1))\)/g, '<img class="nimg" src="$2" alt="$1" loading="lazy">')   // only CrewDesk's own picture addresses
+    .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/~~([^~]+)~~/g, '<s>$1</s>').replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
   let out = '', list = null, code = false;
   const close = () => { if (list) { out += '</' + list + '>'; list = null; } };
@@ -732,6 +797,7 @@ function md(src) {
     let m;
     if (l.startsWith('```')) { close(); out += code ? '</pre>' : '<pre>'; code = !code; return; }
     if (code) { out += esc(l) + '\n'; return; }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { close(); out += '<hr>'; return; }   // a divider line
     if ((m = l.match(/^(#{1,3})\s+(.*)/))) { close(); out += '<h' + (m[1].length + 1) + '>' + inline(m[2]) + '</h' + (m[1].length + 1) + '>'; }
     else if ((m = l.match(/^\s*[-*]\s+\[( |x|X)\]\s*(.*)/))) { if (list !== 'ul') { close(); out += '<ul class="tasks">'; list = 'ul'; } out += '<li><label><input type="checkbox" data-change="mdTask" data-line="' + i + '"' + (m[1] !== ' ' ? ' checked' : '') + '> ' + inline(m[2]) + '</label></li>'; }
     else if ((m = l.match(/^\s*[-*]\s+(.*)/))) { if (list !== 'ul') { close(); out += '<ul>'; list = 'ul'; } out += '<li>' + inline(m[1]) + '</li>'; }

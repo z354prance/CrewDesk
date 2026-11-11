@@ -107,7 +107,7 @@ function snEditor() {
     '<button class="btn sm" data-act="snPreview">' + (edit ? 'Done' : 'Edit') + '</button>' + (edit ? '<button class="btn sm" data-act="snPic" title="Add a picture (or paste one into the note)">' + ic('image') + ' Picture</button>' : '') + '<span class="muted" id="snState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="snDelete">Delete</button></div>' +
     (edit ? '<input id="snTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '">' : '<h2 class="snread">' + esc(noteTitle(n)) + '</h2>') +
     '<div class="row" style="padding:0 20px;align-items:center;font-size:13px"><span class="muted">Folder</span><select data-change="snFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + fpOptions(SN.d.folders, n.folderId) + '</select></div>' + meta +
-    (edit ? '<textarea id="snBody" class="nbody" aria-label="Note" placeholder="Write here… Markdown works: # heading, **bold**, - list, - [ ] checkbox.">' + esc(n.body) + '</textarea>' : '<div class="nprev">' + md(n.body) + '</div>');
+    (edit ? fmtBar('snBody') + '<textarea id="snBody" class="nbody" aria-label="Note" placeholder="Write here…">' + esc(n.body) + '</textarea>' : '<div class="nprev">' + md(n.body) + '</div>');
   const sched = () => { $('#snState').textContent = 'Saving…'; clearTimeout(SN.timer); SN.timer = setTimeout(saveShared, 700); };
   if ($('#snTitle')) { $('#snTitle').addEventListener('input', sched); $('#snBody').addEventListener('input', sched); notePicWire($('#snBody'), snPicWhere); }
 }

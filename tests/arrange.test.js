@@ -33,4 +33,22 @@ test('notes keep the order someone arranged them in', async (t) => {
   assert.equal((await W.tay.post(base + '/order', { ids: [sid.Refunds, sid.Escalations, sid.Billing] })).status, 200);
   const r = (await W.lani.get(base)).json; assert.equal(r.arranged, true);
   assert.deepEqual(r.notes.map((n) => n.title), ['Refunds', 'Escalations', 'Billing'], 'everyone sees that order');
+
+  // folders: drag above or below another (taking its parent), or into one; the order sticks
+  const fid = {}, names = async (c, url) => { const fs = (await c.get(url)).json.folders, out = [];   // the tree as the pane shows it
+    const walk = (p, pre) => fs.filter((f) => (f.parent || null) === p).forEach((f) => { out.push(pre + f.name); walk(f.id, f.name + '>'); }); walk(null, ''); return out; };
+  for (const x of ['Alpha', 'Beta', 'Gamma']) fid[x] = (await W.lani.post('/api/notes/folders', { name: x })).json.id;
+  assert.deepEqual(await names(W.lani, '/api/notes/folders'), ['Alpha', 'Beta', 'Gamma'], 'by name until arranged');
+  assert.equal((await W.lani.patch('/api/notes/folders/' + fid.Gamma, { target: fid.Alpha, after: false })).status, 200);
+  assert.deepEqual(await names(W.lani, '/api/notes/folders'), ['Gamma', 'Alpha', 'Beta'], 'Gamma above Alpha');
+  await W.lani.patch('/api/notes/folders/' + fid.Beta, { parent: fid.Gamma, atEnd: true });
+  assert.deepEqual(await names(W.lani, '/api/notes/folders'), ['Gamma', 'Gamma>Beta', 'Alpha'], 'Beta inside Gamma');
+  assert.equal((await W.lani.patch('/api/notes/folders/' + fid.Gamma, { target: fid.Beta })).status, 400, 'not next to something inside itself');
+  await W.lani.patch('/api/notes/folders/' + fid.Beta, { target: fid.Alpha, after: true });
+  assert.deepEqual(await names(W.lani, '/api/notes/folders'), ['Gamma', 'Alpha', 'Beta'], 'back out, below Alpha');
+  assert.equal((await W.jake.patch('/api/notes/folders/' + fid.Beta, { target: fid.Alpha })).status, 403, 'someone else’s folders');
+  const sf = {}; for (const x of ['Procedures', 'Billing']) sf[x] = (await W.tay.post(base + '/folders', { name: x })).json.id;
+  assert.equal((await W.lani.patch(base + '/folders/' + sf.Procedures, { target: sf.Billing })).status, 403, 'readers don’t rearrange shared folders');
+  assert.equal((await W.tay.patch(base + '/folders/' + sf.Procedures, { target: sf.Billing, after: false })).status, 200);
+  assert.deepEqual((await W.lani.get(base)).json.folders.map((f) => f.name), ['Procedures', 'Billing'], 'everyone sees the order');
 });
