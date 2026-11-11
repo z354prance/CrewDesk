@@ -2405,10 +2405,10 @@ nav.side .me .fbbtn .nbadge{margin-left:2px}
 .stwhorow{display:flex;align-items:center;gap:7px}.stwhorow>span:nth-child(2){flex:1}
 .sthome{overflow:visible}.sthome>.sthead{border-radius:var(--r-card) var(--r-card) 0 0}   /* the department hover list can spill past the card */
 .dtile:has(.stchip.dept:hover),.dtile:has(.stchip.dept:focus){position:relative;z-index:6}   /* Home tiles each sit in their own layer (their fade-in): lift this one while its hover list is open */
-/* ---------- Agent metrics (metrics.js): soft throughout, colors from the accent ---------- */
+/* ---------- Agent metrics (metrics.js): colors from the accent ---------- */
+.mxgap{margin-right:auto}
 .mxweek{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0}
 .mxweek a.btn{min-width:32px;justify-content:center;font-size:18px;line-height:1}.mxweek a[aria-disabled]{opacity:.35;pointer-events:none}
-.mxhave{display:flex;gap:6px;flex-wrap:wrap;margin-right:auto}.pill.mxmiss{opacity:.65;font-weight:500}
 .mxtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:12px}
 .mxtile{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card,14px);padding:14px 16px;display:flex;flex-direction:column;gap:2px}
 .mxtile>.muted{font-size:12.5px}.mxtile>b{font-size:24px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums}.mxtile>.sub{font-size:12px}
@@ -2430,15 +2430,6 @@ nav.side .me .fbbtn .nbadge{margin-left:2px}
 .mxdet>td{background:var(--panel2);padding-top:6px;padding-bottom:12px}
 .mxch{width:auto;min-width:420px;margin:2px 0 0 26px}.mxch th{position:static;background:none;box-shadow:none;padding:6px 12px}.mxch td{padding:6px 12px}
 .mxextra{margin:8px 0 0 26px;font-size:12.5px}.mxfoot{font-size:12.5px;margin-top:10px}
-.mxhead{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:12px}
-.mxhead>div{display:flex;flex-direction:column;gap:2px}.mxhead>div>b{font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.mxhead .mxd{font-size:13px;margin:0}
-.mxstd{display:grid;grid-template-columns:minmax(200px,1.4fr) minmax(160px,2fr) 70px 90px 100px;align-items:center;gap:14px;padding:10px 0;border-top:1px solid var(--line2)}
-.mxstd:first-of-type{border-top:0}.mxname{display:flex;flex-direction:column;font-weight:600;font-size:14px}.mxname .muted{font-size:12px;font-weight:500}
-.mxval{font-variant-numeric:tabular-nums;text-align:right}.mxchg .mxd{margin:0}
-.mxbar{position:relative;height:10px;border-radius:99px;background:var(--panel2);box-shadow:inset 0 0 0 1px var(--line2)}
-.mxbar i{display:block;height:100%;border-radius:99px;background:color-mix(in srgb,var(--accent) 70%,var(--panel))}
-.mxmark{position:absolute;top:-3px;width:2px;height:16px;margin-left:-1px;border-radius:2px;background:color-mix(in srgb,var(--faint) 55%,transparent)}
-.mxinfo{opacity:.85}.mxinfo h2 .muted{font-size:13px;font-weight:500;margin-left:6px}.mxinfo .mxbar i{background:color-mix(in srgb,var(--faint) 45%,var(--panel))}
 .mxsteps{font-size:13px;margin:0 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:4px}
 .mxnudge{font-size:13px;display:flex;gap:8px;align-items:flex-start;margin-top:4px}
 .mxfile{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px}.mxfile.bad{border-color:var(--bad-fg,var(--red))}.mxfile .between .muted{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%}

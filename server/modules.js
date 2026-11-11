@@ -28,7 +28,7 @@ module.exports = function setupModules(x) {
     // only for the teams that need it: an admin or the team's director turns it on; the manager runs it once it's on
     { id: 'status', name: 'Team status', about: 'Everyone on the team picks a status (Available, Away, Break, Lunch, Offline, plus your own like Builds or Email) and sees each other’s. Time in each status is kept for the manager.' },
     { id: 'schedules', name: 'Schedules', about: 'Plan each agent’s week: shifts with blocks for what they’re on, published when it’s ready. Uses Team status’s activities.' },
-    { id: 'metrics', name: 'Agent metrics', about: 'Import the weekly V2 Customer Service Standards and Outputs report: each agent’s tasks and times, and the team’s standards, week by week. For you and your director; agents don’t see it.' },
+    { id: 'metrics', name: 'Agent metrics', about: 'Import the weekly By Agent report from V2 Customer Service Standards and Outputs: each agent’s tasks and times, week by week. For you and your director; agents don’t see it.' },
     { id: 'builds', name: 'Website builds', about: 'Track the websites the team builds: timed builds, a library of finished ones, and a dashboard.', gate: true }];
   const KNOWN = new Set(MODULES.map((m) => m.id));
   // Website builds keeps its zips in the team's Files, so a team with builds on has Files on too, and Files stays on while builds is

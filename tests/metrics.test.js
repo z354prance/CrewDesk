@@ -1,8 +1,8 @@
 'use strict';
 // Agent metrics: who sees and imports (managers and full shares import, the director reads, never agents, other managers,
-// partial shares or admins), reading both exports (week from the file name, Range row cross-check, Sunday–Saturday warning,
-// the Average row, blanks and "1,101"), Who's who remembered, Previous filling the week before, replace + Undo, remove,
-// backups, the year's limit and the admin's log. Synthetic names and numbers only.
+// partial shares or admins), reading the By Agent export (week from the file name, Sunday–Saturday warning, the Average row,
+// blanks and "1,101"; the Standards export isn't imported), Who's who remembered, replace + Undo, remove, backups, the year's
+// limit and the admin's log. Synthetic names and numbers only.
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
@@ -23,11 +23,7 @@ test('reading the files', () => {
   assert.strictEqual(a.avg.tasks_completed, 42, 'the zero-width Average row is the report average');
   assert.strictEqual(a.people[0].data.avg_seconds_to_reply_livechat, 1101, '"1,101" is a number');
   assert.strictEqual(a.people[0].data.tasks_completed_sms, 0); assert.strictEqual(a.people[0].data.avg_minutes_to_complete_sms, null, 'blank is no data, not zero');
-  const s = T.readFile({ name: SF, text: STD(38, 47) }); T.weekOf(s);
-  assert.strictEqual(s.kind, 'standards'); assert.strictEqual(s.week, '2026-11-01'); assert.strictEqual(s.prevRange.from, '2026-10-25');
-  assert.deepStrictEqual(s.std.map((x) => [x.metric, x.standard, x.value, x.prev]), [['% Closed in Standard', 100, 38, 47], ['% Closed in 1 Hr - Email', null, 56, 65], ['% Closed in 5 Min - SMS', 100, null, null]]);
-  const off = T.readFile({ name: 'Comms_Main_Standards-2026-11-08_2026-11-14.csv', text: STD(1, 2) }); T.weekOf(off);
-  assert.strictEqual(off.week, '2026-11-01', 'the dates inside win'); assert.match(off.warn[0], /file name says/);
+  assert.match(T.readFile({ name: SF, text: STD(38, 47) }).error, /By Agent export/, 'the Standards export isn’t imported');
   const two = T.readFile({ name: 'Comms_Active_Agents_Drill-2026-11-01_2026-11-14.csv', text: agents([]) }); T.weekOf(two);
   assert.match(two.warn[0], /not one Sunday-to-Saturday week/);
   const renamed = T.readFile({ name: 'mine.csv', text: agents([]) }); T.weekOf(renamed);
@@ -64,39 +60,34 @@ test('agent metrics', async (t) => {
   });
 
   await t.test('preview: kinds, weeks, Who’s who', async () => {
-    const p = (await W.tay.post(base + '/preview', files(fileA, { name: SF, text: STD(38, 47) }))).json.files;
-    assert.deepStrictEqual(p.map((f) => [f.kind, f.week, f.to, f.replaces]), [['agents', '2026-11-01', '2026-11-07', false], ['standards', '2026-11-01', '2026-11-07', false]]);
+    const p = (await W.tay.post(base + '/preview', files(fileA))).json.files;
+    assert.deepStrictEqual(p.map((f) => [f.kind, f.week, f.to, f.replaces]), [['agents', '2026-11-01', '2026-11-07', false]]);
     const n = Object.fromEntries(p[0].names.map((x) => [x.name, x]));
     assert.ok(n['Jake P'].sure && n['Jake P'].id === W.ids.jakePerson, 'the same name goes straight through');
     assert.ok(!n['Lanie K'].sure && n['Lanie K'].id === W.ids.laniPerson, 'a likely match to check');
     assert.ok(!n['Zed Nobody'].sure && n['Zed Nobody'].id == null);
-    assert.ok(p[1].fillsPrev && p[1].prevWeek === '2026-10-25');
     assert.deepStrictEqual(p[0].people.map((x) => x.name), ['Jake P', 'Lani K'], 'only the team’s agents to pick from');
-    assert.strictEqual((await W.tay.post(base + '/preview', files(fileA, fileA))).status, 400);
+    assert.strictEqual((await W.tay.post(base + '/preview', files(fileA, fileA))).status, 400, 'one file at a time');
+    assert.match((await W.tay.post(base + '/import', files({ name: SF, text: STD(38, 47) }))).json.error, /By Agent export/);
     const r = (await W.tay.post(base + '/preview', files({ name: 'renamed.csv', text: fileA.text }))).json.files[0]; assert.ok(r.needWeek);
     assert.strictEqual((await W.tay.post(base + '/import', files({ name: 'renamed.csv', text: fileA.text }))).status, 400, 'a week is needed');
   });
 
   let undo;
-  await t.test('import: names remembered, Previous fills the week before', async () => {
-    const r = await W.tay.post(base + '/import', { ...files(fileA, { name: SF, text: STD(38, 47) }), map: { 'lanie k': W.ids.laniPerson, 'zed nobody': null } });
-    assert.strictEqual(r.status, 200, r.text); assert.strictEqual(r.json.agents, 2); assert.strictEqual(r.json.filled, '2026-10-25'); undo = r.json.undo;
+  await t.test('import: names remembered', async () => {
+    const r1 = await W.tay.post(base + '/import', files({ name: 'Comms_Active_Agents_Drill-2026-10-25_2026-10-31.csv', text: agents([row('Jake P', 'Tay Rivers', 30, 6, 100, 20)]) }));
+    assert.strictEqual(r1.status, 200, r1.text);
+    const r = await W.tay.post(base + '/import', { ...files(fileA), map: { 'lanie k': W.ids.laniPerson, 'zed nobody': null } });
+    assert.strictEqual(r.status, 200, r.text); assert.strictEqual(r.json.agents, 2); undo = r.json.undo;
     const d = (await W.tay.get(base)).json;
-    assert.strictEqual(d.week, '2026-11-01'); assert.deepStrictEqual(d.weeks.map((w) => [w.week, w.agents, w.standards]), [['2026-11-01', true, true], ['2026-10-25', false, true]]);
+    assert.strictEqual(d.week, '2026-11-01'); assert.deepStrictEqual(d.weeks.map((w) => w.week), ['2026-11-01', '2026-10-25']);
     assert.deepStrictEqual(d.agents.rows.map((x) => x.name), ['Jake P', 'Lani K'], 'shown by their CrewDesk names');
     assert.strictEqual(d.agents.avg.median_minutes_to_complete, 53);
-    const cl = d.standards.rows.find((x) => x.metric === '% Closed in Standard'); assert.strictEqual(cl.value, 38); assert.strictEqual(cl.prev, 47);
+    assert.deepStrictEqual(d.agents.rows[0].prev, { tpd: 6, med: 20 }, 'the week before, for the arrows');
+    assert.strictEqual(d.standards, undefined);
     const again = (await W.tay.post(base + '/preview', files(fileA))).json.files[0];
     assert.ok(again.replaces); assert.ok(again.names.every((x) => x.sure), 'choices are remembered'); assert.strictEqual(again.names.find((x) => x.name === 'Zed Nobody').id, null);
-    const s2 = (await W.tay.post(base + '/preview', files({ name: SF, text: STD(38, 47) }))).json.files[0]; assert.ok(!s2.fillsPrev, 'the week before is here now');
     assert.deepStrictEqual((await W.dina.get(base)).json.agents.rows.length, 2, 'the director reads it');
-  });
-
-  await t.test('Previous never overwrites a week that was imported', async () => {
-    await W.tay.post(base + '/import', files({ name: 'Comms_Main_Standards-2026-10-25_2026-10-31.csv', text: STD(50, 10, '2026-10-25 to 2026-10-31,2026-10-18 to 2026-10-24') }));
-    await W.tay.post(base + '/import', files({ name: SF, text: STD(38, 99) }));
-    const d = (await W.tay.get(base + '?week=2026-10-25')).json;
-    assert.strictEqual(d.standards.rows.find((x) => x.metric === '% Closed in Standard').value, 50);
   });
 
   await t.test('replace and Undo; remove and Undo', async () => {
@@ -106,7 +97,7 @@ test('agent metrics', async (t) => {
     assert.strictEqual((await W.tay.post(base + '/undo/' + r.json.undo)).status, 200);
     assert.strictEqual((await W.tay.get(base)).json.agents.rows.length, 2, 'the week as it was');
     const rm = await W.tay.post(base + '/remove', { week: '2026-11-01' }); assert.strictEqual(rm.status, 200);
-    assert.strictEqual((await W.tay.get(base)).json.week, '2026-10-25');
+    assert.strictEqual((await W.tay.get(base)).json.week, '2026-10-25', 'the week before is still there');
     await W.tay.post(base + '/undo/' + rm.json.undo);
     assert.strictEqual((await W.tay.get(base)).json.week, '2026-11-01');
     assert.ok(undo);
@@ -114,22 +105,23 @@ test('agent metrics', async (t) => {
 
   await t.test('Home and the department view', async () => {
     const d = (await W.dina.get('/api/metrics')).json.teams; assert.strictEqual(d.length, 1);
-    assert.strictEqual(d[0].dept, 'Support'); assert.strictEqual(d[0].latest.closed, 38); assert.strictEqual(d[0].latest.closedPrev, 50); assert.strictEqual(d[0].latest.tasks, 111);
+    assert.strictEqual(d[0].dept, 'Support'); assert.strictEqual(d[0].latest.tpd, 8); assert.strictEqual(d[0].latest.median, 53); assert.strictEqual(d[0].latest.tasks, 111);
+    assert.deepStrictEqual(d[0].latest.movers, [{ name: 'Jake P', d: 2 }]);
     assert.strictEqual(d[0].role, 'director');
   });
 
   await t.test('backups carry it; the admin’s log never shows it', async () => {
     const f = await W.tay.get('/api/teams/' + A + '/backup?parts=builds'); assert.strictEqual(f.status, 200);
-    assert.ok(f.json.metrics && f.json.metrics.weeks.length === 4 && f.json.metrics.rows.some((r) => r.username === 'lani'));
+    assert.ok(f.json.metrics && f.json.metrics.weeks.length === 2 && f.json.metrics.rows.some((r) => r.username === 'lani'));
     assert.ok(!JSON.stringify((await W.admin.get('/api/admin/audit')).json.history).includes('metrics.'), 'hidden from admins');
     // restored onto a team that has none: every week comes back, matched by username
     const C = (await W.admin.post('/api/admin/teams', { name: 'Team C', ownerId: W.ids.max })).json.id;
     const up = (dry) => W.max.req('POST', '/api/teams/' + C + '/backup?parts=builds&dry=' + dry, f.text, { 'Content-Type': 'text/plain' });
-    assert.strictEqual((await up(1)).json.metrics.add, 4);
+    assert.strictEqual((await up(1)).json.metrics.add, 2);
     assert.strictEqual((await up(0)).status, 200);
     const c = (await W.max.get('/api/teams/' + C + '/metrics')).json;
-    assert.strictEqual(c.weeks.length, 3, 'turned on, every week back'); assert.deepStrictEqual(c.agents.rows, [], 'agents who aren’t on the team are left out'); assert.ok(c.agents.avg);
-    assert.strictEqual((await up(1)).json.metrics.skip, 4, 'never twice');
+    assert.strictEqual(c.weeks.length, 2, 'turned on, every week back'); assert.deepStrictEqual(c.agents.rows, [], 'agents who aren’t on the team are left out'); assert.ok(c.agents.avg);
+    assert.strictEqual((await up(1)).json.metrics.skip, 2, 'never twice');
   });
 
 });

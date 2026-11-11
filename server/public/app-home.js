@@ -514,7 +514,7 @@ const HOME_CARDS = {
   mgrs: ['agent manager director', 'team', 'Which managers in your department are around right now (shown in Team right now when that card is on Home)', 'users'],
   timers: ['agent manager director admin', 'planner', 'Your own countdown timers, with an alarm', 'hourglass'],
   adherence: ['manager director', 'team', 'Last week’s schedule adherence, and who’s late or over a limit now', 'schedules'],
-  metrics: ['manager director', 'team', 'The latest week from Agent metrics: % closed in standard, tasks and times, and the biggest changes', 'linechart'],
+  metrics: ['manager director', 'team', 'The latest week from Agent metrics: tasks per day, times, and the biggest changes', 'linechart'],
   managers: ['director', 'team', 'Every team in your department at a glance', 'building'],
   coverage: ['manager', 'team', 'Your team today: who’s in, who’s close to a line, today’s notes and who’s back', 'users'],
   teamcards: ['manager director', 'team', 'Who’s out, who’s close to a line, and shout-outs', 'teams'],

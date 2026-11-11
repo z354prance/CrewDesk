@@ -16,7 +16,7 @@ server/files.js        Files (a module): team, department and personal spaces, u
 server/builds.js       Website builds (a team module an admin or the director turns on): builds, timeline, working hours, library, dashboard; zips via files.js
 server/status.js       Team status (a team module): statuses, the board, history (st_log), automatic Offline, pauses/resumes builds
 server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub, publish → notices + Work schedule calendar events, adherence, floating breaks
-server/metrics.js      Agent metrics (a team module): the weekly standards report's By Agent and Standards CSVs, a week at a time; Who's who, Undo, a year kept
+server/metrics.js      Agent metrics (a team module): the weekly report's By Agent CSV, a week at a time; Who's who, Undo, a year kept
 server/feedback.js     the Feedback button (an admin turns it on): description + screenshot, read by admins on Home
 server/devdemo.js      the dev environment (admins): a made-up demo department, opened from Dev as its director, managers or agents
 server/messages.js     Messages (always on, no module switch): chats, members, pins, 30-day sweep, server-sent event stream (/api/messages/stream)
@@ -107,7 +107,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `team_events` | events for a whole team or department (`scope` team/dept, `scope_id`, the event as JSON in `ev`, `tz`, soft `deleted_at`); added to `/api/cal` for whoever may see them |
 | `notes_removed` | days of team or department notes removed in the last 10 minutes (the Undo), each with its seen rows, reactions and mentions as JSON; swept every 5 minutes |
 | `st_day_notes` | notes on a day of someone's status history (`team_id`, `user_id`, `day`, text, soft `deleted_at` for Undo) |
-| `mx_weeks`, `mx_rows`, `mx_std`, `mx_names`, `mx_undo` | Agent metrics: a team's imported weeks (`kind` agents/standards, `wto`, `filled` when it came from a Standards file's Previous column); one row per agent per week (`rkey` `p<person_id>` or `avg` for the report average, numbers as JSON by the export's column names); one row per standard per week (`standard` null for "Not a Standard"); remembered Who's who choices; 10-minute Undo snapshots |
+| `mx_weeks`, `mx_rows`, `mx_std`, `mx_names`, `mx_undo` | Agent metrics: a team's imported weeks (`kind` is `agents`; `standards` weeks and `mx_std` are from before Nov 11, when the Standards tab was dropped, and are no longer read or written); one row per agent per week (`rkey` `p<person_id>` or `avg` for the report average, numbers as JSON by the export's column names); remembered Who's who choices; 10-minute Undo snapshots |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
 | `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |
 

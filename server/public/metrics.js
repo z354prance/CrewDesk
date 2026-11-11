@@ -1,10 +1,10 @@
 'use strict';
-// Agent metrics (a team module): the weekly V2 Customer Service Standards and Outputs report, imported from its two CSV
-// exports, shown week by week: By agent and Standards, plus a department view for directors and a Home card.
+// Agent metrics (a team module): the weekly V2 Customer Service Standards and Outputs report, imported from its By Agent
+// CSV export and shown week by week, plus a department view for directors and a Home card.
 // Loaded when first needed (needJs('metrics')). The server (server/metrics.js) decides who sees what.
 (() => {
 const { ACT, CHANGE, $, modal, closeModal, toast, api, esc, shell, S, helpLink } = window.CD;
-const MX = { team: null, tab: 'agents', week: null, d: null, sort: 'name', dir: 1, open: new Set(), imp: null };
+const MX = { team: null, week: null, d: null, sort: 'name', dir: 1, open: new Set(), imp: null };
 
 // ---------- formatting ----------
 const fmtN = (n, dp = 0) => (n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: dp }));
@@ -14,7 +14,7 @@ const mins = (m) => { if (m == null) return '—'; m = Math.round(m); if (m < 1)
 const secs = (s) => (s == null ? '—' : s < 60 ? Math.round(s) + ' sec' : mins(s / 60));
 const pct = (v) => (v == null ? '—' : fmtN(v, 1) + '%');
 const wkLabel = (w, to) => niceY(w) + ' – ' + niceY(to);
-// a change, without judging it: the standards are soft and so is everything else here
+// a change, without judging it
 const delta = (cur, prev, unit, dp = 1) => { if (cur == null || prev == null) return ''; const d = Math.round((cur - prev) * Math.pow(10, dp)) / Math.pow(10, dp);
   return d ? '<span class="mxd" title="Change from the week before">' + (d > 0 ? '▲ ' : '▼ ') + fmtN(Math.abs(d), dp) + (unit || '') + '</span>' : '<span class="mxd">no change</span>'; };
 const CH = [['email', 'Email'], ['sms', 'SMS'], ['voicemail', 'Voicemail'], ['outbound_call', 'Outbound call'], ['inbound_call', 'Inbound call'], ['livechat', 'Live chat'], ['callback', 'Callback']];
@@ -46,37 +46,34 @@ function mix(d) {
 }
 
 // ---------- the page ----------
-async function viewMetrics(tid, tab, week) {
+async function viewMetrics(tid, week) {
   const ts = S.nav.metrics || [];
   if (!ts.length) return shell('metrics', '<h1>Agent metrics' + helpLink('metrics') + '</h1><div class="card pad emptyc"><span class="emptyart">' + ic('linechart') + '</span><p class="sub">None of your teams use Agent metrics. A team’s manager turns it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const director = ts.some((t) => t.role === 'director');
   if (tid === 'dept' || (!tid && director && !MX.team && ts.length > 1)) return viewDept(ts);
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === MX.team) || ts[0];
   if (MX.team !== team.id) { MX.team = team.id; MX.open.clear(); }
-  MX.tab = tab === 'standards' ? 'standards' : 'agents';
   MX.d = await api('GET', '/api/teams/' + team.id + '/metrics' + (week ? '?week=' + week : ''));
   const d = MX.d, ws = d.weeks, i = ws.findIndex((w) => w.week === d.week);
-  const tb = (k, label) => '<a href="#/metrics/' + team.id + '/' + k + (d.week ? '/' + d.week : '') + '" class="' + (MX.tab === k ? 'on' : '') + '"' + (MX.tab === k ? ' aria-current="page"' : '') + '>' + label + '</a>';
-  const nav = (j) => (j >= 0 && j < ws.length ? 'href="#/metrics/' + team.id + '/' + MX.tab + '/' + ws[j].week + '"' : 'aria-disabled="true" tabindex="-1"');
+  const nav = (j) => (j >= 0 && j < ws.length ? 'href="#/metrics/' + team.id + '/' + ws[j].week + '"' : 'aria-disabled="true" tabindex="-1"');
   const weekBar = !ws.length ? '' : '<div class="mxweek"><a class="btn sm" ' + nav(i + 1) + ' aria-label="The week before">‹</a>' +
     '<select data-change="mxWeek" aria-label="Week" style="height:32px">' + ws.map((w) => '<option value="' + w.week + '"' + (w.week === d.week ? ' selected' : '') + '>' + esc(wkLabel(w.week, w.to)) + '</option>').join('') + '</select>' +
-    '<a class="btn sm" ' + nav(i - 1) + ' aria-label="The week after">›</a>' +
-    '<span class="mxhave">' + (ws[i].agents ? '<span class="pill">By Agent</span>' : '<span class="pill mxmiss">No By Agent file</span>') + (ws[i].standards ? '<span class="pill">Standards' + (ws[i].filled ? ' (from the next week’s file)' : '') + '</span>' : '<span class="pill mxmiss">No Standards file</span>') + '</span>' +
+    '<a class="btn sm" ' + nav(i - 1) + ' aria-label="The week after">›</a><span class="mxgap"></span>' +
     (d.canImport ? '<button class="linkbtn" data-act="mxRemove">Remove this week</button>' : '') + '</div>';
   const picker = ts.length > 1 ? '<select data-change="mxTeam" aria-label="Team" style="height:40px">' + (director ? '<option value="dept">All teams</option>' : '') + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '';
-  shell('metrics', '<header class="between"><div><h1>Agent metrics' + helpLink('metrics') + '</h1><p class="sub">' + (d.role === 'director' ? 'The weekly standards report for <b>' + esc(team.name) + '</b>. You can read everything here.' : 'The weekly standards report for <b>' + esc(team.name) + '</b>, one week at a time. Only you' + (d.role === 'share' ? ', the team’s manager' : '') + ' and your director see it.') + '</p></div>' +
-    '<div class="row">' + picker + (d.canImport ? '<button class="btn primary" data-act="mxImport" title="Pick both files from the report: By Agent and Standards">Import</button>' : '') + '</div></header>' +
-    (ws.length ? '<nav class="wbtabs" aria-label="Agent metrics">' + tb('agents', 'By agent') + tb('standards', 'Standards') + '</nav>' + weekBar + '<div id="mxBody"></div>'
-      : '<div class="card pad emptyc"><span class="emptyart">' + ic('linechart') + '</span><p class="sub">No weeks yet.' + (d.canImport ? ' Click <b>Import</b> and pick both files from this week’s report.' : ' The team’s manager imports them.') + '</p></div>'));
+  shell('metrics', '<header class="between"><div><h1>Agent metrics' + helpLink('metrics') + '</h1><p class="sub">' + (d.role === 'director' ? 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>. You can read everything here.' : 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>, one week at a time. Only you' + (d.role === 'share' ? ', the team’s manager' : '') + ' and your director see it.') + '</p></div>' +
+    '<div class="row">' + picker + (d.canImport ? '<button class="btn primary" data-act="mxImport" title="Pick the report’s By Agent file">Import</button>' : '') + '</div></header>' +
+    (ws.length ? weekBar + '<div id="mxBody"></div>'
+      : '<div class="card pad emptyc"><span class="emptyart">' + ic('linechart') + '</span><p class="sub">No weeks yet.' + (d.canImport ? ' Click <b>Import</b> and pick this week’s By Agent file from the report.' : ' The team’s manager imports them.') + '</p></div>'));
   if (ws.length) paint();
 }
-function paint() { const b = $('#mxBody'); if (b) b.innerHTML = MX.tab === 'standards' ? paintStandards() : paintAgents(); }
+function paint() { const b = $('#mxBody'); if (b) b.innerHTML = paintAgents(); }
 
 // By agent: the report average pinned on top, then each agent; click a row for every channel
 const SORTS = { name: (r) => r.name.toLowerCase(), tpd: (r) => r.data.tasks_per_agent_per_day, med: (r) => r.data.median_minutes_to_complete, tasks: (r) => r.data.tasks_completed, avg: (r) => r.data.avg_minutes_to_complete };
 function paintAgents() {
   const A = MX.d.agents;
-  if (!A) return '<div class="card pad emptyc"><span class="emptyart">' + ic('users') + '</span><p class="sub">No By Agent file for this week.' + (MX.d.canImport ? ' Click <b>Import</b> and pick it (its name starts with <b>Comms_Active_Agents_Drill</b>).' : '') + '</p></div>';
+  if (!A) return '';
   const avg = A.avg || {}, sumTasks = A.rows.reduce((a, r) => a + (r.data.tasks_completed || 0), 0);
   const key = SORTS[MX.sort] || SORTS.name, rows = A.rows.slice().sort((a, b) => { const x = key(a), y = key(b); return (x == null) - (y == null) || (x < y ? -1 : x > y ? 1 : 0) * MX.dir; });
   const th = (k, label, cls) => '<th class="' + (cls || '') + '"><button class="mxsort' + (MX.sort === k ? ' on' : '') + '" data-act="mxSort" data-k="' + k + '">' + label + (MX.sort === k ? (MX.dir > 0 ? ' ↑' : ' ↓') : '') + '</button></th>';
@@ -106,71 +103,53 @@ function detail(x) {
 ACT.mxOpen = (el) => { const id = +el.dataset.id; if (MX.open.has(id)) MX.open.delete(id); else MX.open.add(id); paint(); };
 ACT.mxSort = (b) => { const k = b.dataset.k; if (MX.sort === k) MX.dir = -MX.dir; else { MX.sort = k; MX.dir = k === 'tpd' || k === 'tasks' ? -1 : 1; } paint(); };
 
-// Standards: soft throughout. The report's standard is 100%, which nobody reaches, so nothing is marked as failing; the
-// change from the week before is what stands out.
-function paintStandards() {
-  const T = MX.d.standards;
-  if (!T) return '<div class="card pad emptyc"><span class="emptyart">' + ic('checkc') + '</span><p class="sub">No Standards file for this week.' + (MX.d.canImport ? ' Click <b>Import</b> and pick it (its name starts with <b>Comms_Main_Standards</b>).' : '') + '</p></div>';
-  const shown = T.rows.filter((r) => r.value != null), none = T.rows.filter((r) => r.value == null).map((r) => r.metric);
-  const head = shown.find((r) => r.metric === '% Closed in Standard'), stds = shown.filter((r) => r !== head && r.standard != null), info = shown.filter((r) => r.standard == null);
-  const bar = (r) => '<span class="mxbar"><i style="width:' + Math.max(0, Math.min(100, r.value)) + '%"></i>' + (r.standard != null && r.standard <= 100 ? '<b class="mxmark" style="left:' + r.standard + '%" title="Standard: ' + fmtN(r.standard) + '%"></b>' : '') + '</span>';
-  const line = (r) => '<div class="mxstd"><span class="mxname">' + esc(r.metric) + (r.standard != null ? '<span class="muted">Standard ' + fmtN(r.standard) + '%</span>' : '') + '</span>' + bar(r) + '<b class="mxval">' + pct(r.value) + '</b>' + '<span class="mxchg">' + delta(r.value, r.prev, ' pts') + '</span>' + spark(r.trend.map((p) => p.v)) + '</div>';
-  return (head ? '<section class="card pad mxhead"><div><span class="muted">% Closed in Standard</span><b>' + pct(head.value) + '</b><span class="mxchg">' + (delta(head.value, head.prev, ' pts') || '<span class="mxd">nothing to compare yet</span>') + '</span></div>' + spark(head.trend.map((p) => p.v), 220, 54) + '</section>' : '') +
-    (stds.length ? '<section class="card pad"><h2>By channel</h2>' + stds.map(line).join('') + '</section>' : '') +
-    (info.length ? '<section class="card pad mxinfo"><h2>For reference <span class="muted">not standards</span></h2>' + info.map(line).join('') + '</section>' : '') +
-    (none.length ? '<p class="sub mxfoot">Nothing came in this week for: ' + none.map((m) => esc(m.replace(/^% (Closed|Replied) in [^-]+- /, ''))).join(', ') + '.</p>' : '');
-}
-
 // directors: every team at a glance
 function viewDept(ts) {
   MX.team = null;
   const rows = ts.map((t) => { const L = t.latest || {};
     return '<tr class="mxrow" data-act="mxGo" data-id="' + t.id + '"><td class="aname"><b>' + esc(t.name) + '</b>' + (t.dept ? '<span class="muted"> · ' + esc(t.dept) + '</span>' : '') + '</td>' +
-      '<td class="num"><b>' + pct(L.closed) + '</b> ' + delta(L.closed, L.closedPrev, ' pts') + '</td><td class="num">' + fmtN(L.tpd, 1) + '</td><td class="num">' + mins(L.median) + '</td><td class="num">' + fmtN(L.tasks) + '</td>' +
+      '<td class="num"><b>' + fmtN(L.tpd, 1) + '</b> ' + delta(L.tpd, L.tpdPrev, '') + '</td><td class="num"><b>' + mins(L.median) + '</b> ' + delta(L.median, L.medianPrev, ' min', 0) + '</td><td class="num">' + fmtN(L.tasks) + '</td>' +
       '<td class="muted">' + (L.week ? esc(wkLabel(L.week, L.to)) : 'Nothing imported yet') + '</td></tr>'; }).join('');
   shell('metrics', '<header class="between"><div><h1>Agent metrics' + helpLink('metrics') + '</h1><p class="sub">Every team that uses Agent metrics, from its latest week. Click a team for its weeks.</p></div>' +
     '<div class="row"><select data-change="mxTeam" aria-label="Team" style="height:40px"><option value="dept" selected>All teams</option>' + ts.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select></div></header>' +
-    '<section class="card"><div class="scroll"><table class="mxtbl"><thead><tr><th>Team</th><th class="num">% Closed in Standard</th><th class="num">Tasks/day</th><th class="num">Median time</th><th class="num">Tasks</th><th>Latest week</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>');
+    '<section class="card"><div class="scroll"><table class="mxtbl"><thead><tr><th>Team</th><th class="num">Tasks/day</th><th class="num">Median time</th><th class="num">Tasks</th><th>Latest week</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>');
 }
 ACT.mxGo = (el) => { location.hash = '#/metrics/' + el.dataset.id; };
-CHANGE.mxTeam = (el) => { if (el.value === 'dept') { MX.team = null; location.hash = '#/metrics/dept'; } else location.hash = '#/metrics/' + el.value + '/' + MX.tab; };
-CHANGE.mxWeek = (el) => { location.hash = '#/metrics/' + MX.team + '/' + MX.tab + '/' + el.value; };
+CHANGE.mxTeam = (el) => { if (el.value === 'dept') { MX.team = null; location.hash = '#/metrics/dept'; } else location.hash = '#/metrics/' + el.value; };
+CHANGE.mxWeek = (el) => { location.hash = '#/metrics/' + MX.team + '/' + el.value; };
 ACT.mxRemove = async () => {
   const d = MX.d, w = d.weeks.find((x) => x.week === d.week); if (!w) return;
   const r = await api('POST', '/api/teams/' + MX.team + '/metrics/remove', { week: w.week });
-  location.hash = '#/metrics/' + MX.team + '/' + MX.tab; route();
-  toast('Removed the week of ' + niceY(w.week) + '.', { label: 'Undo', fn: async () => { await api('POST', '/api/teams/' + MX.team + '/metrics/undo/' + r.undo); location.hash = '#/metrics/' + MX.team + '/' + MX.tab + '/' + w.week; } });
+  location.hash = '#/metrics/' + MX.team; route();
+  toast('Removed the week of ' + niceY(w.week) + '.', { label: 'Undo', fn: async () => { await api('POST', '/api/teams/' + MX.team + '/metrics/undo/' + r.undo); location.hash = '#/metrics/' + MX.team + '/' + w.week; } });
 };
 
 // ---------- importing: the steps are on the button, like the company data import ----------
 ACT.mxImport = () => {
   MX.imp = null;
-  modal('<h2>Import the standards report</h2><p class="sub" style="font-size:13px;margin-bottom:6px">Where to get the files:</p><ol class="sub mxsteps">' +
+  modal('<h2>Import the By Agent report</h2><p class="sub" style="font-size:13px;margin-bottom:6px">Where to get the file:</p><ol class="sub mxsteps">' +
     '<li>In the company’s reports, open <b>V2 Customer Service Standards and Outputs</b>.</li>' +
     '<li>Set <b>Date</b> to the week (Sunday to Saturday), choose yourself under <b>Supervisor (Primary)</b> and click <b>Run</b>.</li>' +
-    '<li>At the bottom of the page, switch to <b>By Agent</b>, then click <b>Export ▾</b> at the top right of the table and choose <b>CSV</b>.</li>' +
-    '<li>Switch to <b>Standards</b> and export that one the same way.</li></ol>' +
-    '<div class="banner info mxnudge"><span><b>Pick both files</b> (By Agent and Standards) and <b>don’t rename them</b>: CrewDesk reads the week from their names. One file on its own works too.</span></div>' +
-    '<label class="f" style="margin-top:12px">Files<input type="file" accept=".csv,text/csv" multiple data-change="mxFiles" style="height:auto;padding:8px"></label><div class="err"></div><div id="mxPrev"></div>', true);
+    '<li>At the bottom of the page, switch to <b>By Agent</b>, then click <b>Export ▾</b> at the top right of the table, choose <b>CSV</b>, and choose that file below.</li></ol>' +
+    '<div class="banner info mxnudge"><span><b>Don’t rename the file</b>: CrewDesk reads the week from its name.</span></div>' +
+    '<label class="f" style="margin-top:12px">File<input type="file" accept=".csv,text/csv" data-change="mxFiles" style="height:auto;padding:8px"></label><div class="err"></div><div id="mxPrev"></div>', true);
 };
 CHANGE.mxFiles = async (el) => {
   const err = $('#modalBody .err'); err.textContent = '';
-  const fl = [...el.files].slice(0, 4); if (!fl.length) return;
+  const fl = [...el.files].slice(0, 1); if (!fl.length) return;
   const files = await Promise.all(fl.map(async (f) => ({ name: f.name, text: await f.text() })));
   try { MX.imp = { files, weeks: [], res: await api('POST', '/api/teams/' + MX.team + '/metrics/preview', { files }) }; } catch (e) { err.textContent = e.message; $('#mxPrev').innerHTML = ''; return; }
   mxPreview();
 };
-const KIND = { agents: 'By Agent', standards: 'Standards' };
 function mxPreview() {
-  const P = MX.imp.res.files, ok = P.filter((f) => !f.error), kinds = new Set(ok.map((f) => f.kind));
+  const P = MX.imp.res.files, ok = P.filter((f) => !f.error);
   const box = (f, i) => {
     if (f.error) return '<div class="mxfile bad"><b>' + esc(f.name) + '</b><p class="err" style="margin:4px 0 0">' + esc(f.error) + '</p></div>';
-    let h = '<div class="mxfile"><div class="between"><b>' + KIND[f.kind] + '</b><span class="muted">' + esc(f.name) + '</span></div>' +
+    let h = '<div class="mxfile"><div class="between"><b>By Agent</b><span class="muted">' + esc(f.name) + '</span></div>' +
       (f.needWeek ? '<label class="f" style="margin-top:8px">Which week is this? Its name has no dates, so it may have been renamed.<input type="date" data-change="mxPick" data-i="' + i + '" value="' + esc(MX.imp.weeks[i] || '') + '"></label>'
         : '<p class="sub" style="margin:4px 0 0">The week of <b>' + esc(wkLabel(f.week, f.to)) + '</b>' + (f.replaces ? ' · <span class="pill">replaces the one already here</span>' : '') + '</p>') +
       f.warn.map((w) => '<div class="banner warn" style="margin-top:8px">' + esc(w) + '</div>').join('');
-    if (f.kind === 'standards') h += '<p class="sub" style="margin:4px 0 0">' + f.standards + ' standards.' + (f.fillsPrev ? ' Its <b>Previous</b> column fills in the week of ' + esc(niceY(f.prevWeek)) + ', which isn’t here yet.' : '') + '</p>';
-    if (f.kind === 'agents') {
+    {
       const unsure = f.names.filter((n) => !n.sure), sure = f.names.filter((n) => n.sure);
       const sel = (n) => '<select class="mxwho" data-key="' + esc(n.key) + '" aria-label="Who is ' + esc(n.name) + '" style="height:32px"><option value="">Leave out</option>' + f.people.map((p) => '<option value="' + p.id + '"' + (p.id === n.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select>';
       const tr = (n) => '<tr><td>' + esc(n.name) + (n.sure ? (n.remembered ? '<span class="tag">remembered</span>' : '') : n.id ? '<span class="tag warn">check this</span>' : '<span class="tag warn">no match</span>') + '</td><td>' + sel(n) + '</td></tr>';
@@ -180,8 +159,7 @@ function mxPreview() {
     }
     return h + '</div>';
   };
-  const miss = ok.length && kinds.size < 2 ? '<div class="banner info" style="margin-top:10px">Only the <b>' + KIND[[...kinds][0]] + '</b> file this time. ' + (kinds.has('agents') ? 'The <b>Standards</b> file can be imported for this week later.' : 'The <b>By Agent</b> file can be imported for this week later.') + '</div>' : '';
-  $('#mxPrev').innerHTML = P.map(box).join('') + miss + '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="mxGoImport"' + (ok.length ? '' : ' disabled') + '>Import</button></div>';
+  $('#mxPrev').innerHTML = P.map(box).join('') + '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="mxGoImport"' + (ok.length ? '' : ' disabled') + '>Import</button></div>';
 }
 CHANGE.mxPick = (el) => { MX.imp.weeks[+el.dataset.i] = el.value; };
 ACT.mxGoImport = async (b) => {
@@ -190,8 +168,8 @@ ACT.mxGoImport = async (b) => {
   let r; try { r = await api('POST', '/api/teams/' + MX.team + '/metrics/import', { files: MX.imp.files, weeks: MX.imp.weeks, map }); }
   catch (e) { b.disabled = false; $('#modalBody .err').textContent = e.message; return; }
   closeModal(); const w = r.weeks[0].week, team = MX.team;
-  location.hash = '#/metrics/' + team + '/' + MX.tab + '/' + w; route();
-  toast('Imported the week of ' + niceY(w) + (r.filled ? ', and filled in the week before' : '') + '.', { label: 'Undo', fn: async () => { await api('POST', '/api/teams/' + team + '/metrics/undo/' + r.undo); await loadNav(); location.hash = '#/metrics/' + team; route(); } });
+  location.hash = '#/metrics/' + team + '/' + w; route();
+  toast('Imported the week of ' + niceY(w) + '.', { label: 'Undo', fn: async () => { await api('POST', '/api/teams/' + team + '/metrics/undo/' + r.undo); await loadNav(); location.hash = '#/metrics/' + team; route(); } });
   window.CD.loadNav();
 };
 const loadNav = () => window.CD.loadNav();
@@ -201,10 +179,10 @@ function homeCard(teams) {
   const have = teams.filter((t) => t.latest);
   if (!have.length) return { html: '<section class="card pad dash dmx"><div class="between"><h2>Agent metrics</h2><a href="#/metrics" class="dashlink">Open</a></div><p class="aclear">' + ic('linechart') + ' No weeks imported yet.</p></section>', empty: true };
   const dir = teams.some((t) => t.role === 'director');
-  const body = dir ? '<div class="mxhome">' + have.map((t) => '<a class="mxhl" href="#/metrics/' + t.id + '"><b>' + esc(t.name) + '</b><span><b>' + pct(t.latest.closed) + '</b> closed in standard ' + delta(t.latest.closed, t.latest.closedPrev, ' pts') + '</span></a>').join('') + '</div>'
+  const body = dir ? '<div class="mxhome">' + have.map((t) => '<a class="mxhl" href="#/metrics/' + t.id + '"><b>' + esc(t.name) + '</b><span><b>' + fmtN(t.latest.tpd, 1) + '</b> tasks/day ' + delta(t.latest.tpd, t.latest.tpdPrev, '') + ' · median <b>' + mins(t.latest.median) + '</b></span></a>').join('') + '</div>'
     : have.map((t) => { const L = t.latest;
-      return '<a class="mxhb" href="#/metrics/' + t.id + '">' + (have.length > 1 ? '<b class="adhname">' + esc(t.name) + '</b>' : '') + '<span class="mxbig"><b>' + pct(L.closed) + '</b> closed in standard ' + delta(L.closed, L.closedPrev, ' pts') + '</span>' +
-        '<span class="sub">' + [L.tasks != null ? fmtN(L.tasks) + ' tasks' : '', L.tpd != null ? fmtN(L.tpd, 1) + ' per agent per day' : '', L.median != null ? 'median ' + mins(L.median) : ''].filter(Boolean).join(' · ') + '</span>' +
+      return '<a class="mxhb" href="#/metrics/' + t.id + '">' + (have.length > 1 ? '<b class="adhname">' + esc(t.name) + '</b>' : '') + '<span class="mxbig"><b>' + fmtN(L.tpd, 1) + '</b> tasks per agent per day ' + delta(L.tpd, L.tpdPrev, '') + '</span>' +
+        '<span class="sub">' + [L.median != null ? 'Median time ' + mins(L.median) : '', L.tasks != null ? fmtN(L.tasks) + ' tasks' : ''].filter(Boolean).join(' · ') + '</span>' +
         (L.movers && L.movers.length ? '<span class="sub">Biggest changes: ' + L.movers.map((m) => esc(m.name.split(' ')[0]) + ' ' + (m.d > 0 ? '▲ ' : '▼ ') + fmtN(Math.abs(m.d), 1) + ' tasks/day').join(', ') + '</span>' : '') + '</a>'; }).join('');
   const wk = have[0].latest;
   return { html: '<section class="card pad dash dmx"><div class="between"><h2>Agent metrics</h2><a href="#/metrics' + (dir && have.length > 1 ? '/dept' : '') + '" class="dashlink">Open</a></div><p class="sub mxhwk">The week of ' + esc(niceY(wk.week)) + '</p>' + body + '</section>' };

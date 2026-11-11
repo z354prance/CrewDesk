@@ -380,7 +380,7 @@ function searchActs() {
   if ((N.status || []).length) L.push(go('Team status', '#/status', 'who is on', 'status'));
   if ((N.schedules || []).length) L.push(go(S.me.role === 'agent' ? 'My schedule' : 'Schedule', '#/schedule', 'shifts week publish', 'schedules'));
   if ((N.builds || []).length) L.push(go('Website builds', '#/builds', 'sites', 'builds'));
-  if ((N.metrics || []).length) L.push(go('Agent metrics', '#/metrics', 'standards report tasks median closed in standard csv import', 'linechart'));
+  if ((N.metrics || []).length) L.push(go('Agent metrics', '#/metrics', 'by agent report tasks median csv import', 'linechart'));
   if (isAdmin()) L.push(go('Users & roles', '#/admin/users', 'accounts', 'users'), go('Teams & access', '#/admin/teams', 'modules departments', 'teams'), go('Health', '#/admin/health', '', 'health'), go('Activity', '#/admin/activity', 'log audit', 'activity'));
   return L;
 }
