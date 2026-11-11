@@ -96,7 +96,7 @@ test('team status', async (t) => {
     assert.ok((await W.tay.get(base)).json.now > 0, 'the board says what time it is, for the counters');
   });
 
-  await t.test('Home can count Break and Lunch across the whole department (counts only)', async () => {
+  await t.test('Home can count Break and Lunch across the whole department, and say who', async () => {
     const B = W.teams.B; await W.max.put('/api/teams/' + B + '/modules', { status: true });
     assert.match((await W.max.put('/api/teams/' + B + '/status/options', { deptBreaks: true })).json.error, /department/, 'team B has no department yet');
     await W.admin.patch('/api/teams/' + B, { departmentId: W.dept });
@@ -106,11 +106,17 @@ test('team status', async (t) => {
     assert.strictEqual((await W.tay.put(base + '/options', { deptBreaks: true })).status, 200);
     const d = (await W.lani.get(base)).json; assert.strictEqual(d.dept.lunch, 2, 'Lani and Olive'); assert.strictEqual(d.dept.name, 'Support');
     assert.ok(!d.people.some((p) => p.name === 'Olive O'), 'the board is still just the team');
+    // who, for the hover list: first name and team, Break and Lunch only (decided Nov 11)
+    assert.deepStrictEqual(d.dept.who.lunch.map((x) => x.name + '/' + x.team).sort(), ['Lani/Team A', 'Olive/Team B']);
+    assert.deepStrictEqual(d.dept.who.break, []);
+    assert.ok(d.dept.who.lunch.every((x) => x.since > 0 && Object.keys(x).sort().join() === 'name,since,team'), 'nothing else about them');
+    assert.strictEqual((await W.admin.get(base)).status, 403, 'never admins');
     // leave a team out of the count (one that takes its breaks separately); your own team always counts
     const st = (await W.tay.get(base + '/settings')).json; assert.deepStrictEqual(st.deptTeams.map((t) => [t.name, t.counted]), [['Team A', true], ['Team B', true]]);
     assert.strictEqual((await W.lani.put(base + '/options', { deptSkip: [B] })).status, 403);
     await W.tay.put(base + '/options', { deptSkip: [B, A, 99999] });
     const e = (await W.lani.get(base)).json.dept; assert.strictEqual(e.lunch, 1, 'just Lani now'); assert.strictEqual(e.skipped, 1);
+    assert.deepStrictEqual(e.who.lunch.map((x) => x.name), ['Lani'], 'a team left out of the count is left out of the names too');
     assert.deepStrictEqual((await W.tay.get(base + '/settings')).json.deptTeams.map((t) => t.counted), [true, false]);
     await W.tay.put(base + '/options', { deptSkip: [] }); assert.strictEqual((await W.lani.get(base)).json.dept.lunch, 2);
     assert.ok((await W.tay.get(base + '/settings')).json.buildType, 'the build status is kept');

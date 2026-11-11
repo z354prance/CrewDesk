@@ -159,7 +159,8 @@ module.exports = function setupStatus(x) {
   });
   // how long Break and Lunch should last (minutes; 0 = no limit): the board marks anyone who's over
   const limits = (teamId) => { const s = q('SELECT break_limit b, lunch_limit l FROM st_settings WHERE team_id=?').get(teamId); return { break: s ? s.b : 15, lunch: s ? s.l : 30 }; };
-  // the manager's choice: Home shows how many are on Break and Lunch across the whole department (counts only, no names)
+  // the manager's choice: Home shows who is on Break and Lunch across the whole department (decided Nov 11: names too, not
+  // just counts). Only Break and Lunch, only the teams in the count, and only to people who can see this team's board (never admins).
   // the department's other teams the manager left out of the count (say, a team that takes its breaks separately)
   const deptSkip = (teamId) => { try { return JSON.parse((q('SELECT dept_skip FROM st_settings WHERE team_id=?').get(teamId) || {}).dept_skip || '[]').map(Number); } catch { return []; } };
   // the department's teams that use Team status (names only), for choosing which to count
@@ -169,7 +170,10 @@ module.exports = function setupStatus(x) {
     const d = on && q('SELECT d.id, d.name FROM teams t JOIN departments d ON d.id=t.department_id WHERE t.id=?').get(teamId); if (!d) return null;
     const skip = deptSkip(teamId).filter((id) => id !== teamId), not = skip.length ? ' AND tm.id NOT IN (' + skip.map(() => '?').join(',') + ')' : '';
     const n = (base) => q("SELECT COUNT(*) c FROM st_current c JOIN st_types t ON t.id=c.type_id JOIN teams tm ON tm.id=c.team_id JOIN team_modules m ON m.team_id=tm.id AND m.module='status' WHERE tm.department_id=? AND t.base=?" + not).get(d.id, base, ...skip).c;
-    return { name: d.name, break: n('break'), lunch: n('lunch'), skipped: skip.length };
+    // who: first name, team and since when (oldest first), for the hover list on Home
+    const who = (base) => q("SELECT u.name, tm.name AS team, c.since FROM st_current c JOIN st_types t ON t.id=c.type_id JOIN teams tm ON tm.id=c.team_id JOIN team_modules m ON m.team_id=tm.id AND m.module='status' JOIN users u ON u.id=c.user_id WHERE tm.department_id=? AND t.base=?" + not + ' ORDER BY c.since LIMIT 40').all(d.id, base, ...skip)
+      .map((r) => ({ name: String(r.name || '').split(' ')[0], team: r.team, since: r.since }));
+    return { name: d.name, break: n('break'), lunch: n('lunch'), skipped: skip.length, who: { break: who('break'), lunch: who('lunch') } };
   }
 
   // ---------- history: time in each status ----------

@@ -14,7 +14,7 @@ const niPic = (dataUrl) => { let k = PICS.indexOf(dataUrl); if (k < 0) { PICS.pu
 async function niUnzip(buf) {
   const v = new DataView(buf), u8 = new Uint8Array(buf), out = {};
   let e = buf.byteLength - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
-  if (e < 0) throw new Error('That file isn’t a Word .docx file.');
+  if (e < 0) throw new Error('That file isn’t a Word (.docx) or OpenDocument (.odt) file.');
   const n = v.getUint16(e + 10, true); let p = v.getUint32(e + 16, true);
   for (let i = 0; i < n; i++) {
     if (v.getUint32(p, true) !== 0x02014b50) break;
@@ -119,6 +119,102 @@ async function niDocx(buf) {
     else if (c.localName === 'tr' || c.localName === 'tc' || c.localName === 'sdt' || c.localName === 'sdtContent') await walkBody(c); } };
   await walkBody(body);
   return { blocks };
+}
+
+// ---------- OpenDocument .odt (LibreOffice, OpenOffice, Google Docs downloads) -> the same blocks as .docx ----------
+// content.xml holds the text; pictures are files in the zip (Pictures/...). Styles come from the automatic styles in
+// content.xml and the named ones in styles.xml: bold, italic, underline, strike, color and highlight on text; headings by
+// paragraph style or <text:h>; bulleted or numbered lists by list style.
+async function niOdt(buf) {
+  const z = await niUnzip(buf), xml = await z.read('content.xml', true); if (!xml) throw new Error('That .odt has no document inside.');
+  const TX = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0', ST = 'urn:oasis:names:tc:opendocument:xmlns:style:1.0', FO = 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0';
+  const DR = 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0', XL = 'http://www.w3.org/1999/xlink', TB = 'urn:oasis:names:tc:opendocument:xmlns:table:1.0', OF = 'urn:oasis:names:tc:opendocument:xmlns:office:1.0';
+  const parse = (t) => new DOMParser().parseFromString(t, 'application/xml'), doc = parse(xml), sx = await z.read('styles.xml', true), sdoc = sx ? parse(sx) : null;
+  const sty = { paragraph: {}, text: {} }, listKind = {};
+  for (const d of [sdoc, doc]) if (d) {
+    for (const st of d.getElementsByTagNameNS(ST, 'style')) {
+      const fam = st.getAttributeNS(ST, 'family'); if (!sty[fam]) continue;
+      const tp = [...st.children].find((c) => c.localName === 'text-properties'), g = (ns, n) => (tp ? tp.getAttributeNS(ns, n) || '' : '');
+      sty[fam][st.getAttributeNS(ST, 'name')] = { parent: st.getAttributeNS(ST, 'parent-style-name') || '', list: st.getAttributeNS(ST, 'list-style-name') || '',
+        b: /bold|^[6-9]00$/.test(g(FO, 'font-weight')) || null, i: g(FO, 'font-style') === 'italic' || null, u: !!g(ST, 'text-underline-style') && g(ST, 'text-underline-style') !== 'none' || null,
+        s: !!g(ST, 'text-line-through-style') && g(ST, 'text-line-through-style') !== 'none' || null, color: g(FO, 'color'), bg: g(FO, 'background-color') };
+    }
+    for (const ls of d.getElementsByTagNameNS(TX, 'list-style')) { const first = [...ls.children].find((c) => /^list-level-style-(number|bullet|image)$/.test(c.localName)); listKind[ls.getAttributeNS(ST, 'name')] = first && first.localName === 'list-level-style-number' ? 'ol' : 'ul'; }
+  }
+  const look = (fam, name, key) => { for (let k = 0, n = name; n && k < 8; k++) { const x = sty[fam][n]; if (!x) return null; if (x[key] != null && x[key] !== '') return x[key]; n = x.parent; } return null; };
+  const isHead = (name) => { for (let k = 0, n = name; n && k < 8; k++) { if (/^(Heading|Title)/i.test(n.replace(/_20_/g, ' '))) return true; n = (sty.paragraph[n] || {}).parent; } return false; };
+  const pic = async (href) => {
+    if (!href || /^[a-z]+:/i.test(href)) return '';   // a picture linked from outside the file can't be read
+    const path = href.replace(/^\.\//, ''), type = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' }[path.split('.').pop().toLowerCase()];
+    const bytes = type ? await z.read(path) : null; return bytes ? niPic('data:' + type + ';base64,' + niB64(bytes)) : '';   // .svm/.wmf/.emf drawings are skipped
+  };
+  const wrap = (html, name) => {
+    if (!html || !name) return html;
+    const st = [], col = look('text', name, 'color'), bg = look('text', name, 'bg');
+    if (col && /^#[0-9a-f]{6}$/i.test(col) && !/^#000000$/.test(col)) st.push('color:' + col);
+    if (bg && /^#[0-9a-f]{6}$/i.test(bg) && !/^#ffffff$/i.test(bg)) st.push('background-color:' + bg);
+    if (st.length) html = '<span style="' + st.join(';') + '">' + html + '</span>';
+    if (look('text', name, 's')) html = '<s>' + html + '</s>'; if (look('text', name, 'u')) html = '<u>' + html + '</u>';
+    if (look('text', name, 'i')) html = '<i>' + html + '</i>'; if (look('text', name, 'b')) html = '<b>' + html + '</b>';
+    return html;
+  };
+  const inline = async (el) => {
+    let html = '';
+    for (const c of el.childNodes) {
+      if (c.nodeType === 3) { html += esc(c.nodeValue); continue; }
+      if (c.nodeType !== 1) continue;
+      const n = c.localName;
+      if (n === 's') html += ' '.repeat(Math.min(20, +c.getAttributeNS(TX, 'c') || 1));
+      else if (n === 'tab') html += ' ';
+      else if (n === 'line-break') html += '<br>';
+      else if (n === 'span') html += wrap(await inline(c), c.getAttributeNS(TX, 'style-name'));
+      else if (n === 'a') { const href = c.getAttributeNS(XL, 'href') || '', inner = await inline(c); html += /^(https?:|mailto:)/i.test(href) ? '<a href="' + esc(href) + '">' + inner + '</a>' : inner; }
+      else if (n === 'frame') { for (const im of c.getElementsByTagNameNS(DR, 'image')) { const h = await pic(im.getAttributeNS(XL, 'href')); if (h) { html += h; break; } }
+        for (const tb of c.getElementsByTagNameNS(DR, 'text-box')) for (const p of tb.getElementsByTagNameNS(TX, 'p')) html += ' ' + await inline(p); }
+      else if (['note', 'annotation', 'annotation-end', 'bookmark', 'bookmark-start', 'bookmark-end', 'soft-page-break', 'sequence-decls', 'tracked-changes'].includes(n)) continue;
+      else html += await inline(c);
+    }
+    return html;
+  };
+  const blocks = [];
+  const para = async (p, kind) => {
+    const name = p.getAttributeNS(TX, 'style-name') || '', html = await inline(p);
+    const text = new DOMParser().parseFromString('<p>' + html + '</p>', 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+    blocks.push({ kind: kind || (p.localName === 'h' || isHead(name) ? 'h' : 'p'), html, text, pic: html.includes('data-ni=') });
+  };
+  const list = async (l, kind) => {
+    const k = listKind[l.getAttributeNS(TX, 'style-name')] || kind || 'ul';
+    for (const it of [...l.children].filter((c) => c.localName === 'list-item' || c.localName === 'list-header'))
+      for (const c of it.children) { if (c.localName === 'list') await list(c, k); else if (c.localName === 'p' || c.localName === 'h') await para(c, k); }
+  };
+  const table = async (tbl) => {
+    const rows = [], rowEls = [...tbl.getElementsByTagNameNS(TB, 'table-row')].filter((r) => r.closest && r.parentNode && (r.parentNode === tbl || r.parentNode.parentNode === tbl));
+    for (const tr of rowEls) {
+      const cells = [];
+      for (const tc of [...tr.children].filter((c) => c.localName === 'table-cell')) {
+        const start = blocks.length; await walk(tc); const got = blocks.splice(start), span = +tc.getAttributeNS(TB, 'number-columns-spanned') || 1;
+        cells.push({ html: got.map((b) => b.html).filter(Boolean).join('<br>'), text: got.map((b) => b.text).filter(Boolean).join(' '), pic: got.some((b) => b.pic), span });
+      }
+      rows.push(cells);
+    }
+    return niTableBlock(rows);
+  };
+  const walk = async (el) => { for (const c of el.children) {
+    if (c.localName === 'p' || c.localName === 'h') await para(c);
+    else if (c.localName === 'list') await list(c, listKind[(sty.paragraph[c.getAttributeNS(TX, 'style-name')] || {}).list]);
+    else if (c.localName === 'table') { const start = blocks.length, b = await table(c); if (b) blocks.push(b); else { blocks.splice(start); for (const tc of c.getElementsByTagNameNS(TB, 'table-cell')) await walk(tc); } }
+    else if (['section', 'table-cell', 'div'].includes(c.localName)) await walk(c);
+  } };
+  const body = doc.getElementsByTagNameNS(OF, 'text')[0]; if (!body) throw new Error('That .odt has no text in it.');
+  await walk(body);
+  return { blocks };
+}
+// a zip file is either Word (.docx) or OpenDocument (.odt): look inside to tell
+async function niZipDoc(buf) {
+  const z = await niUnzip(buf);
+  if (z['word/document.xml']) return { r: await niDocx(buf), kind: 'docx' };
+  if (z['content.xml']) return { r: await niOdt(buf), kind: 'odt' };
+  throw new Error('That file isn’t a Word (.docx) or OpenDocument (.odt) file.');
 }
 
 // ---------- old Word .doc (binary) -> text blocks ----------
@@ -255,15 +351,15 @@ function niHtmlOf(blocks, pills) {
 
 // ---------- the import window ----------
 const niTitle = () => (NI.target.kind === 'snotes' ? 'Import shared notes' : NI.target.kind === 'oneone' ? 'Import past 1x1 notes with ' + esc(NI.target.name) : NI.target.dept ? 'Import past meeting notes' : 'Import past team notes');
-ACT.tnImport = () => niOpen({ kind: 'team', id: TN.kind === 'dept' ? TN.dept : TN.team, base: TN.base, dept: TN.kind === 'dept' });   // department notes import the same way
+ACT.tnImport = () => niOpen({ kind: 'team', id: TN.kind === 'dept' || TN.kind === 'lead' ? TN.dept : TN.team, base: TN.base, dept: TN.kind === 'dept' || TN.kind === 'lead' });   // department and leadership notes import the same way
 ACT.snImport = (b) => niOpen({ kind: 'snotes', id: +b.dataset.team, folders: JSON.parse(b.dataset.folders || '[]') });   // shared notes (team module): one note per day
 ACT.ooImport = (b) => niOpen({ kind: 'oneone', id: OO.cur, name: b.dataset.name || 'this agent' });
 ACT.niReopen = () => niOpen(NI.target);
 function niOpen(target) {
   Object.assign(NI, { blocks: null, preface: null, logo: null, days: [], source: '', kind: '', year: null, target });
   modal('<h2>' + niTitle() + '</h2><p class="sub" style="margin-bottom:12px">Pick the document ' + (target.kind === 'oneone' ? 'your 1x1 notes with ' + esc(target.name) + ' are in. Only the two of you will see what you import.' : target.kind === 'snotes' ? 'your notes are in. Each date becomes its own shared note, titled with the date and filed under its month.' : 'your team’s notes are in.') + ' CrewDesk splits it into days wherever a line is just a date, like <b>October 29th, 2026</b> or <b>10/29/2026</b>, and shows you every day before anything is saved.</p>' +
-    '<label class="nidrop" id="niDrop"><input type="file" accept=".docx,.doc,.htm,.html,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/html,text/plain" data-change="niFile" hidden>' +
-    '<b>Choose a file</b><span>Word (.docx or .doc), web page (.htm), or text (.txt or .md). You can also drop it here.</span></label>' +
+    '<label class="nidrop" id="niDrop"><input type="file" accept=".docx,.doc,.odt,.htm,.html,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text,application/msword,text/html,text/plain" data-change="niFile" hidden>' +
+    '<b>Choose a file</b><span>Word (.docx or .doc), OpenDocument (.odt), web page (.htm), or text (.txt or .md). You can also drop it here.</span></label>' +
     (target.kind === 'snotes' ? '<p class="sub" style="font-size:13px;margin:10px 0 0">Want each file as its own note instead of splitting by date? <button class="linkbtn" data-act="nfOpen" data-kind="shared" data-team="' + target.id + '" data-folders="' + esc(JSON.stringify(target.folders || [])) + '">Import whole files</button></p>' : '') +
     '<details class="nipaste"><summary>Or paste the notes instead</summary><div class="nipbox" id="niPaste" contenteditable="true" aria-label="Paste your notes here"></div><button class="btn sm" data-act="niPasted">Read pasted notes</button></details>' +
     '<p class="err" id="niErr"></p><div class="acts"><button class="btn" data-act="closeModal">Cancel</button></div>', true);
@@ -281,7 +377,7 @@ async function niRead(f) {
     if (f.size > 40e6) throw new Error('That file is larger than 40 MB.');
     const name = f.name.toLowerCase(), buf = await f.arrayBuffer(), head = new Uint8Array(buf.slice(0, 8));
     let r, kind;
-    if (head[0] === 0x50 && head[1] === 0x4B) { r = await niDocx(buf); kind = 'docx'; }
+    if (head[0] === 0x50 && head[1] === 0x4B) ({ r, kind } = await niZipDoc(buf));
     else if (head[0] === 0xD0 && head[1] === 0xCF) { r = niDoc(buf); kind = 'doc'; }
     else { const txt = new TextDecoder().decode(buf); if (/\.html?$/.test(name) || /^\s*</.test(txt)) { r = niHtml(txt); kind = 'html'; } else { r = niText(txt); kind = 'text'; } }
     niLoad(r, f.name, kind);
@@ -463,8 +559,8 @@ ACT.nfOpen = (b) => {
 };
 function nfPaint() {
   const n = NF.items.filter((x) => x.on && !x.err).length;
-  modal('<h2>' + (NF.kind === 'shared' ? 'Import files as shared notes' : 'Import files as notes') + '</h2><p class="sub" style="margin-bottom:12px">Each file becomes one note, titled with the file’s name. Text (.txt), Markdown (.md) and Word (.docx, or .doc as text only) files work. Bold, italics, headings, lists and pictures come through (from .doc files, only the text). OneNote: export the page to Word first.</p>' +
-    '<label class="nidrop" id="nfDrop"><input type="file" multiple accept=".txt,.md,.markdown,.docx,.doc,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword" data-change="nfFiles" hidden><b>Choose files</b><span>Pick one or more. You can also drop them here.</span></label>' +
+  modal('<h2>' + (NF.kind === 'shared' ? 'Import files as shared notes' : 'Import files as notes') + '</h2><p class="sub" style="margin-bottom:12px">Each file becomes one note, titled with the file’s name. Text (.txt), Markdown (.md), Word (.docx, or .doc as text only) and OpenDocument (.odt) files work. Bold, italics, headings, lists and pictures come through (from .doc files, only the text). OneNote: export the page to Word first.</p>' +
+    '<label class="nidrop" id="nfDrop"><input type="file" multiple accept=".txt,.md,.markdown,.docx,.doc,.odt,application/vnd.oasis.opendocument.text,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword" data-change="nfFiles" hidden><b>Choose files</b><span>Pick one or more. You can also drop them here.</span></label>' +
     (NF.items.length ? '<div class="nilist" style="margin-top:12px">' + NF.items.map((x, i) => '<div class="nirow nfrow' + (x.on && !x.err ? '' : ' off') + '"><label class="nichk"><input type="checkbox" data-change="nfOn" data-i="' + i + '"' + (x.on && !x.err ? ' checked' : '') + (x.err ? ' disabled' : '') + ' aria-label="Import this file"></label>' +
       '<div class="nisnip"><input class="ntin" data-i="' + i + '" value="' + esc(x.title) + '" maxlength="200" aria-label="Title"' + (x.err ? ' disabled' : '') + '><span class="nfmeta">' + esc(x.file) + (x.err ? '' : ' · ' + x.body.replace(/!\[picture\]\(ni:\d+\)/g, '').length.toLocaleString() + ' characters' + (niPicKeys(x.body).length ? ' · ' + niPicKeys(x.body).length + ' picture' + (niPicKeys(x.body).length === 1 ? '' : 's') : '')) + '</span>' +
         (x.err ? '<em class="niwarn">' + esc(x.err) + '</em>' : x.cut ? '<em class="niwarn">Longer than a note can hold, so the end is left off.</em>' : '') + '</div></div>').join('') + '</div>' : '') +
@@ -481,14 +577,14 @@ CHANGE.nfOn = (el) => { nfKeep(); NF.items[+el.dataset.i].on = el.checked; nfPai
 async function nfRead(files) {
   nfKeep();
   for (const f of files.slice(0, 50)) {
-    const x = { file: f.name, title: f.name.replace(/\.(txt|md|markdown|docx|doc)$/i, '').slice(0, 200), body: '', pics: [], on: true, err: null, cut: false };
+    const x = { file: f.name, title: f.name.replace(/\.(txt|md|markdown|docx|doc|odt)$/i, '').slice(0, 200), body: '', pics: [], on: true, err: null, cut: false };
     try {
       if (f.size > 40e6) throw new Error('Larger than 40 MB.');
       const buf = await f.arrayBuffer(), head = new Uint8Array(buf.slice(0, 4));
-      if (head[0] === 0x50 && head[1] === 0x4B) { PICS = []; x.body = niMd((await niDocx(buf)).blocks, true); x.pics = PICS.slice(); }   // pictures come along
+      if (head[0] === 0x50 && head[1] === 0x4B) { PICS = []; x.body = niMd((await niZipDoc(buf)).r.blocks, true); x.pics = PICS.slice(); }   // .docx or .odt; pictures come along
       else if (head[0] === 0xD0 && head[1] === 0xCF) x.body = niMd(niDoc(buf).blocks);
       else if (/\.(txt|md|markdown)$/i.test(f.name) || f.type.startsWith('text/')) x.body = new TextDecoder().decode(buf).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
-      else throw new Error('Not a file this can read. Use .txt, .md, .docx or .doc.');
+      else throw new Error('Not a file this can read. Use .txt, .md, .docx, .doc or .odt.');
       if (!x.body.trim()) throw new Error('This file has no text in it.');
       const max = NF_MAX[NF.kind]; if (x.body.length > max) { x.body = x.body.slice(0, max); x.cut = true; }
     } catch (e) { x.err = e.message || 'Couldn’t read this file.'; x.on = false; }
@@ -513,5 +609,5 @@ ACT.nfGo = async (b) => {
 };
 window.CDUNZIP = niUnzip;   // Files' viewer reads .xlsx with it
 // Files' viewer uses the same .docx reader to show Word documents (read-only, pictures included)
-window.CDDOCX = async (buf) => { PICS = []; const r = await niDocx(buf); const pics = PICS.slice(); return niHtmlOf(r.blocks, false).replace(/<img data-ni="(\d+)" alt="">/g, (_, k) => (pics[k] ? '<img src="' + pics[k] + '" alt="">' : '')); };
+window.CDDOCX = async (buf) => { PICS = []; const { r } = await niZipDoc(buf); const pics = PICS.slice(); return niHtmlOf(r.blocks, false).replace(/<img data-ni="(\d+)" alt="">/g, (_, k) => (pics[k] ? '<img src="' + pics[k] + '" alt="">' : '')); };
 })();

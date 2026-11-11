@@ -66,3 +66,15 @@ test('open tabs re-read the account and the sidebar', () => {
   assert.match(APP, /function sideHtml\(active\)/, 'the sidebar can be drawn on its own');
   assert.match(read('app.css'), /\.wbtabs\{[^}]*overflow-y:hidden/, 'tab bars never show a vertical scroll bar');
 });
+
+// every note importer takes OpenDocument (.odt) as well as Word, and reads it through the same zip reader
+test('importers accept .odt', () => {
+  const ni = read('noteimport.js');
+  assert.match(ni, /async function niOdt\(/);
+  assert.match(ni, /async function niZipDoc\(/);
+  const accepts = [...ni.matchAll(/accept="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(accepts.length >= 2);
+  for (const a of accepts) assert.ok(a.includes('.odt') && a.includes('.docx'), a);
+  assert.ok(!/niDocx\(buf\)\)\.blocks/.test(ni), 'files are read through niZipDoc, so .odt works everywhere');
+  assert.match(read('files.js'), /\\\.\(docx\|odt\)\$/, 'Files previews .odt');
+});
