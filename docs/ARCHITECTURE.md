@@ -17,6 +17,7 @@ server/builds.js       Website builds (a team module an admin or the director tu
 server/status.js       Team status (a team module): statuses, the board, history (st_log), automatic Offline, pauses/resumes builds
 server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub, publish → notices + Work schedule calendar events, adherence, floating breaks
 server/feedback.js     the Feedback button (an admin turns it on): description + screenshot, read by admins on Home
+server/devdemo.js      the dev environment (admins): a made-up demo department, opened from Dev as its director, managers or agents
 server/messages.js     Messages (always on, no module switch): chats, members, pins, 30-day sweep, server-sent event stream (/api/messages/stream)
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags

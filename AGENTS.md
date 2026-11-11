@@ -187,6 +187,11 @@ anything structural; this file is the short list of rules.
 - **Note folders nest** (`folderKit()` in `server.js`, used for `note_folders` and `snote_folders`): up to 5 deep, no "/" in a name, deleting one moves its notes
   and folders up a level. Backups write a folder as its path ("A / B"). `POST /api/notes/move` and `/api/teams/:id/shared-notes/move` move many notes without
   changing "last edited". The folder pane is `fpHtml()` in `app-planner.js`, with an adapter per page in `FPA`.
+- **Dev environment** (`server/devdemo.js`, admins only, `app_settings.dev_on`): a demo department (`departments.demo=1`) with demo accounts (`users.demo=1`),
+  made through CrewDesk's own API with short-lived internal sessions. An admin opens a demo account only from Dev (`/api/admin/dev/open/:id`, demo accounts
+  only, never a real one); that session carries `sessions.back_to` and `/api/dev/back` returns to the admin. `getSession()` refuses a demo account's session
+  without `back_to` or while Dev is off, so demo accounts can't be signed into any other way. Demo people never share a team, department, Messages or lists
+  with real people (`/api/director` accounts and share candidates are split by `demo`). Remove deletes the demo department, its teams and accounts.
 - **Team and department events:** managers post to their team or their department; a department's events are changed by whoever posted them or its director.
 - **Timers** (`user_timers`, `/api/me/timers`): each person's own, up to 12; nobody else reads them. The alarm is the browser's job (`timerRing` in `app-planner.js`).
 - **Removing days of notes** (`/notes/days|remove|restore` for teams and departments, in `teamnotes.js`): whoever manages the notes removes one or many days; they wait

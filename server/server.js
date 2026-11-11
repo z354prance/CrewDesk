@@ -295,6 +295,7 @@ function getSession(req, res) {
   if (!s || s.expires < now()) { if (s) q('DELETE FROM sessions WHERE token_hash=?').run(s.token_hash); return null; }
   const u = q('SELECT * FROM users WHERE id=?').get(s.user_id);
   if (!u || u.disabled) return null;
+  if (u.demo && (!s.back_to || getSetting('dev_on') !== '1')) return null;   // demo accounts only ever through Dev, while it's on
   if (s.stage === 'full') {   // sliding expiry
     const life = s.remember ? SESSION_REMEMBER_MS : SESSION_IDLE_MS;
     // the browser's cookie is renewed too, so an open tab (it checks in every few minutes) never signs anyone out
@@ -613,7 +614,7 @@ route('POST', '/api/recover', { auth: false }, async ({ body, req }) => {
 });
 
 // --- my account ---
-route('GET', '/api/me', ({ user }) => ({ user: publicUser(user) }));
+route('GET', '/api/me', ({ user, sess }) => ({ user: { ...publicUser(user), ...(sess.s.back_to ? { devAs: true } : {}), ...(user.role === 'admin' ? { dev: getSetting('dev_on') === '1' } : {}) } }));
 // ---------- profile pictures: optional, set by each person for themselves; shown to anyone signed in, in place of initials ----------
 db.exec('CREATE TABLE IF NOT EXISTS user_photos(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data BLOB NOT NULL, mime TEXT NOT NULL, updated_at INTEGER NOT NULL)');
 const PHOTO_MAX = 300 * 1024;
@@ -941,7 +942,7 @@ const activeAdmins = () => q("SELECT COUNT(*) c FROM users WHERE role='admin' AN
 route('GET', '/api/admin/users', ({ user }) => {
   requireAdmin(user);
   const SSO_IDS = SSO.linkedIds();
-  return { users: q(`SELECT u.id, u.username, u.name, u.role, u.totp_enabled, u.disabled, u.must_change, u.last_login, u.locked_until, u.person_id, t.name AS team
+  return { users: q(`SELECT u.id, u.username, u.name, u.role, u.totp_enabled, u.disabled, u.must_change, u.last_login, u.locked_until, u.person_id, u.demo, t.name AS team
     FROM users u LEFT JOIN people p ON p.id=u.person_id AND p.deleted=0 LEFT JOIN teams t ON t.id=p.team_id ORDER BY u.name`).all()
     .map((u) => ({ ...u, locked: u.locked_until > now(), sso: SSO_IDS.has(u.id),
       directs: u.role === 'director' ? q('SELECT name FROM departments WHERE director_id=? ORDER BY name').all(u.id).map((d) => d.name) : [],
@@ -1150,7 +1151,8 @@ function shareAdmin(user, teamId) {   // the team's own manager, or its director
   const lvl = teamLevel(user, t.id); if (lvl !== 'owner' && lvl !== 'director') deny();
   return t;
 }
-const shareCandidates = (t) => q(`SELECT u.id, u.name, u.username FROM users u WHERE u.role='manager' AND u.disabled=0 AND u.id<>COALESCE(?,0)` +
+const demoTeam = (t) => (t.department_id && (q('SELECT demo FROM departments WHERE id=?').get(t.department_id) || {}).demo ? 1 : 0);   // the dev environment's demo department
+const shareCandidates = (t) => q(`SELECT u.id, u.name, u.username FROM users u WHERE u.role='manager' AND u.disabled=0 AND u.demo=${demoTeam(t)} AND u.id<>COALESCE(?,0)` +
   (t.department_id ? ' AND EXISTS (SELECT 1 FROM teams o WHERE o.owner_id=u.id AND o.department_id=?)' : '') + ' ORDER BY u.name').all(...(t.department_id ? [t.owner_id, t.department_id] : [t.owner_id]));
 const shareOut = (a) => ({ userId: a.user_id, name: a.name, level: a.level, label: SHARE_LEVELS[a.level], until: a.until, agents: !!a.agents, by: a.by || null, at: a.granted_at });
 route('GET', '/api/teams/:id/shares', ({ user, params }) => {
@@ -1230,7 +1232,7 @@ route('GET', '/api/director', ({ user }) => {
       count: q("SELECT COUNT(*) c FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent')").get(t.id).c })),
     // every sign-in that can be made a manager (or already is one), with what they run and where they sit
     accounts: q(`SELECT u.id, u.name, u.username, u.role, u.created_at, u.last_login, p.team_id, tm.name AS team FROM users u LEFT JOIN people p ON p.id=u.person_id AND p.deleted=0 LEFT JOIN teams tm ON tm.id=p.team_id
-      WHERE u.disabled=0 AND u.role IN ('agent','manager') ORDER BY u.role DESC, u.name`).all()
+      WHERE u.disabled=0 AND u.role IN ('agent','manager') AND u.demo=? ORDER BY u.role DESC, u.name`).all(user.demo ? 1 : 0)   // the demo department and real ones never mix
       .map((a) => { const o = owns(a.id); return { ...a, manages: o.map((t) => ({ id: t.id, name: t.name, mine: mineIds.has(t.id) })) }; }),
   };
 });
@@ -1398,6 +1400,9 @@ addCol('cal_events', 'end_date', 'TEXT');
 addCol('cal_events', 'uid', 'TEXT');
 addCol('cal_events', 'href', 'TEXT');
 addCol('users', 'dav_hash', 'TEXT');
+addCol('users', 'demo', 'INTEGER NOT NULL DEFAULT 0');   // the dev environment's made-up accounts (server/devdemo.js)
+addCol('departments', 'demo', 'INTEGER NOT NULL DEFAULT 0');
+addCol('sessions', 'back_to', 'INTEGER');   // a demo account opened from Dev: the admin it goes back to
 addCol('users', 'prefs', 'TEXT');
 addCol('notes', 'folder_id', 'INTEGER REFERENCES note_folders(id) ON DELETE SET NULL');   // Personal notes folders
 addCol('users', 'dav_created', 'INTEGER');
@@ -1912,6 +1917,7 @@ TNX = require('./teamnotes.js')({ db, personTeams, q, now, route, teamLevel, can
 MODS = require('./modules.js')({ db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
 FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
+require('./devdemo.js')({ q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS, port: () => server.address().port });   // the dev environment (admins only)
 PICS = require('./teamdata.js')({ BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });

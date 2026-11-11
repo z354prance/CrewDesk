@@ -579,6 +579,8 @@ body.fpdragging .fprow[data-fdrop]{box-shadow:inset 0 0 0 1px color-mix(in srgb,
 @media (max-width:600px){.nirow{grid-template-columns:28px minmax(0,1fr)}.nirow .nisnip{grid-column:1/-1}}
 .nicb input,.nichk input{height:auto;width:auto;margin:0;flex:none}
 .nicb{margin:0;padding:3px 0;line-height:1.35}
+.devban{display:flex;align-items:center;gap:12px;margin:0 0 4px}.devban svg{width:18px;height:18px;flex:none}.devban span{flex:1}
+.devgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}.devacct{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .nprev img.nimg{display:block;max-width:100%;max-height:520px;height:auto;margin:8px 0;border-radius:10px;border:1px solid var(--line2)}
 .nfrow{grid-template-columns:28px minmax(0,1fr) auto}.nfrow .ntin{height:34px;width:100%}.nfmeta{font-size:12px;color:var(--muted)}
 .tnbpick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;font-size:13px}
@@ -2010,6 +2012,19 @@ svg.spark{overflow:visible;vertical-align:middle}
 .dwk .wstrip{border-top:0;padding-top:4px;margin-top:0}
 /* My attendance: the ring */
 .darow{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+/* My attendance on Home: a ring from 0 to 8% with the lines' zones on its track, and the figures beside it */
+.darow2{display:grid;grid-template-columns:136px minmax(0,1fr);gap:22px;align-items:center}
+.dring{width:136px;height:136px}.dring circle{fill:none;stroke-width:11}
+.dring .dz0{stroke:color-mix(in srgb,var(--c0) 16%,var(--panel2))}.dring .dz1{stroke:color-mix(in srgb,var(--c1) 22%,var(--panel2))}.dring .dz2{stroke:color-mix(in srgb,var(--c3) 20%,var(--panel2))}
+.dring .dval{stroke:var(--c0);stroke-linecap:round}.dring.dlv1 .dval{stroke:var(--c1)}.dring.dlv2 .dval{stroke:var(--c3)}
+.dringn{font-size:21px;font-weight:750;fill:var(--ink);letter-spacing:-.02em}.dringl{font-size:11px;fill:var(--muted)}
+.daside{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dahead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dalab{color:var(--muted);font-size:13px}
+.dastate{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--c0) 14%,transparent);color:var(--c0)}
+.dastate.lv1{background:color-mix(in srgb,var(--c1) 16%,transparent);color:var(--c1)}.dastate.lv2{background:color-mix(in srgb,var(--c3) 14%,transparent);color:var(--c3)}
+.dakey{margin:0;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}.dzk{width:10px;height:10px;border-radius:3px;flex:none}.dzk+.dzk,.dakey .dzk:not(:first-child){margin-left:8px}
+.dzk.dz1{background:color-mix(in srgb,var(--c1) 45%,var(--panel2))}.dzk.dz2{background:color-mix(in srgb,var(--c3) 40%,var(--panel2))}
+.dastats b{font-size:16px;color:var(--ink)}.dasent{margin:0;font-size:13px;color:var(--muted)}
 .daring{width:132px;height:132px;flex:none}.dar0{fill:none;stroke:var(--panel2);stroke-width:12}.dar1{fill:none;stroke-width:12;stroke-linecap:round;stroke:var(--c0)}
 .daring.lvr1 .dar1{stroke:var(--c1)}.daring.lvr2 .dar1{stroke:var(--c2)}.daring.lvr3 .dar1{stroke:var(--c3)}
 .daring text{font-size:17px;font-weight:700;fill:var(--ink)}

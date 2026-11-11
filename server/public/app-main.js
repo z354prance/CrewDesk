@@ -318,6 +318,7 @@ async function route() {
     else if ((r = m(/^#\/shared-notes(?:\/(\d+))?(?:\/n\/(\d+))?$/))) await viewSharedNotes(r[1], r[2]);
     else if (isAdmin() && h === '#/admin/users') await viewUsers();
     else if (isAdmin() && (r = m(/^#\/admin\/teams(?:\/(\d+))?/))) await viewTeams(r[1]);
+    else if (isAdmin() && h === '#/admin/dev') await viewDev();
     else if (isAdmin() && h === '#/admin/holidays') await viewHolidays();
     else if (isAdmin() && h === '#/admin/activity') await viewActivity();
     else if (isAdmin() && h === '#/admin/storage') await viewStorage();

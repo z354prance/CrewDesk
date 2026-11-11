@@ -5,12 +5,12 @@
 async function viewUsers() {
   let rest = null; try { rest = JSON.parse(lsGet('at.restored', 'null')); localStorage.removeItem('at.restored'); } catch {}
   const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]);
-  S.adminTeams = at; S.users = users; S.signupOn = st.signup; S.feedbackOn = !!st.feedback;
+  S.adminTeams = at; S.users = users.filter((u) => !u.demo); S.devOn = !!S.me.dev;   // demo accounts are on the Dev page S.signupOn = st.signup; S.feedbackOn = !!st.feedback;
   S.utab = S.utab || 'people'; S.filter = S.filter || 'all'; S.ustatus = S.ustatus || 'any'; S.uq = S.uq || '';
   const tab = (k, l) => '<button role="tab" class="' + (S.utab === k ? 'on' : '') + '" data-act="uTab" data-v="' + k + '" aria-selected="' + (S.utab === k) + '">' + l + '</button>';
   shell('users', '<header class="between"><div><h1>Users &amp; roles' + helpLink('admin-users') + '</h1><p class="sub">Accounts and what each person can do. Admins run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
     (rest ? '<p class="banner ok">Imported ' + rest.users + ' account' + (rest.users === 1 ? '' : 's') + ', ' + rest.people + ' attendance record' + (rest.people === 1 ? '' : 's') + ', ' + rest.teams + ' team' + (rest.teams === 1 ? '' : 's') + (rest.pictures ? ' and ' + rest.pictures + ' picture' + (rest.pictures === 1 ? '' : 's') : '') + '. Your account ' + esc(rest.you || 'is an admin') + '. Check the roles below: admins from the backup are still admins here.</p>' : '') +
-    '<div class="utabs" role="tablist">' + tab('people', 'People <span class="muted">' + users.length + '</span>') + tab('signin', 'Sign-in options') + '</div><div id="uBody"></div>');
+    '<div class="utabs" role="tablist">' + tab('people', 'People <span class="muted">' + S.users.length + '</span>') + tab('signin', 'Sign-in options') + '</div><div id="uBody"></div>');
   if (S.utab === 'signin') return usersSignin();
   usersPeople();
 }
@@ -48,9 +48,40 @@ function usersSignin() {
     '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
     '<section class="card pad between" style="align-items:center"><div><h2>Feedback button</h2><p class="sub" style="font-size:13px">' + (S.feedbackOn ? 'Everyone sees <b>Feedback</b> in the sidebar, next to <b>Dark mode</b>. What they send, screenshots included, shows on your Home in the <b>Feedback</b> card.' : 'Off. Turn it on while you’re working on CrewDesk to hear what’s broken or missing. What people send shows on your Home in the <b>Feedback</b> card.') + '</p></div>' +
     '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="feedbackToggle"' + (S.feedbackOn ? ' checked' : '') + '>Show</label></section>' +
+    '<section class="card pad between" style="align-items:center"><div><h2>Dev environment</h2><p class="sub" style="font-size:13px">' + (S.devOn ? 'On. <b>Dev</b> in the sidebar has a demo department with a director, two managers and six agents, all made up. Open any of them to see CrewDesk the way they do.' : 'A demo department with made-up people and data, so you can see what directors, managers and agents see without asking anyone to share their screen. It’s kept apart from your real teams, and you can only ever open the demo accounts.') + '</p></div>' +
+    '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="devToggle"' + (S.devOn ? ' checked' : '') + '>On</label></section>' +
     '<section class="card pad" id="ssoAdmin"></section>';
   ssoAdminPaint();
 }
+CHANGE.devToggle = async (el) => {
+  const on = el.checked; el.disabled = true; if (on) toast('Making the demo department. This takes a few seconds…');
+  try { const r = await api('PUT', '/api/admin/dev', { on }); S.me.dev = r.on; toast(on ? 'The dev environment is on. Open it from Dev in the sidebar.' : 'The dev environment is off. Its data is kept for next time.'); if (on) { location.hash = '#/admin/dev'; } route(); }
+  catch (e) { el.checked = !on; el.disabled = false; toast(e.message); }
+};
+// ---------- Dev: the demo department's accounts, to open one at a time ----------
+async function viewDev() {
+  const d = await api('GET', '/api/admin/dev'); S.me.dev = d.on;
+  const ROLE = { director: 'Director', manager: 'Managers', agent: 'Agents' };
+  const card = (u) => '<div class="card pad devacct"><span class="whoav">' + av(u.name, 'lg', u.id) + '<span><b>' + esc(u.name) + '</b><span class="muted" style="display:block;font-size:13px">' + esc(u.username) + (u.team ? ' · ' + esc(u.team) : '') + '</span></span></span>' +
+    '<button class="btn primary sm" data-act="devOpen" data-id="' + u.id + '" data-name="' + esc(u.name) + '"' + (d.on ? '' : ' disabled') + '>Open</button></div>';
+  shell('dev', '<header class="between"><div><h1>Dev' + helpLink('admin-dev') + '</h1><p class="sub">A made-up department to see CrewDesk as a director, a manager or an agent. Opening an account signs you in as that person in this browser; <b>Back to admin</b>, at the top of every page, brings you back here.</p></div>' +
+      '<div class="row">' + (d.made ? '<button class="btn" data-act="devReset">Make the demo again</button><button class="btn danger" data-act="devRemove">Remove the demo</button>' : '') + '</div></header>' +
+    (!d.on ? '<div class="card pad emptyc"><span class="emptyart">' + ic('modules') + '</span><p class="sub">The dev environment is off. Turn it on under <a href="#/admin/users">Users &amp; roles</a> › Sign-in options.</p></div>' :
+      !d.made ? '<div class="card pad emptyc"><span class="emptyart">' + ic('modules') + '</span><p class="sub">There’s no demo department yet.</p><button class="btn primary" data-act="devReset">Make the demo</button></div>' :
+      '<p class="sub" style="margin:0">In <b>' + esc(d.department) + '</b>. The data is made up and kept apart from your real teams: none of your people can see these accounts, and these accounts can’t see anyone real.</p>' +
+      ['director', 'manager', 'agent'].map((r) => { const xs = d.accounts.filter((u) => u.role === r); return xs.length ? '<h2 style="font-size:16px;margin:14px 0 -2px">' + ROLE[r] + '</h2><div class="devgrid">' + xs.map(card).join('') + '</div>' : ''; }).join('')));
+}
+ACT.devOpen = async (b) => { b.disabled = true; try { await api('POST', '/api/admin/dev/open/' + b.dataset.id); location.hash = '#/home'; location.reload(); } catch (e) { b.disabled = false; toast(e.message); } };
+ACT.devReset = async (b) => {
+  const again = !b.closest('.emptyc');   // remake it, or make it the first time
+  if (again && !(await ask('Make the demo department again from scratch? Anything changed in the demo accounts is lost.', 'Make it again'))) return;
+  b.disabled = true; toast('Making the demo department. This takes a few seconds…');
+  try { const r = again ? await api('POST', '/api/admin/dev/reset') : await api('PUT', '/api/admin/dev', { on: true }); toast('The demo department is ready.' + (r.notes && r.notes.length ? ' A few parts were skipped (' + r.notes.length + ').' : '')); route(); } catch (e) { b.disabled = false; toast(e.message); }
+};
+ACT.devRemove = async () => {
+  if (!(await ask('Remove the demo department, its teams and the nine demo accounts, and turn the dev environment off? Your real teams aren’t touched.', 'Remove the demo', true))) return;
+  await api('POST', '/api/admin/dev/remove'); S.me.dev = false; toast('The demo is removed.'); location.hash = '#/admin/users'; route();
+};
 ACT.uTab = (b) => { S.utab = b.dataset.v; route(); };
 CHANGE.uStatus = (el) => { S.ustatus = el.value; paintUserRows(); };
 ACT.uAttn = (b) => { S.ustatus = b.dataset.v; S.filter = 'all'; S.uq = ''; usersPeople(); };

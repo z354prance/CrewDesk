@@ -361,23 +361,27 @@ async function viewDashboard() {
   if (R.mine) {
     const p = R.mine.person, c = calc(p.settings, R.mine.entries), v = S.showTrue ? c.tv : c.rv, pr = projection(p.settings, R.mine.entries, 400);
     const nxt = pr.out.find((o) => o.th === 0.04) || pr.out[0], base = S.showTrue ? c.scheduled : c.scheduled - c.pto, room = 0.04 * base - c.missed;
-    const G = (x) => (Math.min(x, 0.08) / 0.08) * 100;
     // good news: back under a line today, or an entry falls off tomorrow
     let nudge = '';
     const vy = (S.showTrue ? 'tv' : 'rv'), yv = calc(p.settings, R.mine.entries, addDays(t, -1))[vy], tv2 = calc(p.settings, R.mine.entries, addDays(t, 1), true)[vy];
     const crossed = [0.06, 0.05, 0.04].find((th) => yv >= th && v < th);
     if (crossed) nudge = ic('sparkle') + ' You’re back under ' + Math.round(crossed * 100) + '% as of today.';
     else { const drops = R.mine.entries.filter((e) => e.cat === 'absent' && iso(fallOff(e.date, c.s.months)) === iso(addDays(t, 1))); if (drops.length && tv2 < v) nudge = ic('sparkle') + ' Your ' + nice(parse(drops[0].date)) + ' absence drops off tomorrow, which puts you at ' + pct(tv2) + '.'; }
-    const C = 2 * Math.PI * 40, f = Math.min(v, 0.08) / 0.08;
-    const ring = '<svg class="daring lvr' + band(v) + '" viewBox="0 0 100 100" role="img" aria-label="' + pct(v) + ' absent; at risk at 4%, critical at 6%"><circle cx="50" cy="50" r="40" class="dar0"></circle>' +
-      (f > 0.005 ? '<circle cx="50" cy="50" r="40" class="dar1" stroke-dasharray="' + (f * C).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 50 50)"></circle>' : '') +
-      '<line class="darline darl1" x1="50" y1="83" x2="50" y2="97"><title>At risk at 4%</title></line><line class="darline darl3" x1="17" y1="50" x2="3" y2="50"><title>Critical at 6%</title></line>' +   // the two lines, on the ring's 0–8% scale
-      '<text x="50" y="55" text-anchor="middle">' + pct(v) + '</text></svg>';
-    const facts = [v < 0.04 ? (room >= 0.25 ? ['Room left', 'You can miss <b>' + hrs(Math.floor(room * 4) / 4) + (Math.floor(room * 4) === 4 ? ' more hr' : ' more hrs') + '</b> and stay under 4%'] : ['Room left', 'You’re right at 4%, with no room to miss more']) : nxt ? ['Back under ' + Math.round(nxt.th * 100) + '%', 'On <b>' + nice(nxt.date) + '</b>, if you don’t miss more time'] : null,
-      c.next ? ['Next drop-off', 'Your oldest entry drops off <b>' + nice(c.next) + '</b>'] : null,
-      ['Marks on the ring', '<span class="darkey darl1"></span>At risk at 4% <span class="darkey darl3"></span>Critical at 6%, over the last ' + c.s.months + ' months']].filter(Boolean);
+    // a ring from 0 to 8%: its track is shaded where the lines are (under 4%, 4% to 6%, 6% and up), the arc is where you are;
+    // beside it, where that stands and two small figures (like the other cards' tiles)
+    const bd = band(v), STATE = ['Under 4%', 'At risk', 'Critical'], RAD = 50, CR = 2 * Math.PI * RAD, fr = Math.min(v, 0.08) / 0.08;
+    const arc = (a, b, cls) => '<circle cx="60" cy="60" r="' + RAD + '" class="' + cls + '" stroke-dasharray="' + Math.max(0, (b - a) * CR).toFixed(1) + ' ' + CR.toFixed(1) + '" stroke-dashoffset="' + (-a * CR).toFixed(1) + '"></circle>';
+    const ring = '<svg class="dring dlv' + bd + '" viewBox="0 0 120 120" role="img" aria-label="' + pct(v) + ' absent. At risk at 4%, critical at 6%."><g transform="rotate(-90 60 60)">' +
+      arc(0.006, 0.494, 'dz0') + arc(0.506, 0.744, 'dz1') + arc(0.756, 0.994, 'dz2') + (fr > 0.004 ? arc(0, fr, 'dval') : '') + '</g>' +
+      '<text x="60" y="61" text-anchor="middle" class="dringn">' + pct(v) + '</text><text x="60" y="79" text-anchor="middle" class="dringl">absent</text></svg>';
+    const roomTxt = v < 0.04 ? (room >= 0.25 ? hrs(Math.floor(room * 4) / 4) + (Math.floor(room * 4) === 4 ? ' hr' : ' hrs') : 'None') : null;
+    const tiles = [roomTxt != null ? ['You can still miss', '<b>' + roomTxt + '</b>'] : nxt ? ['Back under ' + Math.round(nxt.th * 100) + '% on', '<b>' + nice(nxt.date) + '</b>'] : null,
+      c.next ? ['Next drop-off', '<b>' + nice(c.next) + '</b>'] : null].filter(Boolean);
     me.push({ k: 'myatt', label: 'My attendance', html: card('My attendance', link('#/me', 'Open attendance'), (nudge ? '<p class="dnudge">' + nudge + '</p>' : '') +
-      '<div class="darow">' + ring + '<dl class="dafacts">' + facts.map((x) => '<div><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd></div>').join('') + '</dl></div>') });
+      '<div class="darow2">' + ring + '<div class="daside"><div class="dahead"><span class="dastate lv' + bd + '">' + STATE[bd] + '</span><span class="dalab">over the last ' + c.s.months + ' months</span></div>' +
+      (tiles.length ? '<div class="ddstats dastats" style="grid-template-columns:repeat(' + tiles.length + ',minmax(0,1fr))">' + tiles.map((x) => '<span><small>' + x[0] + '</small>' + x[1] + '</span>').join('') + '</div>' : '') +
+      '<p class="dakey"><span class="dzk dz1"></span>At risk at 4%<span class="dzk dz2"></span>Critical at 6%</p>' +
+      (roomTxt === 'None' ? '<p class="dasent">You’re right at 4%, so any more time missed puts you over.</p>' : '') + '</div></div>') });
   }
   const offs = R.mine ? R.mine.entries.filter((e) => e.date >= ts && e.hours > 0).map((e) => ({ d: parse(e.date), name: e.cat === 'absent' ? 'Absent' : 'Pre-planned', sub: hrs(e.hours) + ' hrs' + (e.type ? ' · ' + esc(e.type) : ''), kind: e.cat === 'absent' ? 'abs' : 'pto' })) : [];
   const hols = holidaysBetween(t, addDays(t, 120)).map((h) => ({ d: h.date, name: esc(h.name), sub: 'Company holiday', kind: 'hol' }));
