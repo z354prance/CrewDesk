@@ -179,6 +179,8 @@ CHANGE.impFile = async (el) => {
   if (S.imp.kind === 'dept') {
     const sum = (k) => P.teams.reduce((a, t) => { const r = t.result && t.result[k]; return r ? { add: a.add + r.add, skip: a.skip + r.skip, bad: a.bad + r.bad } : a; }, { add: 0, skip: 0, bad: 0 });
     const tot = { attendance: sum('attendance'), notes: sum('notes'), oneones: sum('oneones'), builds: sum('builds') };
+    const meet = ((P.deptNotes && P.deptNotes.add) || 0) + ((P.leadNotes && P.leadNotes.add) || 0);   // the department's and the leaders' meeting notes come with team notes
+    const meetTxt = (x, name) => (x && x.add ? name + ': ' + x.add + ' meeting' + (x.add === 1 ? '' : 's') + ' too. ' : '');
     const line = (t) => { const r = t.result;
       if (t.conflict) return '<span class="muted">Can’t be created: a team called ' + esc(t.from) + ' already exists outside your department.</span>';
       const pl = (n, one, many) => (n ? n + ' ' + (n === 1 ? one : many) : '');
@@ -188,7 +190,7 @@ CHANGE.impFile = async (el) => {
     h = '<p style="margin:12px 0 6px"><b>From “' + esc(P.department.from) + '”</b>' + (P.exported ? ', downloaded ' + esc(nice(parse(P.exported.slice(0, 10)))) : '') + (P.by ? ' by ' + esc(P.by) : '') + '.</p>' +
       '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px;margin-top:6px"><fieldset class="expfmt imteams"><legend>Teams</legend>' +
       P.teams.map((t, i) => '<label><input type="checkbox" name="team' + i + '" data-team="' + esc(t.from) + '"' + (t.conflict ? ' disabled' : ' checked') + '><span><b>' + esc(t.from) + '</b><br>' + line(t) + '</span></label>').join('') + '</fieldset>' +
-      '<fieldset class="expfmt"><legend>Add</legend>' + box('attendance', impNum(tot.attendance, 'attendance entry', 'attendance entries'), tot.attendance.add > 0) + box('notes', impNum(tot.notes, 'day of team notes', 'days of team notes'), tot.notes.add > 0, 'Days that already have notes here are left as they are.') +
+      '<fieldset class="expfmt"><legend>Add</legend>' + box('attendance', impNum(tot.attendance, 'attendance entry', 'attendance entries'), tot.attendance.add > 0) + box('notes', impNum(tot.notes, 'day of team notes', 'days of team notes'), tot.notes.add + meet > 0, [meetTxt(P.deptNotes, 'Department notes'), meetTxt(P.leadNotes, 'Leadership notes')].filter(Boolean).join(' ') + 'Days that already have notes here are left as they are.') +
       box('oneones', impNum(tot.oneones, 'day of 1x1 notes', 'days of 1x1 notes'), tot.oneones.add > 0, 'Added as your 1x1s with each team’s manager.') +
       (tot.builds.add || tot.builds.skip ? box('builds', impNum(tot.builds, 'website build', 'website builds'), tot.builds.add > 0, 'People are matched by username. Teams that used Website builds get it turned on.') : '') + '</fieldset>';
   } else if (S.imp.kind === 'team') {
@@ -220,7 +222,7 @@ FORM.impGo = async (d, f) => {
   if (!parts.length) throw new Error('Choose at least one thing to add.');
   f.querySelector('[type=submit]').disabled = true; f.querySelector('[type=submit]').textContent = 'Importing…';
   let r; try { r = await impSend(false, '&parts=' + parts.join(',') + (d.cat ? '&cat=' + encodeURIComponent(d.cat) : '') + (S.imp.kind === 'dept' ? '&teams=' + teams.map((n) => encodeURIComponent(encodeURIComponent(n))).join(',') : '')); } catch (e) { f.querySelector('[type=submit]').disabled = false; f.querySelector('[type=submit]').textContent = 'Import'; throw e; }
-  if (S.imp.kind === 'dept') { const sum = (k) => r.teams.reduce((a, t) => a + (t.result && !t.skipped && parts.includes(k) ? t.result[k].add : 0), 0); r = { attendance: { add: sum('attendance') }, notes: { add: sum('notes') }, oneones: { add: sum('oneones') }, builds: { add: sum('builds') } }; }
+  if (S.imp.kind === 'dept') { const sum = (k) => r.teams.reduce((a, t) => a + (t.result && !t.skipped && parts.includes(k) ? t.result[k].add : 0), 0), mt = parts.includes('notes') ? ((r.deptNotes && r.deptNotes.add) || 0) + ((r.leadNotes && r.leadNotes.add) || 0) : 0; r = { attendance: { add: sum('attendance') }, notes: { add: sum('notes') + mt }, oneones: { add: sum('oneones') }, builds: { add: sum('builds') } }; }
   const got = S.imp.kind !== 'me' ? [['attendance', 'attendance entry', 'attendance entries'], ['notes', 'day of notes', 'days of notes'], ['oneones', 'day of 1x1 notes', 'days of 1x1 notes'], ['builds', 'website build', 'website builds']] : [['events', 'event', 'events'], ['notes', 'note', 'notes'], ['absences', 'absence entry', 'absence entries']];
   const msg = got.filter(([k]) => parts.includes(k) && r[k] && r[k].add).map(([k, one, many]) => r[k].add + ' ' + (r[k].add === 1 ? one : many)).join(', ');
   closeModal(); toast(msg ? 'Added ' + msg + '.' : 'Nothing new to add. Everything in the file is already here.');

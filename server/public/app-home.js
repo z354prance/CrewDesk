@@ -2,7 +2,7 @@
 // Home: the dashboard for every role, and Last week for managers and directors.
 // Part of the front end; shares names with the other app*.js files (see app.js).
 // ---------- home dashboard ----------
-S.homeHelpers = { snippet: (html, n) => { const d = document.createElement('div'); d.innerHTML = html; return (d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, n || 160); },
+S.homeHelpers = { snippet: (html, n) => { const d = document.createElement('div'); d.innerHTML = String(html || '').replace(/<\/(p|li|h[1-6]|div|td|th|blockquote)>|<br\s*\/?>/gi, '$& '); return (d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, n || 160); },
  mins: (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; },
  until: (m) => (m < 1 ? 'now' : m < 60 ? 'in ' + m + ' min' : 'in ' + Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : '')),
  nowMin: () => { const d = nowZ(); return d.getHours() * 60 + d.getMinutes(); } };
@@ -677,17 +677,19 @@ ACT.dOpenNote = (b) => { PL.cur = { id: +b.dataset.id }; location.hash = '#/note
 // Looking here never marks anything read; opening the item does, as usual.
 async function viewCatchUp() {
   const N = S.nav || {}, get = (p) => api('GET', p).catch(() => null);
-  const [msg, tn, dn, oo, sched, builds, files, extra, mine] = await Promise.all([
+  const [msg, tn, dn, oo, sched, builds, files, extra, mine, ln] = await Promise.all([
     N.msg ? get('/api/messages') : null, (N.teams || []).length ? get('/api/team-notes') : null, get('/api/dept-notes'),
     N.oneones ? get('/api/oneones') : null, window.CDSCHED ? window.CDSCHED.homeRows().catch(() => []) : [], window.CDBUILDS ? window.CDBUILDS.homeRows().catch(() => []) : [],
-    N.files ? get('/api/files/updates') : null, get('/api/home-extra'), S.me.personId && S.me.role === 'agent' ? get('/api/people/' + S.me.personId) : null]);
+    N.files ? get('/api/files/updates') : null, get('/api/home-extra'), S.me.personId && S.me.role === 'agent' ? get('/api/people/' + S.me.personId) : null, (N.leads || []).length ? get('/api/lead-notes') : null]);
   // the unread days themselves, for a preview line (reading them here doesn't mark them seen)
   const teams = tn ? tn.teams.filter((t) => t.unread && t.unread.count) : [], depts = dn ? dn.departments.filter((d) => d.unread && d.unread.count) : [];
-  const threads = oo ? oo.threads.filter((x) => x.unread) : [];
-  const [tDays, dDays, oDays] = await Promise.all([
+  const threads = oo ? oo.threads.filter((x) => x.unread) : [], leads = ln ? ln.departments.filter((d) => d.unread && d.unread.count) : [];
+  if (ln) N.leads = ln.departments;
+  const [tDays, dDays, oDays, lDays] = await Promise.all([
     Promise.all(teams.map((t) => get('/api/teams/' + t.id + '/notes').then((r) => (r ? r.notes.filter((n) => n.unseen && n.updated_by !== S.me.name) : [])))),
     Promise.all(depts.map((d) => get('/api/departments/' + d.id + '/notes').then((r) => (r ? r.notes.filter((n) => n.unseen && n.updated_by !== S.me.name) : [])))),
-    Promise.all(threads.map((x) => get('/api/oneones/' + x.id).then((r) => (r ? r.entries.filter((e) => e.unseen) : []))))]);
+    Promise.all(threads.map((x) => get('/api/oneones/' + x.id).then((r) => (r ? r.entries.filter((e) => e.unseen) : [])))),
+    Promise.all(leads.map((d) => get('/api/leadnotes/' + d.id + '/notes').then((r) => (r ? r.notes.filter((n) => n.unseen && n.updated_by !== S.me.name) : []))))]);
   const snip = (html) => esc(S.homeHelpers.snippet(html, 150)), day = (d) => nice(parse(d));
   const row = (lead, title, sub, href, extra) => '<a class="arow curow" href="' + href + '">' + lead + '<span class="atext"><b>' + title + '</b>' + (extra || '') + (sub ? '<span class="aprep">' + sub + '</span>' : '') + '</span><span class="aacts"><span class="btn sm">Open</span></span></a>';
   const aic = (n) => '<span class="aic" aria-hidden="true">' + ic(n) + '</span>';
@@ -709,6 +711,13 @@ async function viewCatchUp() {
   const nN = teams.reduce((n, t) => n + t.unread.count, 0) + depts.reduce((n, d) => n + d.unread.count, 0);
   if (nN) counts.push(nN + ' day' + (nN === 1 ? '' : 's') + ' of team notes');
   out.push(sec('teamnotes', 'Team notes', nN, noteRows));
+  // Leadership notes (a department's director and managers only): each unread meeting
+  const leadRows = [];
+  leads.forEach((d, i) => (lDays[i].length ? lDays[i] : [null]).slice(0, 4).forEach((n) => leadRows.push(row(aic('lock'), (ln.departments.length > 1 ? esc(d.name) + ' · ' : '') + (n ? day(n.date) : '<span class="muted">' + d.unread.count + ' new</span>'),
+    n ? (n.updated_by ? esc(n.updated_by.split(' ')[0]) + ': ' : '') + snip(n.html) : '', '#/lead-notes/' + d.id, n && n.mentionsMe ? ment : ''))));
+  const lN = leads.reduce((n, d) => n + d.unread.count, 0);
+  if (lN) counts.push(lN + ' leadership meeting' + (lN === 1 ? '' : 's'));
+  out.push(sec('lock', 'Leadership notes', lN, leadRows));
   // 1x1s
   const ooRows = [];
   threads.forEach((x, i) => (oDays[i].length ? oDays[i] : [null]).slice(0, 3).forEach((e) => ooRows.push(row(av(x.with.name, 'sm'), '1x1 with ' + esc(x.with.name) + (e ? ' · ' + day(e.date) : ''), e ? snip(e.html) : '', '#/oneones/' + x.id))));
@@ -743,7 +752,8 @@ ACT.cuRefresh = () => viewCatchUp();
 // the sidebar's Catch up link shows only when something's new (or an agent is just back from time off)
 function cuShow() {
   const N = S.nav || {}, u = N.unread || {};
-  return !!(((u.team && u.team.count) || 0) + (u.oneone || 0) + (u.msg || 0) + (u.msgAt || 0) + (N.cuMore || 0) || N.cuBack);
+  const lead = (N.leads || []).reduce((n, d) => n + ((d.unread && d.unread.count) || 0), 0);   // Leadership notes
+  return !!(((u.team && u.team.count) || 0) + (u.oneone || 0) + (u.msg || 0) + (u.msgAt || 0) + lead + (N.cuMore || 0) || N.cuBack);
 }
 async function cuLoad() {
   if (!S.me || isAdmin()) return;

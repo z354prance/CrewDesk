@@ -16,7 +16,7 @@ module.exports = function setupTeamData(x) {
 
   // pictures: copies go inside the file, and links to them become "crewdesk-picture:<key>"
   // team notes, 1x1s and department notes, plus shared notes and personal notes (Markdown pictures)
-  const IMG_RE = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/images|departments\/\d+\/images|notes\/images)\/(\d+)/g;
+  const IMG_RE = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/images|departments\/\d+\/images|leadnotes\/\d+\/images|notes\/images)\/(\d+)/g;
   // the same note with the same pictures, here or in a file, for "already here?" checks: each picture by its contents (SHA-256)
   const key = (html) => String(html || '').replace(IMG_RE, (m, iid) => 'pic:' + ((q('SELECT sha FROM note_images WHERE id=?').get(+iid) || {}).sha || iid));
   const fileKey = (html, pics) => String(html || '').replace(/crewdesk-picture:(p\d+)/g, (m, k) => { const p = pics && pics[k]; return p && typeof p.data === 'string' ? 'pic:' + crypto.createHash('sha256').update(Buffer.from(p.data, 'base64')).digest('hex') : m; });
@@ -250,8 +250,9 @@ module.exports = function setupTeamData(x) {
   route('GET', '/api/departments/:id/backup', { raw: true }, ({ user, params, url, res }) => {
     const d = myDept(user, params.id), want = partsOf(url), pics = {};
     const teams = q('SELECT * FROM teams WHERE department_id=? ORDER BY name').all(d.id).map((t) => { const o = exportTeam(user, t, want, pics); delete o.crewdesk; delete o.version; delete o.exported; delete o.by; delete o.parts; return o; });
-    const deptNotes = want.has('notes') ? q("SELECT date, html, created_at, updated_at FROM dept_notes WHERE department_id=? AND html<>'' ORDER BY date").all(d.id).map((n) => ({ ...n, html: pack(n.html, pics) })) : undefined;
-    download(res, 'crewdesk-department-' + slug(d.name, d.id), { crewdesk: 'department-export', version: 1, exported: new Date().toISOString(), department: { name: d.name }, by: { name: user.name, username: user.username }, parts: [...want], teams, deptNotes, pictures: pics });
+    const notesOf = (table) => (want.has('notes') ? q(`SELECT date, html, created_at, updated_at FROM ${table} WHERE department_id=? AND html<>'' ORDER BY date`).all(d.id).map((n) => ({ ...n, html: pack(n.html, pics) })) : undefined);
+    const deptNotes = notesOf('dept_notes'), leadNotes = notesOf('lead_notes');   // the department's meeting notes, and the leaders' own
+    download(res, 'crewdesk-department-' + slug(d.name, d.id), { crewdesk: 'department-export', version: 1, exported: new Date().toISOString(), department: { name: d.name }, by: { name: user.name, username: user.username }, parts: [...want], teams, deptNotes, leadNotes, pictures: pics });
   });
   // teams are matched by name. A team that isn't in the department yet is created there (with its manager, when that
   // account is a manager here), unless a team with that name already exists outside the department.
@@ -282,23 +283,28 @@ module.exports = function setupTeamData(x) {
       row.result = importTeam(user, t, { ...td, crewdesk: 'team-export' }, want, dry, pics);
       out.teams.push(row);
     }
-    // the department's own meeting notes: a meeting date that already has notes here is left alone
-    out.deptNotes = { add: 0, skip: 0, bad: 0, has: Array.isArray(data.deptNotes) && data.deptNotes.length > 0 };
-    if (want.has('notes') && out.deptNotes.has && url.searchParams.get('dept') !== '0') {
-      const have = new Set(q("SELECT date FROM dept_notes WHERE department_id=? AND trim(html)<>''").all(d.id).map((n) => n.date)), plan = [];
-      for (const n of data.deptNotes) { if (!n || !/^\d{4}-\d{2}-\d{2}$/.test(n.date) || typeof n.html !== 'string') { out.deptNotes.bad++; continue; } if (have.has(n.date)) { out.deptNotes.skip++; continue; } have.add(n.date); plan.push(n); out.deptNotes.add++; }
-      if (!dry && plan.length) {
-        const ids = new Set(TN.deptMembers(d.id).map((m) => m.id)), base = '/api/departments/' + d.id + '/images/', saved = new Map();
-        tx(() => { for (const n of plan) {
-          const c = TN.sanitize(unpack(n.html, pics, 'dept', d.id, base, user.id, saved), ids, base); if (!c.text && !/<(img|hr|table)/.test(c.html)) continue;
-          const cur = q('SELECT id FROM dept_notes WHERE department_id=? AND date=?').get(d.id, n.date);
-          const id = cur ? (q('UPDATE dept_notes SET html=?, text=?, version=version+1, updated_by=?, updated_at=? WHERE id=?').run(c.html, c.text, user.id, now(), cur.id), cur.id)
-            : q('INSERT INTO dept_notes(department_id,date,html,text,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(d.id, n.date, c.html, c.text, JSON.stringify([user.id]), user.id, +n.created_at > 0 ? +n.created_at : now(), user.id, now()).lastInsertRowid;
-          const v = q('SELECT version FROM dept_notes WHERE id=?').get(id).version;
-          for (const uid of [...ids, user.id]) q('INSERT INTO dept_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, uid, v, now());
-        } });
-        audit(user.id, 'dept.notes_imported', { detail: { department: d.id, added: out.deptNotes.add } });
-      }
+    // the department's own meeting notes and the leadership notes: a meeting date that already has notes here is left alone
+    const SPACES = [
+      { k: 'deptNotes', pre: 'dept_', param: 'dept', scope: 'dept', base: '/api/departments/' + d.id + '/images/', members: TN.deptMembers, log: 'dept.notes_imported' },
+      { k: 'leadNotes', pre: 'lead_', param: 'lead', scope: 'lead', base: '/api/leadnotes/' + d.id + '/images/', members: TN.leadMembers, log: 'lead.notes_imported' },
+    ];
+    for (const S of SPACES) {
+      const list = data[S.k], T = S.pre + 'notes', seen = S.pre + 'note_seen';
+      out[S.k] = { add: 0, skip: 0, bad: 0, has: Array.isArray(list) && list.length > 0 };
+      if (!want.has('notes') || !out[S.k].has || url.searchParams.get(S.param) === '0') continue;
+      const have = new Set(q(`SELECT date FROM ${T} WHERE department_id=? AND trim(html)<>''`).all(d.id).map((n) => n.date)), plan = [];
+      for (const n of list) { if (!n || !/^\d{4}-\d{2}-\d{2}$/.test(n.date) || typeof n.html !== 'string') { out[S.k].bad++; continue; } if (have.has(n.date)) { out[S.k].skip++; continue; } have.add(n.date); plan.push(n); out[S.k].add++; }
+      if (dry || !plan.length) continue;
+      const ids = new Set(S.members(d.id).map((m) => m.id)), saved = new Map();
+      tx(() => { for (const n of plan) {
+        const c = TN.sanitize(unpack(n.html, pics, S.scope, d.id, S.base, user.id, saved), ids, S.base); if (!c.text && !/<(img|hr|table)/.test(c.html)) continue;
+        const cur = q(`SELECT id FROM ${T} WHERE department_id=? AND date=?`).get(d.id, n.date);
+        const id = cur ? (q(`UPDATE ${T} SET html=?, text=?, version=version+1, updated_by=?, updated_at=? WHERE id=?`).run(c.html, c.text, user.id, now(), cur.id), cur.id)
+          : q(`INSERT INTO ${T}(department_id,date,html,text,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`).run(d.id, n.date, c.html, c.text, JSON.stringify([user.id]), user.id, +n.created_at > 0 ? +n.created_at : now(), user.id, now()).lastInsertRowid;
+        const v = q(`SELECT version FROM ${T} WHERE id=?`).get(id).version;
+        for (const uid of [...ids, user.id]) q(`INSERT INTO ${seen}(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at`).run(id, uid, v, now());
+      } });
+      audit(user.id, S.log, { detail: { department: d.id, added: out[S.k].add } });
     }
     return out;
   });
