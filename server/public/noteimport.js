@@ -263,7 +263,8 @@ function niOpen(target) {
   Object.assign(NI, { blocks: null, preface: null, logo: null, days: [], source: '', kind: '', year: null, target });
   modal('<h2>' + niTitle() + '</h2><p class="sub" style="margin-bottom:12px">Pick the document ' + (target.kind === 'oneone' ? 'your 1x1 notes with ' + esc(target.name) + ' are in. Only the two of you will see what you import.' : target.kind === 'snotes' ? 'your notes are in. Each date becomes its own shared note, titled with the date and filed under its month.' : 'your team’s notes are in.') + ' CrewDesk splits it into days wherever a line is just a date, like <b>October 29th, 2026</b> or <b>10/29/2026</b>, and shows you every day before anything is saved.</p>' +
     '<label class="nidrop" id="niDrop"><input type="file" accept=".docx,.doc,.htm,.html,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/html,text/plain" data-change="niFile" hidden>' +
-    '<b>Choose a file</b><span>Word (.docx or .doc), web page (.htm), or text (.txt). You can also drop it here.</span></label>' +
+    '<b>Choose a file</b><span>Word (.docx or .doc), web page (.htm), or text (.txt or .md). You can also drop it here.</span></label>' +
+    (target.kind === 'snotes' ? '<p class="sub" style="font-size:13px;margin:10px 0 0">Want each file as its own note instead of splitting by date? <button class="linkbtn" data-act="nfOpen" data-kind="shared" data-team="' + target.id + '" data-folders="' + esc(JSON.stringify(target.folders || [])) + '">Import whole files</button></p>' : '') +
     '<details class="nipaste"><summary>Or paste the notes instead</summary><div class="nipbox" id="niPaste" contenteditable="true" aria-label="Paste your notes here"></div><button class="btn sm" data-act="niPasted">Read pasted notes</button></details>' +
     '<p class="err" id="niErr"></p><div class="acts"><button class="btn" data-act="closeModal">Cancel</button></div>', true);
   const drop = $('#niDrop');
@@ -319,8 +320,8 @@ function niPaint() {
     (pre || NI.logo ? '<div class="nihead"><b>Before the first date</b>' +
       (pre ? '<label class="nicb"><input type="checkbox" id="niUseBlurb"' + (b.blurb ? '' : ' checked') + '> Use this as the team header blurb' + (b.blurb ? ' (replaces the current one)' : '') + '</label><div class="nipeek rich niprev">' + pre + '</div>' : '') +
       (NI.logo ? '<label class="nicb"><input type="checkbox" id="niUseLogo"' + (b.logo ? '' : ' checked') + '> Use the first picture as the team logo' + (b.logo ? ' (replaces the current one)' : '') + '</label><img class="nilogo" src="' + esc(NI.logo) + '" alt="First picture in the document">' : '') + '</div>' : '') +
-    (NI.target.kind === 'snotes' ? '<div class="niopts"><div><b>Each day becomes a shared note</b><span class="sub" style="font-size:13px;display:block">Titled with its date, like “Thu, Oct 29, 2026”, and listed under that month. A day you’ve already imported is skipped. Pictures aren’t brought in; shared notes are text only.</span></div>' +
-      (NI.target.folders.length ? '<label class="nicb">Put them in <select id="niFolder" style="height:32px"><option value="">No folder</option>' + NI.target.folders.map((f) => '<option value="' + f.id + '">' + esc(f.name) + '</option>').join('') + '</select></label>' : '') + '</div>' :
+    (NI.target.kind === 'snotes' ? '<div class="niopts"><div><b>Each day becomes a shared note</b><span class="sub" style="font-size:13px;display:block">Titled with its date, like “Thu, Oct 29, 2026”, and listed under that month. A day you’ve already imported is skipped. Pictures come along.</span></div>' +
+      (NI.target.folders.length ? '<label class="nicb">Put them in <select id="niFolder" style="height:32px"><option value="">No folder</option>' + fpOptions(NI.target.folders, null) + '</select></label>' : '') + '</div>' :
     '<div class="niopts"><div><b>Days that already have notes</b>' +
       '<label class="nicb"><input type="radio" name="niMode" value="skip" checked> Keep what’s there and skip the imported day</label>' +
       '<label class="nicb"><input type="radio" name="niMode" value="append"> Add the imported notes below what’s there</label>' +
@@ -379,28 +380,39 @@ async function niShrink(dataUrl) {
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL(/^data:image\/(png|gif)/.test(dataUrl) ? 'image/png' : 'image/jpeg', 0.88);
 }
-// shared notes are Markdown: headings, lists, bold and italics come through; pictures don't
-function niMd(blocks) {
-  const inline = (h) => h.replace(/<img[^>]*>/g, '').replace(/<br\s*\/?>/g, ' ').replace(/<(b|strong)>([\s\S]*?)<\/\1>/g, '**$2**').replace(/<(i|em)>([\s\S]*?)<\/\1>/g, '_$2_')
+// shared notes are Markdown: headings, lists, bold and italics come through; with keepPics, pictures become ![picture](ni:N)
+// placeholders (N is the picture's place in PICS) that niPicsUp() swaps for the uploaded addresses
+function niMd(blocks, keepPics) {
+  const inline = (h) => h.replace(/<img data-ni="(\d+)"[^>]*>/g, (m, k) => (keepPics ? '\u0000PIC' + k + '\u0000' : '')).replace(/<img[^>]*>/g, '').replace(/<br\s*\/?>/g, ' ').replace(/<(b|strong)>([\s\S]*?)<\/\1>/g, '**$2**').replace(/<(i|em)>([\s\S]*?)<\/\1>/g, '_$2_')
     .replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\*\*\s*\*\*/g, '').trim();
   const out = []; let n = 0, last = null;
   for (const b of blocks) {
     const t = b.kind === 'table' ? b.text : inline(b.html || '');
     if (b.kind !== 'ol') n = 0;
-    if (!t) { if (last !== '') out.push(''); last = ''; continue; }
+    if (!t && !(b.pic && keepPics)) { if (last !== '') out.push(''); last = ''; continue; }
     const line = b.kind === 'h' ? '## ' + t : b.kind === 'ul' ? '- ' + t : b.kind === 'ol' ? (++n) + '. ' + t : t;
     const isList = (x) => /^(- |\d+\. )/.test(x);
     if (last && !(isList(line) && isList(last))) out.push('');   // blank lines between paragraphs; list items stay together
     out.push(line); last = line;
   }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim().replace(/\u0000PIC(\d+)\u0000/g, (m, k) => '\n![picture](ni:' + k + ')\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+const niPicKeys = (md) => [...new Set([...String(md).matchAll(/\]\(ni:(\d+)\)/g)].map((m) => +m[1]))];
+// uploads the pictures a body refers to (once each, through `cache`) and puts their addresses in
+async function niPicsUp(md, pics, where, cache, onPic) {
+  for (const k of niPicKeys(md)) {
+    if (!cache.has(k)) { let url = ''; try { if (pics[k]) url = await notePicData(pics[k], where); } catch { url = ''; } cache.set(k, url); if (onPic) onPic(); }
+  }
+  return md.replace(/!\[picture\]\(ni:(\d+)\)\n?/g, (m, k) => (cache.get(+k) ? '![picture](' + cache.get(+k) + ')' + (m.endsWith('\n') ? '\n' : '') : ''));
 }
 ACT.niGo = async (b) => {
   if (NI.target.kind === 'snotes') {
-    const entries = NI.days.filter((d) => d.on && d.date).map((d) => ({ date: d.date, body: niMd(d.blocks) })).filter((e) => e.body);
+    const entries = NI.days.filter((d) => d.on && d.date).map((d) => ({ date: d.date, body: niMd(d.blocks, true) })).filter((e) => e.body);
     if (!entries.length) return;
     b.disabled = true; b.textContent = 'Importing…';
     try {
+      const cache = new Map(), where = { kind: 'team', id: NI.target.id }, nPics = new Set(entries.flatMap((e) => niPicKeys(e.body))).size;   // pictures come along, once each
+      for (const e of entries) e.body = await niPicsUp(e.body, NI.pics, where, cache, () => { b.textContent = 'Adding pictures ' + cache.size + ' of ' + nPics + '…'; });
       const fid = $('#niFolder') && $('#niFolder').value ? +$('#niFolder').value : null, tot = { added: 0, skipped: 0 };
       for (let i = 0; i < entries.length; i += 200) { const r = await api('POST', '/api/teams/' + NI.target.id + '/shared-notes/import', { entries: entries.slice(i, i + 200), folderId: fid }); tot.added += r.added; tot.skipped += r.skipped; }
       closeModal(); toast('Imported ' + tot.added + (tot.added === 1 ? ' note' : ' notes') + (tot.skipped ? ', ' + tot.skipped + ' already here' : '') + '.'); route();
@@ -436,6 +448,68 @@ ACT.niGo = async (b) => {
     toast('Imported: ' + (parts.join(', ') || 'nothing new') + '.' + (keys.length ? ' ' + (keys.length - failed) + ' picture' + (keys.length - failed === 1 ? '' : 's') + ' added.' : '') + (failed ? ' ' + failed + ' picture' + (failed === 1 ? '' : 's') + ' couldn’t be added.' : ''));
     route();
   } catch (e) { b.disabled = false; niCount(); $('#niErr').textContent = e.message; }
+};
+// ---------- whole files as notes: personal notes and shared notes, one note per file ----------
+// .txt and .md come in as they are; Word files (.docx, and .doc as text only) become Markdown with headings, lists, bold and italics.
+// Pictures inside Word files aren't brought in (add them afterwards with Picture).
+const NF = { kind: 'me', team: null, folders: [], folder: '', items: [] };
+const NF_MAX = { me: 200000, shared: 100000 };
+ACT.nfOpen = (b) => {
+  const kind = b.dataset.kind === 'shared' ? 'shared' : 'me';
+  Object.assign(NF, { kind, team: kind === 'shared' ? +b.dataset.team : null, items: [],
+    folders: kind === 'shared' ? JSON.parse(b.dataset.folders || '[]') : (PL.folders || []).map((f) => ({ id: f.id, name: f.name, parent: f.parent || null })),
+    folder: kind === 'shared' ? '' : PL.fview && PL.fview[0] === 'f' ? PL.fview.slice(1) : '' });
+  nfPaint();
+};
+function nfPaint() {
+  const n = NF.items.filter((x) => x.on && !x.err).length;
+  modal('<h2>' + (NF.kind === 'shared' ? 'Import files as shared notes' : 'Import files as notes') + '</h2><p class="sub" style="margin-bottom:12px">Each file becomes one note, titled with the file’s name. Text (.txt), Markdown (.md) and Word (.docx, or .doc as text only) files work. Bold, italics, headings, lists and pictures come through (from .doc files, only the text). OneNote: export the page to Word first.</p>' +
+    '<label class="nidrop" id="nfDrop"><input type="file" multiple accept=".txt,.md,.markdown,.docx,.doc,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword" data-change="nfFiles" hidden><b>Choose files</b><span>Pick one or more. You can also drop them here.</span></label>' +
+    (NF.items.length ? '<div class="nilist" style="margin-top:12px">' + NF.items.map((x, i) => '<div class="nirow nfrow' + (x.on && !x.err ? '' : ' off') + '"><label class="nichk"><input type="checkbox" data-change="nfOn" data-i="' + i + '"' + (x.on && !x.err ? ' checked' : '') + (x.err ? ' disabled' : '') + ' aria-label="Import this file"></label>' +
+      '<div class="nisnip"><input class="ntin" data-i="' + i + '" value="' + esc(x.title) + '" maxlength="200" aria-label="Title"' + (x.err ? ' disabled' : '') + '><span class="nfmeta">' + esc(x.file) + (x.err ? '' : ' · ' + x.body.replace(/!\[picture\]\(ni:\d+\)/g, '').length.toLocaleString() + ' characters' + (niPicKeys(x.body).length ? ' · ' + niPicKeys(x.body).length + ' picture' + (niPicKeys(x.body).length === 1 ? '' : 's') : '')) + '</span>' +
+        (x.err ? '<em class="niwarn">' + esc(x.err) + '</em>' : x.cut ? '<em class="niwarn">Longer than a note can hold, so the end is left off.</em>' : '') + '</div></div>').join('') + '</div>' : '') +
+    (NF.folders.length ? '<label class="nicb" style="margin-top:12px">Put them in <select id="nfFolder" style="height:32px"><option value="">No folder</option>' + fpOptions(NF.folders, NF.folder ? +NF.folder : null) + '</select></label>' : '') +
+    '<p class="err" id="nfErr"></p><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="nfGo"' + (n ? '' : ' disabled') + '>Import ' + n + ' note' + (n === 1 ? '' : 's') + '</button></div>', true);
+  const drop = $('#nfDrop');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); nfRead([...e.dataTransfer.files]); });
+}
+const nfKeep = () => { document.querySelectorAll('.nfrow .ntin').forEach((el) => { NF.items[+el.dataset.i].title = el.value; }); const f = $('#nfFolder'); if (f) NF.folder = f.value; };
+CHANGE.nfFiles = (el) => nfRead([...el.files]);
+CHANGE.nfOn = (el) => { nfKeep(); NF.items[+el.dataset.i].on = el.checked; nfPaint(); };
+async function nfRead(files) {
+  nfKeep();
+  for (const f of files.slice(0, 50)) {
+    const x = { file: f.name, title: f.name.replace(/\.(txt|md|markdown|docx|doc)$/i, '').slice(0, 200), body: '', pics: [], on: true, err: null, cut: false };
+    try {
+      if (f.size > 40e6) throw new Error('Larger than 40 MB.');
+      const buf = await f.arrayBuffer(), head = new Uint8Array(buf.slice(0, 4));
+      if (head[0] === 0x50 && head[1] === 0x4B) { PICS = []; x.body = niMd((await niDocx(buf)).blocks, true); x.pics = PICS.slice(); }   // pictures come along
+      else if (head[0] === 0xD0 && head[1] === 0xCF) x.body = niMd(niDoc(buf).blocks);
+      else if (/\.(txt|md|markdown)$/i.test(f.name) || f.type.startsWith('text/')) x.body = new TextDecoder().decode(buf).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+      else throw new Error('Not a file this can read. Use .txt, .md, .docx or .doc.');
+      if (!x.body.trim()) throw new Error('This file has no text in it.');
+      const max = NF_MAX[NF.kind]; if (x.body.length > max) { x.body = x.body.slice(0, max); x.cut = true; }
+    } catch (e) { x.err = e.message || 'Couldn’t read this file.'; x.on = false; }
+    NF.items.push(x);
+  }
+  nfPaint();
+}
+ACT.nfGo = async (b) => {
+  nfKeep();
+  const list = NF.items.filter((x) => x.on && !x.err); if (!list.length) return;
+  b.disabled = true; let done = 0;
+  try {
+    const where = NF.kind === 'shared' ? { kind: 'team', id: NF.team } : { kind: 'me' };
+    for (const x of list) {
+      b.textContent = 'Importing ' + (done + 1) + ' of ' + list.length + '…';
+      const text = niPicKeys(x.body).length ? await niPicsUp(x.body, x.pics, where, new Map(), () => { b.textContent = 'Adding pictures to ' + (done + 1) + ' of ' + list.length + '…'; }) : x.body;
+      const body = { title: x.title.trim(), body: text, folderId: NF.folder ? +NF.folder : null };
+      await api('POST', NF.kind === 'shared' ? '/api/teams/' + NF.team + '/shared-notes' : '/api/notes', body); done++;
+    }
+    closeModal(); toast('Imported ' + done + (done === 1 ? ' note.' : ' notes.')); route();
+  } catch (e) { b.disabled = false; b.textContent = 'Import the rest'; NF.items = NF.items.filter((x) => !list.slice(0, done).includes(x)); $('#nfErr').textContent = (done ? done + ' imported. ' : '') + e.message; }
 };
 window.CDUNZIP = niUnzip;   // Files' viewer reads .xlsx with it
 // Files' viewer uses the same .docx reader to show Word documents (read-only, pictures included)

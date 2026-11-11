@@ -35,11 +35,20 @@ ACT.mgrShare = async (b) => {
   } catch (e) { toast(e.message); }
 };
 // Home: the managers this person can see, with their status
+// Managers who share a status: a row at the top of Team right now; their own card only for people whose Home has no Team right now
+let MGRS = null, MGRS_AT = 0;
+const mgrList = () => { if (!MGRS || Date.now() - MGRS_AT > 4000) { MGRS_AT = Date.now(); MGRS = api('GET', '/api/presence/managers').then((r) => r.managers).catch(() => []); } return MGRS; };
+const mgrInCard = () => (S.nav.status || []).length && typeof homeOn === 'function' && homeOn(homeLayout(), 'status');
+function mgrRowHtml(list) {
+  if (!list.length) return '';
+  return '<div class="stmgrs"><span class="stmgrk">Managers</span>' + list.map((m) => '<span class="stmgr' + (m.state === 'offline' ? ' off' : '') + '" title="' + esc(m.name + ' · ' + MGRN(m) + ' ' + since(m.since) + ' · ' + m.teams.join(', ')) + '"><span class="stpp' + (m.state === 'offline' ? ' off' : '') + '" style="--st:' + esc(m.color) + '">' + window.CD.av(m.name, 'sm', m.id) + '</span>' +
+    '<span class="stmgrn"><b>' + esc(m.me ? 'You' : m.name.split(' ')[0]) + '</b><small>' + dot(m.color) + MGRN(m) + '</small></span>' + (m.mine ? '<span class="ootag">Yours</span>' : '') + '</span>').join('') + '</div>';
+}
 async function homeManagers() {
-  if (!S.me || S.me.role === 'manager' || S.me.role === 'admin') return '';
-  const r = await api('GET', '/api/presence/managers').catch(() => null); if (!r || !r.managers.length) return '';
-  return '<section class="card pad dash"><div class="between"><h2>' + (r.managers.length === 1 ? 'Your manager' : 'Managers') + '</h2><span class="muted" style="font-size:12.5px">' + r.managers.filter((m) => m.state !== 'offline').length + ' of ' + r.managers.length + ' online</span></div><div class="mgrlist">' +
-    r.managers.map((m) => '<div class="mgrrow' + (m.state === 'offline' ? ' off' : '') + '"><span class="stpp' + (m.state === 'offline' ? ' off' : '') + '" style="--st:' + esc(m.color) + '">' + window.CD.av(m.name, 'sm', m.id) + '</span><span class="mgrwho"><b>' + esc(m.name) + '</b><small>' + esc(m.teams.join(', ')) + '</small></span><span class="mgrst">' + dot(m.color) + MGRN(m) + ' <small>' + since(m.since) + '</small></span></div>').join('') + '</div></section>';
+  if (!S.me || S.me.role === 'admin' || mgrInCard()) return '';
+  const r = { managers: await mgrList() }; if (!r.managers.length) return '';
+  return '<section class="card pad dash"><div class="between"><h2>Managers</h2><span class="muted" style="font-size:12.5px">' + r.managers.filter((m) => m.state !== 'offline').length + ' of ' + r.managers.length + ' online</span></div><div class="mgrlist">' +
+    r.managers.map((m) => '<div class="mgrrow' + (m.state === 'offline' ? ' off' : '') + '"><span class="stpp' + (m.state === 'offline' ? ' off' : '') + '" style="--st:' + esc(m.color) + '">' + window.CD.av(m.name, 'sm', m.id) + '</span><span class="mgrwho"><b>' + esc(m.name) + (m.me ? ' <span class="muted" style="font-weight:400">(you)</span>' : m.mine ? ' <span class="ootag">Your manager</span>' : '') + '</b><small>' + esc(m.teams.join(', ')) + '</small></span><span class="mgrst">' + dot(m.color) + MGRN(m) + ' <small>' + since(m.since) + '</small></span></div>').join('') + '</div></section>';
 }
 const MGRN = (m) => ({ available: 'Available', away: 'Away', offline: 'Offline' }[m.state] || '');
 // on Break or Lunch: the time left of the team's limit, then how far over
@@ -204,7 +213,8 @@ async function homeCard() {
   const ts = S.nav.status || []; if (!ts.length) return '';
   // with Schedules on and "Agents see: the whole team", today's shifts sit in this card too, in place of a separate Team today card
   const lanes = window.CDSCHED && window.CDSCHED.homeTeamParts ? (await window.CDSCHED.homeTeamParts()).filter((p) => p.whole) : [];
-  const parts = await Promise.all(ts.slice(0, 3).map(async (t) => {
+  const mgrs = mgrRowHtml(await mgrList());   // shown once, in the first team's card
+  const parts = await Promise.all(ts.slice(0, 3).map(async (t, ti) => {
     const tt = lanes.find((p) => p.id === t.id);
     const d = await api('GET', '/api/teams/' + t.id + '/status').catch(() => null); if (!d) return '';
     // the team at a glance: one bar split by status, then a count for each; Offline sits apart at the end.
@@ -215,7 +225,7 @@ async function homeCard() {
     const seg = team.map((c) => '<span style="--st:' + esc(c.color) + ';flex:' + c.count + '" title="' + c.count + ' ' + esc(c.name) + '"></span>').join('');
     const chip = (c) => '<span class="stchip' + (c.dept ? ' dept' : '') + '"' + (c.dept ? ' title="' + c.count + ' on ' + esc(c.name) + ' across ' + esc(D.name) + '"' : '') + '><span class="stdot' + (c.dept ? ' ring' : '') + '" style="--st:' + esc(c.color) + '"></span><b>' + c.count + '</b>' + esc(c.name) + (c.dept ? '<span class="sr"> across ' + esc(D.name) + '</span>' : '') + '</span>';
     return '<section class="card dash sthome"><a class="sthead" href="#/status/' + t.id + '"><h2>Team right now' + (ts.length > 1 ? ' · ' + esc(t.name) : '') + '</h2><span class="sub">' + (total ? total + ' of ' + (total + off) + ' online' : 'Nobody’s online') + '</span><span class="starrow" aria-hidden="true">›</span></a>' +
-      '<div class="stsum">' + (d.people.length && !tt ? '<div class="stppl">' + d.people.slice(0, 14).map((p) => '<span class="stpp' + (p.off ? ' off' : '') + '" style="--st:' + esc(p.status.color) + '" title="' + esc(p.name + ' · ' + p.status.name) + '">' + window.CD.av(p.name, 'sm', p.id) + '</span>').join('') + (d.people.length > 14 ? '<span class="stppm">+' + (d.people.length - 14) + '</span>' : '') + '</div>' : '') + (total ? '<div class="stbar big">' + seg + '</div>' : '') + '<div class="stchips">' + shown.map(chip).join('') + (off ? '<span class="stchip off"><span class="stdot" style="--st:#94A3B8"></span><b>' + off + '</b>Offline</span>' : '') +
+      '<div class="stsum">' + (ti === 0 ? mgrs : '') + (d.people.length && !tt ? '<div class="stppl">' + d.people.slice(0, 14).map((p) => '<span class="stpp' + (p.off ? ' off' : '') + '" style="--st:' + esc(p.status.color) + '" title="' + esc(p.name + ' · ' + p.status.name) + '">' + window.CD.av(p.name, 'sm', p.id) + '</span>').join('') + (d.people.length > 14 ? '<span class="stppm">+' + (d.people.length - 14) + '</span>' : '') + '</div>' : '') + (total ? '<div class="stbar big">' + seg + '</div>' : '') + '<div class="stchips">' + shown.map(chip).join('') + (off ? '<span class="stchip off"><span class="stdot" style="--st:#94A3B8"></span><b>' + off + '</b>Offline</span>' : '') +
         '</div>' + (D ? '<p class="stdeptnote"><span class="stdot ring" aria-hidden="true"></span><span>Break and Lunch count everyone in <b>' + esc(D.name) + '</b>, not just this team.</span></p>' : '') + (mine && mine.breaks ? '<p class="stmine">' + ic('hourglass') + '<span>You: <b>' + esc(mine.breaks.left) + '</b> today' + (mine.breaks.window && !mine.breaks.lunchTaken ? ' · lunch between ' + esc(mine.breaks.window) : '') + '</span></p>' : '') +
         (tt ? '<div class="sttt"><div class="between"><h3>Today’s schedule</h3><a href="#/schedule/' + t.id + '" class="dashlink">' + (S.me.role === 'agent' ? 'My schedule' : 'Schedule') + '</a></div>' + tt.html + '</div>' : '') + '</div></section>';
   }));

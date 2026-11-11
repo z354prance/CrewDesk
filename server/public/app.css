@@ -276,7 +276,29 @@ td.chk input,th.chk input{vertical-align:middle}
 .nprev pre{background:var(--line2);padding:10px;border-radius:8px;overflow:auto}
 .nprev blockquote{border-left:3px solid var(--line);margin:0;padding-left:12px;color:var(--muted)}
 .nprev ul.tasks{list-style:none;padding-left:4px}
+/* the folder pane beside the notes list */
+.notesgrid.withfp{grid-template-columns:230px 300px minmax(0,1fr)}
+.fpane{display:flex;flex-direction:column;max-height:calc(100vh - 170px);overflow:auto;padding:12px 8px}
+.fphead{display:flex;align-items:center;justify-content:space-between;padding:2px 8px 10px;font-size:14px}
+.fptree{display:flex;flex-direction:column;gap:1px}
+.fprow{display:flex;align-items:center;padding-left:calc(var(--d,0) * 14px);border-radius:8px;position:relative}
+.fprow:hover{background:var(--panel2)}.fprow.on{background:var(--accent-soft)}.fprow.on .fpbtn{font-weight:600;color:var(--accent-deep)}
+.fprow.drop{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent)}
+body.fpdragging .fprow[data-fdrop]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent)}body.fpdragging .fprow.drop{box-shadow:inset 0 0 0 2px var(--accent)}
+.fptog{width:20px;height:30px;flex:none;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;color:var(--faint);cursor:pointer;padding:0}
+.fptog svg{width:14px;height:14px;transform:rotate(-90deg);transition:transform .12s}.fptog.open svg{transform:none}
+.fpbtn{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 2px;font-size:13.5px;cursor:pointer;color:var(--ink)}
+.fpbtn svg{width:16px;height:16px;flex:none;color:var(--faint)}.fpbtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fpbtn small{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400}
+.fpbtn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
+.fpmore{opacity:0;flex:none;width:26px;height:26px;margin-right:2px}.fprow:hover .fpmore,.fpmore:focus-visible{opacity:1}
+.fpsub{margin:14px 8px 4px;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}
+.fpnote{margin:10px 8px 0;font-size:12.5px;color:var(--muted);line-height:1.45}
+.nitemw{display:flex;align-items:stretch;border-bottom:1px solid var(--line2)}.nitemw .nitem{flex:1;min-width:0;border-bottom:0}.nitemw[draggable=true]{cursor:grab}
+.fptick{margin:0 0 0 14px;align-self:center;width:auto;height:auto;flex:none}
+.fpselbar{display:flex;align-items:center;gap:10px;padding:0 14px 8px;font-size:13px}.fpselbar.on{flex-wrap:wrap;gap:6px 12px;padding:8px 12px;margin:0 8px 8px;border-radius:10px;background:var(--accent-soft)}.fpselacts{gap:6px;margin-left:auto;flex-wrap:nowrap}.fpselbar .linkbtn{white-space:nowrap}
+@container (max-width:1100px){.notesgrid.withfp{grid-template-columns:200px 260px minmax(0,1fr)}}
 @container (max-width:760px){
+  .notesgrid.withfp{grid-template-columns:1fr}.notesgrid.withfp .fpane{display:none}
   .notesgrid{grid-template-columns:1fr}
   .notesgrid.editing .nlist{display:none}.notesgrid:not(.editing) .neditor{display:none}
   .nback{display:inline-block}
@@ -557,6 +579,8 @@ td.chk input,th.chk input{vertical-align:middle}
 @media (max-width:600px){.nirow{grid-template-columns:28px minmax(0,1fr)}.nirow .nisnip{grid-column:1/-1}}
 .nicb input,.nichk input{height:auto;width:auto;margin:0;flex:none}
 .nicb{margin:0;padding:3px 0;line-height:1.35}
+.nprev img.nimg{display:block;max-width:100%;max-height:520px;height:auto;margin:8px 0;border-radius:10px;border:1px solid var(--line2)}
+.nfrow{grid-template-columns:28px minmax(0,1fr) auto}.nfrow .ntin{height:34px;width:100%}.nfmeta{font-size:12px;color:var(--muted)}
 .tnbpick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;font-size:13px}
 .tnbrow{grid-template-columns:28px 190px minmax(0,1fr);cursor:pointer;margin:0}.tnbrow .nichk{padding-top:1px}.tnbdate{font-size:13.5px}.tnbby{font-style:normal;font-size:12px}
 .nifut{font-style:normal;font-size:12px;color:var(--c2)}
@@ -746,6 +770,13 @@ path.c0,path.c1,path.c2,path.c3,path.c4,path.c5{stroke:var(--panel);stroke-width
 .dirline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 20px;border-top:1px solid var(--line2)}
 .dirform{display:flex;flex-direction:column;gap:12px}.dirform .btn{align-self:flex-start}
 .oomgr{display:block;font-size:12px;color:var(--faint);font-weight:400}
+.ootag{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent-deep);vertical-align:1px}
+.ooteams-list{display:flex;flex-direction:column;gap:10px}.ooteam>summary{display:flex;align-items:center;gap:16px;padding:14px 18px;cursor:pointer;list-style:none;border-radius:14px}.ooteam>summary::-webkit-details-marker{display:none}
+.ooteam>summary:hover{background:var(--panel2)}.ooteamn{display:flex;flex-direction:column;min-width:0;flex:1}.ooteamn b{font-size:15px}.ooteamn .muted{font-size:13px}
+.ooteams{display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-size:12.5px;white-space:nowrap}.ooteamc{color:var(--faint);transition:transform .15s}.ooteam[open]>summary .ooteamc{transform:rotate(180deg)}
+.ooteamin{padding:4px 18px 18px;display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line2)}.ooteamk{margin:10px 0 -2px;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}
+.ooteamag>summary{cursor:pointer;font-size:14px;font-weight:600;padding:8px 0;color:var(--ink)}.ooteamag>summary .muted{font-weight:400;font-size:12.5px;margin-left:6px}.ooteamag[open]>summary{margin-bottom:6px}
+button.oopick.off{opacity:.6;cursor:default}button.oopick.off:hover{border-color:var(--line);box-shadow:none}
 .pooh{display:flex;flex-direction:column;gap:2px}.poorow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line2)}.poorow:first-of-type{border-top:0}
 /* sign-in page: just the logo centered above the sign-in box */
 .auth{display:block}
@@ -1124,6 +1155,10 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .stpill.unshared .stlamp{background:none;box-shadow:inset 0 0 0 2px #64748B}.stpill.unshared .stbtn{border-style:dashed}
 .stmnote{margin:0;padding:2px 12px 8px;font-size:12.5px;line-height:1.45;color:var(--muted)}
 .stmenu .stmoff{justify-content:center;font-weight:600;color:var(--accent);border-top:1px solid var(--line2);margin-top:4px}
+.stmgrs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding-bottom:12px;border-bottom:1px solid var(--line2)}
+.stmgrk{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);margin-right:2px}
+.stmgr{display:inline-flex;align-items:center;gap:8px}.stmgr .ootag{margin-left:-2px}.stmgrn{display:flex;flex-direction:column;line-height:1.2}.stmgrn b{font-size:13.5px}.stmgrn small{font-size:12px;color:var(--muted)}.stmgrn .stdot{width:7px;height:7px;margin-right:4px}
+.stmgr.off .stmgrn b{color:var(--muted)}
 .mgrlist{display:flex;flex-direction:column;gap:10px}.mgrrow{display:flex;align-items:center;gap:12px;font-size:14px}.mgrrow.off .mgrwho b{color:var(--muted)}
 .mgrwho{display:flex;flex-direction:column;min-width:0;flex:1}.mgrwho small,.mgrst small{font-size:12px;color:var(--muted)}.mgrst{white-space:nowrap;color:var(--ink)}
 .stpill.over .stbtn{animation:stover 2.4s ease-in-out infinite}.stpill.over .stleft{color:color-mix(in srgb,var(--c1) 65%,#fff)}

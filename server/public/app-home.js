@@ -226,7 +226,7 @@ async function viewDashboard() {
     const mine = R.oo.threads.filter((x) => x.role === 'manager'), started = new Set(mine.map((x) => x.with.id));
     const due = mine.filter((x) => !(x.last && x.last >= wk) && x.skipWeek !== wk), skipped = mine.filter((x) => x.skipWeek === wk && !(x.last && x.last >= wk)), done = mine.filter((x) => x.last && x.last >= wk);
     due.sort((x, y) => x.with.name.localeCompare(y.with.name)).forEach((x) => arow(av(x.with.name, 'sm'), '1x1 with <b>' + esc(x.with.name) + '</b> is due this week' + (x.lastText ? '<span class="aprep">Last time (' + nice(parse(x.last)) + '): ' + esc(x.lastText) + '</span>' : ''), '<a class="btn sm" href="#/oneones/' + x.id + '">Open</a><button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="1">Skip this week</button>'));
-    R.oo.canStart.filter((a) => !started.has(a.id)).forEach((a) => arow(av(a.name, 'sm'), '<b>' + esc(a.name) + '</b> doesn’t have a 1x1 yet', '<button class="btn sm" data-act="ooStartQ" data-agent="' + a.id + '">Start one</button>'));
+    R.oo.canStart.filter((a) => !started.has(a.id) && !a.cross).forEach((a) => arow(av(a.name, 'sm'), '<b>' + esc(a.name) + '</b> doesn’t have a 1x1 yet', '<button class="btn sm" data-act="ooStartQ" data-agent="' + a.id + '">Start one</button>'));
     const fu = mine.filter((x) => x.followups).sort((x, y) => y.followups - x.followups), fuN = fu.reduce((n, x) => n + x.followups, 0);
     if (fuN) arow(aic('checkc'), '<b>' + fuN + ' open 1x1 follow-up' + (fuN === 1 ? '' : 's') + '</b>: ' + fu.slice(0, 4).map((x) => '<a href="#/oneones/' + x.id + '">' + esc(x.with.name.split(' ')[0]) + '</a> (' + x.followups + ')').join(', ') + (fu.length > 4 ? ' and ' + (fu.length - 4) + ' more' : ''), '');
     if (mine.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
@@ -475,7 +475,7 @@ const HOME_CARDS = {
   teamtoday: ['agent manager director', 'team', 'Everyone’s shift today on one time line', 'schedules'],
   status: ['agent manager director', 'team', 'Who’s on what right now', 'status'],
   week: ['manager director', 'team', 'A look back at last week, until you dismiss it', 'linechart'],
-  mgrs: ['agent director', 'team', 'Whether your managers are around right now, when they share it', 'users'],
+  mgrs: ['agent manager director', 'team', 'Which managers in your department are around right now (shown in Team right now when that card is on Home)', 'users'],
   timers: ['agent manager director admin', 'planner', 'Your own countdown timers, with an alarm', 'hourglass'],
   adherence: ['manager director', 'team', 'Last week’s schedule adherence, and who’s late or over a limit now', 'schedules'],
   managers: ['director', 'team', 'Every team in your department at a glance', 'building'],

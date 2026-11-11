@@ -131,7 +131,8 @@ module.exports = function setupModules(x) {
     return { title, body };
   };
   const noteOut = (n, names) => ({ id: n.id, title: n.title, body: n.body, folderId: n.folder_id, pinned: !!n.pinned, createdAt: n.created_at, updatedAt: n.updated_at, by: names.get(n.created_by) || null, editedBy: names.get(n.updated_by) || null });
-  const folderOf = (teamId, fid) => { if (fid == null || fid === '') return null; const f = q('SELECT id FROM snote_folders WHERE id=? AND team_id=?').get(+fid, teamId); if (!f) bad('That folder doesn’t exist any more. Choose another.'); return f.id; };
+  const FK = x.folderKit('snote_folders', 'team_id', 'snotes', 'team_id', true);   // folders that nest (server.js)
+  const folderOf = (teamId, fid) => FK.own(teamId, fid);
 
   route('GET', '/api/teams/:id/shared-notes', ({ user, params }) => {
     const a = need(user, params.id, 'read'), t = a.team;
@@ -139,7 +140,7 @@ module.exports = function setupModules(x) {
     const uids = [...new Set(notes.flatMap((n) => [n.created_by, n.updated_by]).filter(Boolean))];
     const names = new Map(uids.length ? q(`SELECT id, name FROM users WHERE id IN (${uids.map(() => '?').join(',')})`).all(...uids).map((u) => [u.id, u.name]) : []);
     const out = { team: { id: t.id, name: t.name }, canWrite: a.write, canManage: a.manage,
-      folders: q('SELECT id, name FROM snote_folders WHERE team_id=? ORDER BY name COLLATE NOCASE').all(t.id),
+      folders: FK.list(t.id),
       notes: notes.map((n) => noteOut(n, names)) };
     if (a.manage) {
       out.agents = q("SELECT u.id, u.name FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.disabled=0 AND u.role='agent' WHERE tp.team_id=? ORDER BY u.name").all(t.id);
@@ -166,23 +167,30 @@ module.exports = function setupModules(x) {
     audit(user.id, 'snotes.deleted', { team: t.id });
     return { ok: true };
   });
-  // folders: writers make and rename them; deleting one keeps its notes (they go back to "No folder")
-  const folderName = (s) => { const n = String(s || '').trim().slice(0, 60); if (!n) bad('Give the folder a name.'); return n; };
+  // folders: writers make, rename, nest and delete them; deleting one moves its notes and folders up a level
   route('POST', '/api/teams/:id/shared-notes/folders', ({ user, params, body }) => {
-    const t = need(user, params.id, 'write').team, name = folderName(body && body.name);
-    if (q('SELECT 1 FROM snote_folders WHERE team_id=? AND name=? COLLATE NOCASE').get(t.id, name)) bad('There’s already a folder called “' + name + '”.');
-    return { id: q('INSERT INTO snote_folders(team_id,name,created_by,created_at) VALUES(?,?,?,?)').run(t.id, name, user.id, now()).lastInsertRowid };
+    const t = need(user, params.id, 'write').team;
+    return { id: FK.create(t.id, body && body.name, body && body.parent, user.id) };
   });
   route('PATCH', '/api/teams/:id/shared-notes/folders/:fid', ({ user, params, body }) => {
-    const t = need(user, params.id, 'write').team, name = folderName(body && body.name);
-    if (q('SELECT 1 FROM snote_folders WHERE team_id=? AND name=? COLLATE NOCASE AND id<>?').get(t.id, name, +params.fid)) bad('There’s already a folder called “' + name + '”.');
-    if (!q('UPDATE snote_folders SET name=? WHERE id=? AND team_id=?').run(name, +params.fid, t.id).changes) deny();
-    return { ok: true };
+    const t = need(user, params.id, 'write').team; FK.update(t.id, params.fid, body || {}); return { ok: true };
   });
   route('DELETE', '/api/teams/:id/shared-notes/folders/:fid', ({ user, params }) => {
-    const t = need(user, params.id, 'write').team;
-    tx(() => { q('UPDATE snotes SET folder_id=NULL WHERE folder_id=? AND team_id=?').run(+params.fid, t.id); if (!q('DELETE FROM snote_folders WHERE id=? AND team_id=?').run(+params.fid, t.id).changes) deny(); });
-    return { ok: true };
+    const t = need(user, params.id, 'write').team; return { ok: true, parent: FK.remove(t.id, params.fid) };
+  });
+  // several notes into another folder at once (drag and drop, Move to…), with Undo on the page
+  route('POST', '/api/teams/:id/shared-notes/move', ({ user, params, body }) => {
+    const t = need(user, params.id, 'write').team; const n = FK.moveNotes(t.id, body && body.moves);
+    audit(user.id, 'snotes.moved', { team: t.id, detail: { count: n } }); return { moved: n };
+  });
+  // pictures: kept like team notes' pictures (note_images, data/images), shown to whoever reads the team's shared notes
+  route('POST', '/api/teams/:id/shared-notes/images', ({ user, params, body }) => {
+    const t = need(user, params.id, 'write').team, I = x.TNX(), { buf, mime } = I.imgIn(body || {});
+    return { url: '/api/teams/' + t.id + '/shared-notes/images/' + I.saveImg('snote', t.id, buf, mime, user.id) };
+  });
+  route('GET', '/api/teams/:id/shared-notes/images/:iid', { raw: true }, ({ user, params, res }) => {
+    const t = need(user, params.id, 'read').team;
+    x.TNX().imgOut(res, q("SELECT mime, file, data FROM note_images WHERE id=? AND scope='snote' AND scope_id=?").get(+params.iid, t.id));
   });
   // import from a document (public/noteimport.js splits it by date): each day becomes its own note, titled with its date
   // and filed under that date's month. A day that already has a note with that title is skipped, so importing twice is safe.
@@ -217,9 +225,9 @@ module.exports = function setupModules(x) {
 
   // ---------- team backups (server/teamdata.js) ----------
   function exportShared(teamId) {
-    const folders = q('SELECT id, name FROM snote_folders WHERE team_id=? ORDER BY name').all(teamId), fname = new Map(folders.map((f) => [f.id, f.name]));
+    const folders = FK.list(teamId), fname = new Map(folders.map((f) => [f.id, FK.pathOf(teamId, f.id)]));   // a folder as its path, "A / B"
     const notes = q('SELECT * FROM snotes WHERE team_id=? ORDER BY created_at').all(teamId);
-    return { on: !!q("SELECT 1 FROM team_modules WHERE team_id=? AND module='sharednotes'").get(teamId), folders: folders.map((f) => f.name),
+    return { on: !!q("SELECT 1 FROM team_modules WHERE team_id=? AND module='sharednotes'").get(teamId), folders: folders.map((f) => fname.get(f.id)),
       notes: notes.map((n) => ({ title: n.title, body: n.body, folder: fname.get(n.folder_id) || null, pinned: !!n.pinned, created_at: n.created_at, updated_at: n.updated_at })) };
   }
   // adds what's missing (a note with the same title and creation time is already here); apply=false only counts
@@ -235,8 +243,7 @@ module.exports = function setupModules(x) {
       have.add(key); plan.push({ ...n, created }); res.add++;
     }
     if (!apply) return res;
-    const fid = new Map(q('SELECT id, name FROM snote_folders WHERE team_id=?').all(teamId).map((f) => [f.name.toLowerCase(), f.id]));
-    const folder = (name) => { if (!name || typeof name !== 'string') return null; const k = name.trim().slice(0, 60); if (!k) return null; if (!fid.has(k.toLowerCase())) fid.set(k.toLowerCase(), q('INSERT INTO snote_folders(team_id,name,created_by,created_at) VALUES(?,?,?,?)').run(teamId, k, userId, now()).lastInsertRowid); return fid.get(k.toLowerCase()); };
+    const folder = (path) => (path && typeof path === 'string' && path.trim() ? FK.ensurePath(teamId, path, userId) : null);   // "A / B" makes the folders it needs
     for (const f of Array.isArray(data.folders) ? data.folders : []) folder(f);
     for (const n of plan) q('INSERT INTO snotes(team_id,folder_id,title,body,pinned,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
       .run(teamId, folder(n.folder), String(n.title || '').slice(0, 200), n.body.slice(0, 100000), n.pinned ? 1 : 0, userId, n.created, userId, +n.updated_at > 0 ? +n.updated_at : n.created);

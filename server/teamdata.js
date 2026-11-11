@@ -8,16 +8,20 @@
 module.exports = function setupTeamData(x) {
   const MODS = x.MODS;   // team modules (server/modules.js): shared notes ride along with the team notes
   const { q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN } = x;
-  const fs = require('node:fs'), path = require('node:path');
+  const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
   const fileDate = () => new Date().toLocaleDateString('en-CA');
   const manageable = (user, teamId) => { const t = q('SELECT * FROM teams WHERE id=?').get(+teamId); if (!t || !canManageTeam(teamLevel(user, t.id))) deny(); return t; };
   const PARTS = ['attendance', 'notes', 'oneones', 'builds'];
   const BUILDS = () => x.BUILDS(), STATUS = () => x.STATUS(), SCHED = () => x.SCHED();   // Website builds (server/builds.js), set up after this file
 
   // pictures: copies go inside the file, and links to them become "crewdesk-picture:<key>"
-  const IMG_RE = /\/api\/(teams|oneones|departments)\/(\d+)\/images\/(\d+)/g;
+  // team notes, 1x1s and department notes, plus shared notes and personal notes (Markdown pictures)
+  const IMG_RE = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/images|departments\/\d+\/images|notes\/images)\/(\d+)/g;
+  // the same note with the same pictures, here or in a file, for "already here?" checks: each picture by its contents (SHA-256)
+  const key = (html) => String(html || '').replace(IMG_RE, (m, iid) => 'pic:' + ((q('SELECT sha FROM note_images WHERE id=?').get(+iid) || {}).sha || iid));
+  const fileKey = (html, pics) => String(html || '').replace(/crewdesk-picture:(p\d+)/g, (m, k) => { const p = pics && pics[k]; return p && typeof p.data === 'string' ? 'pic:' + crypto.createHash('sha256').update(Buffer.from(p.data, 'base64')).digest('hex') : m; });
   function pack(html, pics) {
-    return String(html || '').replace(IMG_RE, (m, kind, sid, iid) => {
+    return String(html || '').replace(IMG_RE, (m, iid) => {
       const key = 'p' + iid;
       if (!pics[key]) {
         const r = q('SELECT mime, file FROM note_images WHERE id=?').get(+iid); if (!r || !r.file) return m;
@@ -57,7 +61,7 @@ module.exports = function setupTeamData(x) {
       // agents whose extra team this is (their records stay with their home team): names and usernames only
       alsoOn: q("SELECT p.name, u.username FROM team_members m JOIN team_people tp ON tp.person_id=m.person_id AND tp.team_id=m.team_id AND tp.home=0 JOIN people p ON p.id=m.person_id JOIN users u ON u.person_id=p.id AND u.role='agent' WHERE m.team_id=? ORDER BY p.name").all(t.id) };
     if (want.has('notes')) out.notes = q('SELECT date, html, created_at, updated_at FROM team_notes WHERE team_id=? ORDER BY date').all(t.id).map((n) => ({ ...n, html: pack(n.html, pics) }));
-    if (want.has('notes')) out.sharedNotes = MODS.exportShared(t.id);
+    if (want.has('notes')) { out.sharedNotes = MODS.exportShared(t.id); for (const n of out.sharedNotes.notes) n.body = pack(n.body, pics); }   // shared notes' pictures ride along
     if (want.has('builds')) { const b = BUILDS().exportBuilds(user, t); if (b) out.builds = b; const st = STATUS().exportStatus(user, t); if (st) out.teamStatus = st; const sc = SCHED().exportSchedules(user, t); if (sc) out.schedules = sc; }   // Website builds and Team status ride together   // the team's own manager and its director only
     const oneFollow = (thId) => q('SELECT text, created_at, done_at FROM oneone_followups WHERE thread_id=? AND deleted_at IS NULL ORDER BY created_at, id').all(thId);   // 1x1 follow-ups ride with the 1x1
     const oneEntries = (thId) => q('SELECT date, html, created_at, updated_at FROM oneone_entries WHERE thread_id=? ORDER BY date').all(thId).map((e) => ({ ...e, html: pack(e.html, pics) }));
@@ -201,7 +205,10 @@ module.exports = function setupTeamData(x) {
         for (const uid of [...ids, user.id]) q('INSERT INTO team_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, uid, v, now());
       }
       for (const pid of extraPlan) { q('INSERT OR IGNORE INTO team_members(person_id,team_id,added_by,added_at) VALUES(?,?,?,?)').run(pid, t.id, user.id, now()); audit(user.id, 'person.team_added', { person: pid, team: t.id, detail: { imported: true } }); }
-      if (want.has('notes') && data.sharedNotes) MODS.importShared(t.id, data.sharedNotes, user.id, true);
+      if (want.has('notes') && data.sharedNotes) {
+        const sv = new Map(), sn = { ...data.sharedNotes, notes: (Array.isArray(data.sharedNotes.notes) ? data.sharedNotes.notes : []).map((n) => (n && typeof n.body === 'string' ? { ...n, body: unpack(n.body, pics, 'snote', t.id, '/api/teams/' + t.id + '/shared-notes/images/', user.id, sv) } : n)) };
+        MODS.importShared(t.id, sn, user.id, true);
+      }
       if (want.has('builds') && data.builds) BUILDS().importBuilds(user, t, data.builds, true);
       if (want.has('builds') && data.teamStatus && stOk) STATUS().importStatus(user, t, data.teamStatus, true);
       if (want.has('builds') && data.schedules && stOk) SCHED().importSchedules(user, t, data.schedules, true);   // after Team status, so activities match by name
@@ -295,4 +302,5 @@ module.exports = function setupTeamData(x) {
     }
     return out;
   });
+  return { pack, unpack, key, fileKey };   // personal backups (server.js) use the same picture packing
 };

@@ -47,7 +47,8 @@ anything structural; this file is the short list of rules.
   and who is on them, departments, holidays, storage, backups and the activity log. `teamLevel()` returns null for
   admins; keep it that way.
 - **1x1s** are visible only to the manager and agent in the thread, plus the director of the agent's department
-  (read-only). Only the thread's manager writes (entries and follow-ups). Admins never see 1x1s. 1x1 contents, follow-ups included, never go into the
+  (read-only). An agent can have a thread with each manager whose team they're on (home team and extra teams, `myAgents()` marks the extra ones `cross`); one manager never reads another's
+  thread, the agent reads them all in one line (`/api/oneones/mine`), and the director gets the nested overview (`/api/director/oneones`, no contents). Only the thread's manager writes (entries and follow-ups). Admins never see 1x1s. 1x1 contents, follow-ups included, never go into the
   audit log (log the action only, with no names or text).
 - **Planner data** (personal calendar, notes, connected calendars) is visible only to its owner.
 - **Planner time zones:** each event's clock times are in its own zone (`cal_events.tz`; null is the server's `TZ`, as before zones).
@@ -175,10 +176,18 @@ anything structural; this file is the short list of rules.
 - **Profile pictures** (`/api/me/photo`, `/api/photos`, `user_photos`): optional, each person sets only their own; checked by
   their bytes (PNG, JPEG or WebP, 300 KB), served with a sandbox CSP to anyone signed in (never to people who aren't).
 - **Managers' own status** (`mgr_presence`, `/api/presence/*`, in `server/status.js`): separate from Team status. A manager who turns sharing on sets Available, Away or Offline
-  themselves; they start Offline at sign-in and go Offline on sign-out or after 10 minutes without a check-in. Seen only by agents on the teams they run (extra teams too) and those teams' director; never other managers, shares or admins.
+  themselves; they start Offline at sign-in and go Offline on sign-out or after 10 minutes without a check-in. Seen by everyone in the department (its agents, managers and director; a team without a department is its own circle, like Messages); never admins.
 - **Team and department events** (`team_events`, `/api/cal/team-events`): a team's manager posts to their team, a director to their department or its teams. `/api/cal` adds them, read-only, for the
   team's agents (extra teams too), manager and director, or everyone in the department, in the viewer's zone. They never become `cal_events` rows (planner data stays owner-only), aren't in CalDAV, and
   `teamevent.*` audit entries hold no titles and are hidden from the admin's log.
+- **Pictures in personal and shared notes** are kept like team notes' pictures (`note_images`, scope `note` by user, `snote` by team), not in Files:
+  `/api/notes/images/N` (owner only) and `/api/teams/:id/shared-notes/images/N` (whoever reads the team's shared notes). `md()` only turns those addresses
+  (and older Files links, `/api/files/node/N/download?inline=1`) into an `<img>`. `cleanupImages()` reads `notes.body` and `snotes.body`; personal and team
+  backups carry them inside the file (`PICS` = teamdata's `pack`/`unpack`).
+- **Note folders nest** (`folderKit()` in `server.js`, used for `note_folders` and `snote_folders`): up to 5 deep, no "/" in a name, deleting one moves its notes
+  and folders up a level. Backups write a folder as its path ("A / B"). `POST /api/notes/move` and `/api/teams/:id/shared-notes/move` move many notes without
+  changing "last edited". The folder pane is `fpHtml()` in `app-planner.js`, with an adapter per page in `FPA`.
+- **Team and department events:** managers post to their team or their department; a department's events are changed by whoever posted them or its director.
 - **Timers** (`user_timers`, `/api/me/timers`): each person's own, up to 12; nobody else reads them. The alarm is the browser's job (`timerRing` in `app-planner.js`).
 - **Removing days of notes** (`/notes/days|remove|restore` for teams and departments, in `teamnotes.js`): whoever manages the notes removes one or many days; they wait
   in `notes_removed` for 10 minutes (the Undo), with who had seen them, reactions and mentions, then go for good. A restore never overwrites a day written again since. Audit entries hold a count only.

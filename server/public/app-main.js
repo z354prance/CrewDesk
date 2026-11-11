@@ -57,9 +57,9 @@ async function viewSharedNotes(tid, nid) {
   const W = SN.d.canWrite;
   shell('snotes', '<header class="between"><div><h1>Shared notes' + helpLink(W ? 'shared-notes-write' : 'shared-notes-read') + '</h1><p class="sub">Saved notes for <b>' + esc(team.name) + '</b>, kept by month and in folders. ' + (W ? 'Everyone on the team can read them.' : 'Your manager keeps them for the team.') + '</p></div>' +
     '<div class="row">' + (ts.length > 1 ? '<select data-change="snTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
-      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button><button class="btn" data-act="snFolders">Folders</button><button class="btn primary" data-act="snNew">+ New note</button>' : '') + '</div></header>' +
-    '<div class="notesgrid' + (SN.cur ? ' editing' : '') + '" id="snGrid"><section class="card nlist"><div class="nsearch"><input id="snq" type="search" placeholder="Search shared notes" aria-label="Search shared notes" value="' + esc(SN.q) + '"></div>' +
-      '<div style="padding:0 12px 10px"><select id="snView" data-change="snView" aria-label="Show" style="width:100%;height:36px"></select></div><div id="snItems"></div></section>' +
+      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button><button class="btn primary" data-act="snNew">+ New note</button>' : '') + '</div></header>' +
+    '<div class="notesgrid withfp' + (SN.cur ? ' editing' : '') + '" id="snGrid"><section class="card fpane" id="snfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="snq" type="search" placeholder="Search shared notes" aria-label="Search shared notes" value="' + esc(SN.q) + '"></div>' +
+      '<div id="snselbar"></div><div id="snItems"></div></section>' +
     '<section class="card neditor" id="snEditor"></section></div>');
   let tm; $('#snq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(() => { SN.q = e.target.value.trim(); snList(); }, 150); });
   snList(); snEditor();
@@ -69,16 +69,23 @@ function snShown() {
   return SN.d.notes.filter((n) => (!q || (n.title + ' ' + n.body).toLowerCase().includes(q)) &&
     (v === 'all' || (v === 'pinned' && n.pinned) || (v === 'none' && !n.folderId) || (v[0] === 'f' && n.folderId === +v.slice(1)) || (v[0] === 'm' && snMonth(n.createdAt) === v.slice(1))));
 }
+// the folder pane's view of shared notes (app-planner.js has the pane itself)
+function snFP() {
+  const d = SN.d, months = [...new Set(d.notes.map((n) => snMonth(n.createdAt)))].sort().reverse();
+  return (FPA.sn = Object.assign(FPA.sn || {}, {
+    key: 'sn', box: '#snfpane', base: '/api/teams/' + SN.team + '/shared-notes', canWrite: d.canWrite, api, folders: d.folders, view: SN.view, allIcon: 'snotes',
+    notes: d.notes.map((n) => ({ id: n.id, folderId: n.folderId || null, pinned: !!n.pinned })),
+    months: months.map((k) => ({ k, label: snMonthName(k), n: d.notes.filter((n) => snMonth(n.createdAt) === k).length })),
+    setView: (v) => { SN.view = v; snList(); }, reload: () => { flushShared(); return snReload(); }, list: () => snList(), shown: () => snShown(),
+  }));
+}
 function snList() {
-  const d = SN.d, months = [...new Set(d.notes.map((n) => snMonth(n.createdAt)))].sort().reverse(), count = (f) => d.notes.filter(f).length;
+  const d = SN.d;
   if (SN.view[0] === 'f' && !d.folders.some((f) => 'f' + f.id === SN.view)) SN.view = 'all';
-  $('#snView').innerHTML = '<option value="all">All notes (' + d.notes.length + ')</option>' + (count((n) => n.pinned) ? '<option value="pinned">Pinned</option>' : '') +
-    (d.folders.length ? '<optgroup label="Folders">' + d.folders.map((f) => '<option value="f' + f.id + '">' + esc(f.name) + ' (' + count((n) => n.folderId === f.id) + ')</option>').join('') + '<option value="none">No folder (' + count((n) => !n.folderId) + ')</option></optgroup>' : '') +
-    (months.length ? '<optgroup label="By month">' + months.map((k) => '<option value="m' + k + '">' + snMonthName(k) + ' (' + count((n) => snMonth(n.createdAt) === k) + ')</option>').join('') + '</optgroup>' : '');
-  $('#snView').value = SN.view;
-  const list = snShown(), fname = new Map(d.folders.map((f) => [f.id, f.name]));
-  const item = (n) => '<button class="nitem' + (SN.cur === n.id ? ' on' : '') + '" data-act="snOpen" data-id="' + n.id + '"><b>' + (n.pinned ? ic('pin') + ' ' : '') + esc(noteTitle(n)) + '</b><span class="muted">' + esc(n.body.replace(/- \[[ x]\] |[#*>`]|^\s*\d+\. /gm, '').replace(/\s+/g, ' ').trim().slice(0, 110)) + '</span>' +
-    '<span class="muted" style="font-size:11px">' + (n.folderId ? ic('folder') + ' ' + esc(fname.get(n.folderId) || '') + ' · ' : '') + 'edited ' + when(n.updatedAt) + '</span></button>';
+  const A = snFP(); fpPaint('sn'); const bar = $('#snselbar'); if (bar) bar.innerHTML = fpSelBar(A);
+  const list = snShown(), fname = new Map(d.folders.map((f) => [f.id, fpPath(d.folders, f.id)]));
+  const item = (n) => '<div class="nitemw' + (A.selecting ? ' sel' : '') + '"' + fpItemAttrs(A, n.id) + '>' + fpItemTick(A, n.id) + '<button class="nitem' + (SN.cur === n.id ? ' on' : '') + '" data-act="' + (A.selecting ? 'fpTickRow' : 'snOpen') + '" data-id="' + n.id + '"><b>' + (n.pinned ? ic('pin') + ' ' : '') + esc(noteTitle(n)) + '</b><span class="muted">' + esc(notePlain(n.body).replace(/- \[[ x]\] |[#*>`]|^\s*\d+\. /gm, '').replace(/\s+/g, ' ').trim().slice(0, 110)) + '</span>' +
+    '<span class="muted" style="font-size:11px">' + (n.folderId ? ic('folder') + ' ' + esc(fname.get(n.folderId) || '') + ' · ' : '') + 'edited ' + when(n.updatedAt) + '</span></button></div>';
   let html = '';
   if (!list.length) html = '<div class="empty">' + (SN.q ? 'No shared notes match.' : d.notes.length ? 'Nothing here.' : SN.d.canWrite ? 'No shared notes yet. Click <b>+ New note</b> to start one.' : 'No shared notes yet.') + '</div>';
   else if (SN.view === 'all' && !SN.q) {   // pinned first, then month by month
@@ -95,12 +102,12 @@ function snEditor() {
   if (!W) { box.innerHTML = '<div class="nbar snro"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button></div><h2 class="snread">' + esc(noteTitle(n)) + '</h2>' + meta + '<div class="nprev">' + md(n.body) + '</div>'; return; }
   const edit = !SN.preview;
   box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button><button class="btn sm" data-act="snPin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>' +
-    '<button class="btn sm" data-act="snPreview">' + (edit ? 'Done' : 'Edit') + '</button><span class="muted" id="snState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="snDelete">Delete</button></div>' +
+    '<button class="btn sm" data-act="snPreview">' + (edit ? 'Done' : 'Edit') + '</button>' + (edit ? '<button class="btn sm" data-act="snPic" title="Add a picture (or paste one into the note)">' + ic('image') + ' Picture</button>' : '') + '<span class="muted" id="snState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="snDelete">Delete</button></div>' +
     (edit ? '<input id="snTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '">' : '<h2 class="snread">' + esc(noteTitle(n)) + '</h2>') +
-    '<div class="row" style="padding:0 20px;align-items:center;font-size:13px"><span class="muted">Folder</span><select data-change="snFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + SN.d.folders.map((f) => '<option value="' + f.id + '"' + (f.id === n.folderId ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></div>' + meta +
+    '<div class="row" style="padding:0 20px;align-items:center;font-size:13px"><span class="muted">Folder</span><select data-change="snFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + fpOptions(SN.d.folders, n.folderId) + '</select></div>' + meta +
     (edit ? '<textarea id="snBody" class="nbody" aria-label="Note" placeholder="Write here… Markdown works: # heading, **bold**, - list, - [ ] checkbox.">' + esc(n.body) + '</textarea>' : '<div class="nprev">' + md(n.body) + '</div>');
   const sched = () => { $('#snState').textContent = 'Saving…'; clearTimeout(SN.timer); SN.timer = setTimeout(saveShared, 700); };
-  if ($('#snTitle')) { $('#snTitle').addEventListener('input', sched); $('#snBody').addEventListener('input', sched); }
+  if ($('#snTitle')) { $('#snTitle').addEventListener('input', sched); $('#snBody').addEventListener('input', sched); notePicWire($('#snBody'), snPicWhere); }
 }
 function flushShared() { if (SN.timer) { clearTimeout(SN.timer); saveShared(); } }
 async function saveShared(extra) {
@@ -114,10 +121,12 @@ async function saveShared(extra) {
 }
 ACT.snOpen = (el) => { flushShared(); SN.cur = +el.dataset.id; SN.preview = true; $('#snGrid').classList.add('editing'); snList(); snEditor(); };
 ACT.snBack = () => { flushShared(); SN.cur = null; $('#snGrid').classList.remove('editing'); snList(); snEditor(); };
+// pictures in a shared note go to the team's Files (its manager or director can turn Files on from here)
+const snPicWhere = () => ({ kind: 'team', id: SN.team });
+ACT.snPic = () => notePicPick($('#snBody'), snPicWhere());
 ACT.snPreview = () => { flushShared(); SN.preview = !SN.preview; snEditor(); };
 ACT.snPin = async () => { flushShared(); const n = SN.d.notes.find((x) => x.id === SN.cur); await saveShared({ pinned: !n.pinned }); snEditor(); };
 CHANGE.snFolder = async (el) => { flushShared(); await saveShared({ folderId: el.value ? +el.value : null }); };
-CHANGE.snView = (el) => { SN.view = el.value; snList(); };
 CHANGE.snTeam = (el) => { location.hash = '#/shared-notes/' + el.value; };
 ACT.snNew = async () => {
   flushShared();
@@ -130,21 +139,7 @@ ACT.snDelete = async () => {
   clearTimeout(SN.timer); SN.timer = null;
   await api('DELETE', '/api/teams/' + SN.team + '/shared-notes/' + n.id); SN.d.notes = SN.d.notes.filter((x) => x !== n); SN.cur = null; $('#snGrid').classList.remove('editing'); snList(); snEditor(); toast('Note deleted.');
 };
-// folders: make, rename and delete (a deleted folder's notes stay, with no folder)
-function snFoldersPaint() {
-  const box = $('#snFolderList'); if (!box) return;
-  box.innerHTML = SN.d.folders.length ? SN.d.folders.map((f) => '<div class="snfolder"><input value="' + esc(f.name) + '" data-fid="' + f.id + '" aria-label="Folder name" maxlength="60"><button class="btn sm" data-act="snFolderRename" data-fid="' + f.id + '">Rename</button><button class="btn sm danger" data-act="snFolderDelete" data-fid="' + f.id + '">Delete</button></div>').join('') : '<p class="sub">No folders yet. Notes are still grouped by month.</p>';
-}
-ACT.snFolders = () => {
-  modal('<h2>Folders</h2><p class="sub" style="font-size:13px;margin-top:-4px">Group notes in folders you name. Notes are also grouped by month on their own. Deleting a folder keeps its notes.</p>' +
-    '<form data-form="snFolderAdd" class="row" style="margin:12px 0"><input name="name" placeholder="New folder name" maxlength="60" required style="flex:1"><button class="btn primary" type="submit">Add folder</button></form><div id="snFolderList"></div>' +
-    '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Done</button></div>');
-  snFoldersPaint();
-};
-const snReload = async () => { SN.d = await api('GET', '/api/teams/' + SN.team + '/shared-notes'); snFoldersPaint(); snList(); snEditor(); };
-FORM.snFolderAdd = async (d, f) => { await api('POST', '/api/teams/' + SN.team + '/shared-notes/folders', { name: f.elements.name.value }); f.reset(); await snReload(); };
-ACT.snFolderRename = async (el) => { const v = document.querySelector('#snFolderList input[data-fid="' + el.dataset.fid + '"]').value; try { await api('PATCH', '/api/teams/' + SN.team + '/shared-notes/folders/' + el.dataset.fid, { name: v }); await snReload(); toast('Folder renamed.'); } catch (e) { toast(e.message); } };
-ACT.snFolderDelete = async (el) => { await api('DELETE', '/api/teams/' + SN.team + '/shared-notes/folders/' + el.dataset.fid); await snReload(); toast('Folder deleted. Its notes are kept.'); };
+const snReload = async () => { SN.d = await api('GET', '/api/teams/' + SN.team + '/shared-notes'); if (SN.cur && !SN.d.notes.some((n) => n.id === SN.cur)) SN.cur = null; snList(); snEditor(); };
 // the manager chooses which agents can write
 ACT.snWriters = () => {
   const d = SN.d, on = new Set(d.writers || []);
@@ -350,6 +345,6 @@ async function boot() {
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use
-lazyHandlers('noteimport', { ACT: ['niGo', 'niGuess', 'niPasted', 'niPeek', 'niReopen', 'ooImport', 'snImport', 'tnImport'], CHANGE: ['niDate', 'niFile', 'niOn'] });   // importing notes: loaded when first used
+lazyHandlers('noteimport', { ACT: ['niGo', 'niGuess', 'niPasted', 'niPeek', 'niReopen', 'ooImport', 'snImport', 'tnImport', 'nfOpen', 'nfGo'], CHANGE: ['niDate', 'niFile', 'niOn', 'nfFiles', 'nfOn'] });   // importing notes: loaded when first used
 window.CD = Object.freeze({ av, smallestPicture, ACT, CHANGE, FORM, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays, shell, ask, S, loadNav, when, helpLink, md });
 boot();

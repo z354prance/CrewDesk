@@ -348,8 +348,8 @@ module.exports = function setupTeamNotes(x) {
   // pictures no post points to any more (removed while editing, skipped days on import...). A grace period keeps
   // pictures that are only in someone's unsaved draft.
   function cleanupImages(graceDays = 7, dryRun = false) {
-    const used = new Set(), cut = now() - graceDays * 86400e3, re = /\/api\/(?:teams|oneones|departments)\/\d+\/images\/(\d+)/g;
-    for (const sql of ['SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT template AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT html AS h FROM team_reminders', 'SELECT html AS h FROM dept_notes', 'SELECT blurb AS h FROM dept_board']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
+    const used = new Set(), cut = now() - graceDays * 86400e3, re = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/images|departments\/\d+\/images|notes\/images)\/(\d+)/g;
+    for (const sql of ['SELECT body AS h FROM notes', 'SELECT body AS h FROM snotes', 'SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT template AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT html AS h FROM team_reminders', 'SELECT html AS h FROM dept_notes', 'SELECT blurb AS h FROM dept_board']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
     const gone = q('SELECT id, file, size FROM note_images WHERE created_at < ?').all(cut).filter((r) => !used.has(r.id));
     if (!dryRun && gone.length) { const del = db.prepare('DELETE FROM note_images WHERE id=?'); db.exec('BEGIN'); try { for (const r of gone) del.run(r.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } }
     // files on disk that no row uses any more (a file can be shared by several rows)
@@ -459,7 +459,14 @@ module.exports = function setupTeamNotes(x) {
     if (user.role === 'director') return q(`SELECT DISTINCT u.id, u.name, u.username, (SELECT group_concat(name, ', ') FROM teams WHERE owner_id=u.id AND director_id=?) AS team FROM teams t JOIN users u ON u.id=t.owner_id AND u.disabled=0 AND u.id<>? WHERE t.director_id=? ORDER BY u.name`).all(user.id, user.id, user.id);
     if (user.role !== 'manager') return [];
     const teams = visibleTeams(user).filter((t) => t.level === 'owner');   // never through a share
-    const out = []; for (const t of teams) for (const m of q(`SELECT u.id, u.name, u.username, tm.name AS team FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 JOIN teams tm ON tm.id=p.team_id WHERE p.team_id=? AND p.deleted=0`).all(t.id)) if (m.id !== user.id && !out.some((o) => o.id === m.id)) out.push(m);
+    // the agents on the teams they run: their own (home team) first, then cross-trained agents on it as an extra team (`cross`, with their home team's name)
+    const out = []; for (const t of teams) for (const m of q(`SELECT u.id, u.name, u.username, tm.name AS team, tp.home AS isHome, h.name AS homeTeam FROM team_people tp JOIN people p ON p.id=tp.person_id AND p.deleted=0
+      JOIN users u ON u.person_id=p.id AND u.disabled=0 JOIN teams tm ON tm.id=tp.team_id JOIN teams h ON h.id=p.team_id WHERE tp.team_id=? AND (tp.home=1 OR u.role='agent') ORDER BY tp.home DESC`).all(t.id)) {
+      if (m.id === user.id) continue;
+      const have = out.find((o) => o.id === m.id);
+      if (!have) out.push({ id: m.id, name: m.name, username: m.username, team: m.team, cross: !m.isHome, home: m.isHome ? null : m.homeTeam });
+      else if (m.isHome && have.cross) Object.assign(have, { team: m.team, cross: false, home: null });   // on one of my teams as their home team: not cross-trained for me
+    }
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }
   // the agent's director: the director of the team the agent is on now
@@ -489,8 +496,44 @@ module.exports = function setupTeamNotes(x) {
   function oneoneUnread(user) { return personalThreads(user).reduce((n, t) => n + threadSummary(t, user).unread, 0); }
   route('GET', '/api/oneones', ({ user }) => ({
     threads: personalThreads(user).map((t) => threadSummary(t, user)).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.with.name.localeCompare(b.with.name)),
-    canStart: myAgents(user).map((a) => ({ id: a.id, name: a.name, username: a.username, team: a.team })),
+    canStart: myAgents(user).map((a) => ({ id: a.id, name: a.name, username: a.username, team: a.team, cross: !!a.cross, home: a.home || null })),
   }));
+  // An agent's own 1x1s as one line: every manager who holds 1x1s with them (their home team's and any extra team's), newest
+  // first, each entry tagged with who wrote it. Only their own threads, so nothing here that the single-thread pages wouldn't show.
+  route('GET', '/api/oneones/mine', ({ user, url }) => {
+    if (user.role === 'admin') deny();
+    const sq = (url.searchParams.get('q') || '').trim().slice(0, 100), like = '%' + sq.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+    const mineTeams = user.person_id ? personTeams(user.person_id) : [];
+    const threads = q('SELECT * FROM oneone_threads WHERE agent_id=?').all(user.id).map((t) => {
+      const m = q('SELECT id, name, username, role FROM users WHERE id=?').get(t.manager_id) || { id: t.manager_id, name: 'Someone', role: 'manager' };
+      const teams = mineTeams.length ? q('SELECT id, name FROM teams WHERE owner_id=? AND id IN (' + mineTeams.map(() => '?').join(',') + ') ORDER BY name COLLATE NOCASE').all(m.id, ...mineTeams) : [];
+      return { t, sum: threadSummary(t, user), with: m, team: teams.map((x) => x.name).join(', '), home: teams.some((x) => x.id === mineTeams[0]) };
+    });
+    const entries = [];
+    for (const x of threads) for (const e of (sq ? q("SELECT * FROM oneone_entries WHERE thread_id=? AND html<>'' AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60").all(x.t.id, like) : q("SELECT * FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 60").all(x.t.id)))
+      entries.push({ ...entryOut(e, user), thread: x.t.id });
+    entries.sort((a, b) => b.date.localeCompare(a.date) || b.updated_at - a.updated_at);
+    return { today: localToday(), threads: threads.map((x) => ({ id: x.t.id, with: x.with, team: x.team, home: x.home, last: x.sum.last, unread: x.sum.unread, followups: followupsOf(x.t.id) })).sort((a, b) => (b.home - a.home) || a.with.name.localeCompare(b.with.name)),
+      entries: entries.slice(0, 120) };
+  });
+  // A director's 1x1 tab, nested so a big department stays short: each team, its manager (the director's own 1x1 with them) and,
+  // one level in, that manager's 1x1s with the team's agents (read-only for the director, as always).
+  route('GET', '/api/director/oneones', ({ user }) => {
+    if (user.role !== 'director') deny();
+    const today = localToday(), d0 = new Date(today + 'T12:00:00'), wk = (() => { const d = new Date(d0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); })();
+    const lastOf = (id) => (q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(id) || {}).date || null;
+    const teams = visibleTeams(user).filter((t) => t.level === 'director').map((t) => {
+      const row = q('SELECT owner_id FROM teams WHERE id=?').get(t.id), mgr = row && row.owner_id && row.owner_id !== user.id ? q('SELECT id, name FROM users WHERE id=? AND disabled=0').get(row.owner_id) : null;
+      const mine = mgr ? q('SELECT * FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, mgr.id) : null;
+      const agents = q(`SELECT u.id, u.name, tp.home AS isHome, h.name AS homeTeam FROM team_people tp JOIN people p ON p.id=tp.person_id AND p.deleted=0 JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent'
+        JOIN teams h ON h.id=p.team_id WHERE tp.team_id=? ORDER BY tp.home DESC, u.name COLLATE NOCASE`).all(t.id).map((a) => {
+        const th = mgr ? q('SELECT * FROM oneone_threads WHERE agent_id=? AND manager_id=?').get(a.id, mgr.id) : null, ok = th && isDirectorFor(user, th), last = ok ? lastOf(th.id) : null;
+        return { id: a.id, name: a.name, cross: !a.isHome, home: a.isHome ? null : a.homeTeam, threadId: ok ? th.id : null, last, followups: ok ? openFollowups(th.id) : 0, status: !ok ? 'none' : last && last >= wk ? 'done' : th.skip_week === wk ? 'skipped' : 'due' };
+      });
+      return { id: t.id, name: t.name, manager: mgr, mine: mine ? { id: mine.id, last: lastOf(mine.id), followups: openFollowups(mine.id), status: lastOf(mine.id) && lastOf(mine.id) >= wk ? 'done' : mine.skip_week === wk ? 'skipped' : 'due' } : null, agents };
+    });
+    return { week: wk, today, teams: teams.sort((a, b) => a.name.localeCompare(b.name)) };
+  });
   // a director's view of how their teams are keeping up: this week's 1x1s (done / skipped / due) and team notes
   route('GET', '/api/director/status', ({ user }) => {
     if (user.role !== 'director') deny();
@@ -904,5 +947,5 @@ module.exports = function setupTeamNotes(x) {
     }
     return out;
   }
-  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, members, deptMembers, searchIn };
+  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn };
 };

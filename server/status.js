@@ -303,7 +303,8 @@ module.exports = function setupStatus(x) {
   // ---------- managers' own status: a manager's choice, shown to their agents and their director ----------
   // Separate from Team status (which is only ever agents'): a manager who turns sharing on picks Available, Away or Offline
   // themselves. Like agents, they start Offline at sign-in and go Offline on sign-out or after 10 minutes without a check-in.
-  // Seen by agents on the teams they run (extra teams too) and by those teams' director; never other managers, shares or admins.
+  // Seen by everyone in the same department (its agents, its managers and its director), like Messages' circle; a team without a
+  // department is its own circle. Never admins.
   db.exec(`CREATE TABLE IF NOT EXISTS mgr_presence(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, shared INTEGER NOT NULL DEFAULT 0,
     state TEXT NOT NULL DEFAULT 'offline', since INTEGER NOT NULL, last_seen INTEGER NOT NULL)`);
   const MGR = { available: ['Available', '#16A34A'], away: ['Away', '#D97706'], offline: ['Offline', '#64748B'] };
@@ -336,21 +337,23 @@ module.exports = function setupStatus(x) {
     }
     return mgrMe(user);
   });
-  // the managers this person can see: an agent's own (home and extra teams), a director's, or a manager's own row
+  // the managers this person can see: those running a team in any department they're in (a team without a department: just itself)
   route('GET', '/api/presence/managers', ({ user }) => {
-    let teams = [];
-    if (user.role === 'agent' && user.person_id) teams = personTeams(user.person_id);
-    else if (user.role === 'director') teams = q('SELECT id FROM teams WHERE director_id=?').all(user.id).map((t) => t.id);
-    else if (user.role === 'manager') teams = q('SELECT id FROM teams WHERE owner_id=?').all(user.id).map((t) => t.id);
-    const by = new Map();
-    for (const id of teams) {
+    let mine = [];
+    if (user.role === 'agent' && user.person_id) mine = personTeams(user.person_id);
+    else if (user.role === 'director') mine = q('SELECT id FROM teams WHERE director_id=?').all(user.id).map((t) => t.id);
+    else if (user.role === 'manager') mine = q('SELECT id FROM teams WHERE owner_id=?').all(user.id).map((t) => t.id);
+    const depts = new Set(user.role === 'director' ? q('SELECT id FROM departments WHERE director_id=?').all(user.id).map((d) => d.id) : []), teams = new Set();
+    for (const id of mine) { const t = q('SELECT department_id d FROM teams WHERE id=?').get(id); if (t && t.d) depts.add(t.d); else teams.add(id); }
+    for (const d of depts) for (const t of q('SELECT id FROM teams WHERE department_id=?').all(d)) teams.add(t.id);
+    const myTeams = new Set(mine), by = new Map();
+    for (const id of [...teams].sort((a, b) => (myTeams.has(b) - myTeams.has(a)))) {
       const t = q("SELECT t.name, u.id, u.name AS mgr FROM teams t JOIN users u ON u.id=t.owner_id AND u.disabled=0 AND u.role='manager' WHERE t.id=?").get(id); if (!t) continue;
-      if (user.role === 'manager' && t.id !== user.id) continue;
       const r = mgrRow(t.id); if (!r || !r.shared) continue;
-      if (!by.has(t.id)) by.set(t.id, { ...mgrState(r), label: MGR[r.state][0], id: t.id, name: t.mgr, teams: [], me: t.id === user.id });
-      by.get(t.id).teams.push(t.name);
+      if (!by.has(t.id)) by.set(t.id, { ...mgrState(r), label: MGR[r.state][0], id: t.id, name: t.mgr, teams: [], me: t.id === user.id, mine: false });
+      const m = by.get(t.id); m.teams.push(t.name); if (myTeams.has(id) && user.role === 'agent') m.mine = true;   // an agent's own manager comes first
     }
-    return { now: now(), managers: [...by.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+    return { now: now(), managers: [...by.values()].sort((a, b) => (b.mine - a.mine) || (a.me - b.me) || a.name.localeCompare(b.name)) };
   });
   const teams = (user) => { if (user.role === 'admin' || !MODS.allowed('status')) return [];
     return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='status' ORDER BY t.name COLLATE NOCASE").all().map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role); };

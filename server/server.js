@@ -347,7 +347,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let MSG = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
+let PICS = null, MSG = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -1584,14 +1584,16 @@ route('GET', '/api/cal/export', { raw: true }, ({ user, url, res }) => {
 const ownsAbsences = (user) => user.role === 'agent' && !!user.person_id && !!q('SELECT 1 FROM people WHERE id=? AND deleted=0').get(user.person_id);
 const fileDate = () => new Date().toLocaleDateString('en-CA');
 route('GET', '/api/me/export', { raw: true }, ({ user, res }) => {
-  const cats = categories(user.id), name = new Map(cats.map((c) => [c.id, c.name]));
+  const cats = categories(user.id), name = new Map(cats.map((c) => [c.id, c.name])), pics = {};
   const out = {
     crewdesk: 'personal-export', version: 1, exported: new Date().toISOString(), from: { username: user.username, name: user.name },
     categories: cats.map((c) => ({ name: c.name, color: c.color })),
     events: q('SELECT * FROM cal_events WHERE user_id=? ORDER BY date, id').all(user.id).map((r) => { const e = eventOut(r); return { uid: e.uid, category: name.get(e.category_id) || cats[0].name, ...Object.fromEntries(EV_COLS.filter((k) => k !== 'category_id').map((k) => [k, e[k]])), created_at: e.created_at, updated_at: e.updated_at }; }),
-    notes: q('SELECT n.title, n.body, n.date, n.pinned, n.created_at, n.updated_at, f.name AS folder FROM notes n LEFT JOIN note_folders f ON f.id=n.folder_id WHERE n.user_id=? ORDER BY n.id').all(user.id).map((n) => ({ ...n, pinned: !!n.pinned, folder: n.folder || undefined })),
+    notes: q('SELECT title, body, date, pinned, created_at, updated_at, folder_id FROM notes WHERE user_id=? ORDER BY id').all(user.id).map(({ folder_id, ...n }) => ({ ...n, body: PICS.pack(n.body, pics), pinned: !!n.pinned, folder: NF.pathOf(user.id, folder_id) || undefined })),   // a folder as its path; pictures go inside the file
     absences: user.person_id ? q('SELECT date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 ORDER BY date, id').all(user.person_id) : [],
+
   };
+  out.pictures = pics;
   const body = JSON.stringify(out, null, 1);
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="crewdesk-my-data-' + fileDate() + '.json"', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(body);
@@ -1640,12 +1642,12 @@ route('POST', '/api/me/import', { stream: true }, async ({ user, req, url }) => 
   // --- notes ---
   const notePlan = [];
   if (kind === 'crewdesk' && want.has('notes')) {
-    const have = new Set(q('SELECT title, body, date FROM notes WHERE user_id=?').all(user.id).map((n) => n.title + '\u0000' + n.body + '\u0000' + (n.date || '')));
+    const have = new Set(q('SELECT title, body, date FROM notes WHERE user_id=?').all(user.id).map((n) => n.title + '\u0000' + PICS.key(n.body) + '\u0000' + (n.date || '')));   // pictures compared as they'd be in a file
     for (const n of Array.isArray(data.notes) ? data.notes : []) {
       let c; try { c = cleanNote(n || {}); } catch { res.notes.bad++; continue; }
-      const k = c.title + '\u0000' + c.body + '\u0000' + (c.date || '');
+      const k = c.title + '\u0000' + PICS.fileKey(c.body, data.pictures) + '\u0000' + (c.date || '');
       if (have.has(k)) { res.notes.skip++; continue; }
-      have.add(k); notePlan.push({ ...c, folder: typeof n.folder === 'string' ? n.folder.trim().slice(0, 60) : '', created_at: +n.created_at > 0 ? +n.created_at : now(), updated_at: +n.updated_at > 0 ? +n.updated_at : now() }); res.notes.add++;
+      have.add(k); notePlan.push({ ...c, folder: typeof n.folder === 'string' ? n.folder.trim().slice(0, 400) : '', created_at: +n.created_at > 0 ? +n.created_at : now(), updated_at: +n.updated_at > 0 ? +n.updated_at : now() }); res.notes.add++;
     }
     if (q('SELECT COUNT(*) c FROM notes WHERE user_id=?').get(user.id).c + notePlan.length > 5000) bad('That would go over the limit of 5,000 notes.');
   }
@@ -1671,9 +1673,8 @@ route('POST', '/api/me/import', { stream: true }, async ({ user, req, url }) => 
     for (const p of evPlan) { const c = byName.get(p.cn.toLowerCase()) || cats[0]; const uid = p.uid || crypto.randomUUID(); let href = uid.replace(/[^A-Za-z0-9._@-]/g, '_').slice(0, 200) + '.ics';
       if (q('SELECT 1 FROM cal_events WHERE user_id=? AND href=?').get(user.id, href)) href = crypto.randomUUID() + '.ics';
       insertEvent(user.id, { ...p.e, category_id: c.id }, uid, href); }
-    const fids = new Map(q('SELECT id, name FROM note_folders WHERE user_id=?').all(user.id).map((f) => [f.name.toLowerCase(), f.id]));
-    const fidOf = (name) => { if (!name) return null; const k = name.toLowerCase(); if (!fids.has(k)) fids.set(k, q('INSERT INTO note_folders(user_id,name,created_at) VALUES(?,?,?)').run(user.id, name, now()).lastInsertRowid); return fids.get(k); };
-    for (const n of notePlan) q('INSERT INTO notes(user_id,title,body,date,pinned,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(user.id, n.title, n.body, n.date, n.pinned, fidOf(n.folder), n.created_at, n.updated_at);
+    const saved = new Map(), fidOf = (path) => (path ? NF.ensurePath(user.id, path, user.id) : null);   // "A / B" makes the folders it needs
+    for (const n of notePlan) q('INSERT INTO notes(user_id,title,body,date,pinned,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(user.id, n.title, PICS.unpack(n.body, data.pictures, 'note', user.id, '/api/notes/images/', user.id, saved).slice(0, 200000), n.date, n.pinned, fidOf(n.folder), n.created_at, n.updated_at);
     if (absPlan.length) {
       const p = q('SELECT * FROM people WHERE id=?').get(user.person_id);
       for (const e of absPlan) {
@@ -1717,7 +1718,8 @@ route('DELETE', '/api/cal/events/:id', ({ user, params }) => {
 db.exec(`CREATE TABLE IF NOT EXISTS team_events(id INTEGER PRIMARY KEY, scope TEXT NOT NULL, scope_id INTEGER NOT NULL, ev TEXT NOT NULL, tz TEXT, created_by INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER);
   CREATE INDEX IF NOT EXISTS team_events_scope ON team_events(scope, scope_id);`);
 function eventPostScopes(user) {   // where this person may post
-  if (user.role === 'manager') return q('SELECT id, name FROM teams WHERE owner_id=? ORDER BY name COLLATE NOCASE').all(user.id).map((t) => ({ scope: 'team', id: t.id, name: t.name }));
+  if (user.role === 'manager') return q('SELECT DISTINCT d.id, d.name FROM teams t JOIN departments d ON d.id=t.department_id WHERE t.owner_id=? ORDER BY d.name COLLATE NOCASE').all(user.id).map((d) => ({ scope: 'dept', id: d.id, name: d.name }))   // the departments their teams are in
+    .concat(q('SELECT id, name FROM teams WHERE owner_id=? ORDER BY name COLLATE NOCASE').all(user.id).map((t) => ({ scope: 'team', id: t.id, name: t.name })));
   if (user.role === 'director') return q('SELECT id, name FROM departments WHERE director_id=? ORDER BY name COLLATE NOCASE').all(user.id).map((d) => ({ scope: 'dept', id: d.id, name: d.name }))
     .concat(q('SELECT id, name FROM teams WHERE director_id=? ORDER BY name COLLATE NOCASE').all(user.id).map((t) => ({ scope: 'team', id: t.id, name: t.name })));
   return [];
@@ -1730,11 +1732,14 @@ function eventViewScopes(user) {   // whose events this person sees
   return { teams, depts: [...depts] };
 }
 const TEAM_EV_COLOR = { team: '#7C3AED', dept: '#0E7490' };
+// who may change one: whoever posted it; for a team's event, anyone who may post to that team; for a department's, its director
+// (a manager changes only the department events they posted themselves)
+const canEditTeamEvent = (user, r, post) => r.created_by === user.id || (post.some((s) => s.scope === r.scope && s.id === r.scope_id) && (r.scope !== 'dept' || user.role === 'director'));
 function teamEventOut(r, user, post) {
   let e = {}; try { e = JSON.parse(r.ev) || {}; } catch {}
   const name = (q(r.scope === 'dept' ? 'SELECT name FROM departments WHERE id=?' : 'SELECT name FROM teams WHERE id=?').get(r.scope_id) || {}).name || '';
   return { ...eventOut({ ...e, exceptions: '[]', alerts: '[]' }), id: 't' + r.id, ext: true, shared: r.scope, scopeId: r.scope_id, cal: name, color: TEAM_EV_COLOR[r.scope], tz: r.tz, category_id: null,
-    by: (q('SELECT name FROM users WHERE id=?').get(r.created_by) || {}).name || null, canEdit: r.created_by === user.id || post.some((s) => s.scope === r.scope && s.id === r.scope_id) };
+    by: (q('SELECT name FROM users WHERE id=?').get(r.created_by) || {}).name || null, canEdit: canEditTeamEvent(user, r, post) };
 }
 function teamEventsFor(user, from, to, vz) {
   const v = eventViewScopes(user), post = eventPostScopes(user), out = [];
@@ -1746,7 +1751,7 @@ const teamEventBody = (b) => { const e = cleanEvent({ ...b, alerts: [], exceptio
 const teamEventScope = (user, b) => eventPostScopes(user).find((s) => s.scope === b.scope && s.id === +b.scopeId) || deny();
 function teamEventRow(user, id) {
   const r = q('SELECT * FROM team_events WHERE id=?').get(+id); if (!r) deny();
-  if (r.created_by !== user.id && !eventPostScopes(user).some((s) => s.scope === r.scope && s.id === r.scope_id)) deny();
+  if (!canEditTeamEvent(user, r, eventPostScopes(user))) deny();
   return r;
 }
 route('POST', '/api/cal/team-events', ({ user, body }) => {
@@ -1797,26 +1802,78 @@ function cleanNote(b) {
   return { title: String(b.title ?? '').trim().slice(0, 200), body: String(b.body ?? '').slice(0, 200000), date: b.date || null, pinned: b.pinned ? 1 : 0 };
 }
 const ownNote = (user, id) => q('SELECT * FROM notes WHERE id=? AND user_id=?').get(+id, user.id) || deny();
-// folders for personal notes: only their owner sees them; deleting one keeps its notes (they go back to "No folder")
-const myFolder = (user, fid) => { if (fid == null || fid === '') return null; const f = q('SELECT id FROM note_folders WHERE id=? AND user_id=?').get(+fid, user.id); if (!f) bad('That folder doesn’t exist any more. Choose another.'); return f.id; };
-const folderName = (s) => { const n = String(s || '').trim().slice(0, 60); if (!n) bad('Give the folder a name.'); return n; };
-route('GET', '/api/notes/folders', ({ user }) => ({ folders: q('SELECT id, name FROM note_folders WHERE user_id=? ORDER BY name COLLATE NOCASE').all(user.id) }));
-route('POST', '/api/notes/folders', ({ user, body }) => {
-  const name = folderName(body && body.name);
-  if (q('SELECT 1 FROM note_folders WHERE user_id=? AND name=? COLLATE NOCASE').get(user.id, name)) bad('You already have a folder called “' + name + '”.');
-  if (q('SELECT COUNT(*) c FROM note_folders WHERE user_id=?').get(user.id).c >= 200) bad('You have reached the limit of 200 folders.');
-  return { id: q('INSERT INTO note_folders(user_id,name,created_at) VALUES(?,?,?)').run(user.id, name, now()).lastInsertRowid };
-});
-route('PATCH', '/api/notes/folders/:id', ({ user, params, body }) => {
-  const name = folderName(body && body.name);
-  if (q('SELECT 1 FROM note_folders WHERE user_id=? AND name=? COLLATE NOCASE AND id<>?').get(user.id, name, +params.id)) bad('You already have a folder called “' + name + '”.');
-  if (!q('UPDATE note_folders SET name=? WHERE id=? AND user_id=?').run(name, +params.id, user.id).changes) deny();
-  return { ok: true };
-});
-route('DELETE', '/api/notes/folders/:id', ({ user, params }) => {
-  tx(() => { q('UPDATE notes SET folder_id=NULL WHERE folder_id=? AND user_id=?').run(+params.id, user.id); if (!q('DELETE FROM note_folders WHERE id=? AND user_id=?').run(+params.id, user.id).changes) deny(); });
-  return { ok: true };
-});
+// Folders that nest, for personal notes (note_folders, by user) and shared notes (snote_folders, by team; server/modules.js).
+// Up to 5 deep; a name is unique among its sisters and has no "/" (backups write a folder as its path, "Coaching / 2026").
+// Deleting a folder moves its notes and its folders up one level, so nothing is lost.
+function folderKit(table, ownerCol, notesTable, notesOwnerCol, withBy) {
+  if (!q('PRAGMA table_info(' + table + ')').all().some((c) => c.name === 'parent_id')) db.exec('ALTER TABLE ' + table + ' ADD COLUMN parent_id INTEGER');
+  const DEEP = 5, T = table, O = ownerCol;
+  const get = (owner, id) => q('SELECT * FROM ' + T + ' WHERE id=? AND ' + O + '=?').get(+id, owner);
+  const list = (owner) => q('SELECT id, name, parent_id AS parent FROM ' + T + ' WHERE ' + O + '=? ORDER BY name COLLATE NOCASE').all(owner);
+  const own = (owner, id) => { if (id == null || id === '' || id === 0) return null; const f = get(owner, id); if (!f) bad('That folder doesn’t exist any more. Choose another.'); return f.id; };
+  const chain = (owner, id) => { const out = []; let f = id ? get(owner, id) : null; for (let i = 0; f && i < 20; i++) { out.unshift(f); f = f.parent_id ? get(owner, f.parent_id) : null; } return out; };
+  const below = (owner, id) => { const kids = q('SELECT id FROM ' + T + ' WHERE parent_id=? AND ' + O + '=?').all(id, owner); return kids.length ? 1 + Math.max(...kids.map((k) => below(owner, k.id))) : 0; };
+  const clean = (s) => { const n = String(s || '').trim().slice(0, 60); if (!n) bad('Give the folder a name.'); if (n.includes('/')) bad('A folder name can’t have a / in it.'); return n; };
+  const clash = (owner, parent, name, not) => !!q('SELECT 1 FROM ' + T + ' WHERE ' + O + '=? AND COALESCE(parent_id,0)=? AND name=? COLLATE NOCASE AND id<>?').get(owner, parent || 0, name, not || 0);
+  const insert = (owner, name, parent, userId) => (withBy ? q('INSERT INTO ' + T + '(' + O + ',name,parent_id,created_by,created_at) VALUES(?,?,?,?,?)').run(owner, name, parent, userId, now())
+    : q('INSERT INTO ' + T + '(' + O + ',name,parent_id,created_at) VALUES(?,?,?,?)').run(owner, name, parent, now())).lastInsertRowid;
+  function create(owner, name, parent, userId) {
+    const n = clean(name), p = own(owner, parent);
+    if (p && chain(owner, p).length >= DEEP) bad('Folders go ' + DEEP + ' deep at most.');
+    if (clash(owner, p, n)) bad('There’s already a folder called “' + n + '” there.');
+    if (q('SELECT COUNT(*) c FROM ' + T + ' WHERE ' + O + '=?').get(owner).c >= 300) bad('That’s the limit of 300 folders.');
+    return insert(owner, n, p, userId);
+  }
+  function update(owner, id, b) {
+    const f = get(owner, id); if (!f) deny();
+    const name = b.name != null ? clean(b.name) : f.name; let parent = f.parent_id;
+    if (b.parent !== undefined) {
+      parent = own(owner, b.parent);
+      if (parent && chain(owner, parent).some((x) => x.id === f.id)) bad('A folder can’t go inside itself.');
+      if (chain(owner, parent).length + 1 + below(owner, f.id) > DEEP) bad('Folders go ' + DEEP + ' deep at most.');
+    }
+    if (clash(owner, parent, name, f.id)) bad('There’s already a folder called “' + name + '” there.');
+    q('UPDATE ' + T + ' SET name=?, parent_id=? WHERE id=?').run(name, parent, f.id);
+  }
+  function remove(owner, id) {
+    const f = get(owner, id); if (!f) deny();
+    tx(() => {
+      for (const k of q('SELECT id, name FROM ' + T + ' WHERE parent_id=? AND ' + O + '=?').all(f.id, owner)) {   // its folders move up; a same name up there gets "(2)"
+        let n = k.name; for (let i = 2; clash(owner, f.parent_id, n, k.id) && i < 99; i++) n = k.name.slice(0, 55) + ' (' + i + ')';
+        q('UPDATE ' + T + ' SET parent_id=?, name=? WHERE id=?').run(f.parent_id, n, k.id);
+      }
+      q('UPDATE ' + notesTable + ' SET folder_id=? WHERE folder_id=? AND ' + notesOwnerCol + '=?').run(f.parent_id, f.id, owner);
+      q('DELETE FROM ' + T + ' WHERE id=?').run(f.id);
+    });
+    return f.parent_id || null;
+  }
+  // several notes at once (drag and drop, Move to…): [{ id, folderId }]; "last edited" doesn't change
+  function moveNotes(owner, moves) {
+    if (!Array.isArray(moves) || !moves.length || moves.length > 1000) bad('Choose up to 1,000 notes to move.');
+    let n = 0; tx(() => { for (const m of moves) { const fid = own(owner, m && m.folderId); n += q('UPDATE ' + notesTable + ' SET folder_id=? WHERE id=? AND ' + notesOwnerCol + '=?').run(fid, +(m && m.id), owner).changes; } });
+    return n;
+  }
+  const pathOf = (owner, id) => chain(owner, id).map((f) => f.name).join(' / ') || null;
+  function ensurePath(owner, path, userId) {   // a backup's "A / B": made if missing
+    let parent = null;
+    for (const part of String(path || '').split('/').map((p) => p.trim().slice(0, 60)).filter(Boolean).slice(0, DEEP)) {
+      const ex = q('SELECT id FROM ' + T + ' WHERE ' + O + '=? AND COALESCE(parent_id,0)=? AND name=? COLLATE NOCASE').get(owner, parent || 0, part);
+      parent = ex ? ex.id : insert(owner, part, parent, userId);
+    }
+    return parent;
+  }
+  return { list, own, create, update, remove, moveNotes, pathOf, ensurePath };
+}
+const NF = folderKit('note_folders', 'user_id', 'notes', 'user_id', false);
+const myFolder = (user, fid) => NF.own(user.id, fid);
+route('GET', '/api/notes/folders', ({ user }) => ({ folders: NF.list(user.id) }));
+route('POST', '/api/notes/folders', ({ user, body }) => ({ id: NF.create(user.id, body && body.name, body && body.parent, user.id) }));
+route('PATCH', '/api/notes/folders/:id', ({ user, params, body }) => { NF.update(user.id, params.id, body || {}); return { ok: true }; });
+route('DELETE', '/api/notes/folders/:id', ({ user, params }) => ({ ok: true, parent: NF.remove(user.id, params.id) }));
+route('POST', '/api/notes/move', ({ user, body }) => ({ moved: NF.moveNotes(user.id, body && body.moves) }));
+// pictures in personal notes: kept like team notes' pictures (note_images, data/images), only ever shown to their owner
+route('POST', '/api/notes/images', ({ user, body }) => { const { buf, mime } = TNX.imgIn(body || {}); return { url: '/api/notes/images/' + TNX.saveImg('note', user.id, buf, mime, user.id) }; });
+route('GET', '/api/notes/images/:iid', { raw: true }, ({ user, params, res }) => TNX.imgOut(res, q("SELECT mime, file, data FROM note_images WHERE id=? AND scope='note' AND scope_id=?").get(+params.iid, user.id)));
 route('GET', '/api/notes', ({ user, url }) => {
   const s = (url.searchParams.get('q') || '').trim().slice(0, 100);
   const like = '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
@@ -1852,10 +1909,10 @@ route('DELETE', '/api/me/dav', ({ user }) => {
   return { ok: true };
 });
 TNX = require('./teamnotes.js')({ db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
-MODS = require('./modules.js')({ db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin });
+MODS = require('./modules.js')({ db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
 FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
-require('./teamdata.js')({ BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
+PICS = require('./teamdata.js')({ BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 // ---------- search across everything: each kind of thing only where this person can already read it ----------

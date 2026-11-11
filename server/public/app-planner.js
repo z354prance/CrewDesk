@@ -483,41 +483,162 @@ async function viewNotes() {
   flushDayNote();
   [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => r.notes), api('GET', '/api/notes/folders').then((r) => r.folders)]);
   if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null;
-  shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you. Markdown works: # heading, **bold**, - list, - [ ] checkbox.</p></div><button class="btn" data-act="noteFolders">Folders</button></header>' +
-    '<div class="notesgrid' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">+ New</button></div><div style="padding:0 12px 10px" id="nviewBox"></div><div id="nitems"></div></section>' +
+  shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you. Markdown works: # heading, **bold**, - list, - [ ] checkbox.</p></div><button class="btn" data-act="nfOpen" data-kind="me">Import</button></header>' +
+    '<div class="notesgrid withfp' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card fpane" id="nfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">+ New</button></div><div id="nselbar"></div><div id="nitems"></div></section>' +
     '<section class="card neditor" id="neditor"></section></div>');
   let tm; $('#nq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { PL.nq = e.target.value.trim(); PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; renderNoteList(); }, 250); });
   renderNoteList(); renderEditor();
 }
 const noteTitle = (n) => n.title || (n.body.split('\n').find((l) => l.trim()) || '').replace(/^#+\s*/, '').slice(0, 80) || 'Untitled';
 // folders: a menu above the list shows one folder (or the notes in none)
-function noteViewMenu() {
-  const box = $('#nviewBox'); if (!box) return;
-  if (PL.fview[0] === 'f' && !PL.folders.some((f) => 'f' + f.id === PL.fview)) PL.fview = 'all';
-  if (!PL.folders.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
-  const count = (f) => PL.notes.filter(f).length; box.style.display = '';
-  box.innerHTML = '<select data-change="noteView" aria-label="Show" style="width:100%;height:36px"><option value="all">All notes (' + PL.notes.length + ')</option><optgroup label="Folders">' +
-    PL.folders.map((f) => '<option value="f' + f.id + '"' + (PL.fview === 'f' + f.id ? ' selected' : '') + '>' + esc(f.name) + ' (' + count((n) => n.folder_id === f.id) + ')</option>').join('') +
-    '<option value="none"' + (PL.fview === 'none' ? ' selected' : '') + '>No folder (' + count((n) => !n.folder_id) + ')</option></optgroup></select>';
+// ---------- the folder pane: personal notes and shared notes ----------
+// Each page registers an adapter in FPA (folders, notes as { id, folderId, pinned }, the current view, whether this person can
+// change things, and how to reach the server). Folders nest; notes and folders move by dragging onto a folder, or with Move to….
+const FPA = {}, FPOPEN = {}, FPSEL = {};
+const fpKids = (folders) => { const m = new Map(); for (const f of folders) { const p = f.parent || 0; if (!m.has(p)) m.set(p, []); m.get(p).push(f); } return m; };
+function fpPath(folders, id) { const by = new Map(folders.map((f) => [f.id, f])), out = []; let f = by.get(id); for (let i = 0; f && i < 20; i++) { out.unshift(f.name); f = f.parent ? by.get(f.parent) : null; } return out.join(' / '); }
+const fpUnder = (folders, id) => { const kids = fpKids(folders), out = new Set([id]); const walk = (p) => (kids.get(p) || []).forEach((k) => { out.add(k.id); walk(k.id); }); walk(id); return out; };
+// <option>s for a folder picker, each as its path, sorted the way the tree reads
+function fpOptions(folders, sel, skip) {
+  const kids = fpKids(folders), out = [];
+  const walk = (p, d) => (kids.get(p) || []).forEach((f) => { if (skip && skip.has(f.id)) return; out.push('<option value="' + f.id + '"' + (f.id === sel ? ' selected' : '') + '>' + ' '.repeat(d) + esc(f.name) + '</option>'); walk(f.id, d + 1); });
+  walk(0, 0); return out.join('');
 }
-CHANGE.noteView = (el) => { PL.fview = el.value; if (PL.cur && !noteShown().includes(PL.cur)) { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderEditor(); } renderNoteList(); };
-const noteShown = () => PL.notes.filter((n) => PL.fview === 'all' || (PL.fview === 'none' ? !n.folder_id : n.folder_id === +PL.fview.slice(1)));
+function fpHtml(A) {
+  const kids = fpKids(A.folders), cnt = (fn) => A.notes.filter(fn).length, open = (FPOPEN[A.key] ||= new Set()), W = A.canWrite;
+  if (A.view[0] === 'f') { const by = new Map(A.folders.map((f) => [f.id, f])); let f = by.get(+A.view.slice(1)); while (f && f.parent) { open.add(f.parent); f = by.get(f.parent); } }   // the open folder's path stays open
+  const row = (v, label, n, icon, depth, f, drop) => '<div class="fprow' + (A.view === v ? ' on' : '') + '" style="--d:' + depth + '"' + (W && drop != null ? ' data-fdrop="' + drop + '" data-fk="' + A.key + '"' : '') + (W && f ? ' draggable="true" data-fdrag="' + f.id + '" data-fk="' + A.key + '"' : '') + '>' +
+    (f && kids.has(f.id) ? '<button class="fptog' + (open.has(f.id) ? ' open' : '') + '" data-act="fpTog" data-k="' + A.key + '" data-id="' + f.id + '" aria-label="' + (open.has(f.id) ? 'Close ' : 'Open ') + esc(f.name) + '">' + ic('chevdown') + '</button>' : '<span class="fptog"></span>') +
+    '<button class="fpbtn" data-act="fpView" data-k="' + A.key + '" data-v="' + v + '">' + ic(icon) + '<span>' + esc(label) + '</span>' + (n ? '<small>' + n + '</small>' : '') + '</button>' +
+    (W && f ? '<button class="ibtn fpmore" data-act="fpMenu" data-k="' + A.key + '" data-id="' + f.id + '" aria-label="Options for ' + esc(f.name) + '" title="Rename, move or delete">⋯</button>' : '') + '</div>';
+  const branch = (p, d) => (kids.get(p) || []).map((f) => row('f' + f.id, f.name, cnt((n) => n.folderId === f.id), 'folder', d, f, f.id) + (kids.has(f.id) && open.has(f.id) ? branch(f.id, d + 1) : '')).join('');
+  const pins = cnt((n) => n.pinned);
+  return '<div class="fphead"><b>Folders</b>' + (W ? '<button class="btn sm" data-act="fpNew" data-k="' + A.key + '" data-p="">+ Folder</button>' : '') + '</div><div class="fptree">' +
+    row('all', 'All notes', A.notes.length, A.allIcon || 'notes', 0, null, null) + (pins ? row('pinned', 'Pinned', pins, 'pin', 0, null, null) : '') +
+    branch(0, 0) + (A.folders.length ? row('none', 'No folder', cnt((n) => !n.folderId), 'inbox', 0, null, '') : '') +
+    (A.months && A.months.length ? '<p class="fpsub">By month</p>' + A.months.map((m) => row('m' + m.k, m.label, m.n, 'calendar', 0, null, null)).join('') : '') +
+    (W && !A.folders.length ? '<p class="fpnote">Make folders with <b>+ Folder</b>, then drag notes onto them.</p>' : '') + '</div>';
+}
+function fpPaint(key) { const A = FPA[key], box = A && $(A.box); if (box) box.innerHTML = fpHtml(A); }
+ACT.fpView = (b) => { const A = FPA[b.dataset.k]; if (A) A.setView(b.dataset.v); };
+ACT.fpTog = (b) => { const o = (FPOPEN[b.dataset.k] ||= new Set()), id = +b.dataset.id; if (o.has(id)) o.delete(id); else o.add(id); fpPaint(b.dataset.k); };
+ACT.fpNew = (b) => {
+  const A = FPA[b.dataset.k], p = b.dataset.p ? +b.dataset.p : '';
+  modal('<h2>New folder</h2><form data-form="fpNew"><input type="hidden" name="k" value="' + esc(A.key) + '"><label class="f">Name<input name="name" maxlength="60" required autocomplete="off"></label>' +
+    '<label class="f">Inside<select name="parent"><option value="">Top level</option>' + fpOptions(A.folders, p) + '</select></label><p class="err"></p><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Make folder</button></div></form>');
+  setTimeout(() => { const i = document.querySelector('#modalBody input[name=name]'); if (i) i.focus(); }, 30);
+};
+FORM.fpNew = async (d) => { const A = FPA[d.k], r = await A.api('POST', A.base + '/folders', { name: d.name, parent: d.parent ? +d.parent : null }); if (d.parent) (FPOPEN[A.key] ||= new Set()).add(+d.parent); closeModal(); await A.reload(); A.setView('f' + r.id); };
+ACT.fpMenu = (b) => {
+  const A = FPA[b.dataset.k], f = A.folders.find((x) => x.id === +b.dataset.id); if (!f) return;
+  const n = A.notes.filter((x) => x.folderId === f.id).length, sub = (fpKids(A.folders).get(f.id) || []).length;
+  modal('<h2>' + esc(f.name) + '</h2><p class="sub" style="margin-top:-4px">' + esc(fpPath(A.folders, f.id)) + ' · ' + n + ' note' + (n === 1 ? '' : 's') + (sub ? ', ' + sub + ' folder' + (sub === 1 ? '' : 's') : '') + '</p>' +
+    '<form data-form="fpEdit"><input type="hidden" name="k" value="' + esc(A.key) + '"><input type="hidden" name="id" value="' + f.id + '"><label class="f">Name<input name="name" maxlength="60" required value="' + esc(f.name) + '"></label>' +
+    '<label class="f">Inside<select name="parent"><option value="">Top level</option>' + fpOptions(A.folders, f.parent || null, fpUnder(A.folders, f.id)) + '</select></label><p class="err"></p>' +
+    '<div class="acts" style="justify-content:space-between"><span class="row" style="gap:8px"><button type="button" class="btn danger" data-act="fpDel" data-k="' + esc(A.key) + '" data-id="' + f.id + '">Delete</button><button type="button" class="btn" data-act="fpNew" data-k="' + esc(A.key) + '" data-p="' + f.id + '">New folder inside</button></span>' +
+    '<span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
+};
+FORM.fpEdit = async (d) => {
+  const A = FPA[d.k], f = A.folders.find((x) => x.id === +d.id), was = { name: f.name, parent: f.parent || null }, now = { name: d.name, parent: d.parent ? +d.parent : null };
+  await A.api('PATCH', A.base + '/folders/' + f.id, now); closeModal(); await A.reload();
+  if (was.parent !== now.parent) toast('Moved “' + now.name + '”.', { label: 'Undo', fn: async () => { try { await A.api('PATCH', A.base + '/folders/' + f.id, was); await A.reload(); } catch (e) { toast(e.message); } } });
+};
+ACT.fpDel = async (b) => {
+  const A = FPA[b.dataset.k], f = A.folders.find((x) => x.id === +b.dataset.id); if (!f) return;
+  const up = f.parent ? '“' + fpPath(A.folders, f.parent) + '”' : 'No folder';
+  if (!(await ask('Delete the folder “' + f.name + '”? Its notes and folders move up to ' + up + '. Nothing is deleted with it.', 'Delete folder', true))) return;
+  await A.api('DELETE', A.base + '/folders/' + f.id); closeModal(); if (A.view === 'f' + f.id) A.setView(f.parent ? 'f' + f.parent : 'all'); await A.reload(); toast('Folder deleted. Its notes moved up to ' + up + '.');
+};
+// moving notes: by dragging, or Move to… after selecting; Undo puts each one back where it was
+async function fpMoveNotes(A, ids, fid) {
+  const back = ids.map((id) => ({ id, folderId: (A.notes.find((n) => n.id === id) || {}).folderId || null })).filter((m) => m.folderId !== fid);
+  if (!back.length) { fpSel(A.key).clear(); A.selecting = false; A.list(); toast(ids.length === 1 ? 'That note is already there.' : 'Those notes are already there.'); return; }
+  await A.api('POST', A.base + '/move', { moves: back.map((m) => ({ id: m.id, folderId: fid })) });
+  (FPSEL[A.key] ||= new Set()).clear(); A.selecting = false; await A.reload();
+  const where = fid ? '“' + fpPath(A.folders, fid) + '”' : 'No folder';
+  toast('Moved ' + back.length + (back.length === 1 ? ' note' : ' notes') + ' to ' + where + '.', { label: 'Undo', fn: async () => { try { await A.api('POST', A.base + '/move', { moves: back }); await A.reload(); } catch (e) { toast(e.message); } } });
+}
+// selecting several notes in the list
+const fpSel = (key) => (FPSEL[key] ||= new Set());
+function fpSelBar(A) {
+  if (!A.canWrite) return '';
+  const s = fpSel(A.key);
+  if (!A.selecting) return '<div class="fpselbar"><button class="linkbtn" data-act="fpSelect" data-k="' + A.key + '">Select notes to move</button></div>';
+  return '<div class="fpselbar on"><b>' + s.size + ' selected</b><button class="linkbtn" data-act="fpSelAll" data-k="' + A.key + '">Select all</button><span class="row fpselacts"><button class="btn sm primary" data-act="fpMoveTo" data-k="' + A.key + '"' + (s.size ? '' : ' disabled') + '>Move to…</button><button class="btn sm" data-act="fpSelect" data-k="' + A.key + '">Done</button></span></div>';
+}
+ACT.fpSelect = (b) => { const A = FPA[b.dataset.k]; A.selecting = !A.selecting; fpSel(A.key).clear(); A.list(); };
+ACT.fpSelAll = (b) => { const A = FPA[b.dataset.k], s = fpSel(A.key); A.shown().forEach((n) => s.add(n.id)); A.list(); };
+CHANGE.fpPick = (el) => { const A = FPA[el.dataset.k], s = fpSel(A.key), id = +el.dataset.id; if (el.checked) s.add(id); else s.delete(id); const bar = el.closest('.nlist').querySelector('.fpselbar'); if (bar) bar.outerHTML = fpSelBar(A); };
+ACT.fpMoveTo = (b) => {
+  const A = FPA[b.dataset.k], n = fpSel(A.key).size; if (!n) return;
+  modal('<h2>Move ' + n + (n === 1 ? ' note' : ' notes') + '</h2><form data-form="fpMoveTo"><input type="hidden" name="k" value="' + esc(A.key) + '"><label class="f">To<select name="to"><option value="">No folder</option>' + fpOptions(A.folders, A.view[0] === 'f' ? +A.view.slice(1) : null) + '</select></label>' +
+    '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Move</button></div></form>');
+};
+FORM.fpMoveTo = async (d) => { const A = FPA[d.k]; closeModal(); await fpMoveNotes(A, [...fpSel(A.key)], d.to ? +d.to : null); };
+// a note's row in the list: draggable for writers, with a tick box while selecting
+const fpItemAttrs = (A, id) => (A.canWrite && !A.selecting ? ' draggable="true" data-ndrag="' + id + '" data-fk="' + A.key + '"' : '');
+const fpItemTick = (A, id) => (A.selecting ? '<input type="checkbox" class="fptick" data-change="fpPick" data-k="' + A.key + '" data-id="' + id + '"' + (fpSel(A.key).has(id) ? ' checked' : '') + ' aria-label="Select this note">' : '');
+// dragging: notes (the selected ones too, if this one is selected) and folders, onto a folder or onto No folder
+let FPD = null;
+document.addEventListener('dragstart', (e) => {
+  const n = e.target.closest && e.target.closest('[data-ndrag]'), f = !n && e.target.closest && e.target.closest('[data-fdrag]'); if (!n && !f) return;
+  const A = FPA[(n || f).dataset.fk]; if (!A) return;
+  if (n) { const id = +n.dataset.ndrag, s = fpSel(A.key); FPD = { k: A.key, notes: s.has(id) ? [...s] : [id] }; } else FPD = { k: A.key, folder: +f.dataset.fdrag };
+  e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'crewdesk'); } catch {}
+  document.body.classList.add('fpdragging');
+});
+document.addEventListener('dragend', () => { FPD = null; document.body.classList.remove('fpdragging'); document.querySelectorAll('.fprow.drop').forEach((x) => x.classList.remove('drop')); });
+document.addEventListener('dragover', (e) => {
+  if (!FPD) return; const r = e.target.closest && e.target.closest('[data-fdrop]'); document.querySelectorAll('.fprow.drop').forEach((x) => { if (x !== r) x.classList.remove('drop'); });
+  if (!r || r.dataset.fk !== FPD.k) return;
+  if (FPD.folder && r.dataset.fdrop && fpUnder(FPA[FPD.k].folders, FPD.folder).has(+r.dataset.fdrop)) return;   // not into itself
+  e.preventDefault(); r.classList.add('drop');
+});
+document.addEventListener('drop', async (e) => {
+  if (!FPD) return; const r = e.target.closest && e.target.closest('[data-fdrop]'), D = FPD; FPD = null; document.body.classList.remove('fpdragging');
+  if (!r || r.dataset.fk !== D.k) return; e.preventDefault(); r.classList.remove('drop');
+  const A = FPA[D.k], to = r.dataset.fdrop ? +r.dataset.fdrop : null;
+  try {
+    if (D.notes) await fpMoveNotes(A, D.notes, to);
+    else if (D.folder !== to) {
+      const f = A.folders.find((x) => x.id === D.folder), was = f.parent || null; if (was === to) return;
+      await A.api('PATCH', A.base + '/folders/' + f.id, { parent: to }); if (to) (FPOPEN[A.key] ||= new Set()).add(to); await A.reload();
+      toast('Moved “' + f.name + '” to ' + (to ? '“' + fpPath(A.folders, to) + '”' : 'the top level') + '.', { label: 'Undo', fn: async () => { try { await A.api('PATCH', A.base + '/folders/' + f.id, { parent: was }); await A.reload(); } catch (e2) { toast(e2.message); } } });
+    }
+  } catch (err) { toast(err.message); }
+});
+// personal notes' adapter
+function noteFP() {
+  return (FPA.me = Object.assign(FPA.me || {}, {
+    key: 'me', box: '#nfpane', base: '/api/notes', canWrite: true, api, folders: PL.folders, view: PL.fview,
+    notes: PL.notes.map((n) => ({ id: n.id, folderId: n.folder_id || null, pinned: !!n.pinned })),
+    setView: (v) => { PL.fview = v; if (PL.cur && !noteShown().includes(PL.cur)) { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderEditor(); } renderNoteList(); },
+    reload: async () => { flushNote(); [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => r.notes), api('GET', '/api/notes/folders').then((r) => r.folders)]);
+      if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null; if (PL.fview[0] === 'f' && !PL.folders.some((f) => 'f' + f.id === PL.fview)) PL.fview = 'all'; renderNoteList(); renderEditor(); },
+    list: () => renderNoteList(), shown: () => noteShown(),
+  }));
+}
+const noteShown = () => PL.notes.filter((n) => PL.fview === 'all' || (PL.fview === 'pinned' ? n.pinned : PL.fview === 'none' ? !n.folder_id : n.folder_id === +PL.fview.slice(1)));
 function renderNoteList() {
-  noteViewMenu(); const fname = new Map(PL.folders.map((f) => [f.id, f.name])), shown = noteShown();
-  $('#nitems').innerHTML = shown.length ? shown.map((n) => '<button class="nitem' + (PL.cur && PL.cur.id === n.id ? ' on' : '') + '" data-act="noteOpen" data-id="' + n.id + '"><b>' + (n.pinned ? ic('pin') + ' ' : '') + esc(noteTitle(n)) + '</b>' +
-    '<span class="muted">' + esc(n.body.replace(/\s+/g, ' ').slice(0, 110)) + '</span><span class="muted" style="font-size:11px">' + (n.folder_id && PL.fview === 'all' ? ic('folder') + ' ' + esc(fname.get(n.folder_id) || '') + ' · ' : '') + (n.date ? ic('calendar') + ' ' + niceY(n.date) + ' · ' : '') + 'edited ' + when(n.updated_at) + '</span></button>').join('')
-    : '<div class="empty emptyc"><span class="emptyart">' + ic('notes') + '</span>' + (PL.nq ? 'No notes match.' : PL.notes.length ? 'No notes in this folder.' : 'No notes yet.') + '</div>';
+  if (PL.fview[0] === 'f' && !PL.folders.some((f) => 'f' + f.id === PL.fview)) PL.fview = 'all';
+  const A = noteFP(); fpPaint('me'); const bar = $('#nselbar'); if (bar) bar.innerHTML = fpSelBar(A);
+  const fname = new Map(PL.folders.map((f) => [f.id, fpPath(PL.folders, f.id)])), shown = noteShown();
+  $('#nitems').innerHTML = shown.length ? shown.map((n) => '<div class="nitemw' + (A.selecting ? ' sel' : '') + '"' + fpItemAttrs(A, n.id) + '>' + fpItemTick(A, n.id) + '<button class="nitem' + (PL.cur && PL.cur.id === n.id ? ' on' : '') + '" data-act="' + (A.selecting ? 'fpTickRow' : 'noteOpen') + '" data-k="me" data-id="' + n.id + '"><b>' + (n.pinned ? ic('pin') + ' ' : '') + esc(noteTitle(n)) + '</b>' +
+    '<span class="muted">' + esc(notePlain(n.body).replace(/\s+/g, ' ').slice(0, 110)) + '</span><span class="muted" style="font-size:11px">' + (n.folder_id && PL.fview === 'all' ? ic('folder') + ' ' + esc(fname.get(n.folder_id) || '') + ' · ' : '') + (n.date ? ic('calendar') + ' ' + niceY(n.date) + ' · ' : '') + 'edited ' + when(n.updated_at) + '</span></button></div>').join('')
+    : '<div class="empty emptyc"><span class="emptyart">' + ic('notes') + '</span>' + (PL.nq ? 'No notes match.' : PL.notes.length ? (PL.fview === 'pinned' ? 'No pinned notes.' : 'No notes in this folder.') : 'No notes yet.') + '</div>';
 }
+// while selecting, clicking a note's row ticks it
+ACT.fpTickRow = (b) => { const c = b.parentNode.querySelector('.fptick'); if (c) { c.checked = !c.checked; CHANGE.fpPick(c); } };
 function renderEditor() {
   const n = PL.cur, box = $('#neditor');
   if (!n) { box.innerHTML = '<div class="emptyc" style="padding:56px 20px"><span class="emptyart">' + ic('notes') + '</span><p class="sub">Pick a note, or make a new one.</p></div>'; return; }
   box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="noteBack">‹ Notes</button><button class="btn sm" data-act="notePin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>' +
-    '<button class="btn sm" data-act="notePreview">' + (PL.preview ? 'Edit' : 'Preview') + '</button><span class="muted" id="nState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="noteDelete">Delete</button></div>' +
+    '<button class="btn sm" data-act="notePreview">' + (PL.preview ? 'Edit' : 'Preview') + '</button>' + (PL.preview ? '' : '<button class="btn sm" data-act="notePic" title="Add a picture (or paste one into the note)">' + ic('image') + ' Picture</button>') + '<span class="muted" id="nState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="noteDelete">Delete</button></div>' +
     '<input id="nTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '"><div class="row" style="padding:0 20px;align-items:center;font-size:13px;flex-wrap:wrap" ><span class="muted">Linked day</span><input type="date" id="nDate" value="' + (n.date || '') + '" style="height:32px">' +
-      '<span class="muted" style="margin-left:8px">Folder</span><select data-change="noteFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + PL.folders.map((f) => '<option value="' + f.id + '"' + (f.id === n.folder_id ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></div>' +
+      '<span class="muted" style="margin-left:8px">Folder</span><select data-change="noteFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + fpOptions(PL.folders, n.folder_id) + '</select></div>' +
     (PL.preview ? '<div class="nprev" id="nPrev">' + md(n.body) + '</div>' : '<textarea id="nBody" class="nbody" aria-label="Note" placeholder="Write here…">' + esc(n.body) + '</textarea>');
   const sched = () => { $('#nState').textContent = 'Saving…'; clearTimeout(PL.saveTimer); PL.saveTimer = setTimeout(saveNote, 700); };
-  $('#nTitle').addEventListener('input', sched); $('#nDate').addEventListener('change', sched); if ($('#nBody')) $('#nBody').addEventListener('input', sched);
+  $('#nTitle').addEventListener('input', sched); $('#nDate').addEventListener('change', sched); if ($('#nBody')) { $('#nBody').addEventListener('input', sched); notePicWire($('#nBody'), () => ({ kind: 'me' })); }
 }
 function flushNote() { if (PL.saveTimer) { clearTimeout(PL.saveTimer); saveNote(); } }
 async function saveNote(extra) {
@@ -534,20 +655,6 @@ ACT.noteNew = async () => { flushNote(); const r = await api('POST', '/api/notes
 ACT.noteOpen = (b) => { flushNote(); PL.cur = PL.notes.find((n) => n.id === +b.dataset.id); PL.preview = false; $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); };
 ACT.noteBack = () => { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderNoteList(); renderEditor(); };
 // the Folders window: make, rename and delete (a deleted folder's notes stay, with no folder)
-function noteFoldersPaint() {
-  const box = $('#nFolderList'); if (!box) return;
-  box.innerHTML = PL.folders.length ? PL.folders.map((f) => '<div class="snfolder"><input value="' + esc(f.name) + '" data-fid="' + f.id + '" aria-label="Folder name" maxlength="60"><button class="btn sm" data-act="noteFolderRename" data-fid="' + f.id + '">Rename</button><button class="btn sm danger" data-act="noteFolderDelete" data-fid="' + f.id + '">Delete</button></div>').join('') : '<p class="sub">No folders yet.</p>';
-}
-ACT.noteFolders = () => {
-  modal('<h2>Folders</h2><p class="sub" style="font-size:13px;margin-top:-4px">Group your personal notes in folders. Only you see them. Deleting a folder keeps its notes.</p>' +
-    '<form data-form="noteFolderAdd" class="row" style="margin:12px 0"><input name="name" placeholder="New folder name" maxlength="60" required style="flex:1"><button class="btn primary" type="submit">Add folder</button></form><div id="nFolderList"></div>' +
-    '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Done</button></div>');
-  noteFoldersPaint();
-};
-const noteFoldersReload = async () => { flushNote(); PL.folders = (await api('GET', '/api/notes/folders')).folders; PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null; noteFoldersPaint(); if ($('#nitems')) { renderNoteList(); renderEditor(); } };
-FORM.noteFolderAdd = async (d, f) => { await api('POST', '/api/notes/folders', { name: f.elements.name.value }); f.reset(); await noteFoldersReload(); };
-ACT.noteFolderRename = async (el) => { const v = document.querySelector('#nFolderList input[data-fid="' + el.dataset.fid + '"]').value; try { await api('PATCH', '/api/notes/folders/' + el.dataset.fid, { name: v }); await noteFoldersReload(); toast('Folder renamed.'); } catch (e) { toast(e.message); } };
-ACT.noteFolderDelete = async (el) => { await api('DELETE', '/api/notes/folders/' + el.dataset.fid); await noteFoldersReload(); toast('Folder deleted. Its notes are kept.'); };
 ACT.notePin = async () => { flushNote(); await saveNote({ pinned: !PL.cur.pinned }); PL.notes.sort((a, b) => b.pinned - a.pinned || b.updated_at - a.updated_at); renderNoteList(); renderEditor(); };
 ACT.notePreview = () => { if ($('#nBody')) PL.cur.body = $('#nBody').value; flushNote(); PL.preview = !PL.preview; renderEditor(); };
 ACT.noteDelete = async () => {
@@ -563,8 +670,42 @@ CHANGE.mdTask = (el) => {   // tick a checklist item in preview
   saveNote({ body: PL.cur.body });
 };
 // small, safe Markdown renderer (everything is escaped first)
+// ---------- pictures in personal and shared notes: kept like team notes' pictures (not in Files) ----------
+// The note holds a Markdown picture: ![picture](/api/notes/images/N) for personal notes, ![picture](/api/teams/T/shared-notes/images/N) for a
+// team's shared notes. The server checks who may see it each time. Older notes may point at Files (…/download?inline=1); those still show.
+const notePicUrl = (where) => (where.kind === 'me' ? '/api/notes/images' : '/api/teams/' + where.id + '/shared-notes/images');
+async function notePicData(dataUrl, where) { return (await api('POST', notePicUrl(where), { data: await smallestPicture(dataUrl) })).url; }
+async function notePicUpload(where, file) {
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) throw new Error('Choose a PNG, JPEG, GIF or WebP picture.');
+  const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('That picture couldn’t be read.')); r.readAsDataURL(file); });
+  return '![picture](' + await notePicData(url, where) + ')';
+}
+// the picture button, paste and drop, for a note's text box
+async function notePicInsert(ta, where, file) {
+  if (!ta) return;
+  const at = ta.dataset.touched ? null : ta.value.length, st = at ?? ta.selectionStart, en = at ?? ta.selectionEnd; toast('Adding the picture…');   // never clicked into: it goes at the end
+  try {
+    const mdText = await notePicUpload(where, file); if (!mdText) return;
+    const v = ta.value, before = v.slice(0, st), lead = before && !before.endsWith('\n') ? '\n' : '';
+    ta.value = before + lead + mdText + '\n' + v.slice(en); ta.selectionStart = ta.selectionEnd = st + lead.length + mdText.length + 1;
+    ta.dispatchEvent(new Event('input')); toast('Picture added.');
+  } catch (e) { toast(e.message); }
+}
+const notePlain = (s) => String(s || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '[picture]');   // list previews show "[picture]", not the address
+function notePicWire(ta, where) {
+  if (!ta) return;
+  ta.addEventListener('focus', () => { ta.dataset.touched = '1'; });
+  ta.addEventListener('paste', (e) => { const f = [...(e.clipboardData ? e.clipboardData.files : [])].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); notePicInsert(ta, where(), f); } });
+  ta.addEventListener('dragover', (e) => { if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) e.preventDefault(); });
+  ta.addEventListener('drop', (e) => { const f = [...e.dataTransfer.files].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); notePicInsert(ta, where(), f); } });
+}
+function notePicPick(ta, where) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp';
+  inp.addEventListener('change', () => { if (inp.files[0]) notePicInsert(ta, where, inp.files[0]); }); inp.click();
+}
+ACT.notePic = () => notePicPick($('#nBody'), { kind: 'me' });
 function md(src) {
-  const inline = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+  const inline = (s) => esc(s).replace(/!\[([^\]]*)\]\((\/api\/(?:notes\/images\/\d+|teams\/\d+\/shared-notes\/images\/\d+|files\/node\/\d+\/download\?inline=1))\)/g, '<img class="nimg" src="$2" alt="$1" loading="lazy">')   // only CrewDesk's own picture addresses.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
   let out = '', list = null, code = false;
   const close = () => { if (list) { out += '</' + list + '>'; list = null; } };
