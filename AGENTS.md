@@ -110,6 +110,13 @@ anything structural; this file is the short list of rules.
   team's Files under "Website builds / <site>" (that folder starts as managers only) and are downloaded through the build, which
   checks access. Snapshots are kept by SHA-256 through `FILES.saveBytes` and listed in `FILES.KEEP` so the nightly sweep keeps
   them. `builds.*` audit entries hold no sites and are hidden from the admin's log.
+- **Cards** (`server/cards.js`, front end `public/cards.js`; always on): a card for an agent is started by a manager of one of their teams or the
+  director over them; a card for a manager by the director or another manager in the same department (Messages' circles); never for yourself,
+  a director or by admins. The recipient's department signs (plus the starter). Before its `deliver_on` day (the recipient's own zone) a card is
+  never sent to the recipient, not in lists, Home, the card or its pictures; from that day only the recipient sees it, and it leaves everyone
+  else's lists. The starter and the director edit, open early or delete it and see who has signed. Pictures are `note_images` scope `card`, served
+  only to whoever can open the card. Birthdays (month and day) are seen and set only by the person, the managers of their teams and their director
+  (a manager's: their director). Admins never see cards or birthdays; `cards.*` audit entries hold no names or text and are hidden from the admin's log.
 - **Team status** (`server/status.js`, front end `public/status.js`; team module `status`): only agents on the team set their
   own status; the board (who's on what now) is for the team's agents, manager and director; history is the team's for the manager
   and director and only their own for an agent; never other teams, shares or admins. Base statuses (`available`, `away`, `break`,

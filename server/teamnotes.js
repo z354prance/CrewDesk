@@ -350,6 +350,7 @@ module.exports = function setupTeamNotes(x) {
   function cleanupImages(graceDays = 7, dryRun = false) {
     const used = new Set(), cut = now() - graceDays * 86400e3, re = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/images|departments\/\d+\/images|notes\/images)\/(\d+)/g;
     for (const sql of ['SELECT body AS h FROM notes', 'SELECT body AS h FROM snotes', 'SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT template AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT html AS h FROM team_reminders', 'SELECT html AS h FROM dept_notes', 'SELECT blurb AS h FROM dept_board']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
+    try { for (const r of q('SELECT pic FROM card_signs WHERE pic IS NOT NULL').all()) used.add(r.pic); } catch {}   // pictures on cards (cards.js)
     const gone = q('SELECT id, file, size FROM note_images WHERE created_at < ?').all(cut).filter((r) => !used.has(r.id));
     if (!dryRun && gone.length) { const del = db.prepare('DELETE FROM note_images WHERE id=?'); db.exec('BEGIN'); try { for (const r of gone) del.run(r.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } }
     // files on disk that no row uses any more (a file can be shared by several rows)

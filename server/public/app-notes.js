@@ -437,7 +437,8 @@ async function loadNav() {
     S.nav.builds = (await api('GET', '/api/builds').catch(() => ({ teams: [] }))).teams;   // Website builds: only the teams it's on for
     S.nav.status = (await api('GET', '/api/status/teams').catch(() => ({ teams: [] }))).teams;   // Team status
     S.nav.schedules = (await api('GET', '/api/schedules').catch(() => ({ teams: [] }))).teams;   // Schedules
-    S.nav.msg = window.CDMSG ? await window.CDMSG.load() : false;   // Messages: on for my department, and the unread count
+    S.nav.msg = window.CDMSG ? await window.CDMSG.load() : false;
+    S.nav.cards = window.CDCARDS && !isAdmin() ? await window.CDCARDS.load() : false;   // Cards: always for leads; for agents when there's one to sign or one they got   // Messages: on for my department, and the unread count
     if (window.CDSTATUS) await window.CDSTATUS.load();   // my own status, for the pill at the top of the sidebar
     const fl = await api('GET', '/api/files').catch(() => ({ on: false }));   // the Files link shows once any level is on for this person
     S.nav.files = !!(fl.on && ((fl.me && fl.me.id) || fl.teams.length || fl.depts.some((d) => d.id) || fl.shared));
@@ -451,6 +452,7 @@ function paintBadges() {
   for (const t of [$('#bTeam'), $('#bTeamM')]) if (t) { t.textContent = u.team.count ? (u.team.mention ? '@ ' : '') + u.team.count : ''; t.hidden = !u.team.count; }
   for (const o of [$('#bOne'), $('#bOneM')]) if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
   const mb = $('#bMsg'); if (mb) { mb.textContent = u.msg || ''; mb.hidden = !u.msg; }
+  const cb = $('#bCards'); if (cb) { cb.textContent = S.nav.cardsN || ''; cb.hidden = !S.nav.cardsN; }   // cards to sign, and a card that just opened for you
   const nc = $('#navCatch'); if (nc && !nc.classList.contains('on')) nc.hidden = !cuShow();
   const ma = $('#bMsgAt'); if (ma) { ma.textContent = '@' + (u.msgAt > 1 ? u.msgAt : ''); ma.hidden = !u.msgAt; }   // Messages: you're @mentioned
   tabTitle();
@@ -470,7 +472,8 @@ const navNotesLinks = (a) => { const inner =
   // Today: a lead's daily page built on Team status (and Schedules when it's on), so it sits with the team, not the switchable modules
   (S.nav.status && S.nav.status.some((t) => t.role !== 'agent') ? a('#/today', 'Today', 'today', 'activity') : '') +
   (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
-  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '');
+  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '') +
+  (S.nav.cards ? a('#/cards', 'Cards <span class="nbadge" id="bCards" hidden></span>', 'cards', 'gift') : '');
   const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'files') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +  (S.nav.status && S.nav.status.length ? a('#/status', 'Team status', 'status', 'status') : '') + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') ;   // Choose modules isn't here: it's under Team overview › Actions, Getting set up and the search box
   return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Modules</p>' + mods + '</div>' : ''); };
 

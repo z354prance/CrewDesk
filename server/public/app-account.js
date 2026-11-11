@@ -32,12 +32,13 @@ async function viewAccount() {
     '<section class="card pad aside" id="tfaBox">' + tfaBox() + '</section></div>' +
     (isAdmin() ? '<section class="card pad" id="recBox"></section>' : '') +
     '<section class="card pad" id="photoBox">' + photoBox() + '</section>' +
+    (isAdmin() ? '' : '<section class="card pad" id="bdayBox"></section>') +
     '<section class="card pad" id="lookBox"></section>' +
     (S.nav.filesOn && !isAdmin() ? '<section class="card pad" id="myModBox"></section>' : '') +
     '<section class="card pad" id="ssoBox" hidden></section>' +
     '<section class="card pad" id="extBox" hidden></section>' +
     '<section class="card pad" id="dataBox"></section>');
-  lookPaint(); ssoPaint(); extPaint(); dataPaint(); myModPaint(); recPaint();
+  lookPaint(); ssoPaint(); extPaint(); dataPaint(); myModPaint(); recPaint(); if (window.CDCARDS) window.CDCARDS.bdayPaint();
 }
 // Account › Modules: the personal ones (My files)
 async function myModPaint() {

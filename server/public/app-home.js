@@ -178,6 +178,7 @@ async function viewDashboard() {
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
     mgrs: window.CDSTATUS && window.CDSTATUS.homeManagers ? window.CDSTATUS.homeManagers().catch(() => '') : null,   // managers who share their status
     timers: api('GET', '/api/me/timers').catch(() => null),
+    cards: window.CDCARDS && !isAdmin() ? window.CDCARDS.homeData().catch(() => null) : null,   // Cards to sign, and a card that just opened for you
     nt: S.me.role === 'manager' ? api('GET', '/api/manager/new-team').catch(() => null) : null,   // a manager who doesn't run a team yet can start one
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
     adh: isMgr() && (S.nav.schedules || []).length ? Promise.all(S.nav.schedules.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/schedule/adherence?range=week&day=' + iso(addDays(mondayOf(t), -7))).then((r) => (r.onHome ? { id: x.id, name: x.name, pct: r.team.pct } : null)).catch(() => null))).then((xs) => xs.filter(Boolean)) : null,   // only teams whose manager put adherence on Home
@@ -420,14 +421,14 @@ async function viewDashboard() {
   if (U.oneone) cuRows.push('<a class="arow curow" href="#/catchup">' + aic('oneones') + '<span class="atext"><b>' + U.oneone + ' new in your 1x1s</b></span></a>');
   (R.sched || []).filter((x) => x.icon === 'schedules').slice(0, 2).forEach((x) => cuRows.push('<div class="arow">' + aic(x.icon) + '<span class="atext">' + x.text + '</span></div>'));
   const catchup = isAdmin() ? '' : card('Catch up', link('#/catchup', 'See all'), cuRows.length ? cuRows.join('') : '<p class="aclear">' + ic('checkc') + ' You’re all caught up.</p>', 'dattn');
-  const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
+  const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention }, R.cards && { k: 'cardsign', label: 'Cards to sign', html: window.CDCARDS.homeCard(R.cards) },
     ...sections.filter((x) => x.k === 'managers'), catchup && { k: 'catchup', label: 'Catch up', html: catchup }, R.tt && { k: 'teamtoday', label: 'Team today', html: R.tt },
     R.status && { k: 'status', label: 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, R.mgrs && { k: 'mgrs', label: 'Managers', html: R.mgrs },
     R.timers && { k: 'timers', label: 'Timers', html: (timersSet(R.timers), timersCard()) }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard }, ...sections.filter((x) => x.k !== 'managers'),
     weekAhead && { k: 'weekahead', label: 'Week ahead', html: card('Week ahead', link('#/calendar', 'Open calendar'), weekAhead, 'dwk') }, upnext && { k: 'upnext', label: 'Up next', html: upnext }].filter((x) => x && x.html && cardAllowed(x.k, S.me.role));
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero tod-' + (nowZ().getHours() < 12 ? 'am' : nowZ().getHours() < 17 ? 'pm' : 'eve') + '"><div class="dhead"><div><h1>' + hello + ', <span class="dfirst">' + esc(first) + '</span></h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' +
     '<div class="qacts">' + qa + (R.cal ? '<a class="qbtn" href="#/calendar">' + icon('calendar') + 'Open calendar</a>' : '') + '<button type="button" class="qbtn dedit" data-act="homeEdit">' + icon('modules') + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></div></div>' +
-    coverNotice(R.nav) + hero + '</section>' + back + homeTiles(tiles) + '</div>');
+    coverNotice(R.nav) + hero + '</section>' + back + (R.cards ? window.CDCARDS.homeBanner(R.cards) : '') + homeTiles(tiles) + '</div>');
   layoutTimeline();
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);
@@ -474,6 +475,7 @@ ACT.fbDel = async (b) => { const id = +b.dataset.id; closeModal(); await api('DE
 const HOME_CARDS = {
   attention: ['agent manager director admin', 'you', 'Late starts, notes and 1x1s waiting, and other to-dos', 'alert'],
   catchup: ['agent manager director', 'you', 'New messages, notes and schedule changes, with a preview', 'inbox'],
+  cardsign: ['agent manager director', 'you', 'Cards you’re invited to sign, and birthdays coming up (only when there are some)', 'gift'],
   reminders: ['agent manager director', 'team', 'Your team’s reminders, until they expire', 'pin'],
   setup: ['manager', 'team', 'The first steps for a new team, until they’re done', 'checkc'],
   teamtoday: ['agent manager director', 'team', 'Everyone’s shift today on one time line', 'schedules'],

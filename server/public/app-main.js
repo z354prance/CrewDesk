@@ -314,6 +314,7 @@ async function route() {
     else if ((r = m(/^#\/schedule(?:\/(\d+))?(?:\/(\d{4}-\d{2}-\d{2}))?(?:\/(week|coverage|adherence))?$/))) await window.CDSCHED.viewSchedule(r[1], r[2], r[3]);
     else if ((r = m(/^#\/status(?:\/(\d+))?(?:\/(board|history|settings))?$/))) await window.CDSTATUS.viewStatus(r[1], r[2]);
     else if ((r = m(/^#\/messages(?:\/(\d+))?$/))) await window.CDMSG.viewMessages(r[1]);
+    else if ((r = m(/^#\/cards(?:\/(\d+))?$/)) && !isAdmin()) await window.CDCARDS.view(r[1]);
     else if ((r = m(/^#\/builds(?:\/(\d+))?(?:\/(active|done|dash|settings))?(?:\/b\/(\d+))?$/))) await window.CDBUILDS.viewBuilds(r[1], r[2], r[3]);
     else if ((r = m(/^#\/shared-notes(?:\/(\d+))?(?:\/n\/(\d+))?$/))) await viewSharedNotes(r[1], r[2]);
     else if (isAdmin() && h === '#/admin/users') await viewUsers();

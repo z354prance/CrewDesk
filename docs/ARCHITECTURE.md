@@ -19,6 +19,7 @@ server/schedules.js    Schedules (a team module, keeps status on): sc_days draft
 server/feedback.js     the Feedback button (an admin turns it on): description + screenshot, read by admins on Home
 server/devdemo.js      the dev environment (admins): a made-up demo department, opened from Dev as its director, managers or agents
 server/messages.js     Messages (always on, no module switch): chats, members, pins, 30-day sweep, server-sent event stream (/api/messages/stream)
+server/cards.js        Cards (always on): birthday and other cards, signatures (note + picture/GIF or sticker), birthdays; hidden from the recipient until the day
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags
   app.js               front end, part 1: helpers, the attendance math, layout, search, sign-in (loaded first)
@@ -34,6 +35,7 @@ server/public/
   companyimport.js     reads the company's Time Off Requests file for the company data import (lazy-loaded)
   noteimport.js        reads .docx/.doc/.htm/.txt notes for the team-notes and 1x1 importers
   messages.js          Messages page, sidebar badge and the live stream (wrapped, window.CDMSG)
+  cards.js             Cards page, one card, signing, Start a card, birthdays, the Home pieces and confetti (wrapped, window.CDCARDS)
 Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production
 tests/                 node --test suite (no dependencies)
 ```
@@ -96,6 +98,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `note_images` | pictures in team notes and 1x1s (files in `data/images/`, named by SHA-256, stored once) |
 | `cal_events`, `cal_categories`, `notes` | the personal planner |
 | `msg_convs`, `msg_members`, `msg_msgs`, `msg_rev`, `msg_mentions` | Messages: a chat (`direct` with a unique `pair`, `group` with an `owner_id` who removes people, or `team` with a unique `team_id`, its members kept in step with the team by `syncTeam()`); `msg_mentions` holds who a message @mentions (and the text matched); `msg_reacts` the icon reactions; `msg_msgs.files` the Files node ids attached (shown by name only through `FILES.canOpen()`); `msg_members.muted`; members with `since_id` (what they can see), `read_id`, `hidden` and a soft `left_at` for Undo; messages with a `rev` from the one counter in `msg_rev`, so `/changes?since=` catches a tab up |
+| `cards`, `card_signs`, `birthdays` | Cards: one row per card (`recipient_id`, `occasion`, `cover`, optional `title`, `deliver_on` date in the recipient's zone, `created_by`, `opened_at` for the confetti once); one note per signer (`body`, `sticker` or `pic`, a `note_images` id with scope `card`); an optional month-day birthday per user. |
 | `user_timers` | each person's countdown timers for Home's Timers card: `secs`, and either `ends_at` (running) or `left_ms` (paused) |
 | `mgr_presence` | a manager's shared status: `shared`, `state` (available/away/offline), `since`, `last_seen` |
 | `team_events` | events for a whole team or department (`scope` team/dept, `scope_id`, the event as JSON in `ev`, `tz`, soft `deleted_at`); added to `/api/cal` for whoever may see them |

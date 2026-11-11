@@ -325,7 +325,8 @@ ACT.attendanceBreakdown = () => { if (S.person) modal(attendanceBreakdown(S.pers
 function recMore(person) {
   const it = (act, label, extra) => '<button class="flmi" data-act="' + act + '"' + (extra || '') + '>' + label + '</button>', h = (t) => '<span class="flmh">' + t + '</span>';
   const imp = (person.canEdit ? it('importMine', 'Import CSV') : '') + (person.canManage && !person.own ? it('coImport', 'Import company data') : '');
-  return dropMenu('Actions', (imp ? h('Import') + imp : '') + h('Export and print') + it('exportCsv', 'Export CSV') + it('print', 'Print') +
+  const cardIt = person.canManage && person.userId && !person.own ? h('Cards') + it('cardStart', 'Start a card', ' data-user="' + person.userId + '"') : '';   // Cards: checked again by the server
+  return dropMenu('Actions', (imp ? h('Import') + imp : '') + cardIt + h('Export and print') + it('exportCsv', 'Export CSV') + it('print', 'Print') +
     (person.canResetPassword ? h('Account') + it('tmpPw', 'Temporary password', ' data-id="' + person.userId + '" data-name="' + esc(person.name) + '"') : ''));
 }
 async function viewPerson(id) {

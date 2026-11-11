@@ -32,7 +32,7 @@ test('a record’s actions sit under one Actions menu, with the same items as be
   assert.match(agentOwn, /label="Actions"/);
   assert.deepStrictEqual(acts(agentOwn), ['importMine', 'exportCsv', 'print'], 'an agent on their own record');
   const lead = recMore({ canEdit: true, canManage: true, own: false, canResetPassword: true, name: 'Pat Example', userId: 4 });
-  assert.deepStrictEqual(acts(lead), ['importMine', 'coImport', 'exportCsv', 'print', 'tmpPw'], 'a manager on an agent’s record');
+  assert.deepStrictEqual(acts(lead), ['importMine', 'coImport', 'cardStart', 'exportCsv', 'print', 'tmpPw'], 'a manager on an agent’s record (Start a card is checked again by the server)');
   const viewOnly = recMore({ canEdit: false, canManage: false, own: false, canResetPassword: false, name: 'Pat Example', userId: 4 });
   assert.deepStrictEqual(acts(viewOnly), ['exportCsv', 'print'], 'a view-only share');
   const src = read('app-attendance.js');
