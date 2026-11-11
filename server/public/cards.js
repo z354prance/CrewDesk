@@ -348,5 +348,5 @@ function homeCard(d) {
   return '<section class="card pad dash dattn"><div class="between"><h2>' + (sign.length ? 'Cards to sign' : 'Birthdays coming up') + '</h2><a class="dashlink" href="#/cards">All cards</a></div>' + rows + '</section>';
 }
 
-window.CDCARDS = { load, view, homeData, homeBanner, homeCard, bdayPaint };
+window.CDCARDS = { load, view, homeData, homeBanner, homeCard, bdayPaint, occWord: (x) => occOf(x.occasion, x.occLabel) };
 })();

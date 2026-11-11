@@ -186,7 +186,7 @@ async function viewDashboard() {
     fb: isAdmin() ? api('GET', '/api/admin/feedback').catch(() => null) : null,
     msg: S.nav.msg && !isAdmin() ? api('GET', '/api/messages').catch(() => null) : null,
     // teams whose schedule already shows inside Team right now (while that card is on Home) are left out of Team today
-    tt: window.CDSCHED && window.CDSCHED.homeTeamToday && !isAdmin() ? window.CDSCHED.homeTeamToday({ merged: window.CDSTATUS && homeOn(homeLayout(), 'status') ? (S.nav.status || []).slice(0, 3).map((x) => x.id) : [] }).catch(() => '') : null,
+    tt: window.CDSCHED && window.CDSCHED.homeTeamToday && !isAdmin() ? window.CDSCHED.homeTeamToday(isDir() && (S.nav.status || []).length > 1 ? { merged: window.CDSTATUS && homeOn(homeLayout(), 'status') ? S.nav.status.slice(0, 12).map((x) => x.id) : [], all: true } : { merged: window.CDSTATUS && homeOn(homeLayout(), 'status') ? (S.nav.status || []).slice(0, 3).map((x) => x.id) : [] }).catch(() => '') : null,
   };
   const R = {}; for (const [k, p] of Object.entries(jobs)) R[k] = await p;
   if (gen !== DASHGEN) return;
@@ -248,6 +248,9 @@ async function viewDashboard() {
     R.files.followed.forEach((f) => arow(aic('folder'), '<b>' + f.count + ' new or changed file' + (f.count === 1 ? '' : 's') + '</b> in ' + esc(f.name), '<a class="btn sm" href="#/files/' + f.space + '/f/' + f.folder + '">Open</a>'));
   }
   (R.builds || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
+  // Cards: a card waiting for your signature is a to-do (birthdays coming up are on the Celebrations card)
+  if (R.cards && window.CDCARDS) R.cards.toSign.filter((x) => !x.mine).slice(0, 4).forEach((x) => arow(av(x.recipient.name, 'sm', x.recipient.id),
+    'Sign <b>' + esc(x.recipient.name) + '</b>’s ' + esc(window.CDCARDS.occWord(x)) + ' card<span class="aprep">Opens ' + nice(parse(x.deliverOn)) + ' · ' + x.signed + ' signed so far</span>', '<a class="btn sm primary" href="#/cards/' + x.id + '">Sign</a>'));
   // with adherence on Home for a team, its late starts and Break or Lunch overruns go on the Schedule adherence card instead
   const adhOn = new Set((R.adh || []).map((y) => y.id)), adhRows = [], toAdh = (x) => x.adh && adhOn.has(x.teamId);
   for (const x of (R.sched || []).concat(R.stl || [])) {
@@ -309,24 +312,20 @@ async function viewDashboard() {
     near.sort((a, b) => a.k - b.k);
     if (near.length) full.push(card('Close to a line', '', near.slice(0, 6).map((x) => '<a class="dnear" href="#/person/' + x.p.id + '"><span class="whoav">' + av(x.p.name, 'sm') + '<b>' + esc(x.p.name) + '</b><span class="muted"> · ' + pct(x.v) + '</span></span><span class="' + (x.lv < 0 ? 'dgood' : 'dwarn') + '">' + x.html + '</span></a>').join('')));
     else calm.push('No one is close to 4%, 5% or 6%');
-    // my teams
-    const nt = S.nav.teams || [];
-    if (!isDir()) full.push(card('My teams', link('#/attendance', 'Team overview'), teams.map(({ tm, d }) => {
-      const vals = d.people.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; });
-      const crit = vals.filter((v) => v >= 0.06).length, risk = vals.filter((v) => v >= 0.04 && v < 0.06).length, n = nt.find((x) => x.id === tm.id);
-      return '<div class="dteam"><a href="#/team/' + tm.id + '"><b>' + esc(tm.name) + '</b><span class="muted">' + vals.length + ' agent' + (vals.length === 1 ? '' : 's') + '</span></a><span class="dtpills">' + (crit ? '<span class="pill bad">' + crit + ' critical</span>' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under 4%</span>' : '') + '</span>' +
-        '<span class="dtnote">' + (n && n.write ? (n.todayWritten ? '<span class="dok">' + ic('checkc') + ' Today’s notes written</span>' : '<span class="muted">Today’s notes not written yet</span>') : '') + '</span></div>';
-    }).join(''), 'dteams'));
     // team shout-outs this week (from @mentions in team notes)
     const sh = R.extra && R.extra.shout ? R.extra.shout : [];
     if (sh.length) full.splice(full.length - 1, 0, card('Shout-outs this week', '', '<p class="dsub2">Who was @mentioned in team notes over the last 7 days</p>' + sh.map((x) => '<div class="doo"><span class="whoav">' + av(x.name, 'sm') + esc(x.name) + '</span><span class="dshn">' + x.n + ' ' + ic('sparkle') + '</span></div>').join('')));
-    // coverage today and who's back
-    const todayIsWork = isWorkday(t), pw = iso(prevWorkday(t));
-    const cov = teams.map(({ tm, d }) => {
+    // My team (managers): for each team, who's in today, who's at risk, today's notes and who's back, then the all-clear lines
+    const todayIsWork = isWorkday(t), pw = iso(prevWorkday(t)), nt = S.nav.teams || [];
+    const myTeam = teams.map(({ tm, d }) => {
       const ppl = d.people, offT = (p) => p.entries.filter((e) => e.date === ts && e.hours > 0);
       const abs = ppl.filter((p) => offT(p).some((e) => e.cat === 'absent')).length, pre = ppl.filter((p) => !offT(p).some((e) => e.cat === 'absent') && offT(p).some((e) => e.cat === 'planned')).length;
       const backs = ppl.map((p) => ({ p, st: offStreak(p.entries, t) })).filter((x) => x.st && x.st.to === pw);
-      return '<div class="dcov"><b>' + esc(tm.name) + '</b>' + (todayIsWork ? '<span><b class="dcovn">' + (ppl.length - abs - pre) + ' of ' + ppl.length + '</b> in today' + (abs ? ' · <span class="dwarn">' + abs + ' absent</span>' : '') + (pre ? ' · ' + pre + ' pre-planned' : '') + '</span>' : '<span class="muted">Not a workday</span>') +
+      const vals = ppl.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; }), crit = vals.filter((v) => v >= 0.06).length, risk = vals.filter((v) => v >= 0.04 && v < 0.06).length, n = nt.find((x) => x.id === tm.id);
+      return '<div class="dmyteam"><div class="dmthead"><a href="#/team/' + tm.id + '"><b>' + esc(tm.name) + '</b><span class="muted"> · ' + ppl.length + ' agent' + (ppl.length === 1 ? '' : 's') + '</span></a><span class="dtpills">' +
+          (crit ? '<span class="pill bad">' + crit + ' critical</span>' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under 4%</span>' : '') + '</span></div>' +
+        '<div class="dmtstats"><span><small>In today</small>' + (todayIsWork ? '<b>' + (ppl.length - abs - pre) + ' of ' + ppl.length + '</b>' + (abs ? '<em class="dwarn">' + abs + ' absent</em>' : '') + (pre ? '<em>' + pre + ' pre-planned</em>' : '') : '<b class="muted">Not a workday</b>') + '</span>' +
+          (n && n.write ? '<span><small>Today’s notes</small>' + (n.todayWritten ? '<b class="dok">' + ic('checkc') + ' Written</b>' : '<b class="muted">Not yet</b>') + '</span>' : '') + '</div>' +
         (backs.length ? '<span class="dback1">Back today: ' + backs.map((x) => '<a class="whoav" href="#/person/' + x.p.id + '">' + av(x.p.name, 'sm') + esc(x.p.name) + ' <span class="muted">(off ' + rangeTxt(x.st.from, x.st.to) + ')</span></a>').join(' ') + '</span>' : '') + '</div>';
     }).join('');
     // the next 30 days of time off, as a small month grid
@@ -341,9 +340,11 @@ async function viewDashboard() {
     }
     const cal30 = '<section class="card pad dash dtoc"><div class="between"><h2>Time off, next 30 days</h2><span class="tlegend"><i class="l1"></i>1 off <i class="l2"></i>2 <i class="l3"></i>3+ <i class="lh"></i>Holiday</span></div>' +
       '<div class="tgrid"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>' + cells.join('') + '</div>' +
+      (() => { const hs = holidaysBetween(t, addDays(t, 120)).slice(0, 2); return hs.length ? '<p class="tnexthol"><span class="tlegend"><i class="lh"></i></span>Next holidays: ' + hs.map((h) => '<b>' + esc(h.name) + '</b> ' + nice(h.date)).join(' · ') + '</p>' : ''; })() +
       '<div class="tday" id="tocDay">' + (busy ? 'Busiest: <b>' + nice(busy.d) + '</b> · ' + busy.n + ' off' + (busy.teams > 1 ? ' across ' + busy.teams + ' teams' : '') + '. Pick a day to see who’s off.' : 'Nobody’s off in the next 30 days.') + '</div></section>';
-    sections.push({ k: 'coverage', label: 'Coverage today', html: '<section class="card pad dash dcovs"><div class="between"><h2>Coverage today</h2>' + link('#/attendance', 'Team overview') + '</div>' + cov + '</section>' },
-      { k: 'teamcards', label: 'Team cards', html: row(full) + quiet(calm) }, { k: 'timeoff', label: 'Time off, next 30 days', html: cal30 });
+    if (!isDir()) sections.push({ k: 'coverage', label: 'My team', html: '<section class="card pad dash dcovs"><div class="between"><h2>' + (teams.length > 1 ? 'My teams' : 'My team') + '</h2>' + link('#/attendance', 'Team overview') + '</div>' + myTeam + quiet(calm) + '</section>' });
+    const dep = isDir() && sections.find((x) => x.k === 'managers'); if (dep && calm.length) dep.html = dep.html.replace(/<\/section>$/, quiet(calm) + '</section>');   // directors: the all-clear lines sit in Your department
+    sections.push({ k: 'teamcards', label: 'Team cards', html: row(full) + (isDir() && !dep ? quiet(calm) : '') }, { k: 'timeoff', label: 'Time off, next 30 days', html: cal30 });
   }
   // ===== Admin (back end only: accounts, teams and who's on them, storage, activity) =====
   if (R.admin) {
@@ -387,10 +388,10 @@ async function viewDashboard() {
   const offs = R.mine ? R.mine.entries.filter((e) => e.date >= ts && e.hours > 0).map((e) => ({ d: parse(e.date), name: e.cat === 'absent' ? 'Absent' : 'Pre-planned', sub: hrs(e.hours) + ' hrs' + (e.type ? ' · ' + esc(e.type) : ''), kind: e.cat === 'absent' ? 'abs' : 'pto' })) : [];
   const hols = holidaysBetween(t, addDays(t, 120)).map((h) => ({ d: h.date, name: esc(h.name), sub: 'Company holiday', kind: 'hol' }));
   const both = offs.concat(hols).sort((x, y) => x.d - y.d).slice(0, 5);
-  me.push({ k: 'timehol', label: R.mine ? 'Time off & holidays' : 'Company holidays', html: card(R.mine ? 'Time off &amp; holidays' : 'Company holidays', '', !both.length ? '<p class="aclear">' + ic('checkc') + (R.mine ? ' No time off or holidays coming up.' : ' No company holidays coming up.') + '</p>' : both.map((x) => '<div class="dhol ' + x.kind + '"><span><b>' + x.name + '</b><small>' + nice(x.d) + ' · ' + x.sub + '</small></span><span class="dhin">' + inDays(x.d, t) + '</span></div>').join('')) });
+  if (R.mine || !teams.length) me.push({ k: 'timehol', label: R.mine ? 'Time off & holidays' : 'Company holidays', html: card(R.mine ? 'Time off &amp; holidays' : 'Company holidays', '', !both.length ? '<p class="aclear">' + ic('checkc') + (R.mine ? ' No time off or holidays coming up.' : ' No company holidays coming up.') + '</p>' : both.map((x) => '<div class="dhol ' + x.kind + '"><span><b>' + x.name + '</b><small>' + nice(x.d) + ' · ' + x.sub + '</small></span><span class="dhin">' + inDays(x.d, t) + '</span></div>').join('')) });
   const mm = R.extra ? R.extra.mentions : [];
   if (mm.length) me.push({ k: 'myshout', label: 'Shout-outs this week', html: card('Shout-outs this week', '', '<p class="dshout">You were mentioned <b>' + mm.length + ' time' + (mm.length === 1 ? '' : 's') + '</b> in team notes this week ' + ic('sparkle') + '</p>' + mm.slice(0, 5).map((m) => '<a class="dpinn" href="#/team-notes/' + m.team_id + '"><b>' + dayName(m.date, t) + '</b><span>' + esc(m.team) + ' team notes</span></a>').join('')) });
-  me.push({ k: 'pins', label: 'Pinned notes', html: card('Pinned notes', link('#/notes', 'Open notes'), !R.pins.length ? '<p class="sub">No pinned notes yet. Pin one in <a href="#/notes">Personal notes</a> to keep it here.</p>' : R.pins.slice(0, 3).map((n) => { const lines = n.body.split('\n').filter((l) => l.trim()); const title = n.title || plain(lines[0] || 'Untitled');
+  me.push({ k: 'pins', label: 'Pinned notes', empty: !R.pins.length, html: card('Pinned notes', link('#/notes', 'Open notes'), !R.pins.length ? '<p class="sub">No pinned notes yet. Pin one in <a href="#/notes">Personal notes</a> to keep it here.</p>' : R.pins.slice(0, 3).map((n) => { const lines = n.body.split('\n').filter((l) => l.trim()); const title = n.title || plain(lines[0] || 'Untitled');
     return '<a class="dpinn" href="#/notes" data-act="dOpenNote" data-id="' + n.id + '"><b>' + esc(title.slice(0, 60)) + '</b><span>' + esc((n.title ? lines : lines.slice(1)).map(plain).filter(Boolean).join(' · ').slice(0, 140)) + '</span></a>'; }).join('')) });
   sections.push(...me);
   // quick actions: what people most often open the app to do
@@ -421,11 +422,11 @@ async function viewDashboard() {
   if (U.oneone) cuRows.push('<a class="arow curow" href="#/catchup">' + aic('oneones') + '<span class="atext"><b>' + U.oneone + ' new in your 1x1s</b></span></a>');
   (R.sched || []).filter((x) => x.icon === 'schedules').slice(0, 2).forEach((x) => cuRows.push('<div class="arow">' + aic(x.icon) + '<span class="atext">' + x.text + '</span></div>'));
   const catchup = isAdmin() ? '' : card('Catch up', link('#/catchup', 'See all'), cuRows.length ? cuRows.join('') : '<p class="aclear">' + ic('checkc') + ' You’re all caught up.</p>', 'dattn');
-  const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention }, R.cards && { k: 'cardsign', label: 'Cards to sign', html: window.CDCARDS.homeCard(R.cards) },
+  const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
     ...sections.filter((x) => x.k === 'managers'), catchup && { k: 'catchup', label: 'Catch up', html: catchup }, R.tt && { k: 'teamtoday', label: 'Team today', html: R.tt },
-    R.status && { k: 'status', label: 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, R.mgrs && { k: 'mgrs', label: 'Managers', html: R.mgrs },
-    R.timers && { k: 'timers', label: 'Timers', html: (timersSet(R.timers), timersCard()) }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard }, ...sections.filter((x) => x.k !== 'managers'),
-    weekAhead && { k: 'weekahead', label: 'Week ahead', html: card('Week ahead', link('#/calendar', 'Open calendar'), weekAhead, 'dwk') }, upnext && { k: 'upnext', label: 'Up next', html: upnext }].filter((x) => x && x.html && cardAllowed(x.k, S.me.role));
+    R.status && { k: 'status', label: isDir() && (S.nav.status || []).length > 1 ? 'Department right now' : 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, R.mgrs && { k: 'mgrs', label: 'Managers', html: R.mgrs },
+    R.timers && { k: 'timers', label: 'Timers', html: (timersSet(R.timers), timersCard()) }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard, empty: !adhRows.length && !R.adh.some((y) => y.pct != null) }, ...sections.filter((x) => x.k !== 'managers'),
+    weekAhead && { k: 'weekahead', label: 'Week ahead', html: card('Week ahead', link('#/calendar', 'Open calendar'), weekAhead, 'dwk') }, upnext && { k: 'upnext', label: 'Up next', html: upnext }].filter((x) => x && (x.html || x.empty) && cardAllowed(x.k, S.me.role));
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero tod-' + (nowZ().getHours() < 12 ? 'am' : nowZ().getHours() < 17 ? 'pm' : 'eve') + '"><div class="dhead"><div><h1>' + hello + ', <span class="dfirst">' + esc(first) + '</span></h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' +
     '<div class="qacts">' + qa + (R.cal ? '<a class="qbtn" href="#/calendar">' + icon('calendar') + 'Open calendar</a>' : '') + '<button type="button" class="qbtn dedit" data-act="homeEdit">' + icon('modules') + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></div></div>' +
     coverNotice(R.nav) + hero + '</section>' + back + (R.cards ? window.CDCARDS.homeBanner(R.cards) : '') + homeTiles(tiles) + '</div>');
@@ -475,7 +476,6 @@ ACT.fbDel = async (b) => { const id = +b.dataset.id; closeModal(); await api('DE
 const HOME_CARDS = {
   attention: ['agent manager director admin', 'you', 'Late starts, notes and 1x1s waiting, and other to-dos', 'alert'],
   catchup: ['agent manager director', 'you', 'New messages, notes and schedule changes, with a preview', 'inbox'],
-  cardsign: ['agent manager director', 'you', 'Cards you’re invited to sign, and birthdays coming up (only when there are some)', 'gift'],
   reminders: ['agent manager director', 'team', 'Your team’s reminders, until they expire', 'pin'],
   setup: ['manager', 'team', 'The first steps for a new team, until they’re done', 'checkc'],
   teamtoday: ['agent manager director', 'team', 'Everyone’s shift today on one time line', 'schedules'],
@@ -485,7 +485,7 @@ const HOME_CARDS = {
   timers: ['agent manager director admin', 'planner', 'Your own countdown timers, with an alarm', 'hourglass'],
   adherence: ['manager director', 'team', 'Last week’s schedule adherence, and who’s late or over a limit now', 'schedules'],
   managers: ['director', 'team', 'Every team in your department at a glance', 'building'],
-  coverage: ['manager director', 'team', 'How many are in today, and who’s back', 'users'],
+  coverage: ['manager', 'team', 'Your team today: who’s in, who’s close to a line, today’s notes and who’s back', 'users'],
   teamcards: ['manager director', 'team', 'Who’s out, who’s close to a line, and shout-outs', 'teams'],
   timeoff: ['manager director', 'team', 'Who’s off on each of the next 30 days', 'holidays'],
   myatt: ['agent manager director', 'you', 'Your percentage and how much room you have', 'attendance'],
@@ -506,14 +506,17 @@ const HOME_FULL = new Set(['setup', 'reminders', 'managers', 'coverage', 'teamca
 const HOME_OLD = { team: ['coverage', 'teamcards', 'timeoff'], me: ['myatt', 'timehol', 'myshout', 'pins'], admin: ['accounts', 'adteams', 'adstorage', 'adactivity'] };   // cards that used to be one
 function homeLayout() {
   const h = (S.me && S.me.prefs && S.me.prefs.home) || {}, up = (v) => [...new Set((v || []).flatMap((k) => HOME_OLD[k] || [k]))];
-  return { order: up(h.order), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added), short: up(h.short), tall: up(h.tall) };
+  return { order: up(h.order), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added), short: up(h.short), tall: up(h.tall), fold: up(h.fold), open: up(h.open) };
 }
+// folded to one line: cards someone folded, and for directors (whose Home runs long) a few lower cards until they open them
+const HOME_FOLD = { director: new Set(['timeoff', 'pins', 'timehol']) };
+const homeFolded = (L, k) => L.fold.includes(k) || (!!HOME_FOLD[S.me.role] && HOME_FOLD[S.me.role].has(k) && !L.open.includes(k));
 const homeOn = (L, k) => !L.hidden.includes(k) && (!HOME_OFF.has(k) || L.added.includes(k));
 // what's on Home, in order, and what Add a card offers: pure, so the tests can check each role's cards
 function homePlan(tiles, L, role) {
   const mine = tiles.filter((x) => cardAllowed(x.k, role)), pos = (k) => { const i = L.order.indexOf(k); return i < 0 ? 1000 + mine.findIndex((x) => x.k === k) : i; };
   const list = mine.slice().sort((a, b) => pos(a.k) - pos(b.k));
-  return { shown: list.filter((x) => homeOn(L, x.k)), gallery: mine.map((x) => ({ k: x.k, label: x.label, group: HOME_CARDS[x.k][1], blurb: HOME_CARDS[x.k][2], icon: HOME_CARDS[x.k][3], on: homeOn(L, x.k) })) };
+  return { shown: list.filter((x) => homeOn(L, x.k) && !x.empty), gallery: mine.map((x) => ({ k: x.k, label: x.label, group: HOME_CARDS[x.k][1], blurb: HOME_CARDS[x.k][2], icon: HOME_CARDS[x.k][3], on: homeOn(L, x.k) })) };
 }
 // a tiny drawing of each kind of card for Add a card
 const GAL_KIND = { adherence: 'bars', myatt: 'ring', teamtoday: 'lanes', status: 'dots', timeoff: 'grid', weekahead: 'week', managers: 'boxes', teamcards: 'boxes', adteams: 'boxes', week: 'bars', coverage: 'bars', adstorage: 'bars', setup: 'steps' };
@@ -537,9 +540,10 @@ function homeTiles(tiles) {
   // a card can stay at a fixed height (one box, or two boxes and the gap between them) and scroll, so a long one doesn't leave gaps beside it
   const tall = (k) => (L.tall.includes(k) ? 2 : L.short.includes(k) ? 1 : 0), TALL = ['Height: fits', 'Height: 1 box', 'Height: 2 boxes'];
   const grid = '<div class="dtiles">' + P.shown.map((x) => { const w = wide(x.k), h = tall(x.k);
+    if (!E && homeFolded(L, x.k)) return '<div class="dtile folded' + (w ? ' full' : '') + '" data-tile="' + x.k + '"><button type="button" class="dfoldbar" data-act="tileFold" data-k="' + x.k + '" aria-expanded="false">' + ic((HOME_CARDS[x.k] || [])[3] || 'modules') + '<b>' + esc(x.label) + '</b><span class="muted">Open</span>' + ic('chevdown') + '</button></div>';
     return '<div class="dtile' + (w ? ' full' : '') + (h ? ' fixh fixh' + h : '') + '" data-tile="' + x.k + '"' + (E ? ' draggable="true"' : '') + '>' +
       (E ? '<div class="dtbar"><span class="dtgrip" aria-hidden="true">⋮⋮</span><b>' + esc(x.label) + '</b><span class="row" style="gap:6px;margin-left:auto">' +
-        '<button class="btn sm" data-act="tileWide" data-k="' + x.k + '">' + (w ? 'Make half width' : 'Make full width') + '</button><button class="btn sm" data-act="tileTall" data-k="' + x.k + '" data-h="' + h + '" title="Keep this card at a fixed height. It scrolls when it has more to show.">' + TALL[h] + '</button><button class="btn sm" data-act="tileHide" data-k="' + x.k + '">Remove</button>' +
+        '<button class="btn sm" data-act="tileFold" data-k="' + x.k + '" title="Show just its title on Home, opened with a click">' + (homeFolded(L, x.k) ? 'Unfold' : 'Fold') + '</button><button class="btn sm" data-act="tileWide" data-k="' + x.k + '">' + (w ? 'Make half width' : 'Make full width') + '</button><button class="btn sm" data-act="tileTall" data-k="' + x.k + '" data-h="' + h + '" title="Keep this card at a fixed height. It scrolls when it has more to show.">' + TALL[h] + '</button><button class="btn sm" data-act="tileHide" data-k="' + x.k + '">Remove</button>' +
         '<button class="btn sm" data-act="tileMove" data-k="' + x.k + '" data-d="-1" aria-label="Move up">↑</button><button class="btn sm" data-act="tileMove" data-k="' + x.k + '" data-d="1" aria-label="Move down">↓</button></span></div>' : '') +
       x.html + '</div>'; }).join('') + (P.shown.length ? '' : '<div class="dtile full"><div class="card pad emptyc"><span class="emptyart">' + ic('modules') + '</span><p class="sub">Your Home has no cards. Use <b>Edit layout</b> › <b>Add a card</b> to put some back.</p></div></div>') + '</div>';
   if (!E) return grid;
@@ -556,8 +560,9 @@ document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'dg
 async function saveHome(L) { S.me.prefs = Object.assign({}, S.me.prefs, { home: L }); route(); try { S.me.prefs = (await api('PUT', '/api/me/prefs', { home: L })).prefs; } catch (e) { toast(e.message); } }
 const tileOrder = () => [...document.querySelectorAll('.dtiles .dtile[data-tile]')].map((x) => x.dataset.tile);
 ACT.homeEdit = () => { S.homeEdit = !S.homeEdit; route(); };
+ACT.tileFold = (b) => { const L = homeLayout(), k = b.dataset.k, was = homeFolded(L, k); L.fold = L.fold.filter((x) => x !== k); L.open = L.open.filter((x) => x !== k); (was ? L.open : L.fold).push(k); saveHome(L); };
 ACT.tileTall = (b) => { const L = homeLayout(), k = b.dataset.k, next = (+b.dataset.h + 1) % 3; L.short = L.short.filter((x) => x !== k); L.tall = L.tall.filter((x) => x !== k); if (next === 1) L.short.push(k); if (next === 2) L.tall.push(k); saveHome(L); };
-ACT.homeReset = () => { const was = homeLayout(); saveHome({ order: [], hidden: [], half: [], full: [], added: [], short: [], tall: [] }); toast('Your Home is back to how it started.', { label: 'Undo', fn: () => saveHome(was) }); };
+ACT.homeReset = () => { const was = homeLayout(); saveHome({ order: [], hidden: [], half: [], full: [], added: [], short: [], tall: [], fold: [], open: [] }); toast('Your Home is back to how it started.', { label: 'Undo', fn: () => saveHome(was) }); };
 ACT.tileHide = (b) => { const L = homeLayout(), k = b.dataset.k, label = (HOME_CARDS[k] ? b.closest('.dtile').querySelector('.dtbar b').textContent : k);
   L.hidden = [...new Set(L.hidden.concat(k))]; L.added = L.added.filter((x) => x !== k); saveHome(L);
   toast(label + ' is off your Home. Add it back from Add a card.', { label: 'Undo', fn: () => ACT.tileShow({ dataset: { k } }) }); };

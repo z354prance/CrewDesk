@@ -6,7 +6,7 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const { startServer, seed } = require('./helpers');
 const src = fs.readFileSync(path.join(__dirname, '../server/public/app-home.js'), 'utf8');
 const ctx = vm.createContext({ S: { me: null } });
-vm.runInContext(src.slice(src.indexOf('const HOME_CARDS = {'), src.indexOf('const GAL_GROUPS')) + ';this.H={HOME_CARDS,cardAllowed,homeLayout,homePlan,HOME_OFF};', ctx);
+vm.runInContext(src.slice(src.indexOf('const HOME_CARDS = {'), src.indexOf('const GAL_GROUPS')) + ';this.H={HOME_CARDS,cardAllowed,homeLayout,homePlan,HOME_OFF,homeFolded};', ctx);
 const H = ctx.H, every = Object.keys(H.HOME_CARDS).map((k) => ({ k, label: k, html: '<p>x</p>' }));
 const plan = (role, home) => { ctx.S.me = { role, prefs: { home: home || null } }; return H.homePlan(every, H.homeLayout(), role); };
 const keys = (xs) => xs.map((x) => x.k).sort();
@@ -21,7 +21,8 @@ test('each role only gets its own cards, on Home and in Add a card', () => {
   const mg = plan('manager'), dr = plan('director');
   assert.ok(!mg.gallery.some((x) => x.k === 'managers') && mg.gallery.some((x) => x.k === 'setup'));
   assert.ok(dr.gallery.some((x) => x.k === 'managers') && !dr.gallery.some((x) => x.k === 'setup'));
-  for (const r of [mg, dr]) assert.ok(['coverage', 'teamcards', 'timeoff', 'teamtoday'].every((k) => r.gallery.some((x) => x.k === k)));
+  for (const r of [mg, dr]) assert.ok(['teamcards', 'timeoff', 'teamtoday'].every((k) => r.gallery.some((x) => x.k === k)));
+  assert.ok(mg.gallery.some((x) => x.k === 'coverage') && !dr.gallery.some((x) => x.k === 'coverage'), 'My team is for managers; directors have Your department');
   assert.ok(!mg.gallery.some((x) => admin.includes(x.k)) && !dr.gallery.some((x) => admin.includes(x.k)));
   assert.equal(H.cardAllowed('nope', 'agent'), false);
 });
@@ -49,6 +50,20 @@ test('cards someone added are kept on their account', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url);
   const r = await W.lani.put('/api/me/prefs', { home: { order: ['pins'], hidden: ['myatt'], added: ['weekahead', 'Bad Key', 'catchup'] } });
-  assert.deepEqual(r.json.prefs.home, { order: ['pins'], hidden: ['myatt'], half: [], full: [], added: ['weekahead', 'catchup'], short: [], tall: [] });
+  assert.deepEqual(r.json.prefs.home, { order: ['pins'], hidden: ['myatt'], half: [], full: [], added: ['weekahead', 'catchup'], short: [], tall: [], fold: [], open: [] });
   assert.deepEqual((await W.lani.get('/api/me')).json.user.prefs.home.added, ['weekahead', 'catchup']);
+});
+
+test('empty cards stay off Home but in Add a card; directors start with a few cards folded', () => {
+  ctx.S.me = { role: 'manager', prefs: { home: null } };
+  const tiles = every.map((x) => (x.k === 'pins' ? { ...x, html: '', empty: true } : x)), r = H.homePlan(tiles, H.homeLayout(), 'manager');
+  assert.ok(!r.shown.some((x) => x.k === 'pins') && r.gallery.some((x) => x.k === 'pins'), 'no pins: hidden, still in Add a card');
+  ctx.S.me = { role: 'director', prefs: { home: null } };
+  assert.equal(H.homeFolded(H.homeLayout(), 'timeoff'), true, 'folded for a new director');
+  assert.equal(H.homeFolded(H.homeLayout(), 'attention'), false);
+  ctx.S.me = { role: 'director', prefs: { home: { open: ['timeoff'] } } };
+  assert.equal(H.homeFolded(H.homeLayout(), 'timeoff'), false, 'opened stays open');
+  ctx.S.me = { role: 'manager', prefs: { home: { fold: ['attention'] } } };
+  assert.equal(H.homeFolded(H.homeLayout(), 'attention'), true, 'anyone can fold a card');
+  assert.equal(H.homeFolded(H.homeLayout(), 'timeoff'), false, 'managers don’t start folded');
 });

@@ -214,6 +214,7 @@ async function homeCard() {
   // with Schedules on and "Agents see: the whole team", today's shifts sit in this card too, in place of a separate Team today card
   const lanes = window.CDSCHED && window.CDSCHED.homeTeamParts ? (await window.CDSCHED.homeTeamParts()).filter((p) => p.whole) : [];
   const mgrs = mgrRowHtml(await mgrList());   // shown once, in the first team's card
+  if (S.me.role === 'director' && ts.length > 1) return deptCard(ts.slice(0, 12), mgrs);
   const parts = await Promise.all(ts.slice(0, 3).map(async (t, ti) => {
     const tt = lanes.find((p) => p.id === t.id);
     const d = await api('GET', '/api/teams/' + t.id + '/status').catch(() => null); if (!d) return '';
@@ -230,6 +231,27 @@ async function homeCard() {
         (tt ? '<div class="sttt"><div class="between"><h3>Today’s schedule</h3><a href="#/schedule/' + t.id + '" class="dashlink">' + (S.me.role === 'agent' ? 'My schedule' : 'Schedule') + '</a></div>' + tt.html + '</div>' : '') + '</div></section>';
   }));
   return parts.join('');
+}
+// a director's Home: one "Department right now" card. The managers row, then each team on one line (its status bar and who's
+// online), opened to see its counts and today's schedule. Replaces a Team right now card per team and the Team today card.
+async function deptCard(ts, mgrs) {
+  const lanes = window.CDSCHED && window.CDSCHED.homeTeamParts ? await window.CDSCHED.homeTeamParts() : [];
+  const boards = await Promise.all(ts.map((t) => api('GET', '/api/teams/' + t.id + '/status').catch(() => null)));
+  let on = 0, all = 0;
+  const rows = ts.map((t, i) => {
+    const d = boards[i]; if (!d) return '';
+    const team = d.counts.filter((c) => c.count && c.base !== 'offline'), off = (d.counts.find((c) => c.base === 'offline') || {}).count || 0, total = team.reduce((n, c) => n + c.count, 0);
+    on += total; all += total + off;
+    const seg = team.map((c) => '<span style="--st:' + esc(c.color) + ';flex:' + c.count + '" title="' + c.count + ' ' + esc(c.name) + '"></span>').join('');
+    const chips = team.map((c) => '<span class="stchip"><span class="stdot" style="--st:' + esc(c.color) + '"></span><b>' + c.count + '</b>' + esc(c.name) + '</span>').join('');
+    const tt = lanes.find((p) => p.id === t.id);
+    return '<details class="stdteam"><summary><span class="stdname"><b>' + esc(t.name) + '</b><span class="sub">' + (total ? total + ' of ' + (total + off) + ' online' : 'Nobody’s online') + '</span></span>' +
+      '<span class="stbar">' + (seg || '<span class="stbar0"></span>') + '</span>' + ic('chevdown') + '</summary><div class="stdbody">' + (chips ? '<div class="stchips">' + chips + '</div>' : '') +
+      (tt ? '<div class="sttt"><div class="between"><h3>Today’s schedule</h3><a href="#/schedule/' + t.id + '" class="dashlink">Schedule</a></div>' + tt.html + '</div>' : '') +
+      '<a class="dashlink" href="#/status/' + t.id + '">' + esc(t.name) + ' right now ›</a></div></details>';
+  }).join('');
+  return '<section class="card dash sthome stdept"><div class="sthead"><h2>Department right now</h2><span class="sub">' + on + ' of ' + all + ' online</span></div>' +
+    '<div class="stsum">' + mgrs + rows + '</div></section>';
 }
 // Home's Needs your attention, for managers and directors: anyone on Break or Lunch past the team's limit
 async function homeRows() {

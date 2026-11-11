@@ -2043,7 +2043,7 @@ svg.spark{overflow:visible;vertical-align:middle}
 .dupn:hover .dupt{text-decoration:underline}
 /* Your department (directors) */
 .ddtot{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin:0;font-size:13px;color:var(--muted)}.ddtot b{color:var(--ink)}
-.ddteams{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:14px}
+.ddteams{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:14px}
 .ddteam{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel);text-decoration:none;color:var(--ink);transition:border-color .14s,box-shadow .14s}
 .ddteam:hover{border-color:var(--accent);box-shadow:var(--sh-2)}
 .ddhead{display:flex;align-items:center;gap:10px;min-width:0}.ddhead>span:last-child{display:flex;flex-direction:column;min-width:0}.ddhead b{font-size:15px}.ddhead .muted{font-size:12.5px}
@@ -2320,3 +2320,22 @@ nav.side .me .fbbtn:hover span,nav.side .me .fbbtn:focus-visible span{text-decor
 .cdnav{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
 .cdnav .ic{transform:rotate(90deg)}.cdnav.next .ic{transform:rotate(-90deg)}.cdnav:hover:not(:disabled){border-color:var(--accent-line);color:var(--accent)}.cdnav:disabled{opacity:.35;cursor:default}
 .cdpgno{text-align:center;color:var(--muted);font-size:13px;margin:12px 0 0}
+
+/* ===== Housekeeping (crewdesk160): My team, Department right now, folded cards, next holidays ===== */
+.dmyteam{padding:10px 0;display:flex;flex-direction:column;gap:8px}.dmyteam+.dmyteam{border-top:1px solid var(--line2)}
+.dmthead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.dmthead a{color:var(--ink);text-decoration:none}.dmthead a:hover b{color:var(--accent)}
+.dmtstats{display:flex;gap:10px;flex-wrap:wrap}.dmtstats>span{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border-radius:10px;background:var(--panel2);min-width:120px}
+.dmtstats small{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint)}.dmtstats b{font-size:15px;display:inline-flex;align-items:center;gap:4px}.dmtstats b .ic{width:15px;height:15px}
+.dmtstats em{font-style:normal;font-size:12.5px;color:var(--muted)}.dmtstats em.dwarn{color:var(--c1)}
+.dcovs .dquiet{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--line2)}
+.tnexthol{margin:10px 0 0;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tnexthol .tlegend{display:inline-flex}
+.dtile.folded{align-self:start}.dfoldbar{width:100%;display:flex;align-items:center;gap:10px;padding:14px 18px;border:1px solid var(--line);border-radius:var(--r,14px);background:var(--panel);color:var(--ink);cursor:pointer;font:inherit;text-align:left}
+.dfoldbar:hover{border-color:var(--accent-line)}.dfoldbar b{flex:1;font-size:15px}.dfoldbar .ic{width:18px;height:18px;color:var(--muted)}.dfoldbar .ic:last-child{transform:rotate(-90deg)}.dfoldbar .muted{font-size:13px}
+.stdept .sthead{cursor:default}.stdteam{border-top:1px solid var(--line2)}.stdteam:first-of-type{margin-top:6px}
+.stdteam summary{list-style:none;display:flex;align-items:center;gap:14px;padding:10px 2px;cursor:pointer}.stdteam summary::-webkit-details-marker{display:none}
+.stdname{display:flex;flex-direction:column;min-width:170px}.stdname .sub{font-size:12.5px}.stdteam summary .stbar{flex:1;height:10px}.stbar0{flex:1;background:var(--line2)}
+.stdteam summary>.ic{width:16px;height:16px;color:var(--muted);transition:transform .15s}.stdteam[open] summary>.ic{transform:rotate(180deg)}
+.stdbody{padding:2px 2px 14px;display:flex;flex-direction:column;gap:12px}.stdbody .stchips{display:flex;gap:14px;flex-wrap:wrap}.stdbody>.dashlink{align-self:flex-start;font-size:13px}
+.fmtbar.sm{margin:4px 0 6px;padding:4px 6px;border:1px solid var(--line2);border-radius:8px}
+.fptipq{margin:10px 6px 2px;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-weight:700;cursor:pointer}.fptipq:hover{color:var(--accent);border-color:var(--accent-line)}
+.ddept .dquiet{margin:12px 0 0}

@@ -548,7 +548,7 @@ let TTP = null, TTP_AT = 0;
 const homeTeamParts = () => { if (!TTP || Date.now() - TTP_AT > 4000) { TTP_AT = Date.now(); TTP = buildTeamParts().catch(() => []); } return TTP; };
 async function homeTeamToday(opts) {
   const ts = (S.nav.schedules || []).slice(0, 4), merged = new Set((opts && opts.merged) || []);
-  const parts = (await homeTeamParts()).filter((p) => !(p.whole && merged.has(p.id)));
+  const parts = (await homeTeamParts()).filter((p) => !((p.whole || (opts && opts.all)) && merged.has(p.id)));   // opts.all: a director's Department right now shows every team's schedule
   if (!parts.length) return '';
   return '<section class="card pad dash ttcard"><div class="between"><h2>Team today</h2><a href="#/schedule" class="dashlink">' + (S.me.role === 'agent' ? 'My schedule' : 'Schedule') + '</a></div>' + parts.map((p) => '<div class="ttteam">' + (ts.length > 1 ? '<p class="ttname">' + esc(p.name) + '</p>' : '') + p.html + '</div>').join('') + '</section>';
 }

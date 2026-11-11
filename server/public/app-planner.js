@@ -280,7 +280,7 @@ function renderCalDay() {
       (e.details ? '<span class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</span>' : '') + '</button>').join('') : '<p class="muted" style="margin:0 0 8px">Nothing scheduled.</p>') +
     '<button class="btn sm" data-act="calNew" style="margin-top:4px">+ Add event on this day</button>' +
     '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:18px 0 8px">Day note</h2>' +
-    '<textarea id="dayNote" class="ta" rows="5" placeholder="Jot something about this day…">' + esc(it.note ? it.note.body : '') + '</textarea><div class="muted" id="dayNoteState" style="font-size:12px;min-height:16px"></div>';
+    fmtBar('dayNote', true) + '<textarea id="dayNote" class="ta" rows="5" placeholder="Jot something about this day…">' + esc(it.note ? it.note.body : '') + '</textarea><div class="muted" id="dayNoteState" style="font-size:12px;min-height:16px"></div>';
   const ta = $('#dayNote'); ta.dataset.d = k;
   ta.addEventListener('input', () => { $('#dayNoteState').textContent = 'Saving…'; clearTimeout(PL.dayTimer); PL.dayTimer = setTimeout(saveDayNote, 700); });
   ta.addEventListener('blur', flushDayNote);
@@ -517,10 +517,13 @@ function fpHtml(A) {
     row('all', 'All notes', A.notes.length, A.allIcon || 'notes', 0, null, null) + (pins ? row('pinned', 'Pinned', pins, 'pin', 0, null, null) : '') +
     branch(0, 0) + (A.folders.length ? row('none', 'No folder', cnt((n) => !n.folderId), 'inbox', 0, null, '') : '') +
     (A.months && A.months.length ? '<p class="fpsub">By month</p>' + A.months.map((m) => row('m' + m.k, m.label, m.n, 'calendar', 0, null, null)).join('') : '') +
-    (W ? '<p class="fpnote">' + (A.folders.length ? 'Drag a note up or down the list to change the order, or onto a folder to move it. Drag a folder above or below another to reorder, or onto one to put it inside.' : 'Drag a note up or down the list to change the order. Make folders with <b>+ Folder</b>, then drag notes onto them.') + '</p>' : '') + '</div>';
+    (W ? (lsGet('cd.fpTipped', '') && !A.tipOpen ? '<button type="button" class="fptipq" data-act="fpTip" data-k="' + A.key + '" title="How to arrange notes and folders" aria-label="How to arrange notes and folders">?</button>'
+      : '<p class="fpnote">' + (A.folders.length ? 'Drag a note up or down the list to change the order, or onto a folder to move it. Drag a folder above or below another to reorder, or onto one to put it inside.' : 'Drag a note up or down the list to change the order. Make folders with <b>+ Folder</b>, then drag notes onto them.') + '</p>') : '') + '</div>';
 }
 function fpPaint(key) { const A = FPA[key], box = A && $(A.box); if (box) box.innerHTML = fpHtml(A); }
 ACT.fpView = (b) => { const A = FPA[b.dataset.k]; if (A) A.setView(b.dataset.v); };
+ACT.fpTip = (b) => { const A = FPA[b.dataset.k]; if (!A) return; A.tipOpen = true; fpPaint(A.key); };
+const fpTipped = () => lsSet('cd.fpTipped', '1');   // once someone has dragged something, the tips shrink to a ?
 ACT.fpTog = (b) => { const o = (FPOPEN[b.dataset.k] ||= new Set()), id = +b.dataset.id; if (o.has(id)) o.delete(id); else o.add(id); fpPaint(b.dataset.k); };
 ACT.fpNew = (b) => {
   const A = FPA[b.dataset.k], p = b.dataset.p ? +b.dataset.p : '';
@@ -585,7 +588,7 @@ document.addEventListener('dragstart', (e) => {
   const A = FPA[(n || f).dataset.fk]; if (!A) return;
   if (n) { const id = +n.dataset.ndrag, s = fpSel(A.key); FPD = { k: A.key, notes: s.has(id) ? [...s] : [id] }; } else FPD = { k: A.key, folder: +f.dataset.fdrag };
   e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'crewdesk'); } catch {}
-  document.body.classList.add('fpdragging');
+  document.body.classList.add('fpdragging'); fpTipped();
 });
 document.addEventListener('dragend', () => { FPD = null; document.body.classList.remove('fpdragging'); document.querySelectorAll('.fprow.drop').forEach((x) => x.classList.remove('drop')); fpRowClear(); });
 // dropping notes on another note in the list puts them just above or below it (pinned notes stay among the pinned ones)
@@ -756,7 +759,8 @@ const FMT = [['bold', '<b>B</b>', 'Bold (Ctrl+B)'], ['italic', '<i>I</i>', 'Ital
   ['h1', 'H1', 'Big heading'], ['h2', 'H2', 'Heading'], ['h3', 'H3', 'Small heading'], ['sep'],
   ['bullet', ic('list'), 'Bulleted list'], ['number', ic('olist'), 'Numbered list'], ['task', ic('checkc'), 'Checklist'], ['quote', ic('quote'), 'Quote'], ['sep'],
   ['link', ic('link'), 'Link (Ctrl+K)'], ['code', ic('code'), 'Code'], ['rule', ic('hrule'), 'Divider line']];
-const fmtBar = (id) => '<div class="fmtbar" role="toolbar" aria-label="Formatting">' + FMT.map((x) => x[0] === 'sep' ? '<span class="fmtsep"></span>'
+const FMT_SM = new Set(['bold', 'italic', 'strike', 'bullet', 'number', 'task', 'link']);   // the narrow day-note bar keeps the everyday ones
+const fmtBar = (id, small) => '<div class="fmtbar' + (small ? ' sm' : '') + '" role="toolbar" aria-label="Formatting">' + FMT.filter((x) => !small || FMT_SM.has(x[0])).map((x) => x[0] === 'sep' ? '<span class="fmtsep"></span>'
   : '<button type="button" class="fmtb fmt-' + x[0] + '" data-act="fmt" data-k="' + x[0] + '" data-t="' + id + '" title="' + x[2] + '" aria-label="' + x[2] + '">' + x[1] + '</button>').join('') + '</div>';
 function fmtApply(ta, k) {
   const v = ta.value, a = ta.selectionStart, b = ta.selectionEnd, sel = v.slice(a, b);
@@ -784,7 +788,7 @@ function fmtApply(ta, k) {
 }
 ACT.fmt = (b) => { const ta = document.getElementById(b.dataset.t); if (ta) fmtApply(ta, b.dataset.k); };
 document.addEventListener('keydown', (e) => {
-  const ta = e.target; if (!(e.ctrlKey || e.metaKey) || e.altKey || !ta || ta.tagName !== 'TEXTAREA' || !ta.closest('.neditor')) return;
+  const ta = e.target; if (!(e.ctrlKey || e.metaKey) || e.altKey || !ta || ta.tagName !== 'TEXTAREA' || !(ta.closest('.neditor') || ta.id === 'dayNote')) return;
   const k = { b: 'bold', i: 'italic', k: 'link' }[e.key.toLowerCase()]; if (k && !e.shiftKey) { e.preventDefault(); fmtApply(ta, k); }
 });
 function md(src) {
