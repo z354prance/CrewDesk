@@ -17,7 +17,7 @@ test('each role only gets its own cards, on Home and in Add a card', () => {
   for (const k of [...team, ...admin]) assert.ok(!ag.gallery.some((x) => x.k === k), 'agents never get ' + k);
   assert.ok(['teamtoday', 'status', 'myatt', 'catchup', 'weekahead'].every((k) => ag.gallery.some((x) => x.k === k)));
   const ad = plan('admin');
-  assert.deepEqual(keys(ad.gallery), ['accounts', 'adactivity', 'adfeedback', 'adstorage', 'adteams', 'attention', 'pins', 'timers', 'upnext'], 'admins: admin cards and their own planner cards only');
+  assert.deepEqual(keys(ad.gallery), ['accounts', 'adactivity', 'adfeedback', 'adstorage', 'adteams', 'attention', 'checklist', 'pins', 'timers', 'upnext'], 'admins: admin cards and their own planner cards only');
   const mg = plan('manager'), dr = plan('director');
   assert.ok(!mg.gallery.some((x) => x.k === 'managers') && mg.gallery.some((x) => x.k === 'setup'));
   assert.ok(dr.gallery.some((x) => x.k === 'managers') && !dr.gallery.some((x) => x.k === 'setup'));

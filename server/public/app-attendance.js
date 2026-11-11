@@ -353,6 +353,7 @@ async function viewPerson(id) {
     '<section class="card pad"><div class="between" style="align-items:baseline;margin-bottom:6px"><h2>6-month trend</h2><span class="muted" style="font-size:12px">Absent at the end of each month</span></div>' + trendChart(trendPoints(person.settings, entries)) + outlook(person.settings, entries, own) + '</section>' +
     (isMgr() && !person.own ? extraTeamsCard(person) : '') +
     (isMgr() && !person.own && person.userId ? '<section class="card pad noprint" id="p1x1" hidden></section>' : '') +
+    (isMgr() && !person.own && person.userId && window.CDBULLETIN ? '<section class="card pad noprint" id="pOnb" hidden></section>' : '') +
     '<div class="tabs noprint" role="tablist"><button role="tab" class="' + (S.tab === 'entries' ? 'on' : '') + '" data-act="tab" data-v="entries">Entries</button><button role="tab" class="' + (S.tab === 'history' ? 'on' : '') + '" data-act="tab" data-v="history">History</button></div>' +
     (S.tab === 'entries' ? '<div class="grid2">' + col('absent', 'Hours missed') + col('planned', 'Pre-planned hours') + '</div>' +
       (old.length ? '<details class="card pad"><summary style="cursor:pointer;font-weight:600">Fallen off (' + old.length + ' older entries)</summary><div class="scroll" style="margin-top:8px"><table><tbody>' + old.map((e) => '<tr><td>' + niceY(e.date) + '</td><td>' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</td><td>' + esc(e.type) + '</td><td class="num">' + hrs(e.hours) + '</td></tr>').join('') + '</tbody></table></div></details>' : '')
@@ -361,6 +362,7 @@ async function viewPerson(id) {
   S.person = { person, entries, c };
   if (person.canEdit) { SHIFTS.key = ''; whatIf(); const f = entryForm(); if (f) loadShifts(f); }
   if ($('#p1x1')) personOneOnes(person);
+  if ($('#pOnb')) window.CDBULLETIN.personPaint(person);
 }
 // agents whose extra team this is: names and home teams only (their attendance stays with their home team); a director adds and removes
 function alsoOnCard(team, extras, cands, canRemove) {

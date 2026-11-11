@@ -27,7 +27,7 @@ function mgrPill() {
         '<button type="button" class="stmoff" data-act="mgrShare" data-on="0">Stop sharing my status</button>'
       : '<p class="stmhead">Your status</p><p class="stmnote">Share a status (Available, Away or Offline) with your agents and your director. You set it yourself, and you start each day Offline.</p><button type="button" class="stmoff" data-act="mgrShare" data-on="1">Share my status</button>') + '</div></div>';
 }
-ACT.mgrSet = async (b) => { try { ST.mgr = await api('PUT', '/api/presence/me', { state: b.dataset.s }); repaint(); toast('You’re ' + ST.mgr.current.name + '.'); if (/^#\/(home)?$/.test(location.hash)) window.CD.route(); } catch (e) { toast(e.message); } };
+ACT.mgrSet = async (b) => { try { ST.mgr = await api('PUT', '/api/presence/me', { state: b.dataset.s }); repaint(); toast('You’re ' + ST.mgr.current.name + '.'); live(); } catch (e) { toast(e.message); } };
 ACT.mgrShare = async (b) => {
   const on = b.dataset.on === '1';
   try { ST.mgr = await api('PUT', '/api/presence/me', { shared: on }); repaint();
@@ -75,7 +75,7 @@ ACT.stSet = async (b) => {
     const was = ST.me.current; gotMe(await api('PUT', '/api/status/me', { typeId: +b.dataset.id })); repaint();
     const now = ST.me.current, t = ST.me.types.find((x) => x.id === now.id), w = ST.me.types.find((x) => x.id === was.id);
     toast(ST.me.builds && t.pauses && !(w && w.pauses) ? 'You’re on ' + now.name + '. Your running builds are paused.' : ST.me.builds && !t.pauses && w && w.pauses ? 'You’re ' + now.name + '. Builds paused for your ' + w.name.toLowerCase() + ' are running again.' : 'You’re on ' + now.name + '.');
-    if (/^#\/status/.test(location.hash) || /^#\/(home)?$/.test(location.hash) || /^#\/builds/.test(location.hash)) window.CD.route();
+    if (/^#\/builds/.test(location.hash)) window.CD.route(); else live();   // builds show paused/resumed; elsewhere just the status parts redraw
   } catch (e) { toast(e.message); }
 };
 // the open page checks in every 2 minutes; after 10 minutes without one, the server sets Offline
@@ -83,7 +83,7 @@ async function ping() {
   if (S.me && ST.mgr && ST.mgr.shared) { try { const open = !!document.querySelector('.stmenu:not([hidden])'); ST.mgr = await api('POST', '/api/presence/ping'); if (!open) repaint(); } catch {} }
   if (!ST.me || !ST.me.on || !S.me) return; try { const open = !!document.querySelector('.stmenu:not([hidden])'); gotMe(await api('POST', '/api/status/ping')); if (!open) repaint(); else tickPill(); } catch {} }
 setInterval(ping, 120e3);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ping(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ping(); live(); } });   // back to the tab: catch the board up
 
 // ---------- the Team status page ----------
 async function viewStatus(tid, tab) {
@@ -269,5 +269,24 @@ async function homeRows() {
 }
 // Today (schedules.js) shows these for leads: the board as cards, and the History and Settings tabs
 async function paintTab(teamId, tab) { ST.team = +teamId; ST.tab = tab; if (tab === 'history') await paintHistory(); else await paintSettings(); }
-window.CDSTATUS = { viewStatus, pill, load, homeCard, homeRows, homeManagers, paintTab, boardHtml: (d) => board(d), me: () => ST.me, refresh: async () => { await load(); repaint(); } };
+// live: someone's status changed on a team this person can see (sent over the Messages stream). Redraw just what shows it:
+// the Home cards, the board, or Today, never the whole page while someone's on Home.
+let LIVE_T = null;
+function live() { clearTimeout(LIVE_T); LIVE_T = setTimeout(() => liveNow().catch(() => {}), 400); }
+async function liveNow() {
+  const h = location.hash;
+  if (h === '' || /^#\/(home)?$/.test(h)) return homeLive();
+  if (/^#\/status/.test(h) && ST.tab === 'board' && $('#stBody')) return paintBoard();
+  if (/^#\/today(\/\d+)?(\/wall)?$/.test(h) && !document.querySelector('.modal, .stmenu:not([hidden]), input:focus, select:focus, textarea:focus')) return window.CD.route();
+}
+async function homeLive() {
+  if (S.homeEdit) return;
+  MGRS = null;   // the managers' row, fresh
+  const fill = async (k, make) => { const t = $('[data-tile=' + k + ']'); if (!t || t.classList.contains('folded')) return;
+    const html = await make(); const t2 = $('[data-tile=' + k + ']'); if (!t2 || !html) return;
+    const open = [...t2.querySelectorAll('details')].map((d) => d.open); t2.innerHTML = html;
+    t2.querySelectorAll('details').forEach((d, i) => { if (open[i]) d.open = true; }); };
+  await fill('status', homeCard); await fill('mgrs', homeManagers);
+}
+window.CDSTATUS = { live, viewStatus, pill, load, homeCard, homeRows, homeManagers, paintTab, boardHtml: (d) => board(d), me: () => ST.me, refresh: async () => { await load(); repaint(); } };
 })();

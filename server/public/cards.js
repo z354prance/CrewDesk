@@ -13,6 +13,7 @@ const dayTxt = (s) => nice(parse(s)) + (parse(s).getFullYear() !== todayD().getF
 const mdTxt = (md) => (md ? MON[+md.slice(0, 2) - 1] + ' ' + +md.slice(3) : '');
 const first = (n) => String(n || '').split(' ')[0];
 const OCC_WORD = { thanks: 'thank-you', getwell: 'get-well', holiday: 'holiday', congrats: 'congratulations', newbaby: 'new baby' };
+const celebWhat = (p) => (p.kind === 'anniversary' ? p.years + '-year work anniversary' : 'birthday');
 const occOf = (o, label) => (o === 'custom' ? String(label || 'special').toLowerCase() : OCC_WORD[o] || (OCC[o] || 'Card').toLowerCase());
 
 // ---------- stickers and cover art (inline SVG, colors from the theme) ----------
@@ -142,8 +143,8 @@ async function viewList() {
   if (d.received.length) html += sec('For you', grid(d.received, (x) => tile(x, x.from + ' signed · ' + esc(dayTxt(x.deliverOn)), x.opened ? '' : '<span class="pill ok">New</span>')));
   if (d.toSign.length) html += sec('To sign', grid(d.toSign, (x) => tile(x, 'For <b>' + esc(x.recipient.name) + '</b> · opens ' + esc(dayTxt(x.deliverOn)), x.mine ? '<span class="cdsigned">' + ic('checkc') + ' Signed</span>' : '<span class="btn sm primary">Sign</span>')));
   if (d.started.length) html += sec('You started', grid(d.started, (x) => tile(x, 'For <b>' + esc(x.recipient.name) + '</b> · opens ' + esc(dayTxt(x.deliverOn)), '<span class="cdcount">' + x.signed + (x.invited ? ' of ' + x.invited : '') + ' signed</span>')));
-  if (d.soon.length) html += sec('Birthdays coming up', '<div class="cdsoon">' + d.soon.map((p) => '<div class="cdsrow">' + av(p.name, 'sm', p.id) + '<span><b>' + esc(p.name) + '</b><span class="muted"> · ' + esc(dayTxt(p.on)) + '</span></span>' +
-    (p.card ? '<span class="cdsigned">' + ic('checkc') + ' Card started</span>' : '<button class="btn sm" data-act="cardStart" data-user="' + p.id + '" data-occ="birthday">Start a card</button>') + '</div>').join('') + '</div>');
+  if (d.soon.length) html += sec('Coming up', '<div class="cdsoon">' + d.soon.map((p) => '<div class="cdsrow">' + av(p.name, 'sm', p.id) + '<span><b>' + esc(p.name) + '</b><span class="muted"> · ' + esc(celebWhat(p)) + ' · ' + esc(dayTxt(p.on)) + '</span></span>' +
+    (p.card ? '<span class="cdsigned">' + ic('checkc') + ' Card started</span>' : '<button class="btn sm" data-act="cardStart" data-user="' + p.id + '" data-occ="' + p.kind + '">Start a card</button>') + '</div>').join('') + '</div>');
   if (!html) html = '<div class="card pad emptyc"><span class="emptyart">' + ic('gift') + '</span><p class="sub">' + (d.canStart ? 'Start a card for a birthday, a work anniversary, a farewell, a thank-you or to wish someone well. Everyone in the department can sign it, and it opens on the day you pick.' : 'When someone starts a card you can sign, it shows up here.') + '</p>' +
     (d.canStart ? '<button class="btn primary" data-act="cardStart">Start a card</button>' : '') + '</div>';
   shell('cards', '<header class="between cdhead"><h1>Cards' + helpLink('cards') + '</h1><div class="row">' + (d.canStart ? '<button class="btn" data-act="cardBdays">' + ic('cake') + ' Birthdays</button><button class="btn primary" data-act="cardStart">' + ic('gift') + ' Start a card</button>' : '') + '</div></header>' + html);
@@ -296,6 +297,8 @@ function fillWho() {
   const custom = occ === 'custom'; $('#cdLabel').hidden = !custom; f.label.required = custom; f.title.required = custom; $('#cdTitleLab').textContent = custom ? 'Title' : 'Title (optional)';
   const hint = $('#cdHint'); hint.textContent = '';
   if (p && occ === 'birthday' && p.next) { if (p.next > iso(todayD())) { f.deliverOn.value = p.next; hint.textContent = first(p.name) + '’s birthday is ' + dayTxt(p.next) + ', so the card opens then.'; } else hint.textContent = first(p.name) + '’s birthday is today. Pick a day for the card to open.'; }
+  else if (p && occ === 'anniversary' && p.started) { const md = p.started.slice(5), y = todayD().getFullYear(); let n = y + '-' + md; if (n <= iso(todayD())) n = (y + 1) + '-' + md;
+    f.deliverOn.value = n; hint.textContent = first(p.name) + '’s ' + (+n.slice(0, 4) - +p.started.slice(0, 4)) + '-year work anniversary is ' + dayTxt(n) + ', so the card opens then.'; }
   else if (p && occ === 'birthday') hint.textContent = 'You don’t have ' + first(p.name) + '’s birthday. You can add it under Birthdays.';
 }
 CHANGE.cardWhoFill = () => fillWho();
@@ -323,8 +326,11 @@ CHANGE.cardBday = async (el) => {
 ACT.cardBdays = async () => {
   let P; try { P = await api('GET', '/api/cards/people'); } catch (e) { return toast(e.message); }
   const canSet = (p) => p.role === 'agent' || S.me.role === 'director';   // a manager's birthday is set by them or their director
-  const rows = P.people.map((p) => '<div class="cdbrow">' + av(p.name, 'sm', p.id) + '<b>' + esc(p.name) + '</b><span class="cdgrow"></span>' + (canSet(p) ? mdPick(p.id, p.birthday) : '<span class="muted">Only their director sets this</span>') + '</div>').join('');
-  modal('<h2>Birthdays</h2><p class="sub">Just the month and day. Only the person, their managers and their director see it. A birthday fills in the day when you start a birthday card, and shows under Birthdays coming up three weeks ahead.</p><div class="cdblist">' + (rows || '<p class="muted">Nobody here yet.</p>') + '</div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-act="closeModal">Done</button></div>', true);
+  const rows = P.people.map((p) => '<div class="cdbrow">' + av(p.name, 'sm', p.id) + '<b>' + esc(p.name) + '</b><span class="cdgrow"></span>' + (canSet(p) ? '<span class="cdbset"><small>Birthday</small>' + mdPick(p.id, p.birthday) + '</span><span class="cdbset"><small>Started work</small><input type="date" data-change="cardStarted" data-user="' + p.id + '" value="' + esc(p.started || '') + '" max="' + iso(todayD()) + '" aria-label="Started work"></span>' : '<span class="muted">Only their director sets these</span>') + '</div>').join('');
+  modal('<h2>Birthdays and start dates</h2><p class="sub">A birthday is just the month and day; a start date counts work anniversaries. Only the person, their managers and their director see them. They fill in the day when you start a card, and show under <b>Coming up</b> and on the Celebrations card three weeks ahead.</p><div class="cdblist">' + (rows || '<p class="muted">Nobody here yet.</p>') + '</div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-act="closeModal">Done</button></div>', true);
+};
+CHANGE.cardStarted = async (el) => {
+  try { const r = await api('PUT', '/api/cards/started/' + el.dataset.user, { started: el.value || null }); toast(r.started ? 'Start date saved: ' + dayTxt(r.started) + '.' : 'Start date removed.'); } catch (e) { toast(e.message); }
 };
 async function bdayPaint() {
   const box = $('#bdayBox'); if (!box) return;
@@ -339,6 +345,12 @@ function homeBanner(d) {
   return '<a class="cdgot" href="#/cards/' + x.id + '">' + sticker({ birthday: 'cake', farewell: 'balloons', thanks: 'heart', getwell: 'flowers', anniversary: 'trophy', congrats: 'medal', welcome: 'sparkles', newbaby: 'heart', retirement: 'sun', holiday: 'gift' }[x.occasion] || 'sparkles') +
     '<span><b>You have a card!</b> ' + x.from + (x.from === 1 ? ' person' : ' people') + ' signed your ' + occOf(x.occasion, x.occLabel) + ' card.</span><span class="btn sm primary">Open it</span></a>';
 }
+function homeCelebrate(d) {
+  if (!d || !d.soon || !d.soon.length) return '';
+  return '<section class="card pad dash dceleb"><div class="between"><h2>Celebrations</h2><a class="dashlink" href="#/cards">Cards</a></div>' + d.soon.slice(0, 6).map((p) => '<div class="arow cdhrow">' + sticker(p.kind === 'anniversary' ? 'trophy' : 'cake') +
+    '<span class="atext"><span><b>' + esc(p.name) + '</b>’s ' + esc(celebWhat(p)) + '</span><span class="muted">' + esc(dayTxt(p.on)) + '</span></span>' +
+    (p.card ? '<span class="cdsigned">' + ic('checkc') + ' Card started</span>' : '<button class="btn sm" data-act="cardStart" data-user="' + p.id + '" data-occ="' + p.kind + '">Start a card</button>') + '</div>').join('') + '</section>';
+}
 function homeCard(d) {
   if (!d) return '';
   const sign = d.toSign.filter((x) => !x.mine).slice(0, 4), soon = d.soon.filter((p) => !p.card).slice(0, 3);
@@ -348,5 +360,5 @@ function homeCard(d) {
   return '<section class="card pad dash dattn"><div class="between"><h2>' + (sign.length ? 'Cards to sign' : 'Birthdays coming up') + '</h2><a class="dashlink" href="#/cards">All cards</a></div>' + rows + '</section>';
 }
 
-window.CDCARDS = { load, view, homeData, homeBanner, homeCard, bdayPaint, occWord: (x) => occOf(x.occasion, x.occLabel) };
+window.CDCARDS = { load, view, homeData, homeBanner, homeCard, homeCelebrate, bdayPaint, occWord: (x) => occOf(x.occasion, x.occLabel) };
 })();

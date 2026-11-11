@@ -14,7 +14,9 @@ test('dev environment', async (t) => {
   await t.test('only admins turn it on; turning it on makes the demo department', async () => {
     for (const c of [W.tay, W.dina, W.lani]) { assert.strictEqual((await c.get('/api/admin/dev')).status, 403); assert.strictEqual((await c.put('/api/admin/dev', { on: true })).status, 403); }
     assert.deepStrictEqual((await W.admin.get('/api/admin/dev')).json, { on: false, made: false, department: null, accounts: [] });
+    const logBefore = (await W.admin.get('/api/admin/audit')).json.history.length;
     const r = await W.admin.put('/api/admin/dev', { on: true }); assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual((await W.admin.get('/api/admin/audit')).json.history.length, logBefore, 'making the demo leaves the activity log alone');
     d = r.json; assert.strictEqual(d.on, true); assert.strictEqual(d.made, true); assert.deepStrictEqual(d.notes, [], 'every part was made: ' + JSON.stringify(d.notes));
     assert.deepStrictEqual(d.accounts.map((u) => u.role), ['director', 'manager', 'manager', 'agent', 'agent', 'agent', 'agent', 'agent', 'agent']);
     assert.strictEqual((await W.admin.get('/api/me')).json.user.dev, true);

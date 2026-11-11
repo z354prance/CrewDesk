@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const BACKUP_INTEGRITY = require('./backup-integrity.js');
 
 const PORT = +(process.env.PORT || 8080);
@@ -210,7 +211,11 @@ function tempPassword() {
 }
 
 // ---------- audit ----------
+// Requests made while the dev environment builds its demo department run on quiet sessions: nothing they do goes in
+// the activity log (it's all made up, and it would bury the real entries).
+const QUIET = new AsyncLocalStorage(), QUIET_TOKENS = new Set();
 function audit(userId, action, o = {}) {
+  if (QUIET.getStore()) return;
   q('INSERT INTO audit(at,user_id,action,person_id,team_id,entry_id,detail) VALUES(?,?,?,?,?,?,?)')
     .run(now(), userId ?? null, action, o.person ?? null, o.team ?? null, o.entry ?? null, JSON.stringify(o.detail || {}));
 }
@@ -348,7 +353,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let PICS = null, MSG = null, CARDS = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
+let PICS = null, MSG = null, CARDS = null, BULL = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -452,8 +457,9 @@ const feedbackOn = () => getSetting('feedback', '0') === '1';   // the sidebar's
 route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), feedback: feedbackOn() }; });
 route('PATCH', '/api/admin/settings', ({ user, body }) => {
   requireAdmin(user);
-  if (body.signup != null) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
-  if (body.feedback != null) { setSetting('feedback', body.feedback ? '1' : '0'); audit(user.id, 'settings.feedback', { detail: { on: !!body.feedback } }); }
+  // logged only when it actually changes
+  if (body.signup != null && signupOpen() !== !!body.signup) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
+  if (body.feedback != null && feedbackOn() !== !!body.feedback) { setSetting('feedback', body.feedback ? '1' : '0'); audit(user.id, 'settings.feedback', { detail: { on: !!body.feedback } }); }
   return { signup: signupOpen(), feedback: feedbackOn() };
 });
 // ---------- someone signed up who's probably already on a roster (a nickname, a first name only) ----------
@@ -1397,6 +1403,7 @@ CREATE INDEX IF NOT EXISTS teams_department ON teams(department_id);
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);`);
 const addCol = (table, col, ddl) => { if (!q(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`); };
 addCol('cal_events', 'end_date', 'TEXT');
+addCol('notes', 'template', 'INTEGER NOT NULL DEFAULT 0');   // a note kept as a template (Personal notes › Templates)
 addCol('cal_events', 'uid', 'TEXT');
 addCol('cal_events', 'href', 'TEXT');
 addCol('users', 'dav_hash', 'TEXT');
@@ -1916,7 +1923,8 @@ route('POST', '/api/notes', ({ user, body }) => {
 });
 route('PATCH', '/api/notes/:id', ({ user, params, body }) => {
   const old = ownNote(user, params.id), n = cleanNote({ ...old, ...body }), fid = body && body.folderId !== undefined ? myFolder(user, body.folderId) : old.folder_id;
-  q('UPDATE notes SET title=?, body=?, date=?, pinned=?, folder_id=?, updated_at=? WHERE id=? AND user_id=?').run(n.title, n.body, n.date, n.pinned, fid, now(), old.id, user.id);
+  const tpl = body && body.template !== undefined ? (body.template ? 1 : 0) : old.template || 0;   // a template: new notes start from a copy of it
+  q('UPDATE notes SET title=?, body=?, date=?, pinned=?, folder_id=?, template=?, updated_at=? WHERE id=? AND user_id=?').run(n.title, n.body, n.date, n.pinned, fid, tpl, now(), old.id, user.id);
   return { note: q('SELECT * FROM notes WHERE id=?').get(old.id) };
 });
 route('DELETE', '/api/notes/:id', ({ user, params }) => {
@@ -1940,7 +1948,7 @@ TNX = require('./teamnotes.js')({ db, personTeams, q, now, route, teamLevel, can
 MODS = require('./modules.js')({ db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
 FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
-require('./devdemo.js')({ q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS, port: () => server.address().port });   // the dev environment (admins only)
+require('./devdemo.js')({ QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS, port: () => server.address().port });   // the dev environment (admins only)
 PICS = require('./teamdata.js')({ BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
@@ -1962,6 +1970,7 @@ route('GET', '/api/search', ({ user, url }) => {
   add('events', 'Calendar', q("SELECT id, title, date FROM cal_events WHERE user_id=? AND title LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(user.id, like, TAKE + 1).map((e) => ({ id: e.id, title: e.title, date: e.date })));
   add('files', 'Files', FILES.searchNames(user, like, TAKE + 1).map((f) => ({ id: f.id, kind: f.kind, name: f.name, space: f.space, folder: f.folder, where: f.where })));
   add('messages', 'Messages', MSG.search(user, like, TAKE + 1).map((x) => ({ conv: x.conv, id: x.id, where: x.where, by: x.by, at: x.at, snippet: snip(x.text) })));
+  add('links', 'Quick links', BULL.searchLinks(user, low));
   add('builds', 'Website builds', BUILDS.searchBuilds(user, like, TAKE).map((x) => ({ team: x.team, id: x.id, name: x.name, type: x.type, status: x.status, where: x.where, snippet: x.note && x.note.toLowerCase().includes(low) ? snip(x.note) : '' })));
   return { q: term, groups };
 });
@@ -1970,10 +1979,11 @@ HEALTH = require('./health.js')(Object.assign(HX, { db, q, now, route, requireAd
 OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE });   // the website snapshot helper (Website builds)
 BUILDS = require('./builds.js')({ personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
-STATUS = require('./status.js')({ personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
+STATUS = require('./status.js')({ MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
 SCHED = require('./schedules.js')({ personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
 MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)
 CARDS = require('./cards.js')({ db, q, now, route, personTeams, bad, deny, HttpError, audit, tx, MSG: () => MSG, TNX, userTz });   // Cards (birthdays and other occasions)
+BULL = require('./bulletin.js')({ db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, teamLevel, canManageTeam, personTeams, isDate, today });   // Bulletin: announcements, polls, quick links; new-agent checklists
 pruneExtras();   // extra teams that stopped qualifying while the server was down
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies });
@@ -2022,7 +2032,7 @@ const server = http.createServer(async (req, res) => {
     if (auth === 'totp' && (!sess || sess.s.stage !== 'totp')) throw new HttpError(401, 'Please sign in again.');
     const body = req.method === 'GET' || r.opts.stream ? {} : await readBody(req);
     const ctx = { req, res, url, body, sess, user: sess && sess.u, params: url.pathname.match(r.re).groups || {} };
-    const out = await r.fn(ctx);
+    const out = sess && QUIET_TOKENS.has(sess.s.token_hash) ? await QUIET.run(true, () => r.fn(ctx)) : await r.fn(ctx);
     if (!r.opts.raw) sendJson(res, 200, out ?? { ok: true });
   } catch (e) {
     if (!(e instanceof HttpError)) { console.error(e); e = new HttpError(500, 'Something went wrong on the server.'); }

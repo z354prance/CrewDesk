@@ -9,7 +9,7 @@
 //    signed into any other way, and an admin can never open a real account.
 //  - The demo data is made through CrewDesk's own API, as the demo people, so it's what the app would really hold.
 module.exports = function setupDev(x) {
-  const { q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS } = x;
+  const { QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS } = x;
   const devOn = () => getSetting('dev_on') === '1';
   const demoDept = () => q('SELECT * FROM departments WHERE demo=1 ORDER BY id LIMIT 1').get() || null;
   const demoUsers = () => q("SELECT u.id, u.name, u.username, u.role, t.name AS team FROM users u LEFT JOIN people p ON p.id=u.person_id LEFT JOIN teams t ON t.id=p.team_id WHERE u.demo=1 ORDER BY CASE u.role WHEN 'director' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, u.name").all()
@@ -19,9 +19,10 @@ module.exports = function setupDev(x) {
   function tokenFor(userId, backTo) {
     const t = crypto.randomBytes(32).toString('base64url');
     q('INSERT INTO sessions(token_hash,user_id,stage,remember,created,last_seen,expires,back_to) VALUES(?,?,?,?,?,?,?,?)').run(sha256(t), userId, 'full', 0, now(), now(), now() + 30 * 60e3, backTo || null);
+    QUIET_TOKENS.add(sha256(t));   // the demo is built over these: nothing it does goes in the activity log
     return t;
   }
-  const dropTokens = (tokens) => { for (const t of tokens) q('DELETE FROM sessions WHERE token_hash=?').run(sha256(t)); };
+  const dropTokens = (tokens) => { for (const t of tokens) { q('DELETE FROM sessions WHERE token_hash=?').run(sha256(t)); QUIET_TOKENS.delete(sha256(t)); } };
   function client(token) {
     const base = 'http://127.0.0.1:' + x.port();
     const call = async (method, path, body) => {
@@ -122,7 +123,6 @@ module.exports = function setupDev(x) {
       // a personal note and a timer, so the planner isn't empty
       await soft('personal note', () => as[agents[0].id].post('/api/notes', { title: 'Phrases that help', body: '- “Let me check that for you.”\n- “Here’s what I can do.”', pinned: true }));
       await soft('timer', () => as[agents[0].id].post('/api/me/timers', { name: 'Stretch', secs: 900 }));
-      audit(adminId, 'dev.demo_made', { detail: { skipped: notes.length } });
       return { notes };
     } finally {
       dropTokens(tokens);   // only the sessions made here
@@ -162,7 +162,6 @@ module.exports = function setupDev(x) {
     requireAdmin(user);
     const on = !!(body && body.on); setSetting('dev_on', on ? '1' : '0');
     if (!on) q('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE demo=1)').run();   // anyone in a demo account is out
-    audit(user.id, on ? 'dev.on' : 'dev.off', {});
     let notes = [];
     if (on && !demoDept()) notes = (await seed(user.id)).notes;
     return { ...status(), notes };
@@ -170,12 +169,12 @@ module.exports = function setupDev(x) {
   route('POST', '/api/admin/dev/reset', async ({ user }) => {
     requireAdmin(user); if (!devOn()) bad('Turn the dev environment on first.');
     q('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE demo=1)').run(); wipe();
-    const r = await seed(user.id); audit(user.id, 'dev.demo_reset', {});
+    const r = await seed(user.id);
     return { ...status(), notes: r.notes };
   });
   route('POST', '/api/admin/dev/remove', ({ user }) => {
     requireAdmin(user); q('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE demo=1)').run(); wipe(); setSetting('dev_on', '0');
-    audit(user.id, 'dev.demo_removed', {}); return status();
+    return status();
   });
   // open a demo account in this browser; "Back to admin" comes back
   route('POST', '/api/admin/dev/open/:id', ({ user, params, sess, res }) => {

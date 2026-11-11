@@ -164,7 +164,7 @@ async function viewDashboard() {
     setup: S.me.role === 'manager' && lsGet('at.setup.' + S.me.id, '') !== 'hide' ? setupSteps().catch(() => null) : null,
     teams: isMgr() ? api('GET', '/api/teams').then(async (r) => Promise.all(r.teams.slice(0, isDir() ? 24 : 6).map(async (tm) => ({ tm, d: await api('GET', '/api/teams/' + tm.id).catch(() => null) })))).catch(() => []) : null,
     cal: api('GET', '/api/cal?from=' + iso(addDays(t, -1)) + '&to=' + iso(addDays(t, 8))).catch(() => null),   // yesterday too: last night's shift may still be going
-    pins: api('GET', '/api/notes').then((r) => r.notes.filter((n) => n.pinned)).catch(() => []),
+    pins: api('GET', '/api/notes').then((r) => { S.homeNotes = r.notes; return r.notes.filter((n) => n.pinned && !n.template); }).catch(() => []),
     oo: isMgr() ? api('GET', '/api/oneones').catch(() => null) : null,
     dst: isDir() ? api('GET', '/api/director/status').catch(() => null) : null,
     boards: isDir() && (S.nav.status || []).length ? Promise.all(S.nav.status.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/status').catch(() => null))).then((xs) => xs.filter(Boolean)) : null,
@@ -178,7 +178,8 @@ async function viewDashboard() {
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
     mgrs: window.CDSTATUS && window.CDSTATUS.homeManagers ? window.CDSTATUS.homeManagers().catch(() => '') : null,   // managers who share their status
     timers: api('GET', '/api/me/timers').catch(() => null),
-    cards: window.CDCARDS && !isAdmin() ? window.CDCARDS.homeData().catch(() => null) : null,   // Cards to sign, and a card that just opened for you
+    cards: window.CDCARDS && !isAdmin() ? window.CDCARDS.homeData().catch(() => null) : null,
+    bull: window.CDBULLETIN && !isAdmin() ? window.CDBULLETIN.homeData().catch(() => null) : null,   // announcements, polls, quick links, new-agent checklists   // Cards to sign, and a card that just opened for you
     nt: S.me.role === 'manager' ? api('GET', '/api/manager/new-team').catch(() => null) : null,   // a manager who doesn't run a team yet can start one
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
     adh: isMgr() && (S.nav.schedules || []).length ? Promise.all(S.nav.schedules.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/schedule/adherence?range=week&day=' + iso(addDays(mondayOf(t), -7))).then((r) => (r.onHome ? { id: x.id, name: x.name, pct: r.team.pct } : null)).catch(() => null))).then((xs) => xs.filter(Boolean)) : null,   // only teams whose manager put adherence on Home
@@ -391,6 +392,11 @@ async function viewDashboard() {
   if (R.mine || !teams.length) me.push({ k: 'timehol', label: R.mine ? 'Time off & holidays' : 'Company holidays', html: card(R.mine ? 'Time off &amp; holidays' : 'Company holidays', '', !both.length ? '<p class="aclear">' + ic('checkc') + (R.mine ? ' No time off or holidays coming up.' : ' No company holidays coming up.') + '</p>' : both.map((x) => '<div class="dhol ' + x.kind + '"><span><b>' + x.name + '</b><small>' + nice(x.d) + ' · ' + x.sub + '</small></span><span class="dhin">' + inDays(x.d, t) + '</span></div>').join('')) });
   const mm = R.extra ? R.extra.mentions : [];
   if (mm.length) me.push({ k: 'myshout', label: 'Shout-outs this week', html: card('Shout-outs this week', '', '<p class="dshout">You were mentioned <b>' + mm.length + ' time' + (mm.length === 1 ? '' : 's') + '</b> in team notes this week ' + ic('sparkle') + '</p>' + mm.slice(0, 5).map((m) => '<a class="dpinn" href="#/team-notes/' + m.team_id + '"><b>' + dayName(m.date, t) + '</b><span>' + esc(m.team) + ' team notes</span></a>').join('')) });
+  // My checklist: every unticked "- [ ]" line in your personal notes, ticked off right here (the note changes too)
+  const todo = (S.homeNotes || []).filter((n) => !n.template).flatMap((n) => n.body.split('\n').map((l, i) => { const m = l.match(/^\s*[-*]\s+\[ \]\s*(.*)$/); return m && m[1].trim() ? { id: n.id, line: i, text: m[1].trim(), title: noteTitle(n) } : null; }).filter(Boolean));
+  me.push({ k: 'checklist', label: 'My checklist', empty: !todo.length, html: card('My checklist', link('#/notes', 'Open notes'), '<div class="dchk">' + todo.slice(0, 10).map((x) =>
+    '<label class="dchkrow"><input type="checkbox" data-change="chkTick" data-id="' + x.id + '" data-line="' + x.line + '"><span>' + esc(x.text.replace(/\*\*|~~|`/g, '')) + '<small class="muted">' + esc(x.title) + '</small></span></label>').join('') + '</div>' +
+    (todo.length > 10 ? '<p class="muted" style="font-size:12.5px;margin:6px 0 0">And ' + (todo.length - 10) + ' more in your notes.</p>' : ''), 'dchkcard') });
   me.push({ k: 'pins', label: 'Pinned notes', empty: !R.pins.length, html: card('Pinned notes', link('#/notes', 'Open notes'), !R.pins.length ? '<p class="sub">No pinned notes yet. Pin one in <a href="#/notes">Personal notes</a> to keep it here.</p>' : R.pins.slice(0, 3).map((n) => { const lines = n.body.split('\n').filter((l) => l.trim()); const title = n.title || plain(lines[0] || 'Untitled');
     return '<a class="dpinn" href="#/notes" data-act="dOpenNote" data-id="' + n.id + '"><b>' + esc(title.slice(0, 60)) + '</b><span>' + esc((n.title ? lines : lines.slice(1)).map(plain).filter(Boolean).join(' · ').slice(0, 140)) + '</span></a>'; }).join('')) });
   sections.push(...me);
@@ -422,7 +428,7 @@ async function viewDashboard() {
   if (U.oneone) cuRows.push('<a class="arow curow" href="#/catchup">' + aic('oneones') + '<span class="atext"><b>' + U.oneone + ' new in your 1x1s</b></span></a>');
   (R.sched || []).filter((x) => x.icon === 'schedules').slice(0, 2).forEach((x) => cuRows.push('<div class="arow">' + aic(x.icon) + '<span class="atext">' + x.text + '</span></div>'));
   const catchup = isAdmin() ? '' : card('Catch up', link('#/catchup', 'See all'), cuRows.length ? cuRows.join('') : '<p class="aclear">' + ic('checkc') + ' You’re all caught up.</p>', 'dattn');
-  const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention },
+  const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention }, ...(R.bull ? window.CDBULLETIN.homeTiles(R.bull) : []), R.cards && window.CDCARDS && { k: 'celebrate', label: 'Celebrations', html: window.CDCARDS.homeCelebrate(R.cards), empty: !(R.cards.soon || []).length },
     ...sections.filter((x) => x.k === 'managers'), catchup && { k: 'catchup', label: 'Catch up', html: catchup }, R.tt && { k: 'teamtoday', label: 'Team today', html: R.tt },
     R.status && { k: 'status', label: isDir() && (S.nav.status || []).length > 1 ? 'Department right now' : 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, R.mgrs && { k: 'mgrs', label: 'Managers', html: R.mgrs },
     R.timers && { k: 'timers', label: 'Timers', html: (timersSet(R.timers), timersCard()) }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard, empty: !adhRows.length && !R.adh.some((y) => y.pct != null) }, ...sections.filter((x) => x.k !== 'managers'),
@@ -475,6 +481,10 @@ ACT.fbDel = async (b) => { const id = +b.dataset.id; closeModal(); await api('DE
 // Every card Home can show: who may have it, its group in Add a card, and a short line about it.
 const HOME_CARDS = {
   attention: ['agent manager director admin', 'you', 'Late starts, notes and 1x1s waiting, and other to-dos', 'alert'],
+  celebrate: ['manager director', 'team', 'Birthdays and work anniversaries coming up in the next 3 weeks, with Start a card', 'gift'],
+  bulletin: ['agent manager director', 'team', 'New announcements and polls from your manager or director, with Got it and voting right on Home', 'megaphone'],
+  links: ['agent manager director', 'team', 'Your team’s quick links: the queue, the wiki and other pages you open every day', 'link'],
+  onboard: ['agent manager director', 'team', 'A new agent’s first-steps checklist, or how far along your new agents are', 'checkc'],
   catchup: ['agent manager director', 'you', 'New messages, notes and schedule changes, with a preview', 'inbox'],
   reminders: ['agent manager director', 'team', 'Your team’s reminders, until they expire', 'pin'],
   setup: ['manager', 'team', 'The first steps for a new team, until they’re done', 'checkc'],
@@ -491,6 +501,7 @@ const HOME_CARDS = {
   myatt: ['agent manager director', 'you', 'Your percentage and how much room you have', 'attendance'],
   timehol: ['agent manager director', 'you', 'Your time off and the next company holidays', 'holidays'],
   myshout: ['agent manager director', 'you', 'When you were mentioned in team notes this week', 'sparkle'],
+  checklist: ['agent manager director admin', 'planner', 'Unticked checklist items from your personal notes, ticked off right from Home', 'checkc'],
   pins: ['agent manager director admin', 'planner', 'Personal notes you pinned', 'notes'],
   upnext: ['agent manager director admin', 'planner', 'The next things on your calendar', 'calendar'],
   weekahead: ['agent manager director', 'planner', 'The next 7 days at a glance', 'calendar'],
@@ -560,6 +571,14 @@ document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'dg
 async function saveHome(L) { S.me.prefs = Object.assign({}, S.me.prefs, { home: L }); route(); try { S.me.prefs = (await api('PUT', '/api/me/prefs', { home: L })).prefs; } catch (e) { toast(e.message); } }
 const tileOrder = () => [...document.querySelectorAll('.dtiles .dtile[data-tile]')].map((x) => x.dataset.tile);
 ACT.homeEdit = () => { S.homeEdit = !S.homeEdit; route(); };
+// ticking an item on My checklist ticks it in the note; Undo unticks it
+async function chkSet(id, line, on) {
+  const n = (S.homeNotes || []).find((x) => x.id === id); if (!n) return;
+  const lines = n.body.split('\n'); if (!lines[line]) return; lines[line] = lines[line].replace(on ? /\[ \]/ : /\[[xX]\]/, on ? '[x]' : '[ ]');
+  const r = await api('PATCH', '/api/notes/' + id, { body: lines.join('\n') }); Object.assign(n, r.note);
+}
+CHANGE.chkTick = async (el) => { const id = +el.dataset.id, line = +el.dataset.line; el.disabled = true;
+  try { await chkSet(id, line, true); route(); toast('Ticked off.', { label: 'Undo', fn: async () => { try { await chkSet(id, line, false); route(); } catch (e) { toast(e.message); } } }); } catch (e) { el.checked = false; el.disabled = false; toast(e.message); } };
 ACT.tileFold = (b) => { const L = homeLayout(), k = b.dataset.k, was = homeFolded(L, k); L.fold = L.fold.filter((x) => x !== k); L.open = L.open.filter((x) => x !== k); (was ? L.open : L.fold).push(k); saveHome(L); };
 ACT.tileTall = (b) => { const L = homeLayout(), k = b.dataset.k, next = (+b.dataset.h + 1) % 3; L.short = L.short.filter((x) => x !== k); L.tall = L.tall.filter((x) => x !== k); if (next === 1) L.short.push(k); if (next === 2) L.tall.push(k); saveHome(L); };
 ACT.homeReset = () => { const was = homeLayout(); saveHome({ order: [], hidden: [], half: [], full: [], added: [], short: [], tall: [], fold: [], open: [] }); toast('Your Home is back to how it started.', { label: 'Undo', fn: () => saveHome(was) }); };

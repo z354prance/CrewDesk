@@ -28,6 +28,10 @@ module.exports = function setupTeamNotes(x) {
   const pad = (n) => String(n).padStart(2, '0');
   const localDay = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
   const localToday = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };   // container runs on America/Chicago
+  // repeating reminders (repeat: '' once, 'weekdays', or 'w0'..'w6' for one day a week, Sunday first); no end date is 9999-12-31
+  if (!q('PRAGMA table_info(team_reminders)').all().some((c) => c.name === 'repeat')) db.exec("ALTER TABLE team_reminders ADD COLUMN repeat TEXT NOT NULL DEFAULT ''");
+  const NO_END = '9999-12-31', dowOf = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
+  const remToday = (r, day) => !r.repeat || (r.repeat === 'weekdays' ? dowOf(day) >= 1 && dowOf(day) <= 5 : r.repeat === 'w' + dowOf(day));
 
   // ---------- who can do what ----------
   function members(teamId) {   // people on the team who have a sign-in (agents on it as an extra team too), plus the team's owner
@@ -187,7 +191,8 @@ module.exports = function setupTeamNotes(x) {
     const a = need(user, params.id, 'read'), t = a.team;
     const board = q('SELECT blurb, logo_ver, logo IS NOT NULL AS has_logo, updated_at FROM team_board WHERE team_id=?').get(t.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
     const today = localToday();
-    const reminders = q('SELECT id, html, until, created_by FROM team_reminders WHERE team_id=? AND until>=? ORDER BY until, id').all(t.id, today).map((r) => ({ ...r, by: nameOf(r.created_by) }));
+    const reminders = q('SELECT id, html, until, repeat, created_by FROM team_reminders WHERE team_id=? AND until>=? ORDER BY until, id').all(t.id, today)
+      .filter((r) => a.write || remToday(r, today)).map((r) => ({ ...r, until: r.until === NO_END ? null : r.until, today: remToday(r, today), by: nameOf(r.created_by) }));   // writers see every one; the rest see today's
     const s = (url.searchParams.get('q') || '').trim().slice(0, 100), before = url.searchParams.get('before'), around = url.searchParams.get('around');
     let notes;
     if (s) {
@@ -428,8 +433,10 @@ module.exports = function setupTeamNotes(x) {
   route('POST', '/api/teams/:id/reminders', ({ user, params, body }) => {
     const a = need(user, params.id, 'write'), c = sanitize(body.html, new Set(members(a.team.id).map((m) => m.id)));
     if (!c.text) bad('Write the reminder.'); if (c.html.length > 5000) bad('Keep reminders short.');
-    if (!isDate(body.until) || body.until < localToday()) bad('Choose when it should disappear (today or later).');
-    const r = q('INSERT INTO team_reminders(team_id,html,until,created_by,created_at) VALUES(?,?,?,?,?)').run(a.team.id, c.html, body.until, user.id, now());
+    const repeat = ['', 'weekdays', 'w0', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6'].includes(body.repeat || '') ? body.repeat || '' : bad('Pick how often it repeats.');
+    const until = repeat && !body.until ? NO_END : body.until;
+    if (!isDate(until) || until < localToday()) bad('Choose when it should disappear (today or later).');
+    const r = q('INSERT INTO team_reminders(team_id,html,until,repeat,created_by,created_at) VALUES(?,?,?,?,?,?)').run(a.team.id, c.html, until, repeat, user.id, now());
     audit(user.id, 'team.reminder_added', { team: a.team.id, detail: { until: body.until } });
     return { id: r.lastInsertRowid };
   });
@@ -676,7 +683,7 @@ module.exports = function setupTeamNotes(x) {
   const isoDaysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
   route('GET', '/api/home-extra', ({ user, url }) => {
     const teams = noteTeams(user), ids = teams.map((t) => t.id), ph = ids.map(() => '?').join(','), today = localToday(), week = isoDaysAgo(6);
-    const reminders = ids.length ? q(`SELECT r.id, r.html, r.until, r.team_id, t.name AS team FROM team_reminders r JOIN teams t ON t.id=r.team_id WHERE r.team_id IN (${ph}) AND r.until>=? ORDER BY r.until, r.id`).all(...ids, today) : [];
+    const reminders = ids.length ? q(`SELECT r.id, r.html, r.until, r.repeat, r.team_id, t.name AS team FROM team_reminders r JOIN teams t ON t.id=r.team_id WHERE r.team_id IN (${ph}) AND r.until>=? ORDER BY r.until, r.id`).all(...ids, today).filter((r) => remToday(r, today)) : [];   // Home: only today's
     const mentions = ids.length ? q(`SELECT n.id, n.date, n.team_id, t.name AS team FROM team_note_mentions m JOIN team_notes n ON n.id=m.note_id JOIN teams t ON t.id=n.team_id WHERE m.user_id=? AND n.team_id IN (${ph}) AND n.date>=? AND n.date<=? ORDER BY n.date DESC`).all(user.id, ...ids, week, today) : [];
     const mgr = teams.filter((t) => access(user, t.id).manage).map((t) => t.id);
     const shout = mgr.length ? q(`SELECT u.id, u.name, COUNT(*) AS n FROM team_note_mentions m JOIN team_notes n ON n.id=m.note_id JOIN users u ON u.id=m.user_id WHERE n.team_id IN (${mgr.map(() => '?').join(',')}) AND n.date>=? AND n.date<=? GROUP BY u.id ORDER BY n DESC, u.name LIMIT 8`).all(...mgr, week, today) : [];

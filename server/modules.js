@@ -130,7 +130,8 @@ module.exports = function setupModules(x) {
     const body = b.body !== undefined ? String(b.body || '').slice(0, 100000) : cur.body;
     return { title, body };
   };
-  const noteOut = (n, names) => ({ id: n.id, title: n.title, body: n.body, folderId: n.folder_id, pinned: !!n.pinned, createdAt: n.created_at, updatedAt: n.updated_at, by: names.get(n.created_by) || null, editedBy: names.get(n.updated_by) || null });
+  if (!q('PRAGMA table_info(snotes)').all().some((c) => c.name === 'template')) db.exec('ALTER TABLE snotes ADD COLUMN template INTEGER NOT NULL DEFAULT 0');
+  const noteOut = (n, names) => ({ id: n.id, title: n.title, body: n.body, folderId: n.folder_id, pinned: !!n.pinned, template: !!n.template, createdAt: n.created_at, updatedAt: n.updated_at, by: names.get(n.created_by) || null, editedBy: names.get(n.updated_by) || null });
   const FK = x.folderKit('snote_folders', 'team_id', 'snotes', 'team_id', true);   // folders that nest (server.js)
   const folderOf = (teamId, fid) => FK.own(teamId, fid);
 
@@ -158,7 +159,8 @@ module.exports = function setupModules(x) {
     const a = need(user, params.id, 'write'), t = a.team, b = body || {};
     const n = q('SELECT * FROM snotes WHERE id=? AND team_id=?').get(+params.nid, t.id); if (!n) deny();
     const c = clean(b, n), fid = b.folderId !== undefined ? folderOf(t.id, b.folderId) : n.folder_id, pinned = b.pinned !== undefined ? (b.pinned ? 1 : 0) : n.pinned;
-    q('UPDATE snotes SET title=?, body=?, folder_id=?, pinned=?, updated_by=?, updated_at=? WHERE id=?').run(c.title, c.body, fid, pinned, user.id, now(), n.id);
+    const tpl = b.template !== undefined ? (b.template ? 1 : 0) : n.template || 0;   // the team's templates: writers start new shared notes from them
+    q('UPDATE snotes SET title=?, body=?, folder_id=?, pinned=?, template=?, updated_by=?, updated_at=? WHERE id=?').run(c.title, c.body, fid, pinned, tpl, user.id, now(), n.id);
     return { ok: true };
   });
   route('DELETE', '/api/teams/:id/shared-notes/:nid', ({ user, params }) => {

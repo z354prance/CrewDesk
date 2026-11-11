@@ -1,0 +1,197 @@
+'use strict';
+// Bulletin: announcements with "read by", polls and quick links, posted to a team or a whole department, plus a new agent's
+// onboarding checklist. Who posts: a team's manager or director (teamLevel owner/director/edit); for a department, its
+// director or a manager of one of its teams. Who sees: the team's (or department's) people, as in Messages' circles.
+// Admins never see any of it. Audit entries never hold the text.
+module.exports = function setupBulletin(x) {
+  const { db, q, now, route, bad, deny, HttpError, audit, tx, MSG, teamLevel, canManageTeam, personTeams, isDate, today } = x;
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS bl_posts(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, scope TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+    url TEXT, options TEXT, until TEXT, pos REAL, closed_at INTEGER, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS bl_posts_scope ON bl_posts(scope, kind);
+  CREATE TABLE IF NOT EXISTS bl_reads(post_id INTEGER NOT NULL REFERENCES bl_posts(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY(post_id, user_id));
+  CREATE TABLE IF NOT EXISTS bl_votes(post_id INTEGER NOT NULL REFERENCES bl_posts(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, choice INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(post_id, user_id));
+  CREATE TABLE IF NOT EXISTS onboarding(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS onboarding_items(id INTEGER PRIMARY KEY, list_id INTEGER NOT NULL REFERENCES onboarding(id) ON DELETE CASCADE, text TEXT NOT NULL, pos INTEGER NOT NULL, done_at INTEGER, done_by INTEGER);
+  `);
+  const KINDS = ['announce', 'poll', 'link'];
+  const userById = (id) => q("SELECT * FROM users WHERE id=? AND disabled=0 AND role<>'admin'").get(+id);
+  const nameOf = (id) => (q('SELECT name FROM users WHERE id=?').get(id) || {}).name || null;
+
+  // ---------- who's who ----------
+  const teamsOf = (u) => {   // every team someone is on or leads
+    if (!u || u.role === 'admin') return [];
+    const s = new Set(u.role === 'agent' ? personTeams(u.person_id) : []);
+    if (u.role !== 'agent') {
+      for (const t of q('SELECT id FROM teams WHERE owner_id=? OR director_id=?').all(u.id, u.id)) s.add(t.id);
+      for (const t of q('SELECT team_id FROM team_access WHERE user_id=?').all(u.id)) if (canManageTeam(teamLevel(u, t.team_id))) s.add(t.team_id);   // a full share
+    }
+    return [...s];
+  };
+  const scopesOf = (u) => new Set([...teamsOf(u).map((t) => 't' + t), ...MSG().circles(u).filter((c) => c[0] === 'd')]);
+  const nameOfScope = (s) => (s[0] === 'd' ? (q('SELECT name FROM departments WHERE id=?').get(+s.slice(1)) || {}).name : (q('SELECT name FROM teams WHERE id=?').get(+s.slice(1)) || {}).name) || '';
+  function canPost(u, s) {
+    if (!u || u.role === 'admin' || !/^[td]\d+$/.test(s || '')) return false;
+    const id = +s.slice(1);
+    if (s[0] === 't') return canManageTeam(teamLevel(u, id));
+    if (u.role === 'director' && q('SELECT 1 FROM departments WHERE id=? AND director_id=?').get(id, u.id)) return true;
+    return u.role === 'manager' && !!q('SELECT 1 FROM teams WHERE department_id=? AND owner_id=?').get(id, u.id);
+  }
+  // the people a post is for (its team, with the team's director, or its whole department)
+  function audienceOf(s) {
+    const id = +s.slice(1);
+    if (s[0] === 'd') return MSG().inCircle('d' + id);
+    const out = new Map(MSG().inCircle('t' + id).map((p) => [p.id, p]));
+    const t = q('SELECT director_id FROM teams WHERE id=?').get(id);
+    if (t && t.director_id) { const d = userById(t.director_id); if (d) out.set(d.id, { id: d.id, name: d.name, role: d.role }); }
+    return [...out.values()];
+  }
+  const postable = (u) => {   // the teams and departments someone can post to
+    const out = [];
+    for (const t of teamsOf(u)) if (canPost(u, 't' + t)) out.push({ scope: 't' + t, name: nameOfScope('t' + t), kind: 'team' });
+    for (const c of MSG().circles(u)) if (c[0] === 'd' && canPost(u, c)) out.push({ scope: c, name: nameOfScope(c), kind: 'department' });
+    return out;
+  };
+  const visible = (u, p) => scopesOf(u).has(p.scope) || p.created_by === u.id;
+  function needPost(u, id, write) {
+    const p = q('SELECT * FROM bl_posts WHERE id=?').get(+id);
+    if (!p || !visible(u, p) || (write && !(p.created_by === u.id || canPost(u, p.scope)))) throw new HttpError(404, 'That isn’t here any more.');
+    return p;
+  }
+
+  // ---------- reading ----------
+  function out(u, p) {
+    const o = { id: p.id, kind: p.kind, scope: p.scope, where: nameOfScope(p.scope), title: p.title, body: p.body, by: nameOf(p.created_by), mine: p.created_by === u.id,
+      canEdit: p.created_by === u.id || canPost(u, p.scope), at: p.created_at, until: p.until || null };
+    if (p.kind === 'link') o.url = p.url;
+    if (p.kind === 'announce') {
+      o.read = !!q('SELECT 1 FROM bl_reads WHERE post_id=? AND user_id=?').get(p.id, u.id);
+      if (o.canEdit) { const aud = audienceOf(p.scope).filter((x) => x.id !== p.created_by), seen = new Set(q('SELECT user_id FROM bl_reads WHERE post_id=?').all(p.id).map((r) => r.user_id));
+        o.readBy = aud.map((x) => ({ id: x.id, name: x.name, read: seen.has(x.id) })).sort((a, b) => a.name.localeCompare(b.name)); }
+    }
+    if (p.kind === 'poll') {
+      const opts = JSON.parse(p.options || '[]'), votes = q('SELECT user_id, choice FROM bl_votes WHERE post_id=?').all(p.id), mine = votes.find((v) => v.user_id === u.id);
+      const closed = !!p.closed_at || (p.until && p.until < today());
+      o.options = opts; o.closed = closed; o.myChoice = mine ? mine.choice : null; o.voters = votes.length; o.audience = audienceOf(p.scope).length;
+      if (closed || o.canEdit) o.results = opts.map((_, i) => votes.filter((v) => v.choice === i).length);   // counts only, never who voted for what
+    }
+    return o;
+  }
+  route('GET', '/api/bulletin', ({ user }) => {
+    if (user.role === 'admin') deny();
+    const sc = [...scopesOf(user)], ph = sc.map(() => '?').join(','), t = today(), weekAgo = Date.now() - 7 * 864e5;
+    const rows = sc.length ? q(`SELECT * FROM bl_posts WHERE scope IN (${ph}) OR created_by=? ORDER BY CASE kind WHEN 'link' THEN pos END, created_at DESC`).all(...sc, user.id) : q('SELECT * FROM bl_posts WHERE created_by=? ORDER BY created_at DESC').all(user.id);
+    const live = rows.filter((p) => p.kind === 'link' || (p.kind === 'announce' ? !p.until || p.until >= t : !(p.closed_at || (p.until && p.until < t)) || Math.max(p.closed_at || 0, p.until ? Date.parse(p.until + 'T23:59:59') : 0) >= weekAgo || p.created_by === user.id));
+    return { posts: live.map((p) => out(user, p)), canPost: postable(user), today: t };
+  });
+
+  // ---------- posting ----------
+  function clean(kind, b, old) {
+    const title = String(b.title ?? old?.title ?? '').trim();
+    if (!title) bad(kind === 'poll' ? 'Write the question.' : kind === 'link' ? 'Name the link.' : 'Give it a title.'); if (title.length > 160) bad('Keep it to 160 characters.');
+    const body = String(b.body ?? old?.body ?? '').slice(0, 5000), r = { title, body, url: null, options: null, until: null };
+    if (kind === 'link') { const u = String(b.url ?? old?.url ?? '').trim(); if (!/^https?:\/\/[^\s]+$/i.test(u) || u.length > 1000) bad('Enter a web address that starts with https://'); r.url = u; }
+    if (kind === 'poll') {
+      const o = (b.options ?? JSON.parse(old?.options || '[]')).map((s) => String(s || '').trim()).filter(Boolean);
+      if (o.length < 2 || o.length > 8) bad('Give the poll 2 to 8 answers.'); if (o.some((s) => s.length > 100)) bad('Keep each answer to 100 characters.'); r.options = JSON.stringify(o);
+    }
+    const until = b.until !== undefined ? b.until : old?.until;
+    if (until) { if (!isDate(until) || until < today()) bad(kind === 'poll' ? 'Pick when the poll closes (today or later).' : 'Pick a day, today or later.'); r.until = until; }
+    else if (kind === 'poll') r.until = null;
+    return r;
+  }
+  route('POST', '/api/bulletin', ({ user, body }) => {
+    const b = body || {}, kind = KINDS.includes(b.kind) ? b.kind : bad('Pick what to post.');
+    if (!canPost(user, b.scope)) deny();
+    const c = clean(kind, b), pos = kind === 'link' ? ((q("SELECT MAX(pos) m FROM bl_posts WHERE kind='link' AND scope=?").get(b.scope) || {}).m ?? -1) + 1 : null;
+    const id = q('INSERT INTO bl_posts(kind,scope,title,body,url,options,until,pos,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(kind, b.scope, c.title, c.body, c.url, c.options, c.until, pos, user.id, now()).lastInsertRowid;
+    if (kind === 'announce') q('INSERT OR IGNORE INTO bl_reads(post_id,user_id,at) VALUES(?,?,?)').run(id, user.id, now());
+    audit(user.id, 'bulletin.' + kind + '_posted', {});
+    return { id };
+  });
+  route('PATCH', '/api/bulletin/:id', ({ user, params, body }) => {
+    const p = needPost(user, params.id, true), b = body || {};
+    if (b.close) { if (p.kind !== 'poll') bad('Only polls close.'); q('UPDATE bl_posts SET closed_at=? WHERE id=?').run(now(), p.id); return { ok: true }; }
+    if (b.reopen) { q('UPDATE bl_posts SET closed_at=NULL WHERE id=?').run(p.id); return { ok: true }; }
+    const c = clean(p.kind, b, p);
+    if (p.kind === 'poll' && b.options && q('SELECT 1 FROM bl_votes WHERE post_id=?').get(p.id) && c.options !== p.options) bad('People have voted, so the answers can’t change. Close this poll and start another.');
+    q('UPDATE bl_posts SET title=?, body=?, url=?, options=?, until=? WHERE id=?').run(c.title, c.body, c.url, c.options, c.until, p.id);
+    return { ok: true };
+  });
+  route('DELETE', '/api/bulletin/:id', ({ user, params }) => {
+    const p = needPost(user, params.id, true); q('DELETE FROM bl_posts WHERE id=?').run(p.id);
+    audit(user.id, 'bulletin.' + p.kind + '_removed', {}); return { ok: true };
+  });
+  // quick links: dragged into order
+  route('POST', '/api/bulletin/links/order', ({ user, body }) => {
+    const ids = (body && body.ids || []).map(Number), rows = ids.map((id) => q("SELECT * FROM bl_posts WHERE id=? AND kind='link'").get(id)).filter(Boolean);
+    if (!rows.length || rows.some((p) => !canPost(user, p.scope))) deny();
+    tx(() => rows.forEach((p, i) => q('UPDATE bl_posts SET pos=? WHERE id=?').run(i, p.id))); return { ok: true };
+  });
+  // reading an announcement ("Got it"), and voting
+  route('POST', '/api/bulletin/:id/read', ({ user, params }) => {
+    const p = needPost(user, params.id); if (p.kind !== 'announce') bad('Only announcements are marked read.');
+    q('INSERT OR IGNORE INTO bl_reads(post_id,user_id,at) VALUES(?,?,?)').run(p.id, user.id, now()); return { ok: true };
+  });
+  route('PUT', '/api/bulletin/:id/vote', ({ user, params, body }) => {
+    const p = needPost(user, params.id); if (p.kind !== 'poll') bad('That isn’t a poll.');
+    if (!scopesOf(user).has(p.scope)) deny();
+    if (p.closed_at || (p.until && p.until < today())) bad('This poll has closed.');
+    const opts = JSON.parse(p.options || '[]'), c = body && body.choice;
+    if (c == null) { q('DELETE FROM bl_votes WHERE post_id=? AND user_id=?').run(p.id, user.id); return { ok: true }; }
+    if (!Number.isInteger(c) || c < 0 || c >= opts.length) bad('Pick one of the answers.');
+    q('INSERT INTO bl_votes(post_id,user_id,choice,at) VALUES(?,?,?,?) ON CONFLICT(post_id,user_id) DO UPDATE SET choice=excluded.choice, at=excluded.at').run(p.id, user.id, c, now());
+    return { ok: true };
+  });
+
+  // ---------- a new agent's onboarding checklist ----------
+  // set up by a lead of one of the agent's teams; seen by the agent, those leads and their director. The agent ticks items off.
+  const leadsAgent = (u, a) => !!u && a.role === 'agent' && !!a.person_id && personTeams(a.person_id).some((t) => canManageTeam(teamLevel(u, t)));
+  function needList(u, uid) {
+    const a = userById(uid); if (!a || a.role !== 'agent') throw new HttpError(404, 'That person isn’t here.');
+    const lead = leadsAgent(u, a); if (!lead && u.id !== a.id) throw new HttpError(404, 'That person isn’t here.');
+    return { a, lead };
+  }
+  const listOut = (a) => {
+    const l = q('SELECT * FROM onboarding WHERE user_id=?').get(a.id); if (!l) return null;
+    const items = q('SELECT * FROM onboarding_items WHERE list_id=? ORDER BY pos, id').all(l.id).map((i) => ({ id: i.id, text: i.text, done: !!i.done_at, doneAt: i.done_at || null, doneBy: i.done_by ? nameOf(i.done_by) : null }));
+    return { id: l.id, by: nameOf(l.created_by), at: l.created_at, items, done: items.filter((i) => i.done).length };
+  };
+  route('GET', '/api/onboarding/:uid', ({ user, params }) => { const { a, lead } = needList(user, params.uid); return { list: listOut(a), canEdit: lead }; });
+  route('PUT', '/api/onboarding/:uid', ({ user, params, body }) => {
+    const { a, lead } = needList(user, params.uid); if (!lead) deny();
+    const texts = (body && body.items || []).map((s) => String(s || '').trim()).filter(Boolean);
+    if (!texts.length) bad('Add at least one step.'); if (texts.length > 40) bad('Keep it to 40 steps.'); if (texts.some((s) => s.length > 200)) bad('Keep each step to 200 characters.');
+    tx(() => {
+      let l = q('SELECT * FROM onboarding WHERE user_id=?').get(a.id);
+      if (!l) l = { id: q('INSERT INTO onboarding(user_id,created_by,created_at) VALUES(?,?,?)').run(a.id, user.id, now()).lastInsertRowid };
+      const old = q('SELECT * FROM onboarding_items WHERE list_id=?').all(l.id), done = new Map(old.filter((i) => i.done_at).map((i) => [i.text, i]));
+      q('DELETE FROM onboarding_items WHERE list_id=?').run(l.id);
+      texts.forEach((t, i) => { const d = done.get(t); q('INSERT INTO onboarding_items(list_id,text,pos,done_at,done_by) VALUES(?,?,?,?,?)').run(l.id, t, i, d ? d.done_at : null, d ? d.done_by : null); });   // ticks survive edits
+    });
+    audit(user.id, 'onboarding.set', {}); return { list: listOut(a) };
+  });
+  route('DELETE', '/api/onboarding/:uid', ({ user, params }) => {
+    const { a, lead } = needList(user, params.uid); if (!lead) deny();
+    q('DELETE FROM onboarding WHERE user_id=?').run(a.id); return { ok: true };
+  });
+  route('PATCH', '/api/onboarding/:uid/items/:iid', ({ user, params, body }) => {
+    const { a } = needList(user, params.uid), l = q('SELECT * FROM onboarding WHERE user_id=?').get(a.id); if (!l) deny();
+    const i = q('SELECT * FROM onboarding_items WHERE id=? AND list_id=?').get(+params.iid, l.id); if (!i) deny();
+    const on = !!(body && body.done); q('UPDATE onboarding_items SET done_at=?, done_by=? WHERE id=?').run(on ? now() : null, on ? user.id : null, i.id);
+    return { list: listOut(a) };
+  });
+  // leads' Home: the new agents on their teams and how far along they are
+  route('GET', '/api/onboarding', ({ user }) => {
+    if (user.role === 'admin') deny();
+    if (user.role === 'agent') { const l = listOut(user); return { mine: l, people: [] }; }
+    const people = q("SELECT u.* FROM onboarding o JOIN users u ON u.id=o.user_id WHERE u.disabled=0").all().filter((a) => leadsAgent(user, a))
+      .map((a) => ({ id: a.id, name: a.name, personId: a.person_id, list: listOut(a) })).filter((p) => p.list && p.list.done < p.list.items.length);
+    return { mine: null, people };
+  });
+
+  // search: quick links someone can see
+  const searchLinks = (user, low) => { if (user.role === 'admin') return []; const sc = scopesOf(user);
+    return q("SELECT * FROM bl_posts WHERE kind='link'").all().filter((p) => sc.has(p.scope) && (p.title + ' ' + p.url + ' ' + p.body).toLowerCase().includes(low)).map((p) => ({ title: p.title, url: p.url, where: nameOfScope(p.scope) })); };
+  return { searchLinks };
+};

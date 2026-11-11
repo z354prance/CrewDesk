@@ -65,7 +65,9 @@ function paintList() {
   const f = M.find.trim().toLowerCase(), list = f ? M.convs.filter((c) => c.name.toLowerCase().includes(f) || c.members.some((p) => p.name.toLowerCase().includes(f))) : M.convs;
   const top = box.scrollTop;
   const teams = list.filter((c) => c.kind === 'team'), chats = list.filter((c) => c.kind !== 'team');
-  box.innerHTML = list.length ? (teams.length ? '<p class="mgsec">Team channels</p>' + teams.map(convRow).join('') + '<p class="mgsec">Chats</p>' : '') + (chats.length ? chats.map(convRow).join('') : teams.length ? '<p class="sub mgnone">No chats yet. Click <b>New message</b> to start one.</p>' : '') : '<p class="sub mgnone">' + (f ? 'No chats match “' + esc(M.find.trim()) + '”.' : 'No chats yet. Click <b>New message</b> to start one.') + '</p>';
+  const html = list.length ? (teams.length ? '<p class="mgsec">Team channels</p>' + teams.map(convRow).join('') + '<p class="mgsec">Chats</p>' : '') + (chats.length ? chats.map(convRow).join('') : teams.length ? '<p class="sub mgnone">No chats yet. Click <b>New message</b> to start one.</p>' : '') : '<p class="sub mgnone">' + (f ? 'No chats match “' + esc(M.find.trim()) + '”.' : 'No chats yet. Click <b>New message</b> to start one.') + '</p>';
+  if (M.listBox === box && M.listHtml === html) return;   // nothing changed: leave it alone (no flicker)
+  box.innerHTML = html; M.listBox = box; M.listHtml = html;
   box.scrollTop = top;
 }
 
@@ -414,10 +416,15 @@ async function syncOpen() {   // catch the open chat up with everything since th
   try {
     const r = await api('GET', '/api/messages/convs/' + d.conv.id + '/changes?since=' + (d.rev || 0)); if (M.d !== d) return;
     if (r.full) return openConv(d.conv.id);
+    // only redraw what changed: a reconnect or coming back to the tab usually finds nothing new, and redrawing the whole chat
+    // then (pictures and all) looks like the page reloading
+    const sig = (c) => JSON.stringify(Object.assign({}, c, { readId: 0, unread: 0, mentions: 0, last: null }));
+    const headWas = sig(d.conv) + JSON.stringify(d.pins), msgsWas = JSON.stringify(d.messages);
     d.conv = Object.assign(r.conv, { readId: Math.max(r.conv.readId, d.conv.readId) }); let fresh = false;
     for (const m of r.messages) { if (!d.messages.some((x) => x.id === m.id) && !m.deleted) fresh = true; upsert(m); }
     d.pins = r.pins; d.rev = r.rev; M.rev = Math.max(M.rev, r.rev);
-    const stick = atBottom(); repaintAll();
+    const stick = atBottom();
+    if (sig(d.conv) + JSON.stringify(d.pins) !== headWas) repaintAll(); else if (JSON.stringify(d.messages) !== msgsWas) repaintMsgs();
     if (fresh && !stick) { const j = $('#mgJump'); if (j) j.hidden = false; }
     markRead();
   } catch (e) { if (e.status === 403 || e.status === 404) { M.cur = null; M.d = null; if (onPage()) { location.hash = '#/messages'; toast('You’re not in that chat any more.'); } } }
@@ -459,6 +466,7 @@ function connect() {
   const es = new EventSource('/api/messages/stream'); M.es = es;
   es.addEventListener('hello', () => { if (M.es !== es) return; paintConnection('live'); if (M.hello) { refreshList(); syncOpen(); } M.hello = true; });   // a reconnect: catch up on what happened meanwhile
   es.addEventListener('msg', onMsg); es.addEventListener('conv', onConv);
+  es.addEventListener('status', () => { if (window.CDSTATUS && window.CDSTATUS.live) window.CDSTATUS.live(); });   // Team status: someone's status changed
   es.onerror = () => {
     if (M.es !== es) return; paintConnection('reconnecting');
     if (es.readyState !== 2) return;   // the browser is reconnecting by itself

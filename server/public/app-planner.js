@@ -505,7 +505,7 @@ function fpOptions(folders, sel, skip) {
   walk(0, 0); return out.join('');
 }
 function fpHtml(A) {
-  const kids = fpKids(A.folders), cnt = (fn) => A.notes.filter(fn).length, open = (FPOPEN[A.key] ||= new Set()), W = A.canWrite;
+  const kids = fpKids(A.folders), real = A.notes.filter((n) => !n.template), tpls = A.notes.length - real.length, cnt = (fn) => real.filter(fn).length, open = (FPOPEN[A.key] ||= new Set()), W = A.canWrite;
   if (A.view[0] === 'f') { const by = new Map(A.folders.map((f) => [f.id, f])); let f = by.get(+A.view.slice(1)); while (f && f.parent) { open.add(f.parent); f = by.get(f.parent); } }   // the open folder's path stays open
   const row = (v, label, n, icon, depth, f, drop) => '<div class="fprow' + (A.view === v ? ' on' : '') + '" style="--d:' + depth + '"' + (W && drop != null ? ' data-fdrop="' + drop + '" data-fk="' + A.key + '"' : '') + (W && f ? ' draggable="true" data-fdrag="' + f.id + '" data-fk="' + A.key + '"' : '') + '>' +
     (f && kids.has(f.id) ? '<button class="fptog' + (open.has(f.id) ? ' open' : '') + '" data-act="fpTog" data-k="' + A.key + '" data-id="' + f.id + '" aria-label="' + (open.has(f.id) ? 'Close ' : 'Open ') + esc(f.name) + '">' + ic('chevdown') + '</button>' : '<span class="fptog"></span>') +
@@ -514,7 +514,7 @@ function fpHtml(A) {
   const branch = (p, d) => (kids.get(p) || []).map((f) => row('f' + f.id, f.name, cnt((n) => n.folderId === f.id), 'folder', d, f, f.id) + (kids.has(f.id) && open.has(f.id) ? branch(f.id, d + 1) : '')).join('');
   const pins = cnt((n) => n.pinned);
   return '<div class="fphead"><b>Folders</b>' + (W ? '<button class="btn sm" data-act="fpNew" data-k="' + A.key + '" data-p="">+ Folder</button>' : '') + '</div><div class="fptree">' +
-    row('all', 'All notes', A.notes.length, A.allIcon || 'notes', 0, null, null) + (pins ? row('pinned', 'Pinned', pins, 'pin', 0, null, null) : '') +
+    row('all', 'All notes', real.length, A.allIcon || 'notes', 0, null, null) + (pins ? row('pinned', 'Pinned', pins, 'pin', 0, null, null) : '') + (tpls ? row('tpl', 'Templates', tpls, 'copy', 0, null, null) : '') +
     branch(0, 0) + (A.folders.length ? row('none', 'No folder', cnt((n) => !n.folderId), 'inbox', 0, null, '') : '') +
     (A.months && A.months.length ? '<p class="fpsub">By month</p>' + A.months.map((m) => row('m' + m.k, m.label, m.n, 'calendar', 0, null, null)).join('') : '') +
     (W ? (lsGet('cd.fpTipped', '') && !A.tipOpen ? '<button type="button" class="fptipq" data-act="fpTip" data-k="' + A.key + '" title="How to arrange notes and folders" aria-label="How to arrange notes and folders">?</button>'
@@ -659,14 +659,14 @@ async function fpPlaceFolder(A, id, to, z) {
 function noteFP() {
   return (FPA.me = Object.assign(FPA.me || {}, {
     key: 'me', box: '#nfpane', base: '/api/notes', canWrite: true, api, folders: PL.folders, view: PL.fview,
-    notes: PL.notes.map((n) => ({ id: n.id, folderId: n.folder_id || null, pinned: !!n.pinned })),
+    notes: PL.notes.map((n) => ({ id: n.id, folderId: n.folder_id || null, pinned: !!n.pinned, template: !!n.template })),
     setView: (v) => { PL.fview = v; if (PL.cur && !noteShown().includes(PL.cur)) { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderEditor(); } renderNoteList(); },
     reload: async () => { flushNote(); [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => r.notes), api('GET', '/api/notes/folders').then((r) => r.folders)]);
       if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null; if (PL.fview[0] === 'f' && !PL.folders.some((f) => 'f' + f.id === PL.fview)) PL.fview = 'all'; renderNoteList(); renderEditor(); },
     list: () => renderNoteList(), shown: () => noteShown(), order: () => PL.notes.map((n) => n.id), canArrange: () => !PL.nq,
   }));
 }
-const noteShown = () => PL.notes.filter((n) => PL.fview === 'all' || (PL.fview === 'pinned' ? n.pinned : PL.fview === 'none' ? !n.folder_id : n.folder_id === +PL.fview.slice(1)));
+const noteShown = () => PL.notes.filter((n) => (PL.fview === 'tpl' ? !!n.template : !n.template && (PL.fview === 'all' || (PL.fview === 'pinned' ? n.pinned : PL.fview === 'none' ? !n.folder_id : n.folder_id === +PL.fview.slice(1)))));
 function renderNoteList() {
   if (PL.fview[0] === 'f' && !PL.folders.some((f) => 'f' + f.id === PL.fview)) PL.fview = 'all';
   const A = noteFP(); fpPaint('me'); const bar = $('#nselbar'); if (bar) bar.innerHTML = fpSelBar(A);
@@ -680,7 +680,8 @@ ACT.fpTickRow = (b) => { const c = b.parentNode.querySelector('.fptick'); if (c)
 function renderEditor() {
   const n = PL.cur, box = $('#neditor');
   if (!n) { box.innerHTML = '<div class="emptyc" style="padding:56px 20px"><span class="emptyart">' + ic('notes') + '</span><p class="sub">Pick a note, or make a new one.</p></div>'; return; }
-  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="noteBack">‹ Notes</button><button class="btn sm" data-act="notePin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>' +
+  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="noteBack">‹ Notes</button>' + (n.template ? '<button class="btn sm primary" data-act="noteFromTpl">' + ic('copy') + ' Use this template</button>' : '<button class="btn sm" data-act="notePin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>') +
+    '<button class="btn sm" data-act="noteTpl" title="' + (n.template ? 'Make this a regular note again' : 'Keep this note as a template to start new notes from') + '">' + (n.template ? 'Not a template' : 'Save as template') + '</button>' +
     '<button class="btn sm" data-act="notePreview">' + (PL.preview ? 'Edit' : 'Preview') + '</button>' + (PL.preview ? '' : '<button class="btn sm" data-act="notePic" title="Add a picture (or paste one into the note)">' + ic('image') + ' Picture</button>') + '<span class="muted" id="nState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="noteDelete">Delete</button></div>' +
     '<input id="nTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '"><div class="row" style="padding:0 20px;align-items:center;font-size:13px;flex-wrap:wrap" ><span class="muted">Linked day</span><input type="date" id="nDate" value="' + (n.date || '') + '" style="height:32px">' +
       '<span class="muted" style="margin-left:8px">Folder</span><select data-change="noteFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + fpOptions(PL.folders, n.folder_id) + '</select></div>' +
@@ -699,6 +700,12 @@ async function saveNote(extra) {
   } catch (e) { if ($('#nState')) $('#nState').textContent = 'Not saved: ' + e.message; }
 }
 CHANGE.noteFolder = async (el) => { flushNote(); await saveNote({ folderId: el.value ? +el.value : null }); };
+// templates: a note kept to start new ones from (a call checklist, an escalation write-up)
+ACT.noteTpl = async () => { const n = PL.cur; if (!n) return; flushNote(); const on = !n.template;
+  const r = await api('PATCH', '/api/notes/' + n.id, { template: on }); Object.assign(n, r.note); const i = PL.notes.findIndex((x) => x.id === n.id); if (i >= 0) PL.notes[i] = n;
+  PL.fview = on ? 'tpl' : 'all'; renderNoteList(); renderEditor(); toast(on ? 'Saved as a template. It’s under Templates.' : 'It’s a regular note again.', { label: 'Undo', fn: async () => { await api('PATCH', '/api/notes/' + n.id, { template: !on }); n.template = on ? 0 : 1; PL.fview = 'all'; renderNoteList(); renderEditor(); } }); };
+ACT.noteFromTpl = async () => { const t = PL.cur; if (!t) return; flushNote(); const r = await api('POST', '/api/notes', { title: t.title, body: t.body });
+  PL.notes.unshift(r.note); PL.cur = r.note; PL.preview = false; PL.fview = 'all'; renderNoteList(); renderEditor(); toast('New note from the template.'); const ti = $('#nTitle'); if (ti) ti.select(); };
 ACT.noteNew = async () => { flushNote(); const r = await api('POST', '/api/notes', { title: '', body: '', folderId: PL.fview[0] === 'f' ? +PL.fview.slice(1) : null }); PL.notes.unshift(r.note); PL.cur = r.note; PL.preview = false; $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); $('#nTitle').focus(); };
 ACT.noteOpen = (b) => { flushNote(); PL.cur = PL.notes.find((n) => n.id === +b.dataset.id); PL.preview = false; $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); };
 ACT.noteBack = () => { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderNoteList(); renderEditor(); };

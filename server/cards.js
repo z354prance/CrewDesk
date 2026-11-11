@@ -18,7 +18,9 @@ module.exports = function setupCards(x) {
   CREATE TABLE IF NOT EXISTS card_signs(card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     body TEXT NOT NULL DEFAULT '', sticker TEXT, pic INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(card_id, user_id));
   CREATE TABLE IF NOT EXISTS birthdays(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, md TEXT NOT NULL, set_by INTEGER, set_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS work_starts(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, set_by INTEGER, set_at INTEGER NOT NULL);
   `);
+  // work start dates (for work anniversaries): seen and set like birthdays (the person, their managers, their director)
   // custom: the starter names the occasion (occ_label, like "Promotion") and writes the title
   if (!q('PRAGMA table_info(cards)').all().some((c) => c.name === 'occ_label')) db.exec("ALTER TABLE cards ADD COLUMN occ_label TEXT NOT NULL DEFAULT ''");
   const OCCASIONS = { birthday: 'Happy birthday, {n}!', anniversary: 'Happy work anniversary, {n}!', farewell: 'We’ll miss you, {n}!', thanks: 'Thank you, {n}!', getwell: 'Get well soon, {n}!',
@@ -79,6 +81,20 @@ module.exports = function setupCards(x) {
     return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
   const bdayOf = (id) => (q('SELECT md FROM birthdays WHERE user_id=?').get(id) || {}).md || null;
+  const startOf = (id) => (q('SELECT day FROM work_starts WHERE user_id=?').get(id) || {}).day || null;
+  // birthdays and work anniversaries in the next 3 weeks, for the people someone can start a card for
+  function comingUp(user) {
+    const today = todayFor(user), until = dayIn(userTz(user), 21), out = [];
+    const has = (r, occ) => !!q('SELECT 1 FROM cards WHERE recipient_id=? AND occasion=? AND deliver_on>=?').get(r.id, occ, todayFor(r));
+    for (const r of startable(user)) {
+      if (!canSeeBday(user, r)) continue;
+      const md = bdayOf(r.id), on = md && nextOn(md, today);
+      if (on && on <= until) out.push({ id: r.id, name: r.name, kind: 'birthday', on, card: has(r, 'birthday') });
+      const st = startOf(r.id), aon = st && nextOn(st.slice(5), today), years = aon ? +aon.slice(0, 4) - +st.slice(0, 4) : 0;
+      if (aon && years >= 1 && aon <= until) out.push({ id: r.id, name: r.name, kind: 'anniversary', on: aon, years, card: has(r, 'anniversary') });
+    }
+    return out.sort((a, b) => a.on.localeCompare(b.on) || a.name.localeCompare(b.name));
+  }
 
   // ---------- a card and what someone may do with it ----------
   function access(u, c) {
@@ -120,16 +136,14 @@ module.exports = function setupCards(x) {
     }
     received.sort((a, b) => b.deliverOn.localeCompare(a.deliverOn));
     const people = startable(user), today = todayFor(user);
-    // birthdays coming up in the next 3 weeks, for the people I can start a card for
-    const soon = people.map((r) => { const md = bdayOf(r.id), on = md && nextOn(md, today); return on && on <= dayIn(userTz(user), 21) ? { id: r.id, name: r.name, on,
-      card: !!q("SELECT 1 FROM cards WHERE recipient_id=? AND occasion='birthday' AND deliver_on>=?").get(r.id, todayFor(r)) } : null; }).filter(Boolean).sort((a, b) => a.on.localeCompare(b.on));
-    return { canStart: people.length > 0, toSign, started, received, soon, today };
+    return { canStart: people.length > 0, toSign, started, received, soon: comingUp(user), today };
   });
   // who I can start a card for, with birthdays where I'm allowed to see them
   route('GET', '/api/cards/people', ({ user }) => {
     const today = todayFor(user);
     return { people: startable(user).map((r) => { const md = canSeeBday(user, r) ? bdayOf(r.id) : null;
-      return { id: r.id, name: r.name, role: r.role, birthday: md, next: md ? nextOn(md, today) : null }; }), occasions: Object.keys(OCCASIONS), covers: COVERS, stickers: STICKERS, effects: EFFECTS, effectFor: EFFECT_FOR, today };
+      const st = canSeeBday(user, r) ? startOf(r.id) : null;
+      return { id: r.id, name: r.name, role: r.role, birthday: md, next: md ? nextOn(md, today) : null, started: st }; }), occasions: Object.keys(OCCASIONS), covers: COVERS, stickers: STICKERS, effects: EFFECTS, effectFor: EFFECT_FOR, today };
   });
 
   // ---------- start, change, deliver early, delete ----------
@@ -238,6 +252,16 @@ module.exports = function setupCards(x) {
   route('PUT', '/api/cards/birthdays/:uid', ({ user, params, body }) => {
     const r = userById(params.uid); if (!r || !canSeeBday(user, r)) deny();
     return { birthday: setBday(user, r, body && body.birthday) };
+  });
+  // a work start date: the first day at work (anniversaries count whole years from it); set by their managers or director
+  route('PUT', '/api/cards/started/:uid', ({ user, params, body }) => {
+    const r = userById(params.uid); if (!r || !canSeeBday(user, r) || r.id === user.id) deny();
+    const v = body && body.started;
+    if (v == null || v === '') { q('DELETE FROM work_starts WHERE user_id=?').run(r.id); return { started: null }; }
+    if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v))) bad('Pick the day they started.');
+    if (v > todayFor(user)) bad('Pick a day that’s already happened.');
+    q('INSERT INTO work_starts(user_id,day,set_by,set_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET day=excluded.day, set_by=excluded.set_by, set_at=excluded.set_at').run(r.id, v, user.id, now());
+    return { started: v };
   });
 
   return { STICKERS, COVERS, used: () => q('SELECT pic FROM card_signs WHERE pic IS NOT NULL').all().map((r) => r.pic) };

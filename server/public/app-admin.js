@@ -5,7 +5,7 @@
 async function viewUsers() {
   let rest = null; try { rest = JSON.parse(lsGet('at.restored', 'null')); localStorage.removeItem('at.restored'); } catch {}
   const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]);
-  S.adminTeams = at; S.users = users.filter((u) => !u.demo); S.devOn = !!S.me.dev;   // demo accounts are on the Dev page S.signupOn = st.signup; S.feedbackOn = !!st.feedback;
+  S.adminTeams = at; S.users = users.filter((u) => !u.demo); S.devOn = !!S.me.dev; S.signupOn = !!st.signup; S.feedbackOn = !!st.feedback;   // demo accounts are on the Dev page
   S.utab = S.utab || 'people'; S.filter = S.filter || 'all'; S.ustatus = S.ustatus || 'any'; S.uq = S.uq || '';
   const tab = (k, l) => '<button role="tab" class="' + (S.utab === k ? 'on' : '') + '" data-act="uTab" data-v="' + k + '" aria-selected="' + (S.utab === k) + '">' + l + '</button>';
   shell('users', '<header class="between"><div><h1>Users &amp; roles' + helpLink('admin-users') + '</h1><p class="sub">Accounts and what each person can do. Admins run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
@@ -45,11 +45,11 @@ function paintUserRows() {
 }
 function usersSignin() {
   $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
-    '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
+    '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
     '<section class="card pad between" style="align-items:center"><div><h2>Feedback button</h2><p class="sub" style="font-size:13px">' + (S.feedbackOn ? 'Everyone sees <b>Feedback</b> in the sidebar, next to <b>Dark mode</b>. What they send, screenshots included, shows on your Home in the <b>Feedback</b> card.' : 'Off. Turn it on while you’re working on CrewDesk to hear what’s broken or missing. What people send shows on your Home in the <b>Feedback</b> card.') + '</p></div>' +
-    '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="feedbackToggle"' + (S.feedbackOn ? ' checked' : '') + '>Show</label></section>' +
+    '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="feedbackToggle"' + (S.feedbackOn ? ' checked' : '') + '>Show</label></section>' +
     '<section class="card pad between" style="align-items:center"><div><h2>Dev environment</h2><p class="sub" style="font-size:13px">' + (S.devOn ? 'On. <b>Dev</b> in the sidebar has a demo department with a director, two managers and six agents, all made up. Open any of them to see CrewDesk the way they do.' : 'A demo department with made-up people and data, so you can see what directors, managers and agents see without asking anyone to share their screen. It’s kept apart from your real teams, and you can only ever open the demo accounts.') + '</p></div>' +
-    '<label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" data-change="devToggle"' + (S.devOn ? ' checked' : '') + '>On</label></section>' +
+    '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="devToggle"' + (S.devOn ? ' checked' : '') + '>On</label></section>' +
     '<section class="card pad" id="ssoAdmin"></section>';
   ssoAdminPaint();
 }

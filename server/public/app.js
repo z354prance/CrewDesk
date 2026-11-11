@@ -224,6 +224,7 @@ const isDir = () => S.me && S.me.role === 'director';
 // simple line icons (24x24, drawn with the text color)
 const ICONS = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+  copy: 'M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM4 16V4a1 1 0 0 1 1-1h11',
   olist: 'M10 6h10M10 12h10M10 18h10M4 4.5h1.5V8M4 8h3M3.8 13.2c.4-.9 2.6-1 2.6.4 0 1-2.6 1.6-2.6 3.4h2.8M4 20.2h1.6',
   code: 'M9 7 4 12l5 5M15 7l5 5-5 5',
   hrule: 'M3 12h18M7 7h10M7 17h10',
@@ -261,6 +262,7 @@ const ICONS = {
   sparkle: 'M12 3.5v3.5M12 17v3.5M3.5 12H7M17 12h3.5M6 6l2.4 2.4M15.6 15.6 18 18M6 18l2.4-2.4M15.6 8.4 18 6',
   alert: 'M12 4 2.8 19.5h18.4zM12 10v4.2M12 16.8v.2',
   folder: 'M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z',
+  megaphone: 'M4 10v4a1 1 0 0 0 1 1h3l8 4.5V4.5L8 9H5a1 1 0 0 0-1 1zM8 15l1.5 5h3L11 15.5M19.5 9.5a3.5 3.5 0 0 1 0 5',
   bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0',
   inbox: 'M3.5 13h4.5l1.5 2.5h5L16 13h4.5M6 5h12l2.5 8v6a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-6z',
   key: 'M15 4a5 5 0 1 1-4.3 7.6L4 18.3V20.5h2.5v-2h2v-2h2l1-1A5 5 0 0 1 15 4zM16.5 8v.1',
@@ -328,7 +330,7 @@ let richT = null; const richSoon = () => { clearTimeout(richT); richT = setTimeo
 new MutationObserver((list) => { if (list.some((m) => m.type === 'attributes' || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches('.rich,.rbody') || n.querySelector('.rich,.rbody'))))) richSoon(); })
   .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-cb'] });
 // a small icon chip in the area's accent next to each page title, so each area is easy to recognize
-const TITLE_ICON = { cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'files', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
+const TITLE_ICON = { bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'files', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
 function titleChip(active) {
   const pg = $('#main .page'); if (pg && S.lastPaintHash !== location.hash) { pg.classList.add('enter'); S.lastPaintHash = location.hash; }   // fade in only when the page changes
   const h = $('#main .page>header h1') || $('#main .page>h1'), n = TITLE_ICON[active];
@@ -401,7 +403,7 @@ document.addEventListener('keydown', (e) => {   // "/" jumps to the search box
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || $('.overlay:not([hidden])') || $('#flViewer')) return;
   const i = document.querySelector('.sidesearch input'); if (i && i.offsetParent) { e.preventDefault(); i.focus(); i.select(); } else if (S.me) { e.preventDefault(); location.hash = '#/search'; }
 });
-const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds' };
+const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link' };
 const mark = (text, term) => { const t = esc(text || ''), q = esc(term); if (!q) return t; const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + q.length) + '</mark>' + t.slice(i + q.length); };
 async function viewSearch(term) {
   S.searchQ = term;
@@ -411,12 +413,13 @@ async function viewSearch(term) {
     if (g.kind === 'files') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + (x.kind === 'folder' ? 'Folder in ' : 'In ') + esc(x.where.replace(/ \/ [^/]*$/, '') || x.where) + '</span>';
     if (g.kind === 'builds') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + esc(x.type) + ' · ' + (x.status === 'done' ? 'Completed' : 'In progress') + ' · ' + esc(x.where) + '</span>' + (x.snippet ? '<span class="srsnip">' + mark(x.snippet, term) + '</span>' : '');
     if (g.kind === 'messages') return '<b>' + esc(x.where) + ' · ' + esc(x.by) + '</b><span class="srsnip">' + mark(x.snippet, term) + '</span><span class="sub">' + when(x.at) + '</span>';
+    if (g.kind === 'links') return '<b>' + mark(x.title, term) + '</b><span class="sub">' + esc(x.url.replace(/^https?:\/\//, '')) + ' · ' + esc(x.where) + '</span>';
     if (g.kind === 'events') return '<b>' + mark(x.title, term) + '</b><span class="sub">' + nice(parse(x.date)) + '</span>';
     const title = g.kind === 'shared' || g.kind === 'notes' ? '<b>' + mark(x.title || 'Untitled', term) + '</b>' : '<b>' + esc(x.where) + ' · ' + nice(parse(x.date)) + '</b>';
     return title + '<span class="srsnip">' + mark(x.snippet, term) + '</span>' + (g.kind === 'shared' ? '<span class="sub">' + esc(x.where) + '</span>' : '');
   };
   S.searchR = r;
-  shell('search', '<header><h1>Search' + helpLink('search') + '</h1><p class="sub">Notes, 1x1s, shared notes, your messages, website builds, your planner and file names. You only see what you can already open.</p></header>' +
+  shell('search', '<header><h1>Search' + helpLink('search') + '</h1><p class="sub">Notes, 1x1s, shared notes, your messages, quick links, website builds, your planner and file names. You only see what you can already open.</p></header>' +
     '<form data-form="goSearch" class="row srbar" role="search"><input name="q" type="search" value="' + esc(term) + '" placeholder="Search for a word or name" aria-label="Search everything" autofocus><button class="btn primary">Search</button></form>' +
     (!term ? '' : term.length < 2 ? '<p class="sub">Type at least two letters.</p>' : !r.groups.length ? '<div class="card pad emptyc"><span class="emptyart">' + ic('search') + '</span><p class="sub">Nothing matches “' + esc(term) + '”.</p></div>' :
       r.groups.map((g) => '<section class="card pad srgroup"><h2>' + ic(SR_ICON[g.kind] || 'search') + ' ' + esc(g.label) + '</h2>' + g.items.map((x, i) => go(g, x, i) + body(g, x) + '</button>').join('') +
@@ -432,6 +435,7 @@ ACT.srGo = (b) => {
   else if (g.kind === 'shared') location.hash = '#/shared-notes/' + x.team + '/n/' + x.id;
   else if (g.kind === 'notes') { PL.cur = { id: x.id }; PL.nq = ''; location.hash = '#/notes'; }
   else if (g.kind === 'builds') location.hash = '#/builds/' + x.team + '/' + (x.status === 'done' ? 'done' : 'active') + '/b/' + x.id;
+  else if (g.kind === 'links') window.open(x.url, '_blank', 'noopener');
   else if (g.kind === 'events') { const d = parse(x.date); PL.month = new Date(d.getFullYear(), d.getMonth(), 1); PL.sel = x.date; location.hash = '#/calendar'; }
   else if (g.kind === 'files') { if (x.space === 'shared') { location.hash = '#/files/shared'; return; } if (x.kind === 'file') window.CDFILES.openAfter = x.id; location.hash = '#/files/' + x.space + (x.kind === 'folder' ? '/f/' + x.id : x.folder ? '/f/' + x.folder : ''); }
 };

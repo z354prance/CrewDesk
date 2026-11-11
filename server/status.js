@@ -67,6 +67,17 @@ module.exports = function setupStatus(x) {
 
   // ---------- changing a status (every change goes through here) ----------
   // how: 'agent' (they picked it), 'auto' (sign-out, idle, sign-in), 'build' (they started or resumed a build)
+  // live: tell everyone who might be looking at this team's board (its department, or the team on its own) that something
+  // changed, over the open Messages stream; their page asks for the board again. Only the team's id goes out.
+  const LIVE = new Set(); let liveT = null;
+  function live(teamId) {
+    if (teamId == null) return; LIVE.add(teamId); if (liveT) return;
+    liveT = setTimeout(() => { liveT = null; const ids = [...LIVE]; LIVE.clear(); const M = x.MSG && x.MSG(); if (!M || !M.push) return;
+      for (const id of ids) { const t = q('SELECT department_id FROM teams WHERE id=?').get(id); if (!t) continue;
+        const who = M.inCircle(t.department_id ? 'd' + t.department_id : 't' + id).map((p) => p.id); if (who.length) M.push(who, 'status', { team: id }); } }, 250); liveT.unref();
+  }
+  const liveUser = (userId) => { const u = q('SELECT * FROM users WHERE id=?').get(userId); if (!u) return;
+    for (const t of u.role === 'manager' ? q('SELECT id FROM teams WHERE owner_id=?').all(u.id).map((r) => r.id) : u.person_id ? personTeams(u.person_id) : []) live(t); };
   function set(userId, teamId, typeId, how) {
     const t = q('SELECT * FROM st_types WHERE id=? AND team_id=?').get(typeId, teamId); if (!t) return null;
     const cur = q('SELECT * FROM st_current WHERE user_id=?').get(userId);
@@ -78,6 +89,7 @@ module.exports = function setupStatus(x) {
       q('INSERT INTO st_current(user_id,team_id,type_id,since,auto,last_seen) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET team_id=excluded.team_id, type_id=excluded.type_id, since=excluded.since, auto=excluded.auto, last_seen=excluded.last_seen')
         .run(userId, teamId, t.id, now(), how === 'agent' ? 0 : 1, now());
     });
+    live(teamId); if (cur && cur.team_id !== teamId) live(cur.team_id);
     // Website builds: stepping away pauses their running builds; coming back resumes the ones a status paused. A status's
     // "pauses builds" is read now, so a change to it applies from each agent's next status change (resuming only touches
     // builds a status paused, so it's safe on any change to a status that doesn't pause)
@@ -309,8 +321,9 @@ module.exports = function setupStatus(x) {
     state TEXT NOT NULL DEFAULT 'offline', since INTEGER NOT NULL, last_seen INTEGER NOT NULL)`);
   const MGR = { available: ['Available', '#16A34A'], away: ['Away', '#D97706'], offline: ['Offline', '#64748B'] };
   const mgrRow = (id) => q('SELECT * FROM mgr_presence WHERE user_id=?').get(id);
-  function mgrOffline(user) { if (user && user.role === 'manager') q("UPDATE mgr_presence SET state='offline', since=? WHERE user_id=? AND state<>'offline'").run(now(), user.id); }
-  const mgrSweep = () => { q("UPDATE mgr_presence SET state='offline', since=? WHERE state<>'offline' AND last_seen<?").run(now(), now() - IDLE); q("DELETE FROM mgr_presence WHERE user_id IN (SELECT id FROM users WHERE role<>'manager' OR disabled=1)").run(); };
+  function mgrOffline(user) { if (user && user.role === 'manager' && q("UPDATE mgr_presence SET state='offline', since=? WHERE user_id=? AND state<>'offline'").run(now(), user.id).changes) liveUser(user.id); }
+  const mgrSweep = () => { for (const r of q("SELECT user_id FROM mgr_presence WHERE state<>'offline' AND last_seen<?").all(now() - IDLE)) liveUser(r.user_id);
+    q("UPDATE mgr_presence SET state='offline', since=? WHERE state<>'offline' AND last_seen<?").run(now(), now() - IDLE); q("DELETE FROM mgr_presence WHERE user_id IN (SELECT id FROM users WHERE role<>'manager' OR disabled=1)").run(); };
   setInterval(() => { try { mgrSweep(); } catch (e) { console.error(e); } }, Math.min(60e3, IDLE / 3)).unref();
   const mgrState = (r) => ({ state: r.state, name: MGR[r.state][0], color: MGR[r.state][1], since: r.since });
   function mgrMe(user) {
@@ -328,12 +341,12 @@ module.exports = function setupStatus(x) {
       if (body.shared && !r) q("INSERT INTO mgr_presence(user_id,shared,state,since,last_seen) VALUES(?,1,'offline',?,?)").run(user.id, now(), now());
       else if (r) q("UPDATE mgr_presence SET shared=?, state='offline', since=?, last_seen=? WHERE user_id=?").run(body.shared ? 1 : 0, now(), now(), user.id);
       audit(user.id, body.shared ? 'status.manager_shared' : 'status.manager_unshared', {});
-      r = mgrRow(user.id);
+      r = mgrRow(user.id); liveUser(user.id);
     }
     if (body.state !== undefined) {
       if (!r || !r.shared) bad('Turn on sharing your status first.');
       if (!MGR[body.state]) bad('Pick a status.');
-      if (r.state !== body.state) q('UPDATE mgr_presence SET state=?, since=?, last_seen=? WHERE user_id=?').run(body.state, now(), now(), user.id);
+      if (r.state !== body.state) { q('UPDATE mgr_presence SET state=?, since=?, last_seen=? WHERE user_id=?').run(body.state, now(), now(), user.id); liveUser(user.id); }
     }
     return mgrMe(user);
   });

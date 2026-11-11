@@ -66,15 +66,15 @@ async function viewSharedNotes(tid, nid) {
 }
 function snShown() {
   const q = SN.q.toLowerCase(), v = SN.view;
-  return SN.d.notes.filter((n) => (!q || (n.title + ' ' + n.body).toLowerCase().includes(q)) &&
-    (v === 'all' || (v === 'pinned' && n.pinned) || (v === 'none' && !n.folderId) || (v[0] === 'f' && n.folderId === +v.slice(1)) || (v[0] === 'm' && snMonth(n.createdAt) === v.slice(1))));
+  return SN.d.notes.filter((n) => (!q || (n.title + ' ' + n.body).toLowerCase().includes(q)) && (v === 'tpl' ? n.template : !n.template) &&
+    (v === 'all' || v === 'tpl' || (v === 'pinned' && n.pinned) || (v === 'none' && !n.folderId) || (v[0] === 'f' && n.folderId === +v.slice(1)) || (v[0] === 'm' && snMonth(n.createdAt) === v.slice(1))));
 }
 // the folder pane's view of shared notes (app-planner.js has the pane itself)
 function snFP() {
   const d = SN.d, months = [...new Set(d.notes.map((n) => snMonth(n.createdAt)))].sort().reverse();
   return (FPA.sn = Object.assign(FPA.sn || {}, {
     key: 'sn', box: '#snfpane', base: '/api/teams/' + SN.team + '/shared-notes', canWrite: d.canWrite, api, folders: d.folders, view: SN.view, allIcon: 'snotes',
-    notes: d.notes.map((n) => ({ id: n.id, folderId: n.folderId || null, pinned: !!n.pinned })),
+    notes: d.notes.map((n) => ({ id: n.id, folderId: n.folderId || null, pinned: !!n.pinned, template: !!n.template })),
     months: months.map((k) => ({ k, label: snMonthName(k), n: d.notes.filter((n) => snMonth(n.createdAt) === k).length })),
     setView: (v) => { SN.view = v; snList(); }, reload: () => { flushShared(); return snReload(); }, list: () => snList(), shown: () => snShown(),
     order: () => d.notes.map((n) => n.id), canArrange: () => !SN.q && SN.view[0] !== 'm',   // arranging isn't for search results or the by-month lists
@@ -103,7 +103,8 @@ function snEditor() {
   const meta = '<p class="muted snmeta">' + (n.by ? 'By ' + esc(n.by) + ' · ' : '') + 'started ' + MON[new Date(n.createdAt).getMonth()] + ' ' + new Date(n.createdAt).getDate() + ', ' + new Date(n.createdAt).getFullYear() + (n.editedBy && n.updatedAt > n.createdAt + 60e3 ? ' · last edited by ' + esc(n.editedBy) + ' ' + when(n.updatedAt) : '') + '</p>';
   if (!W) { box.innerHTML = '<div class="nbar snro"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button></div><h2 class="snread">' + esc(noteTitle(n)) + '</h2>' + meta + '<div class="nprev">' + md(n.body) + '</div>'; return; }
   const edit = !SN.preview;
-  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button><button class="btn sm" data-act="snPin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>' +
+  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button>' + (n.template ? '<button class="btn sm primary" data-act="snFromTpl">' + ic('copy') + ' Use this template</button>' : '<button class="btn sm" data-act="snPin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>') +
+    '<button class="btn sm" data-act="snTpl">' + (n.template ? 'Not a template' : 'Save as template') + '</button>' +
     '<button class="btn sm" data-act="snPreview">' + (edit ? 'Done' : 'Edit') + '</button>' + (edit ? '<button class="btn sm" data-act="snPic" title="Add a picture (or paste one into the note)">' + ic('image') + ' Picture</button>' : '') + '<span class="muted" id="snState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="snDelete">Delete</button></div>' +
     (edit ? '<input id="snTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '">' : '<h2 class="snread">' + esc(noteTitle(n)) + '</h2>') +
     '<div class="row" style="padding:0 20px;align-items:center;font-size:13px"><span class="muted">Folder</span><select data-change="snFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + fpOptions(SN.d.folders, n.folderId) + '</select></div>' + meta +
@@ -130,6 +131,13 @@ ACT.snPreview = () => { flushShared(); SN.preview = !SN.preview; snEditor(); };
 ACT.snPin = async () => { flushShared(); const n = SN.d.notes.find((x) => x.id === SN.cur); await saveShared({ pinned: !n.pinned }); snEditor(); };
 CHANGE.snFolder = async (el) => { flushShared(); await saveShared({ folderId: el.value ? +el.value : null }); };
 CHANGE.snTeam = (el) => { location.hash = '#/shared-notes/' + el.value; };
+// the team's templates: kept to start new shared notes from
+ACT.snTpl = async () => { const n = SN.d.notes.find((x) => x.id === SN.cur); if (!n) return; flushShared(); const on = !n.template;
+  await api('PATCH', '/api/teams/' + SN.team + '/shared-notes/' + n.id, { template: on }); SN.d = await api('GET', '/api/teams/' + SN.team + '/shared-notes'); SN.view = on ? 'tpl' : 'all'; snList(); snEditor();
+  toast(on ? 'Saved as a template for the team. It’s under Templates.' : 'It’s a regular note again.'); };
+ACT.snFromTpl = async () => { const t = SN.d.notes.find((x) => x.id === SN.cur); if (!t) return; flushShared();
+  const r = await api('POST', '/api/teams/' + SN.team + '/shared-notes', { title: t.title, body: t.body, folderId: t.folderId || null });
+  SN.d = await api('GET', '/api/teams/' + SN.team + '/shared-notes'); SN.cur = r.id; SN.preview = false; SN.view = 'all'; snList(); snEditor(); toast('New note from the template.'); };
 ACT.snNew = async () => {
   flushShared();
   const fid = SN.view[0] === 'f' ? +SN.view.slice(1) : null, r = await api('POST', '/api/teams/' + SN.team + '/shared-notes', { title: '', body: '', folderId: fid });
@@ -317,6 +325,7 @@ async function route() {
     else if ((r = m(/^#\/status(?:\/(\d+))?(?:\/(board|history|settings))?$/))) await window.CDSTATUS.viewStatus(r[1], r[2]);
     else if ((r = m(/^#\/messages(?:\/(\d+))?$/))) await window.CDMSG.viewMessages(r[1]);
     else if ((r = m(/^#\/cards(?:\/(\d+))?$/)) && !isAdmin()) await window.CDCARDS.view(r[1]);
+    else if ((r = m(/^#\/bulletin(?:\/(polls|links))?$/)) && !isAdmin() && window.CDBULLETIN) await window.CDBULLETIN.view(r[1] || 'news');
     else if ((r = m(/^#\/builds(?:\/(\d+))?(?:\/(active|done|dash|settings))?(?:\/b\/(\d+))?$/))) await window.CDBUILDS.viewBuilds(r[1], r[2], r[3]);
     else if ((r = m(/^#\/shared-notes(?:\/(\d+))?(?:\/n\/(\d+))?$/))) await viewSharedNotes(r[1], r[2]);
     else if (isAdmin() && h === '#/admin/users') await viewUsers();

@@ -478,5 +478,5 @@ module.exports = function setupMessages(x) {
   }
   try { sweep(); } catch (e) { console.error(e); }
   setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, Math.max(500, Math.min(60e3, Math.min(KEEP, UNDO) / 4))).unref();
-  return { enabled, circles, reachable, sweep, search, syncTeam, inCircle };
+  return { enabled, circles, reachable, sweep, search, syncTeam, inCircle, push };
 };

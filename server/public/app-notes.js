@@ -438,7 +438,8 @@ async function loadNav() {
     S.nav.status = (await api('GET', '/api/status/teams').catch(() => ({ teams: [] }))).teams;   // Team status
     S.nav.schedules = (await api('GET', '/api/schedules').catch(() => ({ teams: [] }))).teams;   // Schedules
     S.nav.msg = window.CDMSG ? await window.CDMSG.load() : false;
-    S.nav.cards = window.CDCARDS && !isAdmin() ? await window.CDCARDS.load() : false;   // Cards: for everyone but admins   // Messages: on for my department, and the unread count
+    S.nav.cards = window.CDCARDS && !isAdmin() ? await window.CDCARDS.load() : false;
+    S.nav.bulletin = window.CDBULLETIN && !isAdmin() ? await window.CDBULLETIN.load() : false;   // Bulletin: announcements, polls, quick links   // Cards: for everyone but admins   // Messages: on for my department, and the unread count
     if (window.CDSTATUS) await window.CDSTATUS.load();   // my own status, for the pill at the top of the sidebar
     const fl = await api('GET', '/api/files').catch(() => ({ on: false }));   // the Files link shows once any level is on for this person
     S.nav.files = !!(fl.on && ((fl.me && fl.me.id) || fl.teams.length || fl.depts.some((d) => d.id) || fl.shared));
@@ -453,6 +454,7 @@ function paintBadges() {
   for (const o of [$('#bOne'), $('#bOneM')]) if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
   const mb = $('#bMsg'); if (mb) { mb.textContent = u.msg || ''; mb.hidden = !u.msg; }
   const cb = $('#bCards'); if (cb) { cb.textContent = S.nav.cardsN || ''; cb.hidden = !S.nav.cardsN; }   // cards to sign, and a card that just opened for you
+  const bb = $('#bBull'); if (bb) { bb.textContent = S.nav.bullN || ''; bb.hidden = !S.nav.bullN; }   // Bulletin: unread announcements, polls to answer
   const nc = $('#navCatch'); if (nc && !nc.classList.contains('on')) nc.hidden = !cuShow();
   const ma = $('#bMsgAt'); if (ma) { ma.textContent = '@' + (u.msgAt > 1 ? u.msgAt : ''); ma.hidden = !u.msgAt; }   // Messages: you're @mentioned
   tabTitle();
@@ -473,6 +475,7 @@ const navNotesLinks = (a) => { const inner =
   (S.nav.status && S.nav.status.some((t) => t.role !== 'agent') ? a('#/today', 'Today', 'today', 'activity') : '') +
   (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
   (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '') +
+  (S.nav.bulletin ? a('#/bulletin', 'Bulletin <span class="nbadge" id="bBull" hidden></span>', 'bulletin', 'megaphone') : '') +
   (S.nav.cards ? a('#/cards', 'Cards <span class="nbadge" id="bCards" hidden></span>', 'cards', 'gift') : '');
   const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'files') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +  (S.nav.status && S.nav.status.some((t) => t.role === 'agent') ? a('#/status', 'Team status', 'status', 'status') : '')   /* leads: Team status lives in Today */ + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') ;   // Choose modules isn't here: it's under Team overview › Actions, Getting set up and the search box
   return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Modules</p>' + mods + '</div>' : ''); };
@@ -562,11 +565,14 @@ function teamHeader(d) {
   const b = d.board; if (!b.logo && !b.blurb) return d.access.manage ? '<div class="banner info noprint">' + (d.kind === 'dept' ? 'Add the department’s logo and a welcome blurb with <b>Edit department header</b>.' : 'Add your team’s logo and a welcome blurb with <b>Manage › Edit team header</b>.') + ' It stays at the top of this page.</div>' : '';
   return '<section class="card tn-head' + (b.logo ? '' : ' nologo') + '">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="' + esc(d.team.name) + ' logo">' : '') + '<div class="tn-blurb rich">' + b.blurb + '</div></section>';
 }
+// when a reminder shows: until a date, or every weekday / every Monday (until a date, or for good)
+const REM_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const remWhen = (r) => (r.repeat ? (r.repeat === 'weekdays' ? 'every weekday' : 'every ' + REM_DAYS[+r.repeat.slice(1)]) + (r.until ? ' until ' + nice(parse(r.until)) : '') + (r.today === false ? ' · not today' : '') : 'until ' + nice(parse(r.until)));
 function remindersBox(d) {
   if (!d.reminders.length && !d.access.write) return '';
   return '<section class="reminders"><div class="between" style="align-items:center"><h2>' + ic('pin') + ' Reminders</h2>' + (d.access.write ? '<button class="btn sm noprint" data-act="tnRemNew">+ Reminder</button>' : '') + '</div>' +
-    (d.reminders.length ? d.reminders.map((r) => '<div class="remrow"><div class="rich">' + meMention(r.html) + '</div><span class="muted remmeta">until ' + nice(parse(r.until)) + (d.access.manage || r.created_by === S.me.id ? ' <button class="ibtn del noprint" data-act="tnRemDel" data-id="' + r.id + '" aria-label="Remove reminder">✕</button>' : '') + '</span></div>').join('')
-      : '<p class="muted" style="margin:4px 0 0;font-size:13px">Pin short reminders here (“Daylight savings this weekend!”). They disappear on the date you pick.</p>') + '</section>';
+    (d.reminders.length ? d.reminders.map((r) => '<div class="remrow' + (r.today === false ? ' notday' : '') + '"><div class="rich">' + meMention(r.html) + '</div><span class="muted remmeta">' + remWhen(r) + (d.access.manage || r.created_by === S.me.id ? ' <button class="ibtn del noprint" data-act="tnRemDel" data-id="' + r.id + '" aria-label="Remove reminder">✕</button>' : '') + '</span></div>').join('')
+      : '<p class="muted" style="margin:4px 0 0;font-size:13px">Pin short reminders here (“Daylight savings this weekend!”). They disappear on the date you pick, or repeat every weekday or every Monday.</p>') + '</section>';
 }
 function noteCard(n, d) {
   const dt = parse(n.date), mgr = d.access.manage;
@@ -740,12 +746,14 @@ CHANGE.tnLogo = async (el) => {   // shrink in the browser (max 1200 px wide) be
 };
 ACT.tnRemNew = () => {
   const until = iso(addDays(todayD(), 7));
-  modal('<h2>New reminder</h2><p class="sub" style="margin-bottom:10px">Pinned above the notes until the date you pick, then it disappears on its own.</p>' + editorHtml('remEd', { label: 'Reminder', placeholder: 'e.g. 🕑 Daylight savings this weekend!', members: TN.data.members, help: false, pills: false }) +
-    '<label class="f" style="margin-top:10px">Show until (the last day it appears)<input type="date" id="remUntil" value="' + until + '" min="' + TN.data.today + '"></label>' +
+  modal('<h2>New reminder</h2><p class="sub" style="margin-bottom:10px">Pinned above the notes until the date you pick, or on the days it repeats.</p>' + editorHtml('remEd', { label: 'Reminder', placeholder: 'e.g. 🕑 Daylight savings this weekend!', members: TN.data.members, help: false, pills: false }) +
+    '<div class="row" style="gap:12px;margin-top:10px;align-items:flex-end"><label class="f">Repeats<select id="remRepeat" data-change="remRepeat"><option value="">Doesn’t repeat</option><option value="weekdays">Every weekday</option>' + REM_DAYS.map((n, i) => '<option value="w' + i + '">Every ' + n + '</option>').join('') + '</select></label>' +
+    '<label class="f" style="flex:1"><span id="remUntilLab">Show until (the last day it appears)</span><input type="date" id="remUntil" value="' + until + '" min="' + TN.data.today + '"></label></div>' +
     '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnRemSave">Pin reminder</button></div>');
   mountEditor('remEd', { members: TN.data.members });
 };
-ACT.tnRemSave = async () => { await api('POST', TN.base + '/reminders', { html: editorValue('remEd'), until: $('#remUntil').value }); closeModal(); toast('Reminder pinned.'); route(); };
+CHANGE.remRepeat = (el) => { const on = !!el.value; $('#remUntilLab').textContent = on ? 'Until (leave blank to keep it going)' : 'Show until (the last day it appears)'; if (on) $('#remUntil').value = ''; };
+ACT.tnRemSave = async () => { await api('POST', TN.base + '/reminders', { html: editorValue('remEd'), until: $('#remUntil').value, repeat: $('#remRepeat').value }); closeModal(); toast('Reminder pinned.'); route(); };
 ACT.tnRemDel = async (b) => { const r = (TN.data.reminders || []).find((x) => x.id === +b.dataset.id), base = TN.base; await api('DELETE', base + '/reminders/' + b.dataset.id); route(); if (r) toast('Reminder removed.', { label: 'Undo', fn: async () => { await api('POST', base + '/reminders', { html: r.html, until: r.until }); toast('Put back.'); route(); } }); };
 ACT.tnPrint = () => {
   const ym = prompt('Which month? (YYYY-MM)', TN.data.today.slice(0, 7)); if (!ym) return;
