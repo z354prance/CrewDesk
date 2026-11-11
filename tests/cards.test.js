@@ -93,6 +93,22 @@ test('cards: managers in a department, and birthdays', async (t) => {
   assert.equal((await s.jake.get('/api/cards')).json.toSign[0].title, 'We’ll miss you, Max!');
   assert.equal((await s.lani.post('/api/cards', { recipientId: ids.max, occasion: 'thanks', deliverOn: day(2) })).status, 403);
 
+  // more occasions: a custom one needs a name and a title; the opening effect follows the occasion unless picked
+  assert.equal((await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'custom', title: 'Congrats!', deliverOn: day(4) })).status, 400, 'a custom occasion needs a name');
+  assert.equal((await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'custom', label: 'Promotion', deliverOn: day(4) })).status, 400, 'and a title');
+  assert.equal((await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'getwell', deliverOn: day(4), effect: 'fireworks' })).status, 400);
+  const cu = (await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'custom', label: 'Promotion', title: 'Congrats on the promotion, Lani!', cover: 'night', deliverOn: day(4) })).json.id;
+  const gw = (await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'getwell', cover: 'flowers', deliverOn: day(4) })).json.id;
+  const cuc = (await s.tay.get('/api/cards/' + cu)).json; assert.equal(cuc.occLabel, 'Promotion'); assert.equal(cuc.effect, 'sparkles'); assert.equal(cuc.cover, 'night');
+  assert.equal((await s.tay.get('/api/cards/' + gw)).json.effect, 'petals', 'get well drifts petals, not confetti');
+  assert.equal((await s.tay.patch('/api/cards/' + gw, { effect: 'hearts' })).status, 200);
+  assert.equal((await s.tay.get('/api/cards/' + gw)).json.effect, 'hearts');
+  assert.equal((await s.tay.patch('/api/cards/' + cu, { title: '' })).status, 400, 'a custom card keeps a title');
+  assert.equal((await s.jake.put('/api/cards/' + gw + '/sign', { sticker: 'rocket', body: 'Feel better!' })).status, 200, 'the new stickers');
+  assert.equal((await s.olive.put('/api/cards/' + gw + '/sign', { sticker: 'bandage' })).status, 200);
+  assert.equal((await s.tay.patch('/api/cards/' + gw, { cover: 'kraft' })).status, 200, 'the new covers');
+  assert.equal((await s.tay.patch('/api/cards/' + gw, { cover: 'glitter' })).status, 400);
+
   // birthdays: the person, their managers and their director
   assert.equal((await s.jake.put('/api/me/birthday', { birthday: '02-30' })).status, 400);
   assert.equal((await s.jake.put('/api/me/birthday', { birthday: day(5).slice(5) })).status, 200);

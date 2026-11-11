@@ -19,10 +19,21 @@ module.exports = function setupCards(x) {
     body TEXT NOT NULL DEFAULT '', sticker TEXT, pic INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(card_id, user_id));
   CREATE TABLE IF NOT EXISTS birthdays(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, md TEXT NOT NULL, set_by INTEGER, set_at INTEGER NOT NULL);
   `);
-  const OCCASIONS = { birthday: 'Happy birthday, {n}!', anniversary: 'Happy work anniversary, {n}!', farewell: 'We’ll miss you, {n}!', thanks: 'Thank you, {n}!', getwell: 'Get well soon, {n}!' };
-  const COVERS = ['confetti', 'balloons', 'cake', 'stars', 'plain'];
-  const STICKERS = ['cake', 'balloons', 'gift', 'partyhat', 'star', 'heart', 'trophy', 'flowers', 'thumbs', 'sun'];
-  const MAX_BODY = 500, MAX_TITLE = 80, DAY = 864e5;
+  // custom: the starter names the occasion (occ_label, like "Promotion") and writes the title
+  if (!q('PRAGMA table_info(cards)').all().some((c) => c.name === 'occ_label')) db.exec("ALTER TABLE cards ADD COLUMN occ_label TEXT NOT NULL DEFAULT ''");
+  const OCCASIONS = { birthday: 'Happy birthday, {n}!', anniversary: 'Happy work anniversary, {n}!', farewell: 'We’ll miss you, {n}!', thanks: 'Thank you, {n}!', getwell: 'Get well soon, {n}!',
+    congrats: 'Congratulations, {n}!', welcome: 'Welcome to the team, {n}!', newbaby: 'Congratulations on the new baby, {n}!', retirement: 'Happy retirement, {n}!', holiday: 'Happy holidays, {n}!', custom: '' };
+  const COVERS = ['confetti', 'balloons', 'cake', 'stars', 'plain', 'hearts', 'flowers', 'sunburst', 'dots', 'waves', 'snow', 'rainbow', 'night',
+    'fireworks', 'bubbles', 'leaves', 'stripes', 'sunset', 'party', 'winter', 'ocean', 'kraft'];
+  const STICKERS = ['cake', 'balloons', 'gift', 'partyhat', 'star', 'heart', 'trophy', 'flowers', 'thumbs', 'sun',
+    'cupcake', 'rocket', 'coffee', 'pizza', 'music', 'crown', 'rainbow', 'medal', 'smiley', 'sparkles', 'donut', 'plant',
+    'popper', 'icecream', 'cookie', 'gradcap', 'house', 'plane', 'bottle', 'bandage', 'snowman', 'tree', 'moon', 'lightbulb', 'cat', 'dog'];
+  // the animation when the card is opened: one that suits the occasion unless the starter picks another
+  if (!q('PRAGMA table_info(cards)').all().some((c) => c.name === 'effect')) db.exec("ALTER TABLE cards ADD COLUMN effect TEXT NOT NULL DEFAULT ''");
+  const EFFECTS = ['confetti', 'balloons', 'hearts', 'petals', 'snow', 'sparkles', 'none'];
+  const EFFECT_FOR = { birthday: 'confetti', anniversary: 'confetti', congrats: 'confetti', welcome: 'confetti', farewell: 'balloons', retirement: 'balloons', thanks: 'hearts', newbaby: 'hearts', getwell: 'petals', holiday: 'snow', custom: 'sparkles' };
+  const effectOf = (c) => (EFFECTS.includes(c.effect) ? c.effect : EFFECT_FOR[c.occasion] || 'confetti');
+  const MAX_BODY = 500, MAX_TITLE = 80, MAX_LABEL = 40, DAY = 864e5;
 
   // ---------- dates ----------
   const dayIn = (tz, plus = 0) => new Date(Date.now() + plus * DAY).toLocaleDateString('en-CA', { timeZone: tz });
@@ -30,7 +41,7 @@ module.exports = function setupCards(x) {
   const todayFor = (u) => dayIn(userTz(u));
   const delivered = (c, rec) => c.deliver_on <= todayFor(rec || userById(c.recipient_id) || {});
   const first = (name) => String(name || '').split(' ')[0];
-  const titleOf = (c, rec) => c.title || (OCCASIONS[c.occasion] || '{n}').replace('{n}', first(rec && rec.name));
+  const titleOf = (c, rec) => c.title || (OCCASIONS[c.occasion] || c.occ_label || '{n}').replace('{n}', first(rec && rec.name));
   // the next date a month-day comes round, on or after today (Feb 29 falls on Feb 28 in other years)
   function nextOn(md, today) {
     const [y] = today.split('-').map(Number);
@@ -88,7 +99,7 @@ module.exports = function setupCards(x) {
   const nameOf = (id) => (q('SELECT name FROM users WHERE id=?').get(id) || {}).name || null;
   function summary(u, c, rec) {
     const signs = q('SELECT user_id FROM card_signs WHERE card_id=?').all(c.id).map((r) => r.user_id);
-    return { id: c.id, occasion: c.occasion, cover: c.cover, title: titleOf(c, rec), deliverOn: c.deliver_on, recipient: { id: rec.id, name: rec.name },
+    return { id: c.id, occasion: c.occasion, occLabel: c.occ_label || null, cover: c.cover, title: titleOf(c, rec), deliverOn: c.deliver_on, recipient: { id: rec.id, name: rec.name },
       starter: c.created_by === u.id, by: nameOf(c.created_by), signed: signs.length, mine: signs.includes(u.id) };
   }
 
@@ -100,7 +111,7 @@ module.exports = function setupCards(x) {
     const mine = new Set(circles(user));
     for (const c of q('SELECT * FROM cards ORDER BY deliver_on, id').all()) {
       const rec = userById(c.recipient_id); if (!rec) continue;
-      if (rec.id === user.id) { if (delivered(c, rec)) received.push({ id: c.id, occasion: c.occasion, cover: c.cover, title: titleOf(c, rec), deliverOn: c.deliver_on, opened: !!c.opened_at, from: q('SELECT COUNT(*) n FROM card_signs WHERE card_id=?').get(c.id).n }); continue; }
+      if (rec.id === user.id) { if (delivered(c, rec)) received.push({ id: c.id, occasion: c.occasion, occLabel: c.occ_label || null, cover: c.cover, title: titleOf(c, rec), deliverOn: c.deliver_on, opened: !!c.opened_at, from: q('SELECT COUNT(*) n FROM card_signs WHERE card_id=?').get(c.id).n }); continue; }
       if (c.created_by !== user.id && !circles(rec).some((x) => mine.has(x))) continue;
       const a = access(user, c); if (!a.view || a.done) continue;
       const s = summary(user, c, rec);
@@ -118,7 +129,7 @@ module.exports = function setupCards(x) {
   route('GET', '/api/cards/people', ({ user }) => {
     const today = todayFor(user);
     return { people: startable(user).map((r) => { const md = canSeeBday(user, r) ? bdayOf(r.id) : null;
-      return { id: r.id, name: r.name, role: r.role, birthday: md, next: md ? nextOn(md, today) : null }; }), occasions: Object.keys(OCCASIONS), covers: COVERS, stickers: STICKERS, today };
+      return { id: r.id, name: r.name, role: r.role, birthday: md, next: md ? nextOn(md, today) : null }; }), occasions: Object.keys(OCCASIONS), covers: COVERS, stickers: STICKERS, effects: EFFECTS, effectFor: EFFECT_FOR, today };
   });
 
   // ---------- start, change, deliver early, delete ----------
@@ -132,11 +143,18 @@ module.exports = function setupCards(x) {
   route('POST', '/api/cards', ({ user, body }) => {
     body = body || {};
     const rec = userById(body.recipientId); if (!rec || !canStartFor(user, rec)) deny();
-    const occasion = OCCASIONS[body.occasion] ? body.occasion : bad('Pick an occasion.'), cover = COVERS.includes(body.cover) ? body.cover : 'confetti';
+    const occasion = body.occasion in OCCASIONS ? body.occasion : bad('Pick an occasion.'), cover = COVERS.includes(body.cover) ? body.cover : 'confetti';
     const day = cleanDay(rec, body.deliverOn), title = cleanTitle(body.title);
-    const dup = q('SELECT id FROM cards WHERE recipient_id=? AND occasion=? AND deliver_on>?').get(rec.id, occasion, todayFor(rec));
-    if (dup) throw new HttpError(409, 'There’s already a card like this for ' + first(rec.name) + '. Sign that one instead.', { id: dup.id });
-    const id = q('INSERT INTO cards(recipient_id,occasion,cover,title,deliver_on,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(rec.id, occasion, cover, title, day, user.id, now(), now()).lastInsertRowid;
+    let label = '';
+    if (occasion === 'custom') {
+      label = String(body.label ?? '').trim(); if (!label) bad('Name the occasion, like “Promotion” or “New home”.'); if (label.length > MAX_LABEL) bad('Keep the occasion to ' + MAX_LABEL + ' characters.');
+      if (!title) bad('Write a title for the card.');
+    } else {
+      const dup = q('SELECT id FROM cards WHERE recipient_id=? AND occasion=? AND deliver_on>?').get(rec.id, occasion, todayFor(rec));
+      if (dup) throw new HttpError(409, 'There’s already a card like this for ' + first(rec.name) + '. Sign that one instead.', { id: dup.id });
+    }
+    const effect = body.effect == null || body.effect === '' ? EFFECT_FOR[occasion] : EFFECTS.includes(body.effect) ? body.effect : bad('Pick an opening effect.');
+    const id = q('INSERT INTO cards(recipient_id,occasion,occ_label,cover,title,deliver_on,effect,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(rec.id, occasion, label, cover, title, day, effect, user.id, now(), now()).lastInsertRowid;
     audit(user.id, 'cards.started', {});
     return { id };
   });
@@ -144,8 +162,10 @@ module.exports = function setupCards(x) {
     const { c, rec } = need(user, params.id, 'manage'); body = body || {};
     if (body.deliverNow) { q('UPDATE cards SET deliver_on=?, updated_at=? WHERE id=?').run(todayFor(rec), now(), c.id); audit(user.id, 'cards.delivered', {}); return { ok: true, delivered: true }; }
     const cover = body.cover === undefined ? c.cover : COVERS.includes(body.cover) ? body.cover : bad('Pick a cover.');
-    const title = body.title === undefined ? c.title : cleanTitle(body.title), day = body.deliverOn === undefined ? c.deliver_on : cleanDay(rec, body.deliverOn);
-    q('UPDATE cards SET cover=?, title=?, deliver_on=?, updated_at=? WHERE id=?').run(cover, title, day, now(), c.id);
+    const title = body.title === undefined ? c.title : cleanTitle(body.title); if (c.occasion === 'custom' && !title) bad('Write a title for the card.');
+    const day = body.deliverOn === undefined ? c.deliver_on : cleanDay(rec, body.deliverOn);
+    const effect = body.effect === undefined ? effectOf(c) : EFFECTS.includes(body.effect) ? body.effect : bad('Pick an opening effect.');
+    q('UPDATE cards SET cover=?, title=?, deliver_on=?, effect=?, updated_at=? WHERE id=?').run(cover, title, day, effect, now(), c.id);
     return { ok: true };
   });
   route('DELETE', '/api/cards/:id', ({ user, params }) => {
@@ -160,7 +180,7 @@ module.exports = function setupCards(x) {
     const { c, rec, done, sign, manage, recipient } = need(user, params.id);
     const signs = q('SELECT s.*, u.name FROM card_signs s JOIN users u ON u.id=s.user_id WHERE s.card_id=? ORDER BY s.created_at, s.user_id').all(c.id)
       .map((s) => ({ user: { id: s.user_id, name: s.name }, body: s.body, sticker: s.sticker, pic: picUrl(c, s.pic), picId: s.pic || null, mine: s.user_id === user.id, at: s.updated_at }));
-    const out = { id: c.id, occasion: c.occasion, cover: c.cover, title: titleOf(c, rec), customTitle: c.title, deliverOn: c.deliver_on, recipient: { id: rec.id, name: rec.name },
+    const out = { id: c.id, occasion: c.occasion, occLabel: c.occ_label || null, cover: c.cover, effect: effectOf(c), title: titleOf(c, rec), customTitle: c.title, deliverOn: c.deliver_on, recipient: { id: rec.id, name: rec.name },
       delivered: done, isRecipient: !!recipient, canSign: !!sign && !done, canManage: !!manage && !done, by: done ? null : nameOf(c.created_by), signs, firstOpen: !!recipient && !c.opened_at };
     if (manage && !done) { const have = new Set(signs.map((s) => s.user.id)); out.invited = invitees(rec).map((p) => ({ id: p.id, name: p.name, signed: have.has(p.id) })); }
     else if (!done) out.invitedCount = invitees(rec).length;
