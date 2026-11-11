@@ -124,7 +124,7 @@ const isOffType = (id) => ['break', 'lunch'].includes(typeOf(id).base);
 ACT.scFloat = () => {
   const d = SC.d, F = d.floating || { on: false, breaks: 2, lunchAfter: 120, lunchBefore: 120 }, E = d.role === 'manager', dis = E ? '' : ' disabled';
   const win = (id, v) => '<select id="' + id + '"' + dis + '>' + [0, 30, 60, 90, 120, 150, 180, 240].map((m) => '<option value="' + m + '"' + (m === v ? ' selected' : '') + '>' + (m ? hrsTxt(m) : 'No limit') + '</option>').join('') + (![0, 30, 60, 90, 120, 150, 180, 240].includes(v) ? '<option value="' + v + '" selected>' + hrsTxt(v) + '</option>' : '') + '</select>';
-  modal('<h2>Breaks and lunch</h2><p class="sub" style="font-size:13px;margin:-4px 0 12px">Plan breaks and lunch as blocks in each shift, or let agents take them when they need to. Their length comes from <b>Team status › Settings</b> (break ' + ((d.breakLengths || {}).break || 15) + ' min, lunch ' + ((d.breakLengths || {}).lunch || 30) + ' min).</p>' +
+  modal('<h2>Breaks and lunch</h2><p class="sub" style="font-size:13px;margin:-4px 0 12px">Plan breaks and lunch as blocks in each shift, or let agents take them when they need to. Their length comes from <b>Today › Settings</b> (break ' + ((d.breakLengths || {}).break || 15) + ' min, lunch ' + ((d.breakLengths || {}).lunch || 30) + ' min).</p>' +
     '<label class="wbopt"><input type="checkbox" id="flOn"' + (F.on ? ' checked' : '') + dis + '><span><b>Floating breaks and lunch</b><br><span class="sub" style="font-size:13px">For the whole team. Agents set Break or Lunch in Team status when they go, and see what they have left. You see what each agent has taken on Team status and Today.</span></span></label>' +
     '<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:12px"><label class="f">Breaks on a full shift<select id="flN"' + dis + '>' + [0, 1, 2, 3].map((n) => '<option value="' + n + '"' + (n === F.breaks ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' +
     '<label class="f">No lunch in the first' + win('flA', F.lunchAfter) + '</label><label class="f">or the last' + win('flB', F.lunchBefore) + '</label></div>' +
@@ -486,10 +486,20 @@ async function homeRows() {
 }
 // ---------- Today: one screen for leads (live status, today's schedule, who's off, where coverage is short); a wallboard too ----------
 let TODAY_T = null;
-async function viewToday(tid, wall) {
+async function viewToday(tid, wall, tab) {
   const ts = (S.nav.status || []).filter((t) => t.role !== 'agent');
   if (!ts.length) return shell('today', '<h1>Today</h1><div class="card pad emptyc"><span class="emptyart">' + ic('activity') + '</span><p class="sub">Today needs Team status on one of your teams. Turn it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts[0], schedOn = (S.nav.schedules || []).some((t) => t.id === team.id);
+  // History and Settings: Team status's own tabs, on this page for leads (Team status itself is for agents)
+  const tabs = '<nav class="wbtabs tdtabs" aria-label="Today">' + [['', 'Right now'], ['/history', 'History'], ['/settings', 'Settings']].map(([k, l]) => '<a href="#/today/' + team.id + k + '"' + ((tab || '') === k.slice(1) ? ' class="on" aria-current="page"' : '') + '>' + l + '</a>').join('') + '</nav>';
+  const head = (sub) => '<header class="between"><div><h1>Today' + helpLink('today') + '</h1><p class="sub">' + sub + '</p></div><div class="row">' +
+    (ts.length > 1 ? '<select data-change="tdTeam" data-tab="' + (tab || '') + '" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
+    (tab ? '' : '<button class="btn" data-act="tdWall" data-team="' + team.id + '">' + ic('expand') + ' Wallboard</button>') + '</div></header>';
+  if (tab === 'history' || tab === 'settings') {
+    clearInterval(TODAY_T); document.body.classList.remove('wall');
+    shell('today', head(tab === 'history' ? 'How <b>' + esc(team.name) + '</b>’s time adds up, by status.' : 'Statuses, break and lunch limits for <b>' + esc(team.name) + '</b>.') + tabs + '<div id="stBody" class="stbody"></div>');
+    return window.CDSTATUS.paintTab(team.id, tab);
+  }
   const [st, sc, late] = await Promise.all([api('GET', '/api/teams/' + team.id + '/status'), schedOn ? api('GET', '/api/teams/' + team.id + '/schedule?week=' + mondayOf(today())).catch(() => null) : null,
     schedOn ? api('GET', '/api/schedules/late').catch(() => ({ late: [] })) : { late: [] }]);
   const tz = (sc && sc.tz) || myTz(), mz = myTz(), nowMs = st.now || Date.now(), w = wallZ(tz, nowMs), day = w.day, m = w.min;
@@ -511,32 +521,35 @@ async function viewToday(tid, wall) {
   // planned people on shift, hour by hour (in the team's time zone, labeled in yours)
   const shifts = sc ? rows.map((r) => r.x).filter((x) => x && !x.off) : [], h0 = shifts.length ? Math.floor(Math.min(...shifts.map((x) => x.start)) / 60) : 8, h1 = shifts.length ? Math.ceil(Math.max(...shifts.map((x) => x.end)) / 60) : 17;
   const hrs = []; for (let h = h0; h < h1; h++) hrs.push(h); const per = (h) => shifts.filter((x) => x.start < (h + 1) * 60 && x.end > h * 60).length, mx = Math.max(1, ...hrs.map(per));
-  const strip = sc && shifts.length ? '<div class="tdstrip">' + hrs.map((h) => '<div class="tdh' + (Math.floor(m / 60) === h ? ' now' : h * 60 + 60 <= m ? ' past' : '') + '"><i style="height:' + (per(h) / mx * 100) + '%"></i><b>' + per(h) + '</b><span>' + hmIn(tz, mz, day, h * 60).replace(':00', '') + '</span></div>').join('') + '</div>' : '';
+  const strip = sc && shifts.length ? '<div class="tdhours">' + hrs.map((h) => '<div class="tdh' + (Math.floor(m / 60) === h ? ' now' : h * 60 + 60 <= m ? ' past' : '') + '"><i style="height:' + (per(h) / mx * 100) + '%"></i><b>' + per(h) + '</b><span>' + hmIn(tz, mz, day, h * 60).replace(':00', '') + '</span></div>').join('') + '</div>' : '';
   const shiftTxt = (x) => (!x ? (sc ? '<span class="muted">Not scheduled</span>' : '') : x.off ? '<span class="muted">Day off</span>' : hmIn(tz, mz, day, x.start) + '–' + hmIn(tz, mz, day, x.end));
   const person = (r) => '<tr class="' + (r.late ? 'tdlate' : r.brk && r.brk.over > 0 ? 'tdover' : '') + '"><td><span class="scname"><span class="avring" style="--st:' + esc((r.p.status && r.p.status.color) || 'var(--line)') + '">' + window.CD.av(r.p.name, 'sm', r.p.id) + '</span><span>' + esc(r.p.name) + (r.p.home ? ' <span class="muted" style="font-size:12px">· ' + esc(r.p.home) + '</span>' : '') + '</span></span></td>' +
-    '<td>' + dot(r.p.status.color) + esc(r.p.status.name) + (r.brk ? ' <span class="' + (r.brk.over > 0 ? 'stover' : 'muted') + '">' + r.brk.m + ' min' + (r.brk.over > 0 ? ', ' + r.brk.over + ' over' : '') + '</span>' : '') + (r.late ? ' <span class="pill warn">Not started</span>' : '') + (r.p.breaks ? '<br><span class="' + (r.p.breaks.outside || r.p.breaks.used > r.p.breaks.breaks ? 'stover' : 'muted') + '" style="font-size:12px">' + esc(r.p.breaks.label) + '</span>' : '') + '</td>' +
+    '<td>' + dot(r.p.status.color) + esc(r.p.status.name) + (r.brk ? ' <span class="' + (r.brk.over > 0 ? 'stover' : 'muted') + '">' + r.brk.m + ' min' + (r.brk.over > 0 ? ', ' + r.brk.over + ' over' + (r.brk.lim ? ' the ' + r.brk.lim + ' min limit' : '') : r.brk.lim ? ' of ' + r.brk.lim : '') + '</span>' : r.p.since && !r.p.off && r.p.status.base !== 'offline' ? ' <span class="muted">since ' + hm(wallZ(mz, r.p.since).min) + '</span>' : '') + (r.late ? ' <span class="pill warn">Not started</span>' : '') + (r.p.breaks ? '<br><span class="' + (r.p.breaks.outside || r.p.breaks.used > r.p.breaks.breaks ? 'stover' : 'muted') + '" style="font-size:12px">' + esc(r.p.breaks.label) + '</span>' : '') + '</td>' +
     (sc ? '<td>' + (r.blk ? (r.blk.type ? dot(colorOf(r.blk.type)) + esc(nameOf(r.blk.type)) : 'On shift') : '<span class="muted">–</span>') + (r.blk && r.blk.type && r.blk.type !== r.p.status.id && !r.p.off ? ' <span class="tddiff">differs</span>' : '') + '</td><td class="num">' + shiftTxt(r.x) + '</td>' : '') +
     '<td>' + r.off.map((e) => e.off ? '<span class="sctag abs">Off</span>' : '<span class="sctag ' + (e.cat === 'planned' ? 'pto' : 'abs') + '">' + esc(e.type) + ' ' + e.hours + 'h</span>').join(' ') + '</td></tr>';
   const order = rows.slice().sort((a, b) => (b.late - a.late) || ((b.brk && b.brk.over > 0) - (a.brk && a.brk.over > 0)) || (a.p.off - b.p.off) || a.p.name.localeCompare(b.p.name));
+  // Cards (the live board: who's on what and for how long) or Table (plan vs actual); each person's choice is remembered
+  const VK = 'cd.todayView.' + S.me.id, cards = (() => { try { return localStorage.getItem(VK) === 'cards'; } catch { return false; } })();
+  const viewSw = '<span class="tdview" role="group" aria-label="View"><button type="button" data-act="tdView" data-v="table"' + (cards ? '' : ' class="on" aria-pressed="true"') + '>' + ic('list') + ' Table</button><button type="button" data-act="tdView" data-v="cards"' + (cards ? ' class="on" aria-pressed="true"' : '') + '>' + ic('modules') + ' Cards</button></span>';
   const body = '<div class="tdkpis">' + kpi(working, 'working now', sc ? dueNow + ' scheduled now' : '', '', 'status', '--c0') + kpi(onBreak.length, 'on break or lunch', over.length ? over.length + ' over the limit' : '', over.length ? 'warn' : '', 'hourglass', '--c1') +
       (sc ? kpi(lateIds.size, 'not started', lateIds.size ? 'due 10+ minutes ago' : 'everyone due is in', lateIds.size ? 'bad' : 'ok', 'alert', lateIds.size ? '--c3' : '--c0') : '') + kpi(offToday.length, 'off today', '', '', 'calendar', '--faint') + '</div>' +
     '<div class="tdcols"><section class="card pad"><div class="between"><h2>Coverage right now</h2><span class="muted" style="font-size:12px">' + (sc ? 'live, against the published schedule' : 'live') + '</span></div>' + (cov || '<div class="emptyc tdempty"><span class="emptyart">' + ic('status') + '</span><p class="sub">Nobody is on anything right now.</p></div>') + (strip ? '<h3 class="tdsub">On shift today, hour by hour</h3>' + strip : '') + '</section>' +
-    '<section class="card"><div class="cardhead"><h2>' + esc(team.name) + '</h2><span class="muted" style="font-size:12px">' + rows.length + ' agents</span></div><div class="scroll"><table><thead><tr><th>Agent</th><th>Now</th>' + (sc ? '<th>Scheduled for</th><th class="num">Shift today</th>' : '') + '<th>Time off</th></tr></thead><tbody>' + order.map(person).join('') + '</tbody></table></div></section></div>';
+    (cards ? '<section class="card pad tdcards"><div class="between" style="margin-bottom:10px"><h2>' + esc(team.name) + '</h2>' + viewSw + '</div>' + window.CDSTATUS.boardHtml(st) + '</section></div>' :
+    '<section class="card"><div class="cardhead"><h2>' + esc(team.name) + '</h2><span class="row" style="gap:10px"><span class="muted" style="font-size:12px">' + rows.length + ' agents</span>' + viewSw + '</span></div><div class="scroll"><table><thead><tr><th>Agent</th><th>Now</th>' + (sc ? '<th>Scheduled for</th><th class="num">Shift today</th>' : '') + '<th>Time off</th></tr></thead><tbody>' + order.map(person).join('') + '</tbody></table></div></section></div>');
   const clock = (() => { const z = wallZ(mz, nowMs); return hm(z.min); })();
   if (wall) {
     document.body.classList.add('wall');
     shell('today', '<div class="tdwall"><header class="between"><div><h1>' + esc(team.name) + ' · Today</h1><p class="sub">' + nice(day) + ' · updated ' + clock + '</p></div><button class="btn" data-act="tdWallOff">Exit wallboard</button></header>' + body + '</div>');
   } else {
     document.body.classList.remove('wall');
-    shell('today', '<header class="between"><div><h1>Today' + helpLink('today') + '</h1><p class="sub">' + nice(day) + ' for <b>' + esc(team.name) + '</b>: who’s on what, against the plan. Updates every minute.</p></div><div class="row">' +
-      (ts.length > 1 ? '<select data-change="tdTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
-      '<button class="btn" data-act="tdWall" data-team="' + team.id + '">' + ic('expand') + ' Wallboard</button></div></header>' + body);
+    shell('today', head(nice(day) + ' for <b>' + esc(team.name) + '</b>: who’s on what, against the plan. Updates every minute.') + tabs + body);
   }
   clearInterval(TODAY_T); const h = location.hash;
   TODAY_T = setInterval(() => { if (location.hash !== h) { clearInterval(TODAY_T); document.body.classList.remove('wall'); return; } if (!document.hidden) viewToday(team.id, wall).catch(() => {}); }, 60e3);
 }
-const breakInfo2 = (p, st) => { const L = p.limits || st.limits, b = p.status.base, lim = L && (b === 'break' ? L.break : b === 'lunch' ? L.lunch : 0); if (!p.since || (b !== 'break' && b !== 'lunch')) return null; const mm = Math.max(0, Math.floor(((st.now || Date.now()) - p.since) / 60e3)); return { m: mm, over: lim ? mm - lim : 0 }; };
-CHANGE.tdTeam = (el) => { location.hash = '#/today/' + el.value; };
+const breakInfo2 = (p, st) => { const L = p.limits || st.limits, b = p.status.base, lim = L && (b === 'break' ? L.break : b === 'lunch' ? L.lunch : 0); if (!p.since || (b !== 'break' && b !== 'lunch')) return null; const mm = Math.max(0, Math.floor(((st.now || Date.now()) - p.since) / 60e3)); return { m: mm, over: lim ? mm - lim : 0, lim }; };
+CHANGE.tdTeam = (el) => { location.hash = '#/today/' + el.value + (el.dataset.tab ? '/' + el.dataset.tab : ''); };
+ACT.tdView = (b) => { try { localStorage.setItem('cd.todayView.' + S.me.id, b.dataset.v); } catch {} window.CD.route(); };
 ACT.tdWall = (el) => { try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); } catch {} location.hash = '#/today/' + el.dataset.team + '/wall'; };
 ACT.tdWallOff = () => { try { if (document.fullscreenElement) document.exitFullscreen(); } catch {} document.body.classList.remove('wall'); location.hash = location.hash.replace(/\/wall$/, ''); };
 // ---------- Home: Team today, everyone's published shift for today on one time line ----------

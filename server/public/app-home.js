@@ -219,8 +219,8 @@ async function viewDashboard() {
   const att = [], arow = (lead, text, acts, team) => att.push('<div class="arow">' + lead + '<span class="atext">' + text + (team ? ' <span class="atag">' + esc(team) + '</span>' : '') + '</span>' + (acts ? '<span class="aacts">' + acts + '</span>' : '') + '</div>');
   const aic = (n) => '<span class="aic" aria-hidden="true">' + ic(n) + '</span>';
   const un = S.nav.unread || {}, ut = (un.team && un.team.count) || 0, uo = un.oneone || 0;
-  if (ut) arow(aic('inbox'), '<b>' + ut + ' new team note' + (ut === 1 ? '' : 's') + '</b>' + (un.team.mention ? ', and you’re mentioned' : ''), '<a class="btn sm" href="#/team-notes">Read</a>');
-  if (uo) arow(aic('oneones'), '<b>' + uo + ' new 1x1 note' + (uo === 1 ? '' : 's') + '</b> from your manager', '<a class="btn sm" href="#/oneones">Read</a>');
+  // what's just unread is one line pointing to Catch up; the rest of this card is things to do
+  if (ut || uo) arow(aic('inbox'), [ut ? '<b>' + ut + ' new team note' + (ut === 1 ? '' : 's') + '</b>' : '', uo ? '<b>' + uo + ' new 1x1 note' + (uo === 1 ? '' : 's') + '</b>' : ''].filter(Boolean).join(' and ') + (un.team && un.team.mention ? ', and you’re mentioned' : '') + ' to read', '<a class="btn sm" href="#/catch-up">Catch up</a>');
   for (const n of isDir() ? [] : S.nav.teams || []) if (n.write && !n.todayWritten) arow(aic('pencil'), 'Today’s notes for <b>' + esc(n.name) + '</b> aren’t written yet', '<button class="btn sm primary" data-act="dfWrite" data-team="' + n.id + '">Write today’s notes</button>');
   let ooFoot = '';
   if (R.oo) {
@@ -585,7 +585,7 @@ async function setupSteps() {
   const mods = on('snotes') || on('status') || on('schedules') || on('builds') || (S.nav.files && !!S.nav.files);
   const steps = [{ k: 'agents', t: 'Add your agents', sub: 'People who sign up show up for you to add, or use <b>Add person</b>.', done: !!(d && d.people && d.people.length), href: '#/attendance' },
     { k: 'modules', t: 'Turn on the modules your team uses', sub: 'Team status, Schedules, Files, Shared notes…', done: !!mods, href: '#/modules' }];
-  if (on('status')) { const st = await api('GET', '/api/teams/' + t.id + '/status/settings').catch(() => null); steps.push({ k: 'statuses', t: 'Add what your team works on', sub: 'Statuses like Builds, Email or Callbacks, under Team status › Settings.', done: !!(st && st.types.some((x) => !x.base)), href: '#/status/' + t.id + '/settings' }); }
+  if (on('status')) { const st = await api('GET', '/api/teams/' + t.id + '/status/settings').catch(() => null); steps.push({ k: 'statuses', t: 'Add what your team works on', sub: 'Statuses like Builds, Email or Callbacks, under Today › Settings.', done: !!(st && st.types.some((x) => !x.base)), href: '#/status/' + t.id + '/settings' }); }
   if (on('schedules')) { const wk = mondayOf(todayD()), a = await api('GET', '/api/teams/' + t.id + '/schedule?week=' + iso(wk)).catch(() => null), b = a && !a.published ? await api('GET', '/api/teams/' + t.id + '/schedule?week=' + iso(addDays(wk, 7))).catch(() => null) : null;
     steps.push({ k: 'schedule', t: 'Plan and publish a week', sub: 'Your agents see their shifts as soon as you publish.', done: !!((a && a.published) || (b && b.published)), href: '#/schedule/' + t.id }); }
   steps.push({ k: 'photo', t: 'Add a profile picture', sub: 'People see it next to your name.', done: !!photoOf(S.me.name, S.me.id), href: '#/account', optional: true });

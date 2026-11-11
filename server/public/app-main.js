@@ -312,7 +312,7 @@ async function route() {
     else if (h === '#/notes') await viewNotes();
     else if (isMgr() && h === '#/modules') await viewModules();
     else if ((r = m(/^#\/files(?:\/(\d+|shared)(?:\/f\/(\d+)|\/(bin))?)?$/))) await window.CDFILES.viewFiles(r[1], r[2], r[3]);
-    else if ((r = m(/^#\/today(?:\/(\d+))?(\/wall)?$/))) await window.CDSCHED.viewToday(r[1], !!r[2]);
+    else if ((r = m(/^#\/today(?:\/(\d+))?(?:\/(wall|history|settings))?$/))) await window.CDSCHED.viewToday(r[1], r[2] === 'wall', r[2] === 'wall' ? null : r[2]);
     else if ((r = m(/^#\/schedule(?:\/(\d+))?(?:\/(\d{4}-\d{2}-\d{2}))?(?:\/(week|coverage|adherence))?$/))) await window.CDSCHED.viewSchedule(r[1], r[2], r[3]);
     else if ((r = m(/^#\/status(?:\/(\d+))?(?:\/(board|history|settings))?$/))) await window.CDSTATUS.viewStatus(r[1], r[2]);
     else if ((r = m(/^#\/messages(?:\/(\d+))?$/))) await window.CDMSG.viewMessages(r[1]);

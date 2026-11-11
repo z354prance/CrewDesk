@@ -92,6 +92,8 @@ async function viewStatus(tid, tab) {
   if (!ts.length) return shell('status', '<h1>Team status</h1><div class="card pad emptyc"><span class="emptyart">' + ic('status') + '</span><p class="sub">None of your teams use Team status. A team’s manager turns it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === ST.team) || ts[0]; ST.team = team.id;
   const lead = team.role !== 'agent';
+  // managers and directors run their teams' status from Today (Right now, History and Settings); Team status is the agents' page
+  if (lead && window.CDSCHED) { location.replace('#/today/' + team.id + (tab === 'history' || tab === 'settings' ? '/' + tab : '')); return; }
   ST.tab = ['board', 'history', 'settings'].includes(tab) && (tab !== 'settings' || lead) ? tab : 'board';
   const tb = (k, l) => '<a href="#/status/' + team.id + '/' + k + '" class="' + (ST.tab === k ? 'on' : '') + '"' + (ST.tab === k ? ' aria-current="page"' : '') + '>' + l + '</a>';
   shell('status', '<header class="between"><div><h1>Team status' + helpLink('team-status') + '</h1><p class="sub">' + (lead ? 'What everyone on <b>' + esc(team.name) + '</b> is on right now, and how their time adds up.' : 'What everyone on your team is on right now. Change yours from the top of the sidebar.') + '</p></div>' +
@@ -265,5 +267,7 @@ async function homeRows() {
   }
   return out;
 }
-window.CDSTATUS = { viewStatus, pill, load, homeCard, homeRows, homeManagers, me: () => ST.me, refresh: async () => { await load(); repaint(); } };
+// Today (schedules.js) shows these for leads: the board as cards, and the History and Settings tabs
+async function paintTab(teamId, tab) { ST.team = +teamId; ST.tab = tab; if (tab === 'history') await paintHistory(); else await paintSettings(); }
+window.CDSTATUS = { viewStatus, pill, load, homeCard, homeRows, homeManagers, paintTab, boardHtml: (d) => board(d), me: () => ST.me, refresh: async () => { await load(); repaint(); } };
 })();
