@@ -163,7 +163,7 @@ FORM.snWritersSave = async (d, f) => {
 };
 // pinned files at the top of Team notes and department notes (Files module); filled in once the page is drawn
 function pinsSlot() {
-  if (!S.nav.files) return '';
+  if (!S.nav.files || TN.kind === 'lead') return '';   // pinned files belong to a team's or department's Files, not the leaders' notes
   const q = TN.kind === 'dept' ? 'dept=' + TN.dept : 'team=' + TN.team;
   setTimeout(async () => {
     const box = $('#tnPins'); if (!box) return;
@@ -344,6 +344,7 @@ async function route() {
     else if ((r = m(/^#\/guide(?:\/([a-z0-9-]+))?$/))) await viewGuide(r[1]);
     else if (h === '#/team-notes/others') await viewTeamNotesPicker('others');
     else if ((r = m(/^#\/dept-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewDeptNotes(r[1], r[2] ? { print: r[2] } : null);
+    else if ((r = m(/^#\/lead-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewDeptNotes(r[1], r[2] ? { print: r[2] } : null, true);
     else if ((r = m(/^#\/team-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewTeamNotes(r[1], r[2] ? { print: r[2] } : null);
     else if ((r = m(/^#\/oneones(?:\/(\d+))?$/))) await viewOneOnes(r[1]);
     else if ((r = m(/^#\/search(?:\/(.*))?$/))) await viewSearch(r[1] ? decodeURIComponent(r[1]) : '');

@@ -143,7 +143,6 @@ module.exports = function setupTeamNotes(x) {
   const json = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
   const nameOf = (id) => (q('SELECT name FROM users WHERE id=?').get(id) || {}).name || 'Someone';
   const TT = { notes: 'team_notes', seen: 'team_note_seen', reacts: 'team_note_reacts', mentions: 'team_note_mentions' };
-  const DT = { notes: 'dept_notes', seen: 'dept_note_seen', reacts: 'dept_note_reacts', mentions: 'dept_note_mentions' };
   function noteOut(n, user, canSeeList, T = TT) {
     const reacts = q('SELECT emoji, user_id FROM ' + T.reacts + ' WHERE note_id=? ORDER BY at').all(n.id);
     const by = {}; for (const r of reacts) (by[r.emoji] ||= []).push(r.user_id);
@@ -353,8 +352,8 @@ module.exports = function setupTeamNotes(x) {
   // pictures no post points to any more (removed while editing, skipped days on import...). A grace period keeps
   // pictures that are only in someone's unsaved draft.
   function cleanupImages(graceDays = 7, dryRun = false) {
-    const used = new Set(), cut = now() - graceDays * 86400e3, re = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/images|departments\/\d+\/images|notes\/images)\/(\d+)/g;
-    for (const sql of ['SELECT body AS h FROM notes', 'SELECT body AS h FROM snotes', 'SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT template AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT html AS h FROM team_reminders', 'SELECT html AS h FROM dept_notes', 'SELECT blurb AS h FROM dept_board']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
+    const used = new Set(), cut = now() - graceDays * 86400e3, re = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/images|departments\/\d+\/images|leadnotes\/\d+\/images|notes\/images)\/(\d+)/g;
+    for (const sql of ['SELECT body AS h FROM notes', 'SELECT body AS h FROM snotes', 'SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT template AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT html AS h FROM team_reminders', 'SELECT html AS h FROM dept_notes', 'SELECT blurb AS h FROM dept_board', 'SELECT html AS h FROM lead_notes', 'SELECT blurb AS h FROM lead_board']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
     try { for (const r of q('SELECT pic FROM card_signs WHERE pic IS NOT NULL').all()) used.add(r.pic); } catch {}   // pictures on cards (cards.js)
     const gone = q('SELECT id, file, size FROM note_images WHERE created_at < ?').all(cut).filter((r) => !used.has(r.id));
     if (!dryRun && gone.length) { const del = db.prepare('DELETE FROM note_images WHERE id=?'); db.exec('BEGIN'); try { for (const r of gone) del.run(r.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } }
@@ -713,98 +712,104 @@ module.exports = function setupTeamNotes(x) {
       .all(from, to, now() - 14 * 86400e3, user.id).map((r) => ({ name: r.name, last: r.last, met: r.week > 0, skipped: r.skip_week === from, oldFollowups: r.oldfu }));   // follow-ups open 2+ weeks: a count only
     return { from, to, teams, oneones };
   });
+  // ---------- department notes and leadership notes ----------
+  // One code path, two spaces (noteSpace): Department notes (dept_*, /api/departments/:id/notes) are read by the department's
+  // agents too; Leadership notes (lead_*, /api/leadnotes/:id/notes) are only for the director and the managers who own a team
+  // in the department. Admins never see either.
+  function noteSpace(T) {
   // ---------- department notes: the notes for a department's (monthly) all-hands ----------
   // Work like team notes, minus reminders and note takers. Every manager with a team in the department and its
   // director read and write them (header and imports too); agents on its teams read them. Admins never see them.
   db.exec(`
-  CREATE TABLE IF NOT EXISTS dept_notes(id INTEGER PRIMARY KEY, department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE, date TEXT NOT NULL,
+  CREATE TABLE IF NOT EXISTS ${T.notes}(id INTEGER PRIMARY KEY, department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE, date TEXT NOT NULL,
     html TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, contributors TEXT NOT NULL DEFAULT '[]',
     created_by INTEGER, created_at INTEGER NOT NULL, updated_by INTEGER, updated_at INTEGER NOT NULL, UNIQUE(department_id, date));
-  CREATE TABLE IF NOT EXISTS dept_note_seen(note_id INTEGER NOT NULL REFERENCES dept_notes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, version INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(note_id, user_id));
-  CREATE TABLE IF NOT EXISTS dept_note_reacts(note_id INTEGER NOT NULL REFERENCES dept_notes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, emoji TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(note_id, user_id, emoji));
-  CREATE TABLE IF NOT EXISTS dept_note_mentions(note_id INTEGER NOT NULL REFERENCES dept_notes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, PRIMARY KEY(note_id, user_id));
-  CREATE TABLE IF NOT EXISTS dept_board(department_id INTEGER PRIMARY KEY REFERENCES departments(id) ON DELETE CASCADE,
+  CREATE TABLE IF NOT EXISTS ${T.seen}(note_id INTEGER NOT NULL REFERENCES ${T.notes}(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, version INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(note_id, user_id));
+  CREATE TABLE IF NOT EXISTS ${T.reacts}(note_id INTEGER NOT NULL REFERENCES ${T.notes}(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, emoji TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(note_id, user_id, emoji));
+  CREATE TABLE IF NOT EXISTS ${T.mentions}(note_id INTEGER NOT NULL REFERENCES ${T.notes}(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, PRIMARY KEY(note_id, user_id));
+  CREATE TABLE IF NOT EXISTS ${T.board}(department_id INTEGER PRIMARY KEY REFERENCES departments(id) ON DELETE CASCADE,
     blurb TEXT NOT NULL DEFAULT '', logo BLOB, logo_type TEXT, logo_ver INTEGER NOT NULL DEFAULT 0, updated_by INTEGER, updated_at INTEGER);
-  CREATE INDEX IF NOT EXISTS dept_notes_date ON dept_notes(department_id, date);
+  CREATE INDEX IF NOT EXISTS ${T.notes}_date ON ${T.notes}(department_id, date);
   `);
   function myDepts(user) {   // departments whose notes this person reads
     if (user.role === 'admin') return [];
     const ids = new Set();
     if (user.role === 'director') for (const d of q('SELECT id FROM departments WHERE director_id=?').all(user.id)) ids.add(d.id);
     if (user.role === 'manager') for (const t of q('SELECT DISTINCT department_id AS id FROM teams WHERE owner_id=? AND department_id IS NOT NULL').all(user.id)) ids.add(t.id);
-    if (user.role === 'agent' && user.person_id) { const r = q('SELECT t.department_id AS id FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0').get(user.person_id); if (r && r.id) ids.add(r.id); }
+    if (T.agents && user.role === 'agent' && user.person_id) { const r = q('SELECT t.department_id AS id FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0').get(user.person_id); if (r && r.id) ids.add(r.id); }
     return [...ids].map((id) => q('SELECT id, name, director_id FROM departments WHERE id=?').get(id)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
   }
   function deptAccess(user, deptId) {
     const d = q('SELECT * FROM departments WHERE id=?').get(+deptId); if (!d || user.role === 'admin') return { read: false };
     const director = user.role === 'director' && d.director_id === user.id;
     const manager = user.role === 'manager' && !!q('SELECT 1 FROM teams WHERE owner_id=? AND department_id=?').get(user.id, d.id);
-    const agent = user.role === 'agent' && !!user.person_id && !!q('SELECT 1 FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0 AND t.department_id=?').get(user.person_id, d.id);
+    const agent = T.agents && user.role === 'agent' && !!user.person_id && !!q('SELECT 1 FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0 AND t.department_id=?').get(user.person_id, d.id);
     const write = director || manager;
     return { dept: d, read: write || agent, write, manage: write };
   }
   const dneed = (user, id, what) => { const a = deptAccess(user, id); if (!a[what]) deny(); return a; };
-  function deptMembers(deptId) {   // everyone who reads them: agents with a sign-in on its teams, their managers, the director
-    const rows = q(`SELECT u.id, u.name, u.username FROM people p JOIN teams t ON t.id=p.team_id JOIN users u ON u.person_id=p.id AND u.disabled=0 WHERE t.department_id=? AND p.deleted=0 AND u.role='agent'
-      UNION SELECT u.id, u.name, u.username FROM teams t JOIN users u ON u.id=t.owner_id AND u.disabled=0 AND u.role='manager' WHERE t.department_id=?
-      UNION SELECT u.id, u.name, u.username FROM departments d JOIN users u ON u.id=d.director_id AND u.disabled=0 WHERE d.id=? ORDER BY 2`).all(deptId, deptId, deptId);
+  function deptMembers(deptId) {   // everyone who reads them: agents with a sign-in on its teams (not in the leaders' space), their managers, the director
+    const agents = T.agents ? `SELECT u.id, u.name, u.username FROM people p JOIN teams t ON t.id=p.team_id JOIN users u ON u.person_id=p.id AND u.disabled=0 WHERE t.department_id=? AND p.deleted=0 AND u.role='agent'
+      UNION ` : '';   // the leaders' space leaves agents out
+    const rows = q(agents + `SELECT u.id, u.name, u.username FROM teams t JOIN users u ON u.id=t.owner_id AND u.disabled=0 AND u.role='manager' WHERE t.department_id=?
+      UNION SELECT u.id, u.name, u.username FROM departments d JOIN users u ON u.id=d.director_id AND u.disabled=0 WHERE d.id=? ORDER BY 2`).all(...(T.agents ? [deptId] : []), deptId, deptId);
     return rows;
   }
   function deptUnread(user, deptId) {
     const since = new Date(Date.now() - 90 * 86400e3).toISOString().slice(0, 10);   // monthly meetings: look back a little further
     let count = 0, mention = false;
-    for (const n of q(`SELECT n.id, n.version, n.updated_by, s.version AS seen FROM dept_notes n LEFT JOIN dept_note_seen s ON s.note_id=n.id AND s.user_id=? WHERE n.department_id=? AND n.date>=? AND n.html<>''`).all(user.id, deptId, since)) {
+    for (const n of q(`SELECT n.id, n.version, n.updated_by, s.version AS seen FROM ${T.notes} n LEFT JOIN ${T.seen} s ON s.note_id=n.id AND s.user_id=? WHERE n.department_id=? AND n.date>=? AND n.html<>''`).all(user.id, deptId, since)) {
       if (n.updated_by === user.id) continue;
-      if (n.seen == null || n.seen < n.version) { count++; if (q('SELECT 1 FROM dept_note_mentions WHERE note_id=? AND user_id=?').get(n.id, user.id)) mention = true; }
+      if (n.seen == null || n.seen < n.version) { count++; if (q(`SELECT 1 FROM ${T.mentions} WHERE note_id=? AND user_id=?`).get(n.id, user.id)) mention = true; }
     }
     return { count, mention };
   }
-  const dimg = (id) => '/api/departments/' + id + '/images/';
-  route('GET', '/api/dept-notes', ({ user }) => ({
-    departments: myDepts(user).map((d) => { const a = deptAccess(user, d.id), b = q('SELECT logo_ver FROM dept_board WHERE department_id=? AND logo IS NOT NULL').get(d.id);
-      return { id: d.id, name: d.name, write: a.write, logo: b ? '/api/departments/' + d.id + '/logo?v=' + b.logo_ver : null, director: d.director_id ? nameOf(d.director_id) : null,
-        last: (q("SELECT MAX(date) d FROM dept_notes WHERE department_id=? AND html<>''").get(d.id) || {}).d || null, unread: deptUnread(user, d.id) }; }),
+  const dimg = (id) => `${T.api}/` + id + '/images/';
+  route('GET', `${T.list}`, ({ user }) => ({
+    departments: myDepts(user).map((d) => { const a = deptAccess(user, d.id), b = q(`SELECT logo_ver FROM ${T.board} WHERE department_id=? AND logo IS NOT NULL`).get(d.id);
+      return { id: d.id, name: d.name, write: a.write, logo: b ? `${T.api}/` + d.id + '/logo?v=' + b.logo_ver : null, director: d.director_id ? nameOf(d.director_id) : null,
+        last: (q(`SELECT MAX(date) d FROM ${T.notes} WHERE department_id=? AND html<>''`).get(d.id) || {}).d || null, unread: deptUnread(user, d.id) }; }),
   }));
-  route('GET', '/api/departments/:id/notes', ({ user, params, url }) => {
+  route('GET', `${T.api}/:id/notes`, ({ user, params, url }) => {
     const a = dneed(user, params.id, 'read'), d = a.dept;
-    const board = q('SELECT blurb, logo_ver, logo IS NOT NULL AS has_logo FROM dept_board WHERE department_id=?').get(d.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
+    const board = q(`SELECT blurb, logo_ver, logo IS NOT NULL AS has_logo FROM ${T.board} WHERE department_id=?`).get(d.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
     const s = (url.searchParams.get('q') || '').trim().slice(0, 100), before = url.searchParams.get('before'), around = url.searchParams.get('around');
     let notes;
-    if (s) { const like = '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%'; notes = q("SELECT * FROM dept_notes WHERE department_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60").all(d.id, like); }
-    else if (around && isDate(around)) notes = q('SELECT * FROM dept_notes WHERE department_id=? AND date<=? ORDER BY date DESC LIMIT 15').all(d.id, around).reverse().concat(q('SELECT * FROM dept_notes WHERE department_id=? AND date>? ORDER BY date ASC LIMIT 5').all(d.id, around)).sort((x1, x2) => x2.date.localeCompare(x1.date));
-    else if (/^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '')) notes = q('SELECT * FROM dept_notes WHERE department_id=? AND substr(date,1,7)=? ORDER BY date').all(d.id, url.searchParams.get('month'));
-    else notes = q('SELECT * FROM dept_notes WHERE department_id=? AND date<? ORDER BY date DESC LIMIT 20').all(d.id, before && isDate(before) ? before : '9999-12-31');
+    if (s) { const like = '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%'; notes = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60`).all(d.id, like); }
+    else if (around && isDate(around)) notes = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND date<=? ORDER BY date DESC LIMIT 15`).all(d.id, around).reverse().concat(q(`SELECT * FROM ${T.notes} WHERE department_id=? AND date>? ORDER BY date ASC LIMIT 5`).all(d.id, around)).sort((x1, x2) => x2.date.localeCompare(x1.date));
+    else if (/^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '')) notes = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND substr(date,1,7)=? ORDER BY date`).all(d.id, url.searchParams.get('month'));
+    else notes = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND date<? ORDER BY date DESC LIMIT 20`).all(d.id, before && isDate(before) ? before : '9999-12-31');
     notes = notes.filter((n) => n.html);
-    const older = notes.length ? !!q("SELECT 1 FROM dept_notes WHERE department_id=? AND date<? AND html<>''").get(d.id, notes[notes.length - 1].date) : false;
+    const older = notes.length ? !!q(`SELECT 1 FROM ${T.notes} WHERE department_id=? AND date<? AND html<>''`).get(d.id, notes[notes.length - 1].date) : false;
     const mem = deptMembers(d.id);
-    return { dept: { id: d.id, name: d.name }, team: { id: d.id, name: d.name }, kind: 'dept', access: { write: a.write, manage: a.manage }, today: localToday(),
-      board: { blurb: board.blurb, logo: board.has_logo ? '/api/departments/' + d.id + '/logo?v=' + board.logo_ver : null },
-      reminders: [], notes: notes.map((n) => noteOut(n, user, a.manage, DT)), older, reactions: REACTIONS,
+    return { dept: { id: d.id, name: d.name }, team: { id: d.id, name: d.name }, kind: T.scope, access: { write: a.write, manage: a.manage }, today: localToday(),
+      board: { blurb: board.blurb, logo: board.has_logo ? `${T.api}/` + d.id + '/logo?v=' + board.logo_ver : null },
+      reminders: [], notes: notes.map((n) => noteOut(n, user, a.manage, T)), older, reactions: REACTIONS,
       members: mem.map((m) => ({ id: m.id, name: m.name, username: m.username })), memberCount: mem.length };
   });
-  route('GET', '/api/departments/:id/notes/day', ({ user, params, url }) => {
+  route('GET', `${T.api}/:id/notes/day`, ({ user, params, url }) => {
     const a = dneed(user, params.id, 'write'), dt = url.searchParams.get('date'); if (!isDate(dt)) bad('Choose a date.');
-    const n = q('SELECT * FROM dept_notes WHERE department_id=? AND date=?').get(a.dept.id, dt);
-    const prev = q("SELECT html, date FROM dept_notes WHERE department_id=? AND date<? AND html<>'' ORDER BY date DESC LIMIT 1").get(a.dept.id, dt);
+    const n = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND date=?`).get(a.dept.id, dt);
+    const prev = q(`SELECT html, date FROM ${T.notes} WHERE department_id=? AND date<? AND html<>'' ORDER BY date DESC LIMIT 1`).get(a.dept.id, dt);
     return { note: n ? { html: n.html, version: n.version, updated_by: n.updated_by ? nameOf(n.updated_by) : null, updated_at: n.updated_at } : null, previous: prev || null };
   });
   function deptSave(user, d, date, c, cur) {   // one entry per meeting date
     let id;
-    if (cur) { const contrib = json(cur.contributors, []); if (!contrib.includes(user.id)) contrib.push(user.id); q('UPDATE dept_notes SET html=?, text=?, version=version+1, contributors=?, updated_by=?, updated_at=? WHERE id=?').run(c.html, c.text, JSON.stringify(contrib), user.id, now(), cur.id); id = cur.id; }
-    else id = q('INSERT INTO dept_notes(department_id,date,html,text,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(d.id, date, c.html, c.text, JSON.stringify([user.id]), user.id, now(), user.id, now()).lastInsertRowid;
-    q('DELETE FROM dept_note_mentions WHERE note_id=?').run(id); for (const uid of c.mentions) q('INSERT OR IGNORE INTO dept_note_mentions(note_id,user_id) VALUES(?,?)').run(id, uid);
+    if (cur) { const contrib = json(cur.contributors, []); if (!contrib.includes(user.id)) contrib.push(user.id); q(`UPDATE ${T.notes} SET html=?, text=?, version=version+1, contributors=?, updated_by=?, updated_at=? WHERE id=?`).run(c.html, c.text, JSON.stringify(contrib), user.id, now(), cur.id); id = cur.id; }
+    else id = q(`INSERT INTO ${T.notes}(department_id,date,html,text,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`).run(d.id, date, c.html, c.text, JSON.stringify([user.id]), user.id, now(), user.id, now()).lastInsertRowid;
+    q(`DELETE FROM ${T.mentions} WHERE note_id=?`).run(id); for (const uid of c.mentions) q(`INSERT OR IGNORE INTO ${T.mentions}(note_id,user_id) VALUES(?,?)`).run(id, uid);
     return id;
   }
-  route('PUT', '/api/departments/:id/notes/day', ({ user, params, body }) => {
+  route('PUT', `${T.api}/:id/notes/day`, ({ user, params, body }) => {
     const a = dneed(user, params.id, 'write'), d = a.dept; if (!isDate(body.date)) bad('Choose a date.');
-    const c = sanitize(body.html, new Set(deptMembers(d.id).map((m) => m.id)), dimg(d.id)), cur = q('SELECT * FROM dept_notes WHERE department_id=? AND date=?').get(d.id, body.date);
+    const c = sanitize(body.html, new Set(deptMembers(d.id).map((m) => m.id)), dimg(d.id)), cur = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND date=?`).get(d.id, body.date);
     if (cur && !body.force && +body.version !== cur.version) { const e = new HttpError(409, (cur.updated_by ? nameOf(cur.updated_by) : 'Someone') + ' saved these meeting notes while you were editing.'); e.extra = { current: { html: cur.html, version: cur.version, updated_by: nameOf(cur.updated_by) } }; throw e; }
-    const id = deptSave(user, d, body.date, c, cur), n = q('SELECT * FROM dept_notes WHERE id=?').get(id);
-    q('INSERT INTO dept_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, user.id, n.version, now());
-    audit(user.id, cur ? 'dept.notes_edited' : 'dept.notes_added', { detail: { department: d.id, date: body.date } });
-    return { note: noteOut(n, user, a.manage, DT) };
+    const id = deptSave(user, d, body.date, c, cur), n = q(`SELECT * FROM ${T.notes} WHERE id=?`).get(id);
+    q(`INSERT INTO ${T.seen}(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at`).run(id, user.id, n.version, now());
+    audit(user.id, cur ? `${T.log}_edited` : `${T.log}_added`, { detail: { department: d.id, date: body.date } });
+    return { note: noteOut(n, user, a.manage, T) };
   });
-  route('POST', '/api/departments/:id/notes/import', ({ user, params, body }) => {
+  route('POST', `${T.api}/:id/notes/import`, ({ user, params, body }) => {
     const a = dneed(user, params.id, 'manage'), d = a.dept, mode = ['skip', 'append', 'replace'].includes(body.mode) ? body.mode : 'skip';
     const list = Array.isArray(body.entries) ? body.entries : []; if (!list.length) bad('There are no meetings to import.'); if (list.length > 2000) bad('That is more than 2,000 entries. Split the file and import it in parts.');
     for (const e of list) if (!isDate(e && e.date)) bad('Every entry needs a valid date.');
@@ -814,65 +819,70 @@ module.exports = function setupTeamNotes(x) {
       for (const e of list) {
         if (seen.has(e.date)) { res.skipped++; continue; } seen.add(e.date);
         const c = sanitize(e.html, ids, dimg(d.id)); if (!c.text && !/<(img|hr|table)/.test(c.html)) { res.skipped++; continue; }
-        const cur = q('SELECT * FROM dept_notes WHERE department_id=? AND date=?').get(d.id, e.date);
+        const cur = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND date=?`).get(d.id, e.date);
         if (cur && cur.html && cur.html.trim() && mode === 'skip') { res.skipped++; continue; }
         const add = cur && mode === 'append' && cur.html.trim(), cc = add ? sanitize(cur.html + '<p><br></p>' + c.html, ids, dimg(d.id)) : c;
         const id = deptSave(user, d, e.date, cc, cur); if (!cur) res.added++; else if (add) res.appended++; else res.replaced++;
-        const v = q('SELECT version FROM dept_notes WHERE id=?').get(id).version;   // history isn't "new" for anyone
-        for (const uid of [...ids, user.id]) q('INSERT INTO dept_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, uid, v, now());
+        const v = q(`SELECT version FROM ${T.notes} WHERE id=?`).get(id).version;   // history isn't "new" for anyone
+        for (const uid of [...ids, user.id]) q(`INSERT INTO ${T.seen}(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at`).run(id, uid, v, now());
       }
       db.exec('COMMIT');
     } catch (err) { db.exec('ROLLBACK'); throw err; }
-    audit(user.id, 'dept.notes_imported', { detail: { department: d.id, ...res } });
+    audit(user.id, `${T.log}_imported`, { detail: { department: d.id, ...res } });
     return res;
   });
-  route('DELETE', '/api/departments/:id/notes/:nid', ({ user, params }) => {
-    const a = dneed(user, params.id, 'manage'), n = q('SELECT * FROM dept_notes WHERE id=? AND department_id=?').get(+params.nid, a.dept.id) || deny();
-    q('DELETE FROM dept_notes WHERE id=?').run(n.id); audit(user.id, 'dept.notes_deleted', { detail: { department: a.dept.id, date: n.date } }); return { ok: true };
+  route('DELETE', `${T.api}/:id/notes/:nid`, ({ user, params }) => {
+    const a = dneed(user, params.id, 'manage'), n = q(`SELECT * FROM ${T.notes} WHERE id=? AND department_id=?`).get(+params.nid, a.dept.id) || deny();
+    q(`DELETE FROM ${T.notes} WHERE id=?`).run(n.id); audit(user.id, `${T.log}_deleted`, { detail: { department: a.dept.id, date: n.date } }); return { ok: true };
   });
-  route('POST', '/api/departments/:id/notes/seen', ({ user, params, body }) => {
+  route('POST', `${T.api}/:id/notes/seen`, ({ user, params, body }) => {
     const a = dneed(user, params.id, 'read');
     for (const nid of (Array.isArray(body.ids) ? body.ids : []).slice(0, 100)) {
-      const n = q('SELECT id, version FROM dept_notes WHERE id=? AND department_id=?').get(+nid, a.dept.id); if (!n) continue;
-      q('INSERT INTO dept_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=MAX(version,excluded.version), at=CASE WHEN version<excluded.version THEN excluded.at ELSE at END').run(n.id, user.id, n.version, now());
+      const n = q(`SELECT id, version FROM ${T.notes} WHERE id=? AND department_id=?`).get(+nid, a.dept.id); if (!n) continue;
+      q(`INSERT INTO ${T.seen}(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=MAX(version,excluded.version), at=CASE WHEN version<excluded.version THEN excluded.at ELSE at END`).run(n.id, user.id, n.version, now());
     }
     return { unread: unreadFor(user) };
   });
-  route('POST', '/api/departments/:id/notes/:nid/react', ({ user, params, body }) => {
-    const a = dneed(user, params.id, 'read'), n = q('SELECT * FROM dept_notes WHERE id=? AND department_id=?').get(+params.nid, a.dept.id) || deny();
+  route('POST', `${T.api}/:id/notes/:nid/react`, ({ user, params, body }) => {
+    const a = dneed(user, params.id, 'read'), n = q(`SELECT * FROM ${T.notes} WHERE id=? AND department_id=?`).get(+params.nid, a.dept.id) || deny();
     if (!REACTIONS.includes(body.emoji)) bad('Pick a reaction.');
-    if (q('SELECT 1 FROM dept_note_reacts WHERE note_id=? AND user_id=? AND emoji=?').get(n.id, user.id, body.emoji)) q('DELETE FROM dept_note_reacts WHERE note_id=? AND user_id=? AND emoji=?').run(n.id, user.id, body.emoji);
-    else q('INSERT INTO dept_note_reacts(note_id,user_id,emoji,at) VALUES(?,?,?,?)').run(n.id, user.id, body.emoji, now());
-    return { note: noteOut(n, user, a.manage, DT) };
+    if (q(`SELECT 1 FROM ${T.reacts} WHERE note_id=? AND user_id=? AND emoji=?`).get(n.id, user.id, body.emoji)) q(`DELETE FROM ${T.reacts} WHERE note_id=? AND user_id=? AND emoji=?`).run(n.id, user.id, body.emoji);
+    else q(`INSERT INTO ${T.reacts}(note_id,user_id,emoji,at) VALUES(?,?,?,?)`).run(n.id, user.id, body.emoji, now());
+    return { note: noteOut(n, user, a.manage, T) };
   });
-  route('PUT', '/api/departments/:id/board', ({ user, params, body }) => {
+  route('PUT', `${T.api}/:id/board`, ({ user, params, body }) => {
     const a = dneed(user, params.id, 'manage'), d = a.dept;
-    q('INSERT INTO dept_board(department_id) VALUES(?) ON CONFLICT(department_id) DO NOTHING').run(d.id);
-    if (body.blurb != null) q('UPDATE dept_board SET blurb=?, updated_by=?, updated_at=? WHERE department_id=?').run(sanitize(body.blurb, new Set(), dimg(d.id)).html, user.id, now(), d.id);
-    if (body.logo === null) q('UPDATE dept_board SET logo=NULL, logo_type=NULL, logo_ver=logo_ver+1 WHERE department_id=?').run(d.id);
+    q(`INSERT INTO ${T.board}(department_id) VALUES(?) ON CONFLICT(department_id) DO NOTHING`).run(d.id);
+    if (body.blurb != null) q(`UPDATE ${T.board} SET blurb=?, updated_by=?, updated_at=? WHERE department_id=?`).run(sanitize(body.blurb, new Set(), dimg(d.id)).html, user.id, now(), d.id);
+    if (body.logo === null) q(`UPDATE ${T.board} SET logo=NULL, logo_type=NULL, logo_ver=logo_ver+1 WHERE department_id=?`).run(d.id);
     else if (typeof body.logo === 'string') {
       const m = body.logo.match(/^data:(image\/(png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/); if (!m) bad('Upload a PNG, JPEG, WebP or GIF image.');
       const buf = Buffer.from(m[3], 'base64'); if (buf.length > 2.5e6) bad('That image is too large (2.5 MB max).');
       const real = imgIn({ data: 'data:image/png;base64,' + m[3] }).mime;   // what the bytes are
-      q('UPDATE dept_board SET logo=?, logo_type=?, logo_ver=logo_ver+1, updated_by=?, updated_at=? WHERE department_id=?').run(buf, real, user.id, now(), d.id);
+      q(`UPDATE ${T.board} SET logo=?, logo_type=?, logo_ver=logo_ver+1, updated_by=?, updated_at=? WHERE department_id=?`).run(buf, real, user.id, now(), d.id);
     }
-    audit(user.id, 'dept.notes_header_changed', { detail: { department: d.id } });
+    audit(user.id, `${T.log}_header_changed`, { detail: { department: d.id } });
     return { ok: true };
   });
-  route('GET', '/api/departments/:id/logo', { raw: true }, ({ user, params, res }) => {
-    const a = dneed(user, params.id, 'read'), b = q('SELECT logo, logo_type FROM dept_board WHERE department_id=?').get(a.dept.id);
+  route('GET', `${T.api}/:id/logo`, { raw: true }, ({ user, params, res }) => {
+    const a = dneed(user, params.id, 'read'), b = q(`SELECT logo, logo_type FROM ${T.board} WHERE department_id=?`).get(a.dept.id);
     if (!b || !b.logo) throw new HttpError(404, 'No logo.');
     res.writeHead(200, { 'Content-Type': b.logo_type, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Length': b.logo.length });
     res.end(Buffer.from(b.logo));
   });
-  route('POST', '/api/departments/:id/images', ({ user, params, body }) => {
+  route('POST', `${T.api}/:id/images`, ({ user, params, body }) => {
     const a = dneed(user, params.id, 'write'), { buf, mime } = imgIn(body);
-    return { url: dimg(a.dept.id) + saveImg('dept', a.dept.id, buf, mime, user.id) };
+    return { url: dimg(a.dept.id) + saveImg(T.scope, a.dept.id, buf, mime, user.id) };
   });
-  route('GET', '/api/departments/:id/images/:iid', { raw: true }, ({ user, params, res }) => {
+  route('GET', `${T.api}/:id/images/:iid`, { raw: true }, ({ user, params, res }) => {
     const a = dneed(user, params.id, 'read');
-    imgOut(res, q("SELECT mime, file, data FROM note_images WHERE id=? AND scope='dept' AND scope_id=?").get(+params.iid, a.dept.id));
+    imgOut(res, q(`SELECT mime, file, data FROM note_images WHERE id=? AND scope='${T.scope}' AND scope_id=?`).get(+params.iid, a.dept.id));
   });
+    return { myDepts, deptAccess, dneed, deptMembers, deptUnread };
+  }
+  const DEPT_SPACE = noteSpace({ notes: 'dept_notes', seen: 'dept_note_seen', reacts: 'dept_note_reacts', mentions: 'dept_note_mentions', board: 'dept_board', api: '/api/departments', list: '/api/dept-notes', scope: 'dept', log: 'dept.notes', agents: true });
+  const LEAD_SPACE = noteSpace({ notes: 'lead_notes', seen: 'lead_note_seen', reacts: 'lead_note_reacts', mentions: 'lead_note_mentions', board: 'lead_board', api: '/api/leadnotes', list: '/api/lead-notes', scope: 'lead', log: 'lead.notes', agents: false });
+  const { myDepts, deptAccess, dneed, deptMembers, deptUnread } = DEPT_SPACE;
   route('GET', '/api/notes-unread', ({ user }) => ({ team: unreadFor(user), oneone: oneoneUnread(user) }));
 
   // ---------- removing several days at once (team and department notes), with Undo ----------
@@ -883,11 +893,12 @@ module.exports = function setupTeamNotes(x) {
   const NOTE_KINDS = {
     team: { t: 'team_notes', key: 'team_id', pre: 'team_note_', who: (user, id) => need(user, id, 'manage').team.id, log: (n, id) => ['team.notes_removed', { team: id, detail: { count: n } }], back: (n, id) => ['team.notes_restored', { team: id, detail: { count: n } }] },
     dept: { t: 'dept_notes', key: 'department_id', pre: 'dept_note_', who: (user, id) => dneed(user, id, 'manage').dept.id, log: (n, id) => ['dept.notes_removed', { detail: { department: id, count: n } }], back: (n, id) => ['dept.notes_restored', { detail: { department: id, count: n } }] },
+    lead: { t: 'lead_notes', key: 'department_id', pre: 'lead_note_', who: (user, id) => LEAD_SPACE.dneed(user, id, 'manage').dept.id, log: (n, id) => ['lead.notes_removed', { detail: { department: id, count: n } }], back: (n, id) => ['lead.notes_restored', { detail: { department: id, count: n } }] },
   };
   const sweepRemoved = () => { q('DELETE FROM notes_removed WHERE removed_at<?').run(now() - UNDO_MS); };
   sweepRemoved(); setInterval(() => { try { sweepRemoved(); } catch { /* next time */ } }, 5 * 60e3).unref();
   for (const [scope, K] of Object.entries(NOTE_KINDS)) {
-    const base = scope === 'team' ? '/api/teams/:id/notes' : '/api/departments/:id/notes';
+    const base = scope === 'team' ? '/api/teams/:id/notes' : scope === 'lead' ? '/api/leadnotes/:id/notes' : '/api/departments/:id/notes';
     // every day that has notes, newest first, for the "Remove days" list (whoever manages the notes)
     route('GET', base + '/days', ({ user, params }) => {
       const id = K.who(user, params.id);
@@ -942,10 +953,11 @@ module.exports = function setupTeamNotes(x) {
 
   // search across everything (/api/search, in server.js): only what this person can already read, by the same rules as each page
   function searchIn(user, like, take) {
-    const out = { teamNotes: [], deptNotes: [], oneones: [] };
+    const out = { teamNotes: [], deptNotes: [], leadNotes: [], oneones: [] };
     if (user.role === 'admin') return out;
     for (const t of noteTeams(user)) for (const n of q("SELECT id, date, text FROM team_notes WHERE team_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(t.id, like, take)) out.teamNotes.push({ team: t.id, where: t.name, date: n.date, text: n.text });
     for (const d of myDepts(user)) for (const n of q("SELECT id, date, text FROM dept_notes WHERE department_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(d.id, like, take)) out.deptNotes.push({ dept: d.id, where: d.name, date: n.date, text: n.text });
+    for (const d of LEAD_SPACE.myDepts(user)) for (const n of q("SELECT id, date, text FROM lead_notes WHERE department_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(d.id, like, take)) out.leadNotes.push({ dept: d.id, where: d.name, date: n.date, text: n.text });
     const threads = personalThreads(user).concat(user.role === 'director' ? q('SELECT * FROM oneone_threads WHERE manager_id<>? AND agent_id<>?').all(user.id, user.id).filter((t) => isDirectorFor(user, t)) : []);
     for (const t of threads) {
       const names = q('SELECT id, name FROM users WHERE id IN (?,?)').all(t.manager_id, t.agent_id), nm = (id) => (names.find((u) => u.id === id) || {}).name || '';
@@ -955,5 +967,5 @@ module.exports = function setupTeamNotes(x) {
     }
     return out;
   }
-  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn };
+  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn, leadMembers: LEAD_SPACE.deptMembers };
 };

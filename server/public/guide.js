@@ -27,7 +27,7 @@ window.CREWDESK_GUIDE = {
       'Managers also see their teams at a glance; directors see their managers and how each team is keeping up.', 'If someone shares a team with you for a while, a notice at the top says which team and until when.', 'Managers and directors: **Last week** looks back at the week before for each of your teams: time off, anyone who went over (or dropped under) 4%, 5% or 6%, anyone still under 4% but within a day’s work of it, how many workdays had team notes, new files, which 1x1s were held, and 1x1 follow-ups that have been open for two weeks or more. Click **Got it** to hide it until next week.'] },
     { id: 'shortcuts', area: 'Getting started', title: 'Keyboard shortcuts', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'Move around CrewDesk without the mouse: press **g**, then a letter.',
-      steps: ['Press **g** and then **h** for Home, **m** for Messages, **t** for Today, **n** for Team notes, **1** for 1x1s, **o** for Team overview (or your attendance), **b** for Bulletin, **f** for Files, **c** for Calendar, **p** for Personal notes, **u** for Catch up or **a** for Account.', 'Press **/** to jump to the search box.', 'Press **?** on any page to see the list.'],
+      steps: ['Press **g** and then **h** for Home, **m** for Messages, **t** for Today, **n** for Team notes, **l** for Leadership notes, **1** for 1x1s, **o** for Team overview (or your attendance), **b** for Bulletin, **f** for Files, **c** for Calendar, **p** for Personal notes, **u** for Catch up or **a** for Account.', 'Press **/** to jump to the search box.', 'Press **?** on any page to see the list.'],
       tips: ['Shortcuts only go to pages in your sidebar, and they don’t work while you’re typing in a box.'] },
     { id: 'search', area: 'Getting started', title: 'Searching everything', roles: ['agent', 'manager', 'director', 'admin'],
       intro: 'One search box finds words in team notes, department notes, 1x1s, shared notes, your messages, your personal notes and calendar, and the names of files and folders.',
@@ -99,6 +99,10 @@ window.CREWDESK_GUIDE = {
       tips: ['Your department’s meeting notes come first. See [Department notes](#/guide/dept-notes-write).'] },
 
     // ---------- department notes ----------
+    { id: 'lead-notes', area: 'Department notes', title: 'Leadership notes', roles: ['manager', 'director'], needs: ['dept'],
+      intro: '**Leadership notes** are meeting notes for a department’s director and the managers of its teams. Agents never see them, and neither do admins.',
+      steps: ['Click **Leadership notes** in the sidebar, under Team.', 'Click **Add meeting notes** and pick the meeting’s date. Anyone in the group can add to the same date; CrewDesk keeps everyone’s part.', 'Type @ to mention someone in the group. Pictures, tables and the rest of the editor work like Department notes.', 'Search, **Print a month**, **Import notes** and **Remove days** work the same way too.'],
+      tips: ['A manager sees a department’s leadership notes while they run a team in it. A manager whose teams aren’t in a department doesn’t have them.', 'For notes everyone in the department reads, use [Department notes](#/guide/dept-notes-write).', 'Only you and the other leaders find them in **Search**.'] },
     { id: 'dept-notes-read', area: 'Department notes', title: 'Reading department notes', roles: ['agent', 'manager'], needs: ['dept'],
       intro: 'Department notes are the notes from your department’s meeting, usually once a month.',
       steps: ['Open **Team notes**, then switch from **Team** to **Department** at the top.', 'A count on **Department** shows meeting notes you haven’t read.'],
@@ -281,6 +285,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-11', roles: ['manager', 'director'], text: 'New: **Leadership notes** in the sidebar, meeting notes just for a department’s director and its managers. Agents and admins never see them. [How](#/guide/lead-notes)' },
     { date: '2026-11-11', roles: ['agent', 'manager', 'director'], text: 'Admins can now write back about **Feedback** you sent. You’ll see **An admin replied to your feedback** on Home, and you can answer right there. [How](#/guide/feedback)' },
     { date: '2026-11-11', roles: ['admin'], text: 'You can now **reply to feedback**: open one on the Feedback card and write back. The person sees it on their Home and can answer until you mark it done. [How](#/guide/admin-feedback)' },
     { date: '2026-11-11', roles: ['agent', 'manager', 'director', 'admin'], text: 'New: **keyboard shortcuts**. Press **g** then a letter to jump to a page (**g h** for Home, **g m** for Messages), or **?** to see them all. [How](#/guide/shortcuts)' },

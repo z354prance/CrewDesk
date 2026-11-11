@@ -330,7 +330,7 @@ let richT = null; const richSoon = () => { clearTimeout(richT); richT = setTimeo
 new MutationObserver((list) => { if (list.some((m) => m.type === 'attributes' || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches('.rich,.rbody') || n.querySelector('.rich,.rbody'))))) richSoon(); })
   .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-cb'] });
 // a small icon chip in the area's accent next to each page title, so each area is easy to recognize
-const TITLE_ICON = { bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'files', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
+const TITLE_ICON = { leadnotes: 'lock', bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'files', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
 function titleChip(active) {
   const pg = $('#main .page'); if (pg && S.lastPaintHash !== location.hash) { pg.classList.add('enter'); S.lastPaintHash = location.hash; }   // fade in only when the page changes
   const h = $('#main .page>header h1') || $('#main .page>h1'), n = TITLE_ICON[active];
@@ -367,6 +367,7 @@ function searchActs() {
   L.push(go('Home', '#/home', 'dashboard'), go('Calendar', '#/calendar', 'events', 'calendar'), go('Personal notes', '#/notes', 'notebook', 'notes'), go('Account', '#/account', 'password settings theme time zone picture', 'users'), go('User guide', '#/guide', 'help', 'teamnotes'));
   if (isMgr()) L.push(go(isDir() ? 'Teams overview' : 'Team overview', '#/attendance', 'team attendance roster agents add person share import', 'attendance'), go('Choose modules', '#/modules', 'modules turn on features status schedules files builds shared notes', 'modules'));
   if ((N.teams || []).length) L.push(go('Team notes', '#/team-notes', 'daily', 'teamnotes'));
+  if ((N.leads || []).length) L.push(go('Leadership notes', '#/lead-notes', 'leaders managers director meeting private', 'lock'));
   if (N.oneones) L.push(go('1x1s', '#/oneones', 'one on one', 'oneones'));
   if (N.msg) L.push(go('Messages', '#/messages', 'chat dm direct group talk', 'chat'), { label: 'New message', kw: 'chat dm send write someone', ico: 'chat', run: () => { location.hash = '#/messages'; setTimeout(() => ACT.mgNew && ACT.mgNew(), 300); } });
   if (N.files) L.push(go('Files', '#/files', 'documents', 'files'));
@@ -405,7 +406,7 @@ document.addEventListener('keydown', (e) => {   // "/" jumps to the search box
 });
 // Keyboard shortcuts: press g, then a letter, to go to a page (only pages in your sidebar); ? lists them
 const KEYS_GO = [['h', 'Home', ['#/home']], ['u', 'Catch up', ['#/catch-up']], ['m', 'Messages', ['#/messages']], ['t', 'Today', ['#/today']],
-  ['n', 'Team notes', ['#/team-notes']], ['1', '1x1s', ['#/oneones']], ['o', 'Team overview, or your attendance', ['#/attendance', '#/me']], ['b', 'Bulletin', ['#/bulletin']],
+  ['n', 'Team notes', ['#/team-notes']], ['l', 'Leadership notes', ['#/lead-notes']], ['1', '1x1s', ['#/oneones']], ['o', 'Team overview, or your attendance', ['#/attendance', '#/me']], ['b', 'Bulletin', ['#/bulletin']],
   ['f', 'Files', ['#/files']], ['c', 'Calendar', ['#/calendar']], ['p', 'Personal notes', ['#/notes']], ['a', 'Account', ['#/account']]];
 let keyG = 0;
 const keyHref = (hrefs) => hrefs.find((h) => h === '#/account' || document.querySelector('nav.side a[href="' + h + '"]:not([hidden])'));
@@ -423,7 +424,7 @@ document.addEventListener('keydown', (e) => {
   }
   keyG = e.key === 'g' && !e.shiftKey ? Date.now() : 0;
 });
-const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link' };
+const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', leadNotes: 'lock', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link' };
 const mark = (text, term) => { const t = esc(text || ''), q = esc(term); if (!q) return t; const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + q.length) + '</mark>' + t.slice(i + q.length); };
 async function viewSearch(term) {
   S.searchQ = term;
@@ -451,6 +452,7 @@ ACT.srGo = (b) => {
   if (g.kind === 'messages') { if (window.CDMSG) window.CDMSG.jump(x.id); const h = '#/messages/' + x.conv; if (location.hash === h) route(); else location.hash = h; }
   else if (g.kind === 'teamNotes') { Object.assign(TN, { kind: 'team', team: x.team, q: term, around: null }); location.hash = '#/team-notes/' + x.team; }
   else if (g.kind === 'deptNotes') { Object.assign(TN, { kind: 'dept', dept: x.dept, q: term, around: null }); location.hash = '#/dept-notes/' + x.dept; }
+  else if (g.kind === 'leadNotes') { Object.assign(TN, { kind: 'lead', dept: x.dept, q: term, around: null }); location.hash = '#/lead-notes/' + x.dept; }
   else if (g.kind === 'oneones') { OO.q = term; location.hash = '#/oneones/' + x.thread; }
   else if (g.kind === 'shared') location.hash = '#/shared-notes/' + x.team + '/n/' + x.id;
   else if (g.kind === 'notes') { PL.cur = { id: x.id }; PL.nq = ''; location.hash = '#/notes'; }

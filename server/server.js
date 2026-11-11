@@ -1322,7 +1322,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1969,6 +1969,7 @@ route('GET', '/api/search', ({ user, url }) => {
   const T = TNX.searchIn(user, like, TAKE);
   add('teamNotes', 'Team notes', T.teamNotes.sort((a, b) => b.date.localeCompare(a.date)).map((x) => ({ team: x.team, date: x.date, where: x.where, snippet: snip(x.text) })));
   add('deptNotes', 'Department notes', T.deptNotes.sort((a, b) => b.date.localeCompare(a.date)).map((x) => ({ dept: x.dept, date: x.date, where: x.where, snippet: snip(x.text) })));
+  add('leadNotes', 'Leadership notes', (T.leadNotes || []).sort((a, b) => b.date.localeCompare(a.date)).map((x) => ({ dept: x.dept, date: x.date, where: x.where, snippet: snip(x.text) })));
   add('oneones', '1x1s', T.oneones.sort((a, b) => b.date.localeCompare(a.date)).map((x) => ({ thread: x.thread, date: x.date, where: x.where, snippet: snip(x.text) })));
   add('shared', 'Shared notes', MODS.searchShared(user, like, TAKE).sort((a, b) => b.at - a.at).map((x) => ({ team: x.team, id: x.id, where: x.where, title: x.title, snippet: snip(x.title.toLowerCase().includes(low) ? x.body || x.title : x.text) })));
   add('notes', 'Personal notes', q("SELECT id, title, body, updated_at FROM notes WHERE user_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT ?").all(user.id, like, like, TAKE + 1).map((n) => ({ id: n.id, title: n.title, snippet: snip(n.title.toLowerCase().includes(low) ? n.body || n.title : n.body) })));

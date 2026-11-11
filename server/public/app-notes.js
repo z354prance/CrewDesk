@@ -433,6 +433,7 @@ async function loadNav() {
     const [t, o] = await Promise.all([api('GET', '/api/team-notes').catch(() => none), api('GET', '/api/oneones').catch(() => ({ threads: [], canStart: [] })), loadPhotos()]);
     S.nav.teams = t.teams; S.nav.oneones = !isAdmin(); S.nav.unread.team = t.unread;   // 1x1s are always in the sidebar, like Team notes; empty until a manager starts one
     S.nav.depts = (await api('GET', '/api/dept-notes').catch(() => ({ departments: [] }))).departments;
+    S.nav.leads = isDir() || isMgr() ? (await api('GET', '/api/lead-notes').catch(() => ({ departments: [] }))).departments : [];   // Leadership notes: director and managers only
     S.nav.snotes = (await api('GET', '/api/shared-notes').catch(() => ({ teams: [] }))).teams;
     S.nav.builds = (await api('GET', '/api/builds').catch(() => ({ teams: [] }))).teams;   // Website builds: only the teams it's on for
     S.nav.status = (await api('GET', '/api/status/teams').catch(() => ({ teams: [] }))).teams;   // Team status
@@ -454,6 +455,8 @@ function paintBadges() {
   for (const o of [$('#bOne'), $('#bOneM')]) if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
   const mb = $('#bMsg'); if (mb) { mb.textContent = u.msg || ''; mb.hidden = !u.msg; }
   const cb = $('#bCards'); if (cb) { cb.textContent = S.nav.cardsN || ''; cb.hidden = !S.nav.cardsN; }   // cards to sign, and a card that just opened for you
+  const ln = $('#bLead'), lu = (S.nav.leads || []).reduce((n, x) => n + x.unread.count, 0), lm = (S.nav.leads || []).some((x) => x.unread.mention);
+  if (ln) { ln.textContent = lu ? (lm ? '@ ' : '') + lu : ''; ln.hidden = !lu; }   // Leadership notes: unread meetings
   const bb = $('#bBull'); if (bb) { bb.textContent = S.nav.bullN || ''; bb.hidden = !S.nav.bullN; }   // Bulletin: unread announcements, polls to answer
   const nc = $('#navCatch'); if (nc && !nc.classList.contains('on')) nc.hidden = !cuShow();
   const ma = $('#bMsgAt'); if (ma) { ma.textContent = '@' + (u.msgAt > 1 ? u.msgAt : ''); ma.hidden = !u.msgAt; }   // Messages: you're @mentioned
@@ -475,6 +478,7 @@ const navNotesLinks = (a) => { const inner =
   (S.nav.status && S.nav.status.some((t) => t.role !== 'agent') ? a('#/today', 'Today', 'today', 'activity') : '') +
   (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
   (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '') +
+  (S.nav.leads && S.nav.leads.length ? a('#/lead-notes', 'Leadership notes <span class="nbadge" id="bLead" hidden></span>', 'leadnotes', 'lock') : '') +
   (S.nav.bulletin ? a('#/bulletin', 'Bulletin <span class="nbadge" id="bBull" hidden></span>', 'bulletin', 'megaphone') : '') +
   (S.nav.cards ? a('#/cards', 'Cards <span class="nbadge" id="bCards" hidden></span>', 'cards', 'gift') : '');
   const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'files') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +  (S.nav.status && S.nav.status.some((t) => t.role === 'agent') ? a('#/status', 'Team status', 'status', 'status') : '')   /* leads: Team status lives in Today */ + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') ;   // Choose modules isn't here: it's under Team overview › Actions, Getting set up and the search box
@@ -526,21 +530,22 @@ function notesSwitch(on) {   // Team | Department, for managers and agents whose
   return '<div class="lvlswitch noprint" role="tablist" aria-label="Notes"><a role="tab" href="#/team-notes" class="' + (on === 'team' ? 'on' : '') + '" aria-selected="' + (on === 'team') + '">Team</a>' +
     '<a role="tab" href="#/dept-notes" class="' + (on === 'dept' ? 'on' : '') + '" aria-selected="' + (on === 'dept') + '">Department' + (u && on !== 'dept' ? ' <span class="nbadge">' + u + '</span>' : '') + '</a></div>';
 }
-async function viewDeptNotes(deptId, extra) {
-  S.nav.depts = (await api('GET', '/api/dept-notes')).departments; const ds = S.nav.depts;
-  if (!ds.length) return shell('teamnotes', '<h1>Department notes</h1><div class="card pad emptyc"><span class="emptyart">' + ic('building') + '</span><p class="sub">Your team isn’t in a department, so there are no department notes.</p></div>');
-  const dept = ds.find((x) => x.id === +deptId) || ds.find((x) => x.id === +lsGet('at.dnDept', '')) || ds[0];
-  if (TN.kind !== 'dept' || TN.dept !== dept.id) { TN.q = ''; TN.around = null; }
-  TN.kind = 'dept'; TN.dept = dept.id; TN.base = '/api/departments/' + dept.id; lsSet('at.dnDept', String(dept.id));
+// Leadership notes (lead = true) use the same page: a department's director and its managers only, never agents or admins
+async function viewDeptNotes(deptId, extra, lead) {
+  const K = lead ? 'lead' : 'dept', nav = lead ? 'leadnotes' : 'teamnotes', ds = (await api('GET', lead ? '/api/lead-notes' : '/api/dept-notes')).departments; if (lead) S.nav.leads = ds; else S.nav.depts = ds;
+  if (!ds.length) return shell(nav, '<h1>' + (lead ? 'Leadership notes' : 'Department notes') + '</h1><div class="card pad emptyc"><span class="emptyart">' + ic(lead ? 'lock' : 'building') + '</span><p class="sub">' + (lead ? 'Leadership notes are for a department’s director and the managers of its teams.' + (isDir() || isMgr() ? ' Your teams aren’t in a department yet.' : '') : 'Your team isn’t in a department, so there are no department notes.') + '</p></div>');
+  const dept = ds.find((x) => x.id === +deptId) || ds.find((x) => x.id === +lsGet('at.' + K + 'Dept', '')) || ds[0];
+  if (TN.kind !== K || TN.dept !== dept.id) { TN.q = ''; TN.around = null; }
+  TN.kind = K; TN.dept = dept.id; TN.base = (lead ? '/api/leadnotes/' : '/api/departments/') + dept.id; lsSet('at.' + K + 'Dept', String(dept.id));
   const qs = TN.q ? '?q=' + encodeURIComponent(TN.q) : TN.around ? '?around=' + TN.around : '';
   const d = TN.data = await api('GET', TN.base + '/notes' + qs);
   if (extra && extra.print) return printMonth(d, extra.print);
   const A = d.access, today = d.today;
-  shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : notesSwitch('dept')) +
-    '<header class="between"><div><h1>' + esc(dept.name) + helpLink(isMgr() ? 'dept-notes-write' : 'dept-notes-read') + '</h1><p class="sub">Notes from the ' + esc(dept.name) + ' department meeting. Everyone in the department can read them; its managers' + (dept.director ? ' and director' : '') + ' write them.</p></div>' +
-    '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnHeader">Edit department header</button><button class="btn" data-act="tnImport">Import notes</button><button class="btn" data-act="tnBulk">Remove days</button>' : '') +
+  shell(nav, (lead ? '' : isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : notesSwitch('dept')) +
+    '<header class="between"><div><h1>' + (lead ? 'Leadership notes' + (ds.length > 1 ? ': ' + esc(dept.name) : '') + helpLink('lead-notes') : esc(dept.name) + helpLink(isMgr() ? 'dept-notes-write' : 'dept-notes-read')) + '</h1><p class="sub">' + (lead ? 'Meeting notes for ' + (dept.director ? esc(dept.director) + ' and the ' : 'the ') + esc(dept.name) + ' managers. Only the director and the managers of the department’s teams see them; agents and admins never do.' : 'Notes from the ' + esc(dept.name) + ' department meeting. Everyone in the department can read them; its managers' + (dept.director ? ' and director' : '') + ' write them.') + '</p></div>' +
+    '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnHeader">Edit ' + (lead ? '' : 'department ') + 'header</button><button class="btn" data-act="tnImport">Import notes</button><button class="btn" data-act="tnBulk">Remove days</button>' : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' Add meeting notes</button>' : '') + '</div></header>' +
-    (ds.length > 1 ? '<div class="teamtabs noprint">' + ds.map((x) => '<button data-act="dnDept" data-id="' + x.id + '"' + (x.id === dept.id ? ' class="on"' : '') + '>' + esc(x.name) + (x.unread.count && x.id !== dept.id ? ' <span class="nbadge">' + x.unread.count + '</span>' : '') + '</button>').join('') + '</div>' : '') +
+    (ds.length > 1 ? '<div class="teamtabs noprint">' + ds.map((x) => '<button data-act="dnDept" data-id="' + x.id + '" data-lead="' + (lead ? 1 : 0) + '"' + (x.id === dept.id ? ' class="on"' : '') + '>' + esc(x.name) + (x.unread.count && x.id !== dept.id ? ' <span class="nbadge">' + x.unread.count + '</span>' : '') + '</button>').join('') + '</div>' : '') +
     teamHeader(d) +
     pinsSlot() + '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
     '<label class="sr" for="tnJump">Jump to date</label><input type="date" id="tnJump" data-change="tnJump" value="' + (TN.around || '') + '" title="Jump to a date">' +
@@ -549,20 +554,20 @@ async function viewDeptNotes(deptId, extra) {
     '<div id="tnList">' + (d.notes.length ? d.notes.map((n) => noteCard(n, d)).join('') : '<div class="card pad emptyc"><span class="emptyart">' + ic('teamnotes') + '</span><p class="sub">' + (TN.q ? 'Nothing matches.' : 'No meeting notes yet.' + (A.write ? ' Click <b>Add meeting notes</b> to post the first ones. You can pick the meeting’s date.' : '')) + '</p></div>') + '</div>' +
     (d.older && !TN.q ? '<button class="btn noprint" data-act="tnOlder" style="align-self:flex-start">Load older notes</button>' : ''));
   paintBadges();
-  if (A.write) setComposerScope({ key: 'dept' + dept.id, upload: TN.base + '/images', title: dept.name + ' meeting notes', pill: 'Meeting notes', today, members: d.members,
+  if (A.write) setComposerScope({ key: K + dept.id, upload: TN.base + '/images', title: lead ? 'Leadership notes' + (ds.length > 1 ? ', ' + dept.name : '') : dept.name + ' meeting notes', pill: lead ? 'Leadership notes' : 'Meeting notes', today, members: d.members,
     load: (date) => api('GET', TN.base + '/notes/day?date=' + date),
     save: (date, html, version, force) => api('PUT', TN.base + '/notes/day', { date, html, version, force }),
     after: () => route() });
   else dropComposer();
   markSeen(TN.base + '/notes/seen', d.notes);
 }
-ACT.dnDept = (b) => { location.hash = '#/dept-notes/' + b.dataset.id; };
+ACT.dnDept = (b) => { location.hash = (b.dataset.lead === '1' ? '#/lead-notes/' : '#/dept-notes/') + b.dataset.id; };
 async function markSeen(path, list) {
   const ids = list.filter((n) => n.unseen).map((n) => n.id); if (!ids.length) return;
   try { const r = await api('POST', path, { ids }); if (r.unread != null) { if (typeof r.unread === 'number') S.nav.unread.oneone = r.unread; else S.nav.unread.team = r.unread; } paintBadges(); } catch {}
 }
 function teamHeader(d) {
-  const b = d.board; if (!b.logo && !b.blurb) return d.access.manage ? '<div class="banner info noprint">' + (d.kind === 'dept' ? 'Add the department’s logo and a welcome blurb with <b>Edit department header</b>.' : 'Add your team’s logo and a welcome blurb with <b>Manage › Edit team header</b>.') + ' It stays at the top of this page.</div>' : '';
+  const b = d.board; if (!b.logo && !b.blurb) return d.access.manage ? '<div class="banner info noprint">' + (d.kind === 'lead' ? 'Add a logo and a short blurb with <b>Edit header</b>.' : d.kind === 'dept' ? 'Add the department’s logo and a welcome blurb with <b>Edit department header</b>.' : 'Add your team’s logo and a welcome blurb with <b>Manage › Edit team header</b>.') + ' It stays at the top of this page.</div>' : '';
   return '<section class="card tn-head' + (b.logo ? '' : ' nologo') + '">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="' + esc(d.team.name) + ' logo">' : '') + '<div class="tn-blurb rich">' + b.blurb + '</div></section>';
 }
 // when a reminder shows: until a date, or every weekday / every Monday (until a date, or for good)
@@ -688,7 +693,7 @@ function tnBulkPaint() {
   const B = TN.bulk, fut = B.days.filter((d) => d.date > B.today), yr = (d) => d.slice(0, 4);
   const added = {}; B.days.forEach((d) => { added[d.added] = (added[d.added] || 0) + 1; });
   const batches = Object.keys(added).filter((k) => added[k] >= 5).sort().reverse().slice(0, 6);   // days added together are usually one import
-  modal('<h2>Remove days of notes</h2><p class="sub" style="margin-bottom:10px">Tick the days to remove' + (TN.kind === 'dept' ? ' from the department’s notes' : '') + '. They’re removed for everyone, and you can undo it for 10 minutes.</p>' +
+  modal('<h2>Remove days of notes</h2><p class="sub" style="margin-bottom:10px">Tick the days to remove' + (TN.kind === 'dept' ? ' from the department’s notes' : TN.kind === 'lead' ? ' from the leadership notes' : '') + '. They’re removed for everyone, and you can undo it for 10 minutes.</p>' +
     (B.days.length ? '<div class="tnbpick"><span class="muted">Select</span><button class="btn sm" data-act="tnBulkPick" data-k="all">All ' + B.days.length + '</button>' +
       (fut.length ? '<button class="btn sm" data-act="tnBulkPick" data-k="future">Dated after today (' + fut.length + ')</button>' : '') +
       batches.map((k) => '<button class="btn sm" data-act="tnBulkPick" data-k="added" data-d="' + k + '">Added ' + nice(parse(k)) + ' (' + added[k] + ')</button>').join('') +
@@ -758,7 +763,7 @@ ACT.tnRemDel = async (b) => { const r = (TN.data.reminders || []).find((x) => x.
 ACT.tnPrint = () => {
   const ym = prompt('Which month? (YYYY-MM)', TN.data.today.slice(0, 7)); if (!ym) return;
   if (!/^\d{4}-\d{2}$/.test(ym)) return toast('Use the form 2026-10.');
-  location.hash = (TN.kind === 'dept' ? '#/dept-notes/' + TN.dept : '#/team-notes/' + TN.team) + '/print/' + ym;
+  location.hash = (TN.kind === 'dept' ? '#/dept-notes/' + TN.dept : TN.kind === 'lead' ? '#/lead-notes/' + TN.dept : '#/team-notes/' + TN.team) + '/print/' + ym;
 };
 async function printMonth(d, ym) {
   const m = await api('GET', TN.base + '/notes?month=' + ym), [y, mo] = ym.split('-').map(Number);
