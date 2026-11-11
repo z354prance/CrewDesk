@@ -12,7 +12,7 @@ module.exports = function setupTeamData(x) {
   const fileDate = () => new Date().toLocaleDateString('en-CA');
   const manageable = (user, teamId) => { const t = q('SELECT * FROM teams WHERE id=?').get(+teamId); if (!t || !canManageTeam(teamLevel(user, t.id))) deny(); return t; };
   const PARTS = ['attendance', 'notes', 'oneones', 'builds'];
-  const BUILDS = () => x.BUILDS(), STATUS = () => x.STATUS(), SCHED = () => x.SCHED();   // Website builds (server/builds.js), set up after this file
+  const BUILDS = () => x.BUILDS(), STATUS = () => x.STATUS(), SCHED = () => x.SCHED(), METRICS = () => x.METRICS();   // Website builds (server/builds.js), set up after this file
 
   // pictures: copies go inside the file, and links to them become "crewdesk-picture:<key>"
   // team notes, 1x1s and department notes, plus shared notes and personal notes (Markdown pictures)
@@ -62,7 +62,7 @@ module.exports = function setupTeamData(x) {
       alsoOn: q("SELECT p.name, u.username FROM team_members m JOIN team_people tp ON tp.person_id=m.person_id AND tp.team_id=m.team_id AND tp.home=0 JOIN people p ON p.id=m.person_id JOIN users u ON u.person_id=p.id AND u.role='agent' WHERE m.team_id=? ORDER BY p.name").all(t.id) };
     if (want.has('notes')) out.notes = q('SELECT date, html, created_at, updated_at FROM team_notes WHERE team_id=? ORDER BY date').all(t.id).map((n) => ({ ...n, html: pack(n.html, pics) }));
     if (want.has('notes')) { out.sharedNotes = MODS.exportShared(t.id); for (const n of out.sharedNotes.notes) n.body = pack(n.body, pics); }   // shared notes' pictures ride along
-    if (want.has('builds')) { const b = BUILDS().exportBuilds(user, t); if (b) out.builds = b; const st = STATUS().exportStatus(user, t); if (st) out.teamStatus = st; const sc = SCHED().exportSchedules(user, t); if (sc) out.schedules = sc; }   // Website builds and Team status ride together   // the team's own manager and its director only
+    if (want.has('builds')) { const b = BUILDS().exportBuilds(user, t); if (b) out.builds = b; const st = STATUS().exportStatus(user, t); if (st) out.teamStatus = st; const sc = SCHED().exportSchedules(user, t); if (sc) out.schedules = sc; const mx = METRICS().exportMetrics(user, t); if (mx) out.metrics = mx; }   // Website builds and Team status ride together   // the team's own manager and its director only
     const oneFollow = (thId) => q('SELECT text, created_at, done_at FROM oneone_followups WHERE thread_id=? AND deleted_at IS NULL ORDER BY created_at, id').all(thId);   // 1x1 follow-ups ride with the 1x1
     const oneEntries = (thId) => q('SELECT date, html, created_at, updated_at FROM oneone_entries WHERE thread_id=? ORDER BY date').all(thId).map((e) => ({ ...e, html: pack(e.html, pics) }));
     if (want.has('oneones') && user.role === 'director' && t.director_id === user.id) {   // a director's own 1x1s with this team's manager
@@ -165,6 +165,7 @@ module.exports = function setupTeamData(x) {
     const stOk = t.owner_id === user.id || (user.role === 'director' && t.director_id === user.id);
     res.teamStatus = want.has('builds') && stOk ? STATUS().importStatus(user, t, data.teamStatus, false) : { add: 0, skip: 0, bad: 0 };
     res.schedules = want.has('builds') && stOk ? SCHED().importSchedules(user, t, data.schedules, false) : { add: 0, skip: 0, bad: 0 };
+    res.metrics = want.has('builds') && stOk ? METRICS().importMetrics(user, t, data.metrics, false) : { add: 0, skip: 0, bad: 0 };
     // extra team members: put back by the team's director only, for agents still in this department with room for another extra team
     const extraPlan = []; res.extras = { add: 0, skip: 0 };
     for (const a of Array.isArray(data.alsoOn) ? data.alsoOn : []) {
@@ -174,7 +175,7 @@ module.exports = function setupTeamData(x) {
           AND (SELECT COUNT(*) FROM team_members x WHERE x.person_id=p.id) < 2`).get(un, t.department_id, t.id, t.id) : null;
       if (r) { extraPlan.push(r.id); res.extras.add++; } else res.extras.skip++;
     }
-    if ((data.teamStatus && Array.isArray(data.teamStatus.log) && data.teamStatus.log.length) || (data.schedules && Array.isArray(data.schedules.days) && data.schedules.days.length)) res.has.builds = true;
+    if ((data.teamStatus && Array.isArray(data.teamStatus.log) && data.teamStatus.log.length) || (data.schedules && Array.isArray(data.schedules.days) && data.schedules.days.length) || (data.metrics && Array.isArray(data.metrics.weeks) && data.metrics.weeks.length)) res.has.builds = true;
     if (dry) return res;
 
     const saved = new Map();
@@ -212,6 +213,7 @@ module.exports = function setupTeamData(x) {
       if (want.has('builds') && data.builds) BUILDS().importBuilds(user, t, data.builds, true);
       if (want.has('builds') && data.teamStatus && stOk) STATUS().importStatus(user, t, data.teamStatus, true);
       if (want.has('builds') && data.schedules && stOk) SCHED().importSchedules(user, t, data.schedules, true);   // after Team status, so activities match by name
+      if (want.has('builds') && data.metrics && stOk) METRICS().importMetrics(user, t, data.metrics, true);   // Agent metrics: weeks that aren't here
       for (const { uid, f } of fuPlan) {   // follow-ups: added unless the same one is already there
         let th = q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, uid);
         if (!th) th = { id: q('INSERT INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(user.id, uid, now()).lastInsertRowid };

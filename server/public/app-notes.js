@@ -438,6 +438,7 @@ async function loadNav() {
     S.nav.builds = (await api('GET', '/api/builds').catch(() => ({ teams: [] }))).teams;   // Website builds: only the teams it's on for
     S.nav.status = (await api('GET', '/api/status/teams').catch(() => ({ teams: [] }))).teams;   // Team status
     S.nav.schedules = (await api('GET', '/api/schedules').catch(() => ({ teams: [] }))).teams;   // Schedules
+    S.nav.metrics = isMgr() ? (await api('GET', '/api/metrics').catch(() => ({ teams: [] }))).teams : [];   // Agent metrics: managers and directors only
     S.nav.msg = window.CDMSG ? await window.CDMSG.load() : false;
     S.nav.cards = window.CDCARDS && !isAdmin() ? await window.CDCARDS.load() : false;
     S.nav.bulletin = window.CDBULLETIN && !isAdmin() ? await window.CDBULLETIN.load() : false;   // Bulletin: announcements, polls, quick links   // Cards: for everyone but admins   // Messages: on for my department, and the unread count
@@ -501,7 +502,7 @@ const navNotesLinks = (a) => { const inner =
   (S.nav.leads && S.nav.leads.length ? a('#/lead-notes', 'Leadership notes <span class="nbadge" id="bLead" hidden></span>', 'leadnotes', 'lock') : '') +
   (S.nav.bulletin ? a('#/bulletin', 'Bulletin <span class="nbadge" id="bBull" hidden></span>', 'bulletin', 'megaphone') : '') +
   (S.nav.cards ? a('#/cards', 'Cards <span class="nbadge" id="bCards" hidden></span>', 'cards', 'gift') : '');
-  const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'files') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +  (S.nav.status && S.nav.status.some((t) => t.role === 'agent') ? a('#/status', 'Team status', 'status', 'status') : '')   /* leads: Team status lives in Today */ + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') ;   // Choose modules isn't here: it's under Team overview › Actions, Getting set up and the search box
+  const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'files') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +  (S.nav.status && S.nav.status.some((t) => t.role === 'agent') ? a('#/status', 'Team status', 'status', 'status') : '')   /* leads: Team status lives in Today */ + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') + (S.nav.metrics && S.nav.metrics.length ? a('#/metrics', 'Agent metrics', 'metrics', 'linechart') : '');   // Choose modules isn't here: it's under Team overview › Actions, Getting set up and the search box
   return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Modules</p>' + mods + '</div>' : ''); };
 
 // ---------- team notes page ----------

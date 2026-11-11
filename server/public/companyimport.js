@@ -73,6 +73,6 @@
     if (day.some((e) => e.cat === row.cat && Math.abs(e.hours - row.hours) < 0.01)) return { state: 'dupe', day };
     return { state: day.length ? 'check' : 'new', day };
   }
-  const api = { read, entryFor, normName, localDay, match, compare };
+  const api = { read, rows, entryFor, normName, localDay, match, compare };   // rows and match are shared with Agent metrics (server/metrics.js)
   if (typeof module === 'object' && module.exports) module.exports = api; else root.CompanyCsv = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -19,6 +19,7 @@ Attendance math:
 - Teams are optional: people can track on their own; managers add them to a team when needed.
 - Per-person page: entries, history with restore, 6-month trend chart, "when you'll be under 6% / 4%" outlook, what-if preview, date-range (bulk) entry.
 - Company data import (managers): bring in the company's Time Off Requests file for one agent or the whole team, review, then add; entries already there are skipped.
+- **Agent metrics** (a team module): import the weekly V2 Customer Service Standards and Outputs report (By Agent and Standards CSVs) and see each agent's tasks and times and the team's standards, week by week, with trends; managers and directors only.
 - Manager dashboard: At risk / Critical counts, needs-attention list, monthly report (print + CSV), bulk settings editor.
 - Admin: users & roles, teams and departments, delete teams, merge duplicate records, company holidays, activity log, database download.
 - **Home dashboard**: today's events, your attendance, unread team notes and 1x1s, upcoming holidays; managers also see their teams at a glance.
@@ -49,6 +50,7 @@ server/files.js         Files: team, department and personal folders (bytes in d
 server/builds.js        Website builds (a team module): timed builds, the Completed builds library, the dashboard
 server/status.js        Team status (a team module): who is on what right now, history, automatic Offline, the Website builds link
 server/schedules.js     Schedules (a team module): each agent's week, draft and publish, coverage, scheduled vs actual
+server/metrics.js       Agent metrics (a team module): the weekly standards report, By agent and Standards, a year kept
 server/messages.js      Messages (department-wide): direct and group chats, pins, 30-day removal, the live event stream
 server/public/          app*.js (the front end, by area), app.css, index.html, logos
 Dockerfile, docker-compose.yml

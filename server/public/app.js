@@ -330,7 +330,7 @@ let richT = null; const richSoon = () => { clearTimeout(richT); richT = setTimeo
 new MutationObserver((list) => { if (list.some((m) => m.type === 'attributes' || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches('.rich,.rbody') || n.querySelector('.rich,.rbody'))))) richSoon(); })
   .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-cb'] });
 // a small icon chip in the area's accent next to each page title, so each area is easy to recognize
-const TITLE_ICON = { leadnotes: 'lock', bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'files', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
+const TITLE_ICON = { leadnotes: 'lock', bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'files', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', metrics: 'linechart', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
 function titleChip(active) {
   const pg = $('#main .page'); if (pg && S.lastPaintHash !== location.hash) { pg.classList.add('enter'); S.lastPaintHash = location.hash; }   // fade in only when the page changes
   const h = $('#main .page>header h1') || $('#main .page>h1'), n = TITLE_ICON[active];
@@ -380,6 +380,7 @@ function searchActs() {
   if ((N.status || []).length) L.push(go('Team status', '#/status', 'who is on', 'status'));
   if ((N.schedules || []).length) L.push(go(S.me.role === 'agent' ? 'My schedule' : 'Schedule', '#/schedule', 'shifts week publish', 'schedules'));
   if ((N.builds || []).length) L.push(go('Website builds', '#/builds', 'sites', 'builds'));
+  if ((N.metrics || []).length) L.push(go('Agent metrics', '#/metrics', 'standards report tasks median closed in standard csv import', 'linechart'));
   if (isAdmin()) L.push(go('Users & roles', '#/admin/users', 'accounts', 'users'), go('Teams & access', '#/admin/teams', 'modules departments', 'teams'), go('Health', '#/admin/health', '', 'health'), go('Activity', '#/admin/activity', 'log audit', 'activity'));
   return L;
 }
@@ -412,7 +413,7 @@ document.addEventListener('keydown', (e) => {   // "/" jumps to the search box
 // Keyboard shortcuts: press g, then a letter, to go to a page (only pages in your sidebar); ? lists them
 const KEYS_GO = [['h', 'Home', ['#/home']], ['u', 'Catch up', ['#/catch-up']], ['m', 'Messages', ['#/messages']], ['t', 'Today', ['#/today']],
   ['n', 'Team notes', ['#/team-notes']], ['l', 'Leadership notes', ['#/lead-notes']], ['1', '1x1s', ['#/oneones']], ['o', 'Team overview, or your attendance', ['#/attendance', '#/me']], ['b', 'Bulletin', ['#/bulletin']],
-  ['f', 'Files', ['#/files']], ['c', 'Calendar', ['#/calendar']], ['p', 'Personal notes', ['#/notes']], ['a', 'Account', ['#/account']]];
+  ['f', 'Files', ['#/files']], ['r', 'Agent metrics', ['#/metrics']], ['c', 'Calendar', ['#/calendar']], ['p', 'Personal notes', ['#/notes']], ['a', 'Account', ['#/account']]];
 let keyG = 0;
 const keyHref = (hrefs) => hrefs.find((h) => h === '#/account' || document.querySelector('nav.side a[href="' + h + '"]:not([hidden])'));
 function keysHelp() {
