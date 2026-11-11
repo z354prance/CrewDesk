@@ -1867,7 +1867,18 @@ function folderKit(table, ownerCol, notesTable, notesOwnerCol, withBy) {
     }
     return parent;
   }
-  return { list, own, create, update, remove, moveNotes, pathOf, ensurePath };
+  // the order notes are listed in: pinned first, then notes nobody has arranged yet (newest first), then the arranged
+  // ones in their order (pos). Arranging (drag a note in the list) sets every note's pos, so a new note starts at the top.
+  if (!q('PRAGMA table_info(' + notesTable + ')').all().some((c) => c.name === 'pos')) db.exec('ALTER TABLE ' + notesTable + ' ADD COLUMN pos REAL');
+  const NEW = withBy ? 'created_at' : 'updated_at', ORDER = 'pinned DESC, pos IS NOT NULL, CASE WHEN pos IS NULL THEN ' + NEW + ' END DESC, pos, id';
+  function arrange(owner, ids) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 20000) bad('Drag a note to where you want it.');
+    const all = q('SELECT id FROM ' + notesTable + ' WHERE ' + notesOwnerCol + '=? ORDER BY ' + ORDER).all(owner).map((r) => r.id), have = new Set(all);
+    const given = [...new Set(ids.map(Number))].filter((id) => have.has(id)), set = new Set(given), order = given.concat(all.filter((id) => !set.has(id)));
+    tx(() => { order.forEach((id, i) => q('UPDATE ' + notesTable + ' SET pos=? WHERE id=?').run(i, id)); });   // "last edited" doesn't change
+    return given.length;
+  }
+  return { list, own, create, update, remove, moveNotes, pathOf, ensurePath, arrange, ORDER };
 }
 const NF = folderKit('note_folders', 'user_id', 'notes', 'user_id', false);
 const myFolder = (user, fid) => NF.own(user.id, fid);
@@ -1876,14 +1887,15 @@ route('POST', '/api/notes/folders', ({ user, body }) => ({ id: NF.create(user.id
 route('PATCH', '/api/notes/folders/:id', ({ user, params, body }) => { NF.update(user.id, params.id, body || {}); return { ok: true }; });
 route('DELETE', '/api/notes/folders/:id', ({ user, params }) => ({ ok: true, parent: NF.remove(user.id, params.id) }));
 route('POST', '/api/notes/move', ({ user, body }) => ({ moved: NF.moveNotes(user.id, body && body.moves) }));
+route('POST', '/api/notes/order', ({ user, body }) => ({ arranged: NF.arrange(user.id, body && body.ids) }));   // drag a note up or down the list
 // pictures in personal notes: kept like team notes' pictures (note_images, data/images), only ever shown to their owner
 route('POST', '/api/notes/images', ({ user, body }) => { const { buf, mime } = TNX.imgIn(body || {}); return { url: '/api/notes/images/' + TNX.saveImg('note', user.id, buf, mime, user.id) }; });
 route('GET', '/api/notes/images/:iid', { raw: true }, ({ user, params, res }) => TNX.imgOut(res, q("SELECT mime, file, data FROM note_images WHERE id=? AND scope='note' AND scope_id=?").get(+params.iid, user.id)));
 route('GET', '/api/notes', ({ user, url }) => {
   const s = (url.searchParams.get('q') || '').trim().slice(0, 100);
   const like = '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
-  return { notes: (s ? q("SELECT * FROM notes WHERE user_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY pinned DESC, updated_at DESC").all(user.id, like, like)
-    : q('SELECT * FROM notes WHERE user_id=? ORDER BY pinned DESC, updated_at DESC').all(user.id)) };
+  return { notes: (s ? q("SELECT * FROM notes WHERE user_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY " + NF.ORDER).all(user.id, like, like)
+    : q('SELECT * FROM notes WHERE user_id=? ORDER BY ' + NF.ORDER).all(user.id)) };
 });
 route('POST', '/api/notes', ({ user, body }) => {
   if (q('SELECT COUNT(*) c FROM notes WHERE user_id=?').get(user.id).c >= 5000) bad('You have reached the limit of 5,000 notes.');

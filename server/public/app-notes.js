@@ -438,7 +438,7 @@ async function loadNav() {
     S.nav.status = (await api('GET', '/api/status/teams').catch(() => ({ teams: [] }))).teams;   // Team status
     S.nav.schedules = (await api('GET', '/api/schedules').catch(() => ({ teams: [] }))).teams;   // Schedules
     S.nav.msg = window.CDMSG ? await window.CDMSG.load() : false;
-    S.nav.cards = window.CDCARDS && !isAdmin() ? await window.CDCARDS.load() : false;   // Cards: always for leads; for agents when there's one to sign or one they got   // Messages: on for my department, and the unread count
+    S.nav.cards = window.CDCARDS && !isAdmin() ? await window.CDCARDS.load() : false;   // Cards: for everyone but admins   // Messages: on for my department, and the unread count
     if (window.CDSTATUS) await window.CDSTATUS.load();   // my own status, for the pill at the top of the sidebar
     const fl = await api('GET', '/api/files').catch(() => ({ on: false }));   // the Files link shows once any level is on for this person
     S.nav.files = !!(fl.on && ((fl.me && fl.me.id) || fl.teams.length || fl.depts.some((d) => d.id) || fl.shared));

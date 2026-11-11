@@ -77,6 +77,7 @@ function snFP() {
     notes: d.notes.map((n) => ({ id: n.id, folderId: n.folderId || null, pinned: !!n.pinned })),
     months: months.map((k) => ({ k, label: snMonthName(k), n: d.notes.filter((n) => snMonth(n.createdAt) === k).length })),
     setView: (v) => { SN.view = v; snList(); }, reload: () => { flushShared(); return snReload(); }, list: () => snList(), shown: () => snShown(),
+    order: () => d.notes.map((n) => n.id), canArrange: () => !SN.q && SN.view[0] !== 'm',   // arranging isn't for search results or the by-month lists
   }));
 }
 function snList() {
@@ -88,9 +89,10 @@ function snList() {
     '<span class="muted" style="font-size:11px">' + (n.folderId ? ic('folder') + ' ' + esc(fname.get(n.folderId) || '') + ' · ' : '') + 'edited ' + when(n.updatedAt) + '</span></button></div>';
   let html = '';
   if (!list.length) html = '<div class="empty">' + (SN.q ? 'No shared notes match.' : d.notes.length ? 'Nothing here.' : SN.d.canWrite ? 'No shared notes yet. Click <b>+ New note</b> to start one.' : 'No shared notes yet.') + '</div>';
-  else if (SN.view === 'all' && !SN.q) {   // pinned first, then month by month
+  else if (SN.view === 'all' && !SN.q) {   // pinned first, then month by month (or in the order someone arranged them)
     const pins = list.filter((n) => n.pinned), rest = list.filter((n) => !n.pinned);
     if (pins.length) html += '<p class="snhead">Pinned</p>' + pins.map(item).join('');
+    if (d.arranged) { html += (pins.length ? '<p class="snhead">Notes</p>' : '') + rest.map(item).join(''); $('#snItems').innerHTML = html; return; }
     let last = null; for (const n of rest) { const k = snMonth(n.createdAt); if (k !== last) { html += '<p class="snhead">' + snMonthName(k) + '</p>'; last = k; } html += item(n); }
   } else html = list.map(item).join('');
   $('#snItems').innerHTML = html;

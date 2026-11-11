@@ -517,7 +517,7 @@ function fpHtml(A) {
     row('all', 'All notes', A.notes.length, A.allIcon || 'notes', 0, null, null) + (pins ? row('pinned', 'Pinned', pins, 'pin', 0, null, null) : '') +
     branch(0, 0) + (A.folders.length ? row('none', 'No folder', cnt((n) => !n.folderId), 'inbox', 0, null, '') : '') +
     (A.months && A.months.length ? '<p class="fpsub">By month</p>' + A.months.map((m) => row('m' + m.k, m.label, m.n, 'calendar', 0, null, null)).join('') : '') +
-    (W && !A.folders.length ? '<p class="fpnote">Make folders with <b>+ Folder</b>, then drag notes onto them.</p>' : '') + '</div>';
+    (W ? '<p class="fpnote">' + (A.folders.length ? 'Drag a note up or down the list to change the order, or onto a folder to move it.' : 'Drag a note up or down the list to change the order. Make folders with <b>+ Folder</b>, then drag notes onto them.') + '</p>' : '') + '</div>';
 }
 function fpPaint(key) { const A = FPA[key], box = A && $(A.box); if (box) box.innerHTML = fpHtml(A); }
 ACT.fpView = (b) => { const A = FPA[b.dataset.k]; if (A) A.setView(b.dataset.v); };
@@ -587,14 +587,33 @@ document.addEventListener('dragstart', (e) => {
   e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'crewdesk'); } catch {}
   document.body.classList.add('fpdragging');
 });
-document.addEventListener('dragend', () => { FPD = null; document.body.classList.remove('fpdragging'); document.querySelectorAll('.fprow.drop').forEach((x) => x.classList.remove('drop')); });
+document.addEventListener('dragend', () => { FPD = null; document.body.classList.remove('fpdragging'); document.querySelectorAll('.fprow.drop').forEach((x) => x.classList.remove('drop')); fpRowClear(); });
+// dropping notes on another note in the list puts them just above or below it (pinned notes stay among the pinned ones)
+const fpRowClear = (keep) => document.querySelectorAll('.nitemw.dropb,.nitemw.dropa').forEach((x) => { if (x !== keep) x.classList.remove('dropb', 'dropa'); });
+function fpRowTarget(e) {
+  if (!FPD || !FPD.notes) return null; const w = e.target.closest && e.target.closest('.nitemw[data-ndrag]'); if (!w || w.dataset.fk !== FPD.k) return null;
+  const A = FPA[FPD.k], id = +w.dataset.ndrag; if (!A || !A.canArrange || !A.canArrange() || FPD.notes.includes(id)) return null;
+  const r = w.getBoundingClientRect(); return { w, id, after: e.clientY > r.top + r.height / 2 };
+}
+async function fpArrange(A, moving, target, after) {
+  const full = A.order(), pin = new Map(A.notes.map((n) => [n.id, n.pinned]));
+  if (moving.some((id) => pin.get(id) !== pin.get(target))) return toast('Pinned notes stay at the top. Unpin a note to move it among the others.');
+  const mv = full.filter((id) => moving.includes(id)), rest = full.filter((id) => !moving.includes(id)), at = rest.indexOf(target) + (after ? 1 : 0);
+  const next = rest.slice(0, at).concat(mv, rest.slice(at)); if (next.join() === full.join()) return;
+  try {
+    await A.api('POST', A.base + '/order', { ids: next }); fpSel(A.key).clear(); A.selecting = false; await A.reload();
+    toast(mv.length === 1 ? 'Note moved.' : mv.length + ' notes moved.', { label: 'Undo', fn: async () => { try { await A.api('POST', A.base + '/order', { ids: full }); await A.reload(); } catch (e) { toast(e.message); } } });
+  } catch (e) { toast(e.message); }
+}
 document.addEventListener('dragover', (e) => {
+  const t = fpRowTarget(e); fpRowClear(t && t.w); if (t) { e.preventDefault(); t.w.classList.toggle('dropa', t.after); t.w.classList.toggle('dropb', !t.after); return; }
   if (!FPD) return; const r = e.target.closest && e.target.closest('[data-fdrop]'); document.querySelectorAll('.fprow.drop').forEach((x) => { if (x !== r) x.classList.remove('drop'); });
   if (!r || r.dataset.fk !== FPD.k) return;
   if (FPD.folder && r.dataset.fdrop && fpUnder(FPA[FPD.k].folders, FPD.folder).has(+r.dataset.fdrop)) return;   // not into itself
   e.preventDefault(); r.classList.add('drop');
 });
 document.addEventListener('drop', async (e) => {
+  const t = fpRowTarget(e); if (t) { const D = FPD; FPD = null; document.body.classList.remove('fpdragging'); e.preventDefault(); fpRowClear(); await fpArrange(FPA[D.k], D.notes, t.id, t.after); return; }
   if (!FPD) return; const r = e.target.closest && e.target.closest('[data-fdrop]'), D = FPD; FPD = null; document.body.classList.remove('fpdragging');
   if (!r || r.dataset.fk !== D.k) return; e.preventDefault(); r.classList.remove('drop');
   const A = FPA[D.k], to = r.dataset.fdrop ? +r.dataset.fdrop : null;
@@ -615,7 +634,7 @@ function noteFP() {
     setView: (v) => { PL.fview = v; if (PL.cur && !noteShown().includes(PL.cur)) { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderEditor(); } renderNoteList(); },
     reload: async () => { flushNote(); [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => r.notes), api('GET', '/api/notes/folders').then((r) => r.folders)]);
       if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null; if (PL.fview[0] === 'f' && !PL.folders.some((f) => 'f' + f.id === PL.fview)) PL.fview = 'all'; renderNoteList(); renderEditor(); },
-    list: () => renderNoteList(), shown: () => noteShown(),
+    list: () => renderNoteList(), shown: () => noteShown(), order: () => PL.notes.map((n) => n.id), canArrange: () => !PL.nq,
   }));
 }
 const noteShown = () => PL.notes.filter((n) => PL.fview === 'all' || (PL.fview === 'pinned' ? n.pinned : PL.fview === 'none' ? !n.folder_id : n.folder_id === +PL.fview.slice(1)));

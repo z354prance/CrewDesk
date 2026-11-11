@@ -128,7 +128,7 @@ const shapeOf = (k) => STK[k].split('<path')[1].replace(/^/, '<path');
 // ---------- the sidebar link and badge ----------
 async function load() {
   try { const d = await api('GET', '/api/cards'); C.list = d; S.nav.cardsN = d.toSign.filter((x) => !x.mine).length + d.received.filter((x) => !x.opened).length;
-    return d.canStart || d.toSign.length > 0 || d.received.length > 0; } catch { S.nav.cardsN = 0; return false; }
+    return true; } catch { S.nav.cardsN = 0; return false; }   // always in the sidebar (never for admins: the server says no)
 }
 
 // ---------- Team › Cards ----------

@@ -136,11 +136,11 @@ module.exports = function setupModules(x) {
 
   route('GET', '/api/teams/:id/shared-notes', ({ user, params }) => {
     const a = need(user, params.id, 'read'), t = a.team;
-    const notes = q('SELECT * FROM snotes WHERE team_id=? ORDER BY pinned DESC, created_at DESC').all(t.id);
+    const notes = q('SELECT * FROM snotes WHERE team_id=? ORDER BY ' + FK.ORDER).all(t.id);
     const uids = [...new Set(notes.flatMap((n) => [n.created_by, n.updated_by]).filter(Boolean))];
     const names = new Map(uids.length ? q(`SELECT id, name FROM users WHERE id IN (${uids.map(() => '?').join(',')})`).all(...uids).map((u) => [u.id, u.name]) : []);
     const out = { team: { id: t.id, name: t.name }, canWrite: a.write, canManage: a.manage,
-      folders: FK.list(t.id),
+      folders: FK.list(t.id), arranged: notes.some((n) => n.pos != null),
       notes: notes.map((n) => noteOut(n, names)) };
     if (a.manage) {
       out.agents = q("SELECT u.id, u.name FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.disabled=0 AND u.role='agent' WHERE tp.team_id=? ORDER BY u.name").all(t.id);
@@ -182,6 +182,11 @@ module.exports = function setupModules(x) {
   route('POST', '/api/teams/:id/shared-notes/move', ({ user, params, body }) => {
     const t = need(user, params.id, 'write').team; const n = FK.moveNotes(t.id, body && body.moves);
     audit(user.id, 'snotes.moved', { team: t.id, detail: { count: n } }); return { moved: n };
+  });
+  // the order of the list: whoever writes the team's shared notes drags a note up or down; everyone sees that order
+  route('POST', '/api/teams/:id/shared-notes/order', ({ user, params, body }) => {
+    const t = need(user, params.id, 'write').team; const n = FK.arrange(t.id, body && body.ids);
+    audit(user.id, 'snotes.arranged', { team: t.id, detail: { count: n } }); return { arranged: n };
   });
   // pictures: kept like team notes' pictures (note_images, data/images), shown to whoever reads the team's shared notes
   route('POST', '/api/teams/:id/shared-notes/images', ({ user, params, body }) => {
