@@ -630,7 +630,9 @@ document.addEventListener('pointerdown', (e) => {
   const track = (ev) => { last = ev; onMove(ev); if (!raf) raf = requestAnimationFrame(edge); };
   const onScroll = () => onMove(last);   // scrolling with the wheel while dragging works too
   window.addEventListener('scroll', onScroll, { passive: true });
-  const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; window.removeEventListener('scroll', onScroll); };
+  // room below the grid while dragging, so a card near the bottom can still be made taller or moved further down
+  const home = t.closest('.dhome'); home.classList.add('growroom');
+  const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; window.removeEventListener('scroll', onScroll); home.classList.remove('growroom'); };
   let onMove = () => {};
   if (e.target.closest('.dtrsz')) {   // resize: snap to whole columns and rows
     const r0 = t.getBoundingClientRect(), gap = parseFloat(getComputedStyle(g).rowGap) || 18, cols = homeCols(g), colW = (g.getBoundingClientRect().width / z - gap * (cols - 1)) / cols;
