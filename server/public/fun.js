@@ -64,11 +64,19 @@ function puzzleCard(P) {
 // ---------- badges: yours only ----------
 function badgesCard(B) {
   if (!B) return card('Badges', '', '<p class="sub">Badges couldn’t load. Try again in a bit.</p>', 'dfun');
-  const got = B.badges.filter((b) => b.earned), next = B.badges.filter((b) => !b.earned).sort((a, b) => b.have / b.need - a.have / a.need).slice(0, 3);
-  const chip = (b) => '<span class="fnbadge' + (b.earned ? ' on' : '') + '" title="' + esc(b.how) + '"><span class="fnbic">' + ic(b.icon) + '</span><span><b>' + esc(b.title) + '</b><small>' + (b.earned ? esc(b.how) : b.have + ' of ' + b.need + ' · ' + esc(b.how)) + '</small></span></span>';
-  return card('Badges', '<span class="muted fnsmall">' + got.length + ' of ' + B.badges.length + '</span>',
-    (got.length ? '<div class="fnbadges">' + got.map(chip).join('') + '</div>' : '<p class="sub">No badges yet. Answer today’s trivia or try the puzzle to earn your first.</p>') +
-    (next.length ? '<h3 class="blh3">Up next</h3><div class="fnbadges">' + next.map(chip).join('') + '</div>' : '') + '<p class="muted fnsmall">' + ic('lock') + ' Only you see your badges.</p>', 'dfun');
+  const got = B.badges.filter((b) => b.earned).sort((a, b) => b.at - a.at);
+  const chip = (b) => '<span class="fnbadge' + (b.earned ? ' on' : '') + '" title="' + esc(b.how) + '"><span class="fnbic">' + ic(b.icon) + '</span><span><b>' + esc(b.title) + '</b><small>' + (b.earned ? esc(b.how) : b.have.toLocaleString('en-US') + ' of ' + b.need.toLocaleString('en-US') + ' · ' + esc(b.how)) + '</small></span></span>';
+  const mini = (b) => '<span class="fnmini" title="' + esc(b.title + ': ' + b.how) + '">' + ic(b.icon) + '<span>' + esc(b.title) + '</span></span>';
+  let body;
+  if (F.badgesAll) {   // every badge, grouped, earned ones first in each group
+    const groups = [...new Set(B.badges.map((b) => b.group))];
+    body = groups.map((g) => { const list = B.badges.filter((b) => b.group === g), n = list.filter((b) => b.earned).length;
+      return '<h3 class="blh3">' + esc(g) + ' <span class="muted">' + n + ' of ' + list.length + '</span></h3><div class="fnbadges">' + list.map(chip).join('') + '</div>'; }).join('');
+  } else {   // just what you've earned; the rest is under See all
+    body = got.length ? '<div class="fnminis">' + got.map(mini).join('') + '</div>' : '<p class="sub">No badges yet. Answer today’s trivia or try the puzzle to earn your first, or click <b>See all</b> for ideas.</p>';
+  }
+  return card('Badges', '<span class="fnbhead"><span class="muted">' + got.length + (F.badgesAll ? ' of ' + B.badges.length : '') + ' earned</span><button class="linkbtn" data-act="funBadgesAll">' + (F.badgesAll ? 'Show less' : 'See all') + '</button></span>',
+    body + '<p class="muted fnsmall">' + ic('lock') + ' Only you see your badges.</p>', 'dfun');
 }
 
 // ---------- This month (agents): holidays, your days off and team events ----------
@@ -98,16 +106,18 @@ async function homeData(on) {
   const [trivia, puzzle, badges, month] = await Promise.all([get('trivia', '/api/fun/trivia'), get('puzzle', '/api/fun/puzzle'), get('badges', '/api/fun/badges'),
     get('month', '/api/cal?from=' + iso(new Date(t.getFullYear(), t.getMonth(), 1)) + '&to=' + iso(new Date(t.getFullYear(), t.getMonth() + 1, 0)))]);
   Object.assign(F.data, { trivia, puzzle, badges, month });
+  if (badges && badges.fresh && badges.fresh.length) setTimeout(() => badgePop(badges.fresh), 600);
   return on;
 }
 const homeTiles = (on) => KEYS.map((k) => ({ k, label: LABEL[k], html: on.includes(k) ? RENDER[k]() : ' ' }));
 function redraw(k) {
   const el = document.querySelector('.dtile[data-tile="' + k + '"] > section.card'); if (el) el.outerHTML = RENDER[k]();
 }
-const refreshBadges = async () => { if (!document.querySelector('.dtile[data-tile="badges"]')) return; try { F.data.badges = await api('GET', '/api/fun/badges'); redraw('badges'); } catch {} };
+const refreshBadges = async () => { const r = await badgeCheck(true); if (r) { F.data.badges = r; redraw('badges'); } };   // also shows the pop-up for anything just earned
 
 ACT.funRiddle = () => { F.riddleOpen = todayStr(); redraw('riddle'); };
 ACT.funStretch = () => { F.stretchAdd++; redraw('stretch'); };
+ACT.funBadgesAll = () => { F.badgesAll = !F.badgesAll; redraw('badges'); };
 ACT.funAnswer = async (b) => {
   try { F.data.trivia = await api('POST', '/api/fun/trivia', { choice: +b.dataset.i }); } catch (e) { return toast(e.message); }
   redraw('trivia'); refreshBadges();

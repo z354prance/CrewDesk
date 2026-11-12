@@ -74,15 +74,24 @@ test('fun: badges are your own and stay once earned', async (t) => {
   const s = await seed(srv.url), qn = questionOf(today());
   let b = (await s.lani.get('/api/fun/badges')).json;
   assert.equal(b.earned, 0);
-  assert.ok(b.badges.some((x) => x.key === 'steady30'), 'agents get the showing-up badges');
-  assert.ok(!(await s.tay.get('/api/fun/badges')).json.badges.some((x) => x.key === 'steady30'), 'managers don’t');
+  assert.ok(b.badges.some((x) => x.key === 'run-30'), 'agents get the showing-up badges');
+  const tay = (await s.tay.get('/api/fun/badges')).json.badges;
+  assert.ok(!tay.some((x) => x.key === 'run-30'), 'managers don’t');
+  assert.ok(tay.length >= 100 && b.badges.length >= 120, 'at least 100 badges for everyone, more for agents');
+  assert.equal(new Set(b.badges.map((x) => x.key)).size, b.badges.length); assert.equal(new Set(b.badges.map((x) => x.title)).size, b.badges.length, 'every badge has its own name');
   await s.lani.post('/api/fun/trivia', { choice: TRIVIA[qn][2] });
   b = (await s.lani.get('/api/fun/badges')).json;
-  assert.deepEqual(b.badges.filter((x) => x.earned).map((x) => x.key), ['trivia1']);
+  assert.deepEqual(b.badges.filter((x) => x.earned).map((x) => x.key), ['tdays-1']);
+  assert.deepEqual(b.fresh.map((x) => x.key), ['tdays-1'], 'just earned, for the pop-up');
+  assert.deepEqual((await s.lani.get('/api/fun/badges')).json.fresh, [], 'only once');
   await s.lani.post('/api/fun/puzzle', { word: wordOf(today()) });
   b = (await s.lani.get('/api/fun/badges')).json;
-  assert.deepEqual(b.badges.filter((x) => x.earned).map((x) => x.key).sort(), ['puzzle1', 'puzzlequick', 'trivia1']);
+  assert.deepEqual(b.badges.filter((x) => x.earned).map((x) => x.key).sort(), ['pace-1', 'pquick-1', 'psolved-1', 'tdays-1']);
   assert.equal((await s.jake.get('/api/fun/badges')).json.earned, 0, 'someone else’s badges never show');
+  await addCard(s.lani, 'badges', 'trivia', 'puzzle');
+  b = (await s.lani.get('/api/fun/badges')).json;
+  assert.ok(['breaks-1', 'breaks-3'].every((k) => b.badges.find((x) => x.key === k).earned), 'break cards on Home count');
+  assert.equal(b.badges.find((x) => x.key === 'tright-10').have, 1, 'progress shows how far along');
   // there is no way to ask for another person's badges
   assert.equal((await s.tay.get('/api/fun/badges?user=' + s.ids.lani)).json.earned, 0);
 });

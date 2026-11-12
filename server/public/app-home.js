@@ -829,3 +829,27 @@ async function cuLoad() {
   N.cuBack = st && !lsGet('at.back.' + S.me.id + '.' + st.to, '') ? st : null;
   paintBadges();
 }
+
+// ---------- badge pop-up: a small sparkly note in the bottom right when a badge is earned ----------
+// Only for people with the Badges card on Home. Checked on page changes (at most once a minute) and right after
+// trivia or the puzzle; the server says which badges were earned just now.
+let badgeLast = 0;
+function badgePop(fresh) {
+  if (!fresh || !fresh.length) return;
+  const old = document.querySelector('.bpop'); if (old) old.remove();
+  const b = fresh[0], el = document.createElement('div');
+  el.className = 'bpop'; el.setAttribute('role', 'status');
+  el.innerHTML = '<span class="bpspark">' + '<i></i>'.repeat(8) + '</span><span class="bpic">' + ic(b.icon) + '</span><span class="bptx"><small>Badge earned</small><b>' + esc(b.title) + '</b><span>' +
+    (fresh.length > 1 ? 'and ' + (fresh.length - 1) + ' more' : esc(b.how)) + '</span></span>';
+  el.addEventListener('click', () => el.remove());
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add('out'), 5000); setTimeout(() => el.remove(), 5600);
+}
+async function badgeCheck(force) {
+  if (!S.me || isAdmin() || !homeOn(homeLayout(), 'badges')) return null;
+  if (!force && Date.now() - badgeLast < 60e3) return null;
+  badgeLast = Date.now();
+  try { const r = await api('GET', '/api/fun/badges'); badgePop(r.fresh); return r; } catch { return null; }
+}
+window.addEventListener('hashchange', () => { if (location.hash !== '#/login') setTimeout(() => badgeCheck(), 1500); });
+setInterval(() => badgeCheck(), 120e3);   // badges earned while staying on one page (messages, notes)
