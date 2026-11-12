@@ -289,7 +289,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
-    { date: '2026-11-12', roles: ['agent', 'manager', 'director', 'admin'], text: 'Sidebar icons now use slate outlines with marigold accents.' },
+    { date: '2026-11-12', roles: ['agent', 'manager', 'director', 'admin'], text: 'Sidebar icons are back to their bright two-tone colors, a different pair for each page.' },
     { date: '2026-11-12', roles: ['agent', 'manager', 'director', 'admin'], text: 'A brighter sidebar: each page’s outline icon is two-toned, like a house in one color with its door in another. Leadership notes has a notebook with a star, and Files a floppy disk.' },
     { date: '2026-11-12', roles: ['agent', 'manager', 'director', 'admin'], text: 'Home’s **Edit layout** is now a grid cards snap to: drag a card to move it and drag its corner to resize it (half or full width, 2 to 4 rows), so short cards can stack beside a tall one with no gaps. Folding is gone. [How](#/guide/home)' },
     { date: '2026-11-12', roles: ['agent', 'manager', 'director'], text: 'The notes editor can be resized: drag either bottom corner. Double-click a corner to put it back to the normal size.' },
