@@ -163,8 +163,8 @@ FORM.snWritersSave = async (d, f) => {
 };
 // pinned files at the top of Team notes and department notes (Files module); filled in once the page is drawn
 function pinsSlot() {
-  if (!S.nav.files || TN.kind === 'lead') return '';   // pinned files belong to a team's or department's Files, not the leaders' notes
-  const q = TN.kind === 'dept' ? 'dept=' + TN.dept : 'team=' + TN.team;
+  if (!S.nav.files) return '';   // pinned files: a team's, a department's, or (Leadership notes) its Leadership files
+  const q = TN.kind === 'dept' ? 'dept=' + TN.dept : TN.kind === 'lead' ? 'lead=' + TN.dept : 'team=' + TN.team;
   setTimeout(async () => {
     const box = $('#tnPins'); if (!box) return;
     const r = await api('GET', '/api/files/pins?' + q).catch(() => ({ pins: [] })); if (!r.pins.length) { box.remove(); return; }

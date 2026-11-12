@@ -17,9 +17,10 @@ module.exports = function setupFiles(x) {
   const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), zlib = require('node:zlib');
 
   db.exec(`
-  CREATE TABLE IF NOT EXISTS file_spaces(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('team','dept','user')),
+  CREATE TABLE IF NOT EXISTS file_spaces(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('team','dept','user','lead')),
     team_id INTEGER UNIQUE REFERENCES teams(id) ON DELETE SET NULL, department_id INTEGER UNIQUE REFERENCES departments(id) ON DELETE SET NULL,
-    user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE CASCADE, enabled INTEGER NOT NULL DEFAULT 0, quota INTEGER, created_at INTEGER NOT NULL);
+    user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE CASCADE, enabled INTEGER NOT NULL DEFAULT 0, quota INTEGER, created_at INTEGER NOT NULL,
+    lead_dept_id INTEGER UNIQUE REFERENCES departments(id) ON DELETE SET NULL);
   CREATE TABLE IF NOT EXISTS file_nodes(id INTEGER PRIMARY KEY, space_id INTEGER NOT NULL REFERENCES file_spaces(id) ON DELETE CASCADE,
     parent_id INTEGER REFERENCES file_nodes(id), kind TEXT NOT NULL CHECK(kind IN ('folder','file')), name TEXT NOT NULL,
     sha TEXT, size INTEGER NOT NULL DEFAULT 0, mime TEXT, view TEXT, adds TEXT,
@@ -39,6 +40,23 @@ module.exports = function setupFiles(x) {
   CREATE TABLE IF NOT EXISTS file_opens(node_id INTEGER NOT NULL REFERENCES file_nodes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, times INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(node_id, user_id));
   `);
+
+  // Leadership files (Nov 12): a fourth kind of space, one per department, for its director and the managers of its teams.
+  // Older databases get it by rebuilding file_spaces once (a CHECK can't be changed in place), with foreign keys off so
+  // nothing that points at a space is touched; every row and id is kept.
+  if (!/'lead'/.test((q("SELECT sql FROM sqlite_master WHERE type='table' AND name='file_spaces'").get() || {}).sql || '')) {
+    const cols = q('PRAGMA table_info(file_spaces)').all().map((c) => c.name).filter((c) => c !== 'lead_dept_id').join(',');
+    db.exec('PRAGMA foreign_keys=OFF');
+    try {
+      db.exec('BEGIN');
+      db.exec(`CREATE TABLE file_spaces_new(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('team','dept','user','lead')),
+        team_id INTEGER UNIQUE REFERENCES teams(id) ON DELETE SET NULL, department_id INTEGER UNIQUE REFERENCES departments(id) ON DELETE SET NULL,
+        user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE CASCADE, enabled INTEGER NOT NULL DEFAULT 0, quota INTEGER, created_at INTEGER NOT NULL,
+        lead_dept_id INTEGER UNIQUE REFERENCES departments(id) ON DELETE SET NULL)`);
+      db.exec(`INSERT INTO file_spaces_new(${cols}) SELECT ${cols} FROM file_spaces; DROP TABLE file_spaces; ALTER TABLE file_spaces_new RENAME TO file_spaces;`);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; } finally { db.exec('PRAGMA foreign_keys=ON'); }
+  }
 
   // ---------- settings (admin) ----------
   const GB = 1024 ** 3, MB = 1024 ** 2;
@@ -92,7 +110,7 @@ module.exports = function setupFiles(x) {
   const INLINE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/plain', 'video/mp4', 'video/webm', 'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav']);
 
   // ---------- spaces and who can do what ----------
-  const COL = { team: 'team_id', dept: 'department_id', user: 'user_id' };
+  const COL = { team: 'team_id', dept: 'department_id', user: 'user_id', lead: 'lead_dept_id' };
   const spaceById = (id) => q('SELECT * FROM file_spaces WHERE id=?').get(+id);
   function spaceFor(kind, id, create) {
     let s = q('SELECT * FROM file_spaces WHERE ' + COL[kind] + '=?').get(id);
@@ -104,8 +122,11 @@ module.exports = function setupFiles(x) {
   }
   // a team's space is on while its Files module is; a department's always exists for its director, and each of its teams
   // sees it while the director has that team's Department files module on; My files has its owner's switch
-  const isEnabled = (s) => !!s && cfg().on && (s.kind === 'team' ? !!s.team_id && MODS.isOn(s.team_id, 'files') : s.kind === 'dept' ? !!s.department_id : !!s.enabled);
-  const quotaOf = (s) => (s.quota != null ? s.quota : s.kind === 'team' ? cfg().teamQuota : s.kind === 'dept' ? cfg().deptQuota : cfg().userQuota);
+  const isEnabled = (s) => !!s && cfg().on && (s.kind === 'team' ? !!s.team_id && MODS.isOn(s.team_id, 'files') : s.kind === 'dept' ? !!s.department_id : s.kind === 'lead' ? !!s.lead_dept_id : !!s.enabled);
+  const quotaOf = (s) => (s.quota != null ? s.quota : s.kind === 'team' ? cfg().teamQuota : s.kind === 'dept' || s.kind === 'lead' ? cfg().deptQuota : cfg().userQuota);
+  // Leadership files: the department's director runs them (like a team's manager); the managers who own a team in the
+  // department are its members (like a team's agents). Never agents, never admins.
+  const leadsDept = (user, deptId) => user.role === 'manager' && !!q('SELECT 1 FROM teams WHERE department_id=? AND owner_id=?').get(deptId, user.id);
   // everything that takes space: files (in the bin too) and their old versions
   const usageOf = (spaceId) => q("SELECT COALESCE(SUM(size),0) n FROM file_nodes WHERE space_id=? AND kind='file'").get(spaceId).n + q('SELECT COALESCE(SUM(v.size),0) n FROM file_versions v JOIN file_nodes f ON f.id=v.node_id WHERE f.space_id=?').get(spaceId).n;
   const binBytes = (spaceId) => q("SELECT COALESCE(SUM(size),0) n FROM file_nodes WHERE space_id=? AND kind='file' AND deleted_at IS NOT NULL").get(spaceId).n;
@@ -120,6 +141,7 @@ module.exports = function setupFiles(x) {
     if (!s) return null;
     if (s.kind === 'user') return s.user_id === user.id ? 'owner' : null;
     if (user.role === 'admin') return null;
+    if (s.kind === 'lead') { const d = s.lead_dept_id && q('SELECT director_id FROM departments WHERE id=?').get(s.lead_dept_id); return d && user.role === 'director' && d.director_id === user.id ? 'manage' : s.lead_dept_id && leadsDept(user, s.lead_dept_id) ? 'member' : null; }
     if (s.kind === 'dept') { const d = s.department_id && q('SELECT director_id FROM departments WHERE id=?').get(s.department_id); return d && d.director_id === user.id ? 'manage' : s.department_id && inDept(user, s.department_id) ? 'member' : null; }
     const lvl = teamLevel(user, s.team_id);
     if (lvl === 'owner' || lvl === 'edit') return 'manage';
@@ -132,7 +154,7 @@ module.exports = function setupFiles(x) {
   // folder settings (team and department files): the nearest folder with its own setting decides.
   //   view: 'team' (everyone in the team or department), 'managers' (team: its managers; department: its managers),
   //         'people' (the people chosen on that folder);  adds: 'team' (everyone who can see it) or 'lead' (only who runs it)
-  const DEFAULT_ADDS = { team: 'team', dept: 'lead' };
+  const DEFAULT_ADDS = { team: 'team', dept: 'lead', lead: 'team' };
   function rules(s, nodes) {
     const v = nodes.find((n) => n.kind === 'folder' && n.view), a = nodes.find((n) => n.kind === 'folder' && n.adds);
     return { view: v ? v.view : 'team', viewAt: v || null, adds: a ? a.adds : DEFAULT_ADDS[s.kind] };
@@ -184,8 +206,9 @@ module.exports = function setupFiles(x) {
   function checkType(name) { const e = extOf(name); if (e && cfg().blocked.includes(e)) bad('“' + name + '” can’t be uploaded: .' + e + ' files are blocked here because they can run programs. Ask an admin if you need one.'); }
   const sibling = (spaceId, parentId, name, except) => q('SELECT * FROM file_nodes WHERE space_id=? AND ' + (parentId ? 'parent_id=?' : 'parent_id IS NULL') + ' AND deleted_at IS NULL AND name=? COLLATE NOCASE AND id<>?').get(...(parentId ? [spaceId, parentId] : [spaceId]), name, except || 0);
   const subtree = (id) => { const ids = [id]; for (let i = 0; i < ids.length; i++) for (const c of q('SELECT id FROM file_nodes WHERE parent_id=?').all(ids[i])) ids.push(c.id); return ids; };
-  const label = (s) => (s.kind === 'team' ? (s.team_id && (q('SELECT name FROM teams WHERE id=?').get(s.team_id) || {}).name) || 'Former team' : s.kind === 'dept' ? (s.department_id && (q('SELECT name FROM departments WHERE id=?').get(s.department_id) || {}).name) || 'Former department' : 'My files');
-  const spaceOut = (user, s) => { const a = access(user, s, null); return { id: s.id, kind: s.kind, team: s.team_id, department: s.department_id, name: label(s), quota: quotaOf(s), used: usageOf(s.id), bin: binBytes(s.id), can: { add: !!a.add, manage: !!a.manage, bin: binCan(user, s) }, role: a.role || null }; };
+  const label = (s) => (s.kind === 'team' ? (s.team_id && (q('SELECT name FROM teams WHERE id=?').get(s.team_id) || {}).name) || 'Former team' : s.kind === 'dept' ? (s.department_id && (q('SELECT name FROM departments WHERE id=?').get(s.department_id) || {}).name) || 'Former department'
+    : s.kind === 'lead' ? (s.lead_dept_id && (q('SELECT name FROM departments WHERE id=?').get(s.lead_dept_id) || {}).name) || 'Former department' : 'My files');
+  const spaceOut = (user, s) => { const a = access(user, s, null); return { id: s.id, kind: s.kind, team: s.team_id, department: s.kind === 'lead' ? s.lead_dept_id : s.department_id, name: label(s), quota: quotaOf(s), used: usageOf(s.id), bin: binBytes(s.id), can: { add: !!a.add, manage: !!a.manage, bin: binCan(user, s) }, role: a.role || null }; };
   const audTeam = (s) => (s.kind === 'team' ? s.team_id : null);
 
   // ---------- the levels this person has, and turning them on ----------
@@ -201,7 +224,13 @@ module.exports = function setupFiles(x) {
       const s = spaceFor('dept', did, d.director_id === user.id);
       if (s && isEnabled(s) && role(user, s)) depts.push(spaceOut(user, s));
     }
-    return { on: true, shared: user.role === 'admin' ? 0 : sharedWithMe(user).length, me: user.role === 'admin' ? null : me && isEnabled(me) ? spaceOut(user, me) : { enabled: false, quota: c.userQuota }, teams: teams.sort((a, b) => a.name.localeCompare(b.name)), depts, maxFile: c.maxFile, blocked: c.blocked };
+    // Leadership files: the departments this person directs, or owns a team in (managers); made the first time they look
+    const leads = [];
+    if (user.role === 'director' || user.role === 'manager') {
+      const lids = user.role === 'director' ? q('SELECT id FROM departments WHERE director_id=?').all(user.id) : q('SELECT DISTINCT department_id AS id FROM teams WHERE owner_id=? AND department_id IS NOT NULL').all(user.id);
+      for (const d of lids) { const s = spaceFor('lead', d.id, true); if (s && isEnabled(s) && role(user, s)) leads.push(spaceOut(user, s)); }
+    }
+    return { leads: leads.sort((a, b) => a.name.localeCompare(b.name)), on: true, shared: user.role === 'admin' ? 0 : sharedWithMe(user).length, me: user.role === 'admin' ? null : me && isEnabled(me) ? spaceOut(user, me) : { enabled: false, quota: c.userQuota }, teams: teams.sort((a, b) => a.name.localeCompare(b.name)), depts, maxFile: c.maxFile, blocked: c.blocked };
   }
   route('GET', '/api/files', ({ user }) => levels(user));
   route('POST', '/api/files/me/enable', ({ user, body }) => {
@@ -238,8 +267,8 @@ module.exports = function setupFiles(x) {
     return { ok: true };
   });
   route('GET', '/api/files/pins', ({ user, url }) => {
-    const tid = +url.searchParams.get('team') || null, did = +url.searchParams.get('dept') || null;
-    const s = tid ? spaceFor('team', tid) : did ? spaceFor('dept', did) : null;
+    const tid = +url.searchParams.get('team') || null, did = +url.searchParams.get('dept') || null, lid = +url.searchParams.get('lead') || null;
+    const s = tid ? spaceFor('team', tid) : did ? spaceFor('dept', did) : lid ? spaceFor('lead', lid) : null;   // lead: pinned to Leadership notes
     if (!s || !isEnabled(s)) return { pins: [], can: false };
     const rows = q('SELECT n.* FROM file_pins p JOIN file_nodes n ON n.id=p.node_id WHERE p.space_id=? AND n.deleted_at IS NULL ORDER BY p.at').all(s.id).filter((n) => access(user, s, n).see);
     return { pins: rows.map((n) => ({ id: n.id, name: n.name, size: n.size, mime: n.mime, inline: INLINE.has(n.mime) })), space: s.id, can: role(user, s) === 'manage' };
@@ -263,8 +292,8 @@ module.exports = function setupFiles(x) {
   // storage warnings at 80% and 95%, for the people who can free up space
   function warnings(user) {
     const L = levels(user); if (!L.on) return [];
-    return [].concat(L.me && L.me.id ? [L.me] : [], L.teams, L.depts.filter((d) => d.id)).filter((x) => x.can && x.can.bin && x.quota && x.used / x.quota >= 0.8)
-      .map((x) => ({ space: x.id, name: x.kind === 'user' ? 'My files' : x.name + (x.kind === 'dept' ? ' department files' : ' files'), pct: Math.round((x.used / x.quota) * 100), used: x.used, quota: x.quota }));
+    return [].concat(L.me && L.me.id ? [L.me] : [], L.teams, L.depts.filter((d) => d.id), L.leads || []).filter((x) => x.can && x.can.bin && x.quota && x.used / x.quota >= 0.8)
+      .map((x) => ({ space: x.id, name: x.kind === 'user' ? 'My files' : x.name + (x.kind === 'dept' ? ' department files' : x.kind === 'lead' ? ' leadership files' : ' files'), pct: Math.round((x.used / x.quota) * 100), used: x.used, quota: x.quota }));
   }
   route('GET', '/api/files/updates', ({ user }) => (cfg().on ? { followed: followed(user), warnings: warnings(user) } : { followed: [], warnings: [] }));
   // recently changed: what was added or updated in a space in the last 7 days
@@ -283,7 +312,7 @@ module.exports = function setupFiles(x) {
   route('GET', '/api/files/pick', ({ user, url }) => {
     const L = levels(user); if (!L.on) return { items: [] };
     const term = (url.searchParams.get('q') || '').trim().slice(0, 100), like = '%' + term.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
-    const spaces = [].concat(L.me && L.me.id ? [L.me] : [], L.teams, L.depts.filter((d) => d.id)), out_ = [];
+    const spaces = [].concat(L.me && L.me.id ? [L.me] : [], L.teams, L.depts.filter((d) => d.id), L.leads || []), out_ = [];
     for (const x of spaces) {
       const s = spaceById(x.id);
       for (const n of q("SELECT * FROM file_nodes WHERE space_id=? AND kind='file' AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\' ORDER BY updated_at DESC LIMIT 100").all(s.id, like))
@@ -301,7 +330,9 @@ module.exports = function setupFiles(x) {
   });
 
   // ---------- who can see a folder (team and department files), and sharing (My files) ----------
-  const candidates = (s) => (s.kind === 'team'
+  const candidates = (s) => (s.kind === 'lead'   // Leadership files: the managers of the department's teams
+    ? q("SELECT DISTINCT u.id, u.name FROM teams t JOIN users u ON u.id=t.owner_id AND u.disabled=0 AND u.role='manager' WHERE t.department_id=? ORDER BY u.name").all(s.lead_dept_id)
+    : s.kind === 'team'
     ? q("SELECT u.id, u.name FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.disabled=0 AND u.role='agent' WHERE tp.team_id=? ORDER BY u.name").all(s.team_id)
     : q(`SELECT DISTINCT u.id, u.name FROM users u WHERE u.disabled=0 AND u.role IN ('agent','manager') AND (u.id IN (SELECT owner_id FROM teams WHERE department_id=?) OR u.person_id IN (SELECT p.id FROM people p JOIN teams t ON t.id=p.team_id WHERE t.department_id=? AND p.deleted=0)) ORDER BY u.name`).all(s.department_id, s.department_id));
   // the people someone may share their My files with: anyone they work with (never admins)
@@ -330,10 +361,10 @@ module.exports = function setupFiles(x) {
     const { n, s } = need(user, params.id, 'see'); if (!mayManageAccess(user, n, s)) deny();
     const b = body || {}, ok = new Set((s.kind === 'user' ? colleagues(user) : candidates(s)).map((c) => c.id));
     const people = [...new Map((Array.isArray(b.people) ? b.people : []).slice(0, 500).map((p) => [+p.id, { id: +p.id, can: s.kind === 'user' && p.can === 'edit' ? 'edit' : 'view' }])).values()];
-    for (const p of people) if (!ok.has(p.id)) bad(s.kind === 'user' ? 'You can only share with people you work with.' : 'Choose people in this ' + (s.kind === 'team' ? 'team' : 'department') + '.');
+    for (const p of people) if (!ok.has(p.id)) bad(s.kind === 'user' ? 'You can only share with people you work with.' : s.kind === 'lead' ? 'Choose managers in this department.' : 'Choose people in this ' + (s.kind === 'team' ? 'team' : 'department') + '.');
     let view = null, adds = null;
     if (s.kind !== 'user') {
-      view = b.view == null || b.view === '' ? null : ['team', 'managers', 'people'].includes(b.view) ? b.view : bad('Choose who can see this folder.');
+      view = b.view == null || b.view === '' ? null : (s.kind === 'lead' ? ['team', 'people'] : ['team', 'managers', 'people']).includes(b.view) ? b.view : bad('Choose who can see this folder.');
       adds = b.adds == null || b.adds === '' ? null : ['team', 'lead'].includes(b.adds) ? b.adds : bad('Choose who can add files.');
       if (view !== 'people') people.length = 0;
     }
@@ -568,7 +599,7 @@ module.exports = function setupFiles(x) {
   route('GET', '/api/admin/files', ({ user }) => {
     requireAdmin(user);
     const c = cfg(), spaces = q('SELECT * FROM file_spaces').all().filter((s) => isEnabled(s) || usageOf(s.id) > 0).map((s) => ({ id: s.id, kind: s.kind,
-      name: s.kind === 'user' ? (q('SELECT name FROM users WHERE id=?').get(s.user_id) || {}).name + ' (My files)' : label(s) + (s.kind === 'dept' ? ' (department)' : ''), on: isEnabled(s), used: usageOf(s.id), quota: quotaOf(s), custom: s.quota != null }));
+      name: s.kind === 'user' ? (q('SELECT name FROM users WHERE id=?').get(s.user_id) || {}).name + ' (My files)' : label(s) + (s.kind === 'dept' ? ' (department)' : s.kind === 'lead' ? ' (leadership)' : ''), on: isEnabled(s), used: usageOf(s.id), quota: quotaOf(s), custom: s.quota != null }));
     let bytes = 0; for (const f of fs.readdirSync(FILE_DIR)) { try { bytes += fs.statSync(path.join(FILE_DIR, f)).size; } catch {} }   // copies on this disk
     return { ...c, storage: FS.status(), quarantined: FS.quarantine().length, blockedDefault: BLOCKED.split(','), spaces: spaces.sort((a, b) => b.used - a.used), onDisk: bytes, binDays: BIN_DAYS, keepVersions: KEEP_VERSIONS, versionDays: VERSION_DAYS };
   });
@@ -657,8 +688,8 @@ module.exports = function setupFiles(x) {
     q('UPDATE file_spaces SET team_id=NULL WHERE id=?').run(s.id); binAll(s); return 'bin';
   }
   function deptDeleted(deptId) {
-    const s = spaceFor('dept', deptId); if (!s) return;
-    q('UPDATE file_spaces SET department_id=NULL, enabled=0 WHERE id=?').run(s.id); binAll(s);
+    const s = spaceFor('dept', deptId); if (s) { q('UPDATE file_spaces SET department_id=NULL, enabled=0 WHERE id=?').run(s.id); binAll(s); }
+    const l = spaceFor('lead', deptId); if (l) { q('UPDATE file_spaces SET lead_dept_id=NULL, enabled=0 WHERE id=?').run(l.id); binAll(l); }   // a 30-day bin, like the department's own
   }
   // nightly backups: the files' bytes are kept by name (their SHA-256), so a backup can hard-link them
   const backupInto = (dir) => { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(FILE_DIR)) { if (!/^[0-9a-f]{64}$/.test(f)) continue; const src = path.join(FILE_DIR, f), dst = path.join(dir, f); try { fs.linkSync(src, dst); } catch { try { fs.copyFileSync(src, dst); } catch {} } } };
@@ -667,11 +698,11 @@ module.exports = function setupFiles(x) {
   // search across everything: file and folder names this person can see (their spaces, and what's shared with them)
   function searchNames(user, like, take) {
     const L = levels(user); if (!L.on) return [];
-    const spaces = [].concat(L.me && L.me.id ? [L.me] : [], L.teams, L.depts.filter((d) => d.id)), res = [];
+    const spaces = [].concat(L.me && L.me.id ? [L.me] : [], L.teams, L.depts.filter((d) => d.id), L.leads || []), res = [];
     for (const x of spaces) {
       const s = spaceById(x.id);
       for (const n of q("SELECT * FROM file_nodes WHERE space_id=? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\' ORDER BY updated_at DESC LIMIT ?").all(s.id, like, take * 3))
-        if (access(user, s, n).see) res.push({ id: n.id, kind: n.kind, name: n.name, space: s.id, folder: n.kind === 'folder' ? n.id : n.parent_id, where: (x.kind === 'user' ? 'My files' : x.name) + chain(n).slice(1).reverse().map((p) => ' / ' + p.name).join(''), at: n.updated_at });
+        if (access(user, s, n).see) res.push({ id: n.id, kind: n.kind, name: n.name, space: s.id, folder: n.kind === 'folder' ? n.id : n.parent_id, where: (x.kind === 'user' ? 'My files' : x.kind === 'lead' ? x.name + ' leadership' : x.name) + chain(n).slice(1).reverse().map((p) => ' / ' + p.name).join(''), at: n.updated_at });
     }
     for (const n of sharedWithMe(user)) if (likeMatch(n.name, like)) res.push({ id: n.id, kind: n.kind, name: n.name, space: 'shared', folder: n.kind === 'folder' ? n.id : null, where: 'Shared with me', at: n.updated_at });
     return res.sort((a, b) => b.at - a.at).slice(0, take);

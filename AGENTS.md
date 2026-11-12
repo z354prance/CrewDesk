@@ -87,6 +87,9 @@ anything structural; this file is the short list of rules.
   "Who opened this" (`file_opens`) is shown only to a team's managers, a department's director and a My files owner, never
   admins or agents. Links to files in team notes and 1x1s (`/api/files/node/N/download`, kept by the sanitizer) still
   check access on every open. Pins, follows and Recently changed only ever list files the viewer can see.
+  **Leadership files** (`kind='lead'`, `file_spaces.lead_dept_id`, decided Nov 12): one per department; its director runs it (role `manage`)
+  and the managers who own a team in the department are members (see, add, change their own; folder access is everyone or chosen managers);
+  never agents (shadows included), managers outside it or admins. Pinned files show on Leadership notes (`/api/files/pins?lead=`).
   Bytes go through `server/filestore.js` only (local disk or Nextcloud as plain storage, by SHA-256). Moves both ways are
   verified (size on the way out, SHA-256 on the way back) and never delete the only copy; local copies stay 30 days after
   a move. Nextcloud addresses pointing at the server itself are refused unless `FILES_ALLOW_LOCAL=true`. With virus

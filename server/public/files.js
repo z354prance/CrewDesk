@@ -1,5 +1,5 @@
 'use strict';
-// CrewDesk Files (a module): Personal (My files), Team and Department levels under one page, with a switch at the top.
+// CrewDesk Files (a module): Personal (My files), Team, Department and Leadership levels under one page, with a switch at the top.
 // The server (server/files.js) decides who can see and change what; this page only shows what it's given.
 (() => {
 const { ACT, CHANGE, FORM, $, modal, closeModal, toast, api, esc, route, shell, ask, S, loadNav, when, helpLink, md } = window.CD;
@@ -11,15 +11,15 @@ const ICON = (it) => { const n = it.name || '', m = it.mime || '', k = it.kind =
   return ic(k[0], 'ft ft-' + k[1]); };
 const hashFor = (sp, folder, bin) => '#/files/' + sp + (bin ? '/bin' : folder ? '/f/' + folder : '');
 
-// the levels this person has: My files, their teams' files, their departments' files
-const allSpaces = () => { const L = FL.lv || {}; return [].concat(L.me && L.me.id ? [L.me] : [], L.teams || [], (L.depts || []).filter((d) => d.id)); };
+// the levels this person has: My files, their teams' files, their departments' files, Leadership files
+const allSpaces = () => { const L = FL.lv || {}; return [].concat(L.me && L.me.id ? [L.me] : [], L.teams || [], (L.depts || []).filter((d) => d.id), L.leads || []); };
 async function viewFiles(sp, folder, bin) {
   FL.lv = await api('GET', '/api/files');
   if (!FL.lv.on) return shell('files', '<h1>Files</h1><div class="card pad emptyc"><span class="emptyart">' + ic('floppy') + '</span><p class="sub">An admin has turned Files off for now.</p></div>');
   const spaces = allSpaces();
   if (!sp) {   // agents land on My files; leads on their team's files, then the department's, then My files
     const mine = FL.lv.me && FL.lv.me.id ? FL.lv.me : null;
-    const first = (S.me.role === 'agent' && mine) || FL.lv.teams[0] || (FL.lv.depts || []).find((d) => d.id) || mine;
+    const first = (S.me.role === 'agent' && mine) || (S.me.role === 'director' && (FL.lv.leads || [])[0]) || FL.lv.teams[0] || (FL.lv.depts || []).find((d) => d.id) || (FL.lv.leads || [])[0] || mine;   // a director's own team is their managers
     if (first) { location.replace(hashFor(first.id)); return; }
     if (FL.lv.shared) { location.replace('#/files/shared'); return; }
     return paintOff();
@@ -40,7 +40,8 @@ function paintOff() {
   shell('files', '<header><h1>Files' + helpLink('files') + '</h1><p class="sub">Folders and files at three levels: your own, your team’s and your department’s.</p></header>' +
     '<div class="card pad flintro">' + (L.me ? '<div><b>My files</b><p class="sub">Private to you, ' + size(L.me.quota) + '. Turn it on here or under Account.</p><button class="btn primary" data-act="flMyOn">Turn on My files</button></div>' : '') +
       '<div><b>Team files</b><p class="sub">' + (S.me.role === 'manager' || S.me.role === 'director' ? 'Turn on the Files module for your team under <a href="#/modules">Team overview › Actions › Modules</a>.' : 'Your manager turns these on for your team.') + '</p></div>' +
-      '<div><b>Department files</b><p class="sub">Your department’s director turns these on for each team, on the team’s <b>Modules</b>.</p></div></div>');
+      '<div><b>Department files</b><p class="sub">Your department’s director turns these on for each team, on the team’s <b>Modules</b>.</p></div>' +
+      (S.me.role === 'manager' || S.me.role === 'director' ? '<div><b>Leadership files</b><p class="sub">For a department’s director and its managers, once your team is in a department.</p></div>' : '') + '</div>');
 }
 ACT.flMyOn = async () => { FL.lv = await api('POST', '/api/files/me/enable', { on: true }); await loadNav(); toast('My files is on.'); location.hash = hashFor(FL.lv.me.id); };
 
@@ -51,19 +52,19 @@ function meter(s) {
     (pct >= 80 && s.can.bin ? ' <button class="linkbtn" data-act="flFree">Free up space</button>' : '') + '</div></div>';
 }
 function levelSwitch(s) {
-  const L = FL.lv, me = L.me && L.me.id ? L.me : null, team = L.teams || [], dep = (L.depts || []).filter((d) => d.id);
+  const L = FL.lv, me = L.me && L.me.id ? L.me : null, team = L.teams || [], dep = (L.depts || []).filter((d) => d.id), lead = L.leads || [];
   const cur = s.kind, tab = (k, label, to) => (to ? '<a role="tab" href="' + hashFor(to.id) + '" class="' + (cur === k ? 'on' : '') + '" aria-selected="' + (cur === k) + '">' + label + '</a>' : '');
   const pick = (list) => (list.length > 1 && list.some((x) => x.id === s.id) ? '<select data-change="flSpace" aria-label="Which one" style="height:36px">' + list.map((x) => '<option value="' + x.id + '"' + (x.id === s.id ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select>' : '');
-  const n = [me, team[0], dep[0], L.shared ? 1 : 0].filter(Boolean).length;
+  const n = [me, team[0], dep[0], lead[0], L.shared ? 1 : 0].filter(Boolean).length;
   const sh = L.shared ? '<a role="tab" href="#/files/shared" class="' + (cur === 'shared' ? 'on' : '') + '" aria-selected="' + (cur === 'shared') + '">Shared with me</a>' : '';
-  return '<div class="row" style="align-items:center;gap:10px;flex-wrap:wrap">' + (n > 1 ? '<div class="lvlswitch" role="tablist" aria-label="Level">' + tab('user', 'Personal', me) + tab('team', 'Team', team.find((x) => x.id === s.id) || team[0]) + tab('dept', 'Department', dep.find((x) => x.id === s.id) || dep[0]) + sh + '</div>' : '') +
-    pick(s.kind === 'team' ? team : s.kind === 'dept' ? dep : []) + '</div>';
+  return '<div class="row" style="align-items:center;gap:10px;flex-wrap:wrap">' + (n > 1 ? '<div class="lvlswitch" role="tablist" aria-label="Level">' + tab('user', 'Personal', me) + tab('team', 'Team', team.find((x) => x.id === s.id) || team[0]) + tab('dept', 'Department', dep.find((x) => x.id === s.id) || dep[0]) + tab('lead', 'Leadership', lead.find((x) => x.id === s.id) || lead[0]) + sh + '</div>' : '') +
+    pick(s.kind === 'team' ? team : s.kind === 'dept' ? dep : s.kind === 'lead' ? lead : []) + '</div>';
 }
 CHANGE.flSpace = (el) => { location.hash = hashFor(el.value); };
 function paint() {
   const d = FL.d, s = FL.bin ? allSpaces().find((x) => x.id === FL.sp) : d.space;
-  const title = s.kind === 'shared' ? esc(s.name) : s.kind === 'user' ? 'My files' : s.kind === 'team' ? esc(s.name) + ' files' : esc(s.name) + ' department files';
-  const who = s.kind === 'shared' ? (d.shared.can === 'edit' ? 'Shared with you. You can add and change things here.' : 'Shared with you to look at.') : s.kind === 'user' ? 'Only you, and anyone you share something with, can see these. Admins see storage totals, not file names or contents.' : s.kind === 'team' ? 'Folder settings can limit who sees or adds files. The team’s manager and director can see every folder in this space.' : 'The director chooses which teams can open department files. Folder settings can further limit who sees or adds files.';
+  const title = s.kind === 'shared' ? esc(s.name) : s.kind === 'user' ? 'My files' : s.kind === 'team' ? esc(s.name) + ' files' : s.kind === 'lead' ? esc(s.name) + ' leadership files' : esc(s.name) + ' department files';
+  const who = s.kind === 'shared' ? (d.shared.can === 'edit' ? 'Shared with you. You can add and change things here.' : 'Shared with you to look at.') : s.kind === 'user' ? 'Only you, and anyone you share something with, can see these. Admins see storage totals, not file names or contents.' : s.kind === 'lead' ? 'For the department’s director and the managers of its teams. Agents and admins never see these. Every manager can add files and change their own; folder settings can limit who sees a folder.' : s.kind === 'team' ? 'Folder settings can limit who sees or adds files. The team’s manager and director can see every folder in this space.' : 'The director chooses which teams can open department files. Folder settings can further limit who sees or adds files.';
   const head = '<header class="between"><div><h1>' + title + helpLink('files') + '</h1><p class="sub">' + who + '</p></div>' + levelSwitch(s) + '</header>' + (s.kind === 'shared' ? '' : meter(FL.bin ? { ...s, used: d.used, bin: d.bin } : s));
   if (FL.bin) return paintBin(head, s);
   const can = d.can, crumbs = !d.crumbs.length ? '' : '<nav class="flcrumbs" aria-label="Folders">' + (s.kind === 'shared' ? '<a href="#/files/shared">Shared with me</a>' : '<a href="' + hashFor(s.id) + '" data-drop="">' + title + '</a>') + d.crumbs.map((c) => ' <span>›</span> <a href="' + hashFor(s.id, c.id) + '" data-drop="' + c.id + '">' + esc(c.name) + '</a>').join('') + '</nav>';
@@ -72,7 +73,7 @@ function paint() {
   // drag and drop: anything someone can change can be dragged onto a folder (in the list, the grid or the path above)
   const dnd = (it) => (it.can && it.can.change && s.kind !== 'shared' ? ' draggable="true" data-drag="' + it.id + '"' : '') + (it.kind === 'folder' ? ' data-drop="' + it.id + '"' : '');
   const row = (it) => '<tr data-id="' + it.id + '"' + (FL.sel.has(it.id) ? ' class="on"' : '') + dnd(it) + '><td class="flname">' + pick(it) + '<span class="flico">' + ICON(it) + '</span>' + nameLink(it) +
-      (it.pinned ? '<span class="flbadge">' + ic('pin') + ' Pinned to ' + (s.kind === 'dept' ? 'department notes' : 'team notes') + '</span>' : '') + badge(it, s) + (it.where ? '<span class="sub flwhere">in ' + (esc(it.where) || 'the top folder') + '</span>' : '') + '</td>' +
+      (it.pinned ? '<span class="flbadge">' + ic('pin') + ' Pinned to ' + (s.kind === 'dept' ? 'department notes' : s.kind === 'lead' ? 'Leadership notes' : 'team notes') + '</span>' : '') + badge(it, s) + (it.where ? '<span class="sub flwhere">in ' + (esc(it.where) || 'the top folder') + '</span>' : '') + '</td>' +
     '<td class="num sub">' + (it.kind === 'folder' ? it.items + (it.items === 1 ? ' item' : ' items') : size(it.size)) + '</td>' +
     '<td class="sub flwhen">' + when(it.updated_at) + (it.updated_by ? ' · ' + esc(it.updated_by) : '') + (it.versions ? ' · <button class="linkbtn" data-act="flVersions" data-id="' + it.id + '">' + it.versions + (it.versions === 1 ? ' earlier version' : ' earlier versions') + '</button>' : '') + '</td>' +
     '<td class="flacts">' + (FL.selecting ? '' : rowActs(it)) + '</td></tr>';
@@ -260,7 +261,7 @@ function paintBook() {
     (B.length > 1 ? '<div class="flvtabs">' + B.map((s, i) => '<button class="' + (i === V.sheet ? 'on' : '') + '" data-act="xlSheet" data-i="' + i + '">' + esc(s.name) + '</button>').join('') + '</div>' : '') + sheetHtml(B[V.sheet].rows);
 }
 ACT.xlSheet = (el) => { V.sheet = +el.dataset.i; paintBook(); };
-ACT.flPin = async (el) => { await api('POST', '/api/files/node/' + el.dataset.id + '/pin', { on: !!el.dataset.on }); toast(el.dataset.on ? 'Pinned to the top of the ' + (FL.d.space.kind === 'dept' ? 'department notes.' : 'team notes.') : 'Unpinned.'); reload(); };
+ACT.flPin = async (el) => { await api('POST', '/api/files/node/' + el.dataset.id + '/pin', { on: !!el.dataset.on }); toast(el.dataset.on ? 'Pinned to the top of the ' + (FL.d.space.kind === 'dept' ? 'department notes.' : FL.d.space.kind === 'lead' ? 'Leadership notes.' : 'team notes.') : 'Unpinned.'); reload(); };
 ACT.flFollow = async (el) => { await api('POST', '/api/files/node/' + el.dataset.id + '/follow', { on: !!el.dataset.on }); toast(el.dataset.on ? 'Following. Home lets you know when something new lands here.' : 'Not following any more.'); reload(); };
 ACT.flOpens = async (el) => {
   const it = item(el.dataset.id), r = await api('GET', '/api/files/node/' + it.id + '/opens');
@@ -275,7 +276,7 @@ ACT.flRecent = async () => {
 // a folder's own setting, shown beside its name
 function badge(it, s) {
   if (s.kind === 'user') return it.people ? '<span class="flbadge">' + ic('users') + ' Shared with ' + it.people + '</span>' : '';
-  const v = it.view === 'managers' ? (s.kind === 'team' ? ic('lock') + ' Managers only' : ic('lock') + ' Department managers') : it.view === 'people' ? ic('lock') + ' ' + (it.people || 0) + (it.people === 1 ? ' person' : ' people') : it.view === 'team' ? (s.kind === 'team' ? ic('users') + ' Whole team' : ic('users') + ' Whole department') : '';
+  const v = it.view === 'managers' ? (s.kind === 'team' ? ic('lock') + ' Managers only' : ic('lock') + ' Department managers') : it.view === 'people' ? ic('lock') + ' ' + (it.people || 0) + (it.people === 1 ? ' person' : ' people') : it.view === 'team' ? (s.kind === 'team' ? ic('users') + ' Whole team' : s.kind === 'lead' ? ic('users') + ' All the managers' : ic('users') + ' Whole department') : '';
   const a = it.adds === 'lead' ? (s.kind === 'team' ? 'Only the manager adds' : 'Only the director adds') : it.adds === 'team' ? 'Everyone adds' : '';
   return v || a ? '<span class="flbadge">' + [v, a].filter(Boolean).join(' · ') + '</span>' : '';
 }
@@ -293,7 +294,7 @@ async function viewShared() {
 ACT.flAccess = async (el) => {
   const A = await api('GET', '/api/files/node/' + el.dataset.id + '/access'), mine = A.kind === 'user', on = new Map(A.people.map((p) => [p.id, p.can]));
   const where = A.kind === 'team' ? 'team' : 'department', lead = A.kind === 'team' ? 'the manager' : 'the director';
-  const viewName = (v) => (v === 'managers' ? (A.kind === 'team' ? 'managers only' : 'the department’s managers') : v === 'people' ? 'chosen people' : 'everyone in the ' + where);
+  const viewName = (v) => (v === 'managers' ? (A.kind === 'team' ? 'managers only' : 'the department’s managers') : v === 'people' ? 'chosen people' : A.kind === 'lead' ? 'all the department’s managers' : 'everyone in the ' + where);
   const people = A.options.length ? '<div class="checklist flppl">' + A.options.map((o) => '<label><input type="checkbox" name="p" value="' + o.id + '"' + (on.has(o.id) ? ' checked' : '') + '> <span style="flex:1">' + esc(o.name) + '</span>' +
       (mine ? '<select name="can' + o.id + '" style="height:30px"><option value="view">Can look</option><option value="edit"' + (on.get(o.id) === 'edit' ? ' selected' : '') + '>Can change</option></select>' : '') + '</label>').join('') + '</div>'
     : '<p class="sub">' + (mine ? 'Nobody you work with to share with yet.' : 'Nobody to choose yet.') + '</p>';
@@ -301,7 +302,7 @@ ACT.flAccess = async (el) => {
     '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Save</button></div></form>', true);
   const radio = (name, v, label, cur) => '<label class="nicb"><input type="radio" name="' + name + '" value="' + v + '"' + (cur === v ? ' checked' : '') + '> ' + label + '</label>';
   modal('<h2>Who can see “' + esc(A.item.name) + '”</h2><p class="sub">Folders inside follow this one unless they have their own setting. ' + (A.kind === 'team' ? 'You and the director always see everything.' : 'You always see everything.') + '</p><form data-form="flAccess" data-id="' + A.item.id + '" data-kind="' + A.kind + '">' +
-    '<fieldset class="flfs"><legend>Who can see it</legend>' + radio('view', '', 'Same as the folder it’s in (' + viewName(A.inherited.view) + ')', A.view || '') + radio('view', 'team', 'Everyone in the ' + where, A.view) + radio('view', 'managers', A.kind === 'team' ? 'Managers only' : 'The department’s managers', A.view) + radio('view', 'people', 'Chosen people', A.view) +
+    '<fieldset class="flfs"><legend>Who can see it</legend>' + radio('view', '', 'Same as the folder it’s in (' + viewName(A.inherited.view) + ')', A.view || '') + radio('view', 'team', A.kind === 'lead' ? 'All the department’s managers' : 'Everyone in the ' + where, A.view) + (A.kind === 'lead' ? '' : radio('view', 'managers', A.kind === 'team' ? 'Managers only' : 'The department’s managers', A.view)) + radio('view', 'people', 'Chosen people', A.view) +
       '<div id="flPick"' + (A.view === 'people' ? '' : ' hidden') + '>' + people + '</div></fieldset>' +
     '<fieldset class="flfs"><legend>Who can add files</legend>' + radio('adds', '', 'Same as the folder it’s in (' + (A.inherited.adds === 'lead' ? 'only ' + lead : 'everyone who can see it') + ')', A.adds || '') + radio('adds', 'team', 'Everyone who can see it', A.adds) + radio('adds', 'lead', 'Only ' + lead, A.adds) + '</fieldset>' +
     '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Save</button></div></form>', true);
