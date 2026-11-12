@@ -223,50 +223,50 @@ const isMgr = () => S.me && (S.me.role === 'manager' || S.me.role === 'director'
 const isDir = () => S.me && S.me.role === 'director';
 // simple line icons (24x24, drawn with the text color)
 const ICONS = {
-  home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+  home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z|M9.5 21v-5.5h5V21',
   copy: 'M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM4 16V4a1 1 0 0 1 1-1h11',
   olist: 'M10 6h10M10 12h10M10 18h10M4 4.5h1.5V8M4 8h3M3.8 13.2c.4-.9 2.6-1 2.6.4 0 1-2.6 1.6-2.6 3.4h2.8M4 20.2h1.6',
   code: 'M9 7 4 12l5 5M15 7l5 5-5 5',
   hrule: 'M3 12h18M7 7h10M7 17h10',
-  gift: 'M4 11h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18V11H3zM12 7.5V21M12 7.5C10 4 6 3.5 6.5 6c.3 1.5 3 1.5 5.5 1.5zM12 7.5c2-3.5 6-4 5.5-1.5-.3 1.5-3 1.5-5.5 1.5z',
+  gift: 'M4 11h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM3 7.5h18V11H3z|M12 7.5V21M12 7.5C10 4 6 3.5 6.5 6c.3 1.5 3 1.5 5.5 1.5zM12 7.5c2-3.5 6-4 5.5-1.5-.3 1.5-3 1.5-5.5 1.5z',
   cake: 'M4 21h16M5 21v-7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7M5 15.5c1.2 1 2.3 1 3.5 0s2.3-1 3.5 0 2.3 1 3.5 0 2.3-1 3.5 0M12 12V8.5M12 4.5c1 1 1.3 2 .8 2.8a1 1 0 0 1-1.6 0c-.5-.8-.2-1.8.8-2.8z',
-  attendance: 'M4 20V11M10 20V5M16 20v-6M3 20h18',
-  teamnotes: 'M9 3h6v3H9zM7 4.5H5.5A1.5 1.5 0 0 0 4 6v13.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H17M8 11h8M8 15h5',
-  oneones: 'M8.5 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM16 10a2.5 2.5 0 1 0 0-5M3 20c0-3.3 2.5-5.5 5.5-5.5S14 16.7 14 20M15.5 14.6c2.9 0 5.5 1.8 5.5 5.4',
-  calendar: 'M4.5 5.5h15a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1zM3.5 10h17M8 3.5v4M16 3.5v4',
-  notes: 'M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14.5 3v4.5H19M8.5 12h7M8.5 16h5',
-  users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21c0-3.9 2.9-6 6.5-6s6.5 2.1 6.5 6M16 3.3a4 4 0 0 1 0 7.4M21.5 21c0-3-1.5-5-4-5.7',
-  teams: 'M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z',
-  holidays: 'M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
-  storage: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
-  activity: 'M3 12h4l3-7 4 14 3-7h4',
+  attendance: 'M3 20h18|M4 20V11M10 20V5M16 20v-6',
+  teamnotes: 'M7 4.5H5.5A1.5 1.5 0 0 0 4 6v13.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H17|M9 3h6v3H9zM8 11h8M8 15h5',
+  oneones: 'M8.5 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-3.3 2.5-5.5 5.5-5.5S14 16.7 14 20|M16 10a2.5 2.5 0 1 0 0-5M15.5 14.6c2.9 0 5.5 1.8 5.5 5.4',
+  calendar: 'M4.5 5.5h15a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1zM3.5 10h17|M8 3.5v4M16 3.5v4',
+  notes: 'M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14.5 3v4.5H19|M8.5 12h7M8.5 16h5',
+  users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21c0-3.9 2.9-6 6.5-6s6.5 2.1 6.5 6|M16 3.3a4 4 0 0 1 0 7.4M21.5 21c0-3-1.5-5-4-5.7',
+  teams: 'M4 4h6.5v6.5H4zM13.5 13.5H20V20h-6.5z|M13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4z',
+  holidays: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z|M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4',
+  storage: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6|M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+  activity: 'M3 12h4l3-7 4 14|M14 19l3-7h4',
   menu: 'M4 6.5h16M4 12h16M4 17.5h16',
   files: 'M7 3.5h7l4.5 4.5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1zM13.5 3.5V8.5H18.5M9 13h6M9 16.5h4',
-  modules: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
-  snotes: 'M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5zM8 12.5h8M8 15.5h5',
-  schedules: 'M4.5 5.5h15a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1zM3.5 10h17M8 3.5v4M16 3.5v4M7 13.5h4M7 16.5h7M14 13.5h3',
-  status: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
-  builds: 'M3.5 5.5h17a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM2.5 9h19M5.5 7.25h.01M8 7.25h.01M9 13.5l-2 1.5 2 1.5M15 13.5l2 1.5-2 1.5M13 12.5l-2 5',
+  modules: 'M4 7h9M17 7h3M4 17h3M11 17h9|M15 4.5v5M9 14.5v5',
+  snotes: 'M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z|M8 12.5h8M8 15.5h5',
+  schedules: 'M4.5 5.5h15a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1zM3.5 10h17M8 3.5v4M16 3.5v4|M7 13.5h4M7 16.5h7M14 13.5h3',
+  status: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z|M12 7v5l3 2',
+  builds: 'M3.5 5.5h17a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM2.5 9h19M5.5 7.25h.01M8 7.25h.01|M9 13.5l-2 1.5 2 1.5M15 13.5l2 1.5-2 1.5M13 12.5l-2 5',
   close: 'M6 6l12 12M18 6 6 18',
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20',
-  health: 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20zM8 12.5h2l1.2-2.2 1.6 4 1.2-1.8H16',
+  health: 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z|M8 12.5h2l1.2-2.2 1.6 4 1.2-1.8H16',
   // small icons used inline in text, buttons and Home's rows (instead of emoji)
   pin: 'M9 3.5h6M10 3.5v5.5L7 13h10l-3-4V3.5M12 13v7.5',
   chart: 'M4 20h16M7 16.5v-5M12 16.5V6M17 16.5v-8',
-  linechart: 'M4 4v16h16M7 15l4-4.5 3 2.5 5-6',
+  linechart: 'M4 4v16h16|M7 15l4-4.5 3 2.5 5-6',
   pie: 'M11 4.1A8 8 0 1 0 19.9 13H11zM14 3.5a7 7 0 0 1 6.5 6.5H14z',
   image: 'M4.5 5h15a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 16l5-5 4 4 2.5-2.5 5 5M15.5 9.2v.1',
   archive: 'M4 4.5h16v3.5H4zM5.5 8v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V8M10 12h4',
   lock: 'M6 11h12v9.5H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
-  lectern: 'M4.5 6.5l15-2.5v4l-15 2.5zM12 10v9M8.5 20h7M9.5 14h5',   // Leadership notes
-  floppy: 'M5.5 4h11l3 3v12.5a.5.5 0 0 1-.5.5h-14a.5.5 0 0 1-.5-.5v-15a.5.5 0 0 1 .5-.5zM8 4v4.5h7.5V4M13 5.5v1.5M7.5 20v-6h9v6',   // Files
+  leadnotes: 'M6.5 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM9 17.5h6|M12.0 5.8L13.2 8.8L16.4 9.0L13.9 11.0L14.7 14.1L12.0 12.4L9.3 14.1L10.1 11.0L7.6 9.0L10.8 8.8z',   // Leadership notes: a notebook with a star
+  floppy: 'M5.5 4h11l3 3v12.5a.5.5 0 0 1-.5.5h-14a.5.5 0 0 1-.5-.5v-15a.5.5 0 0 1 .5-.5zM8 4v4.5h7.5V4M13 5.5v1.5|M7.5 20v-6h9v6',   // Files
   pencil: 'M4.5 19.5 8.5 18.5 19 8l-3-3L5.5 15.5zM14 7l3 3',
   sparkle: 'M12 3.5v3.5M12 17v3.5M3.5 12H7M17 12h3.5M6 6l2.4 2.4M15.6 15.6 18 18M6 18l2.4-2.4M15.6 8.4 18 6',
   alert: 'M12 4 2.8 19.5h18.4zM12 10v4.2M12 16.8v.2',
   folder: 'M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z',
-  megaphone: 'M4 10v4a1 1 0 0 0 1 1h3l8 4.5V4.5L8 9H5a1 1 0 0 0-1 1zM8 15l1.5 5h3L11 15.5M19.5 9.5a3.5 3.5 0 0 1 0 5',
+  megaphone: 'M4 10v4a1 1 0 0 0 1 1h3l8 4.5V4.5L8 9H5a1 1 0 0 0-1 1zM8 15l1.5 5h3L11 15.5|M19.5 9.5a3.5 3.5 0 0 1 0 5',
   bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0',
-  inbox: 'M3.5 13h4.5l1.5 2.5h5L16 13h4.5M6 5h12l2.5 8v6a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-6z',
+  inbox: 'M6 5h12l2.5 8v6a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-6z|M3.5 13h4.5l1.5 2.5h5L16 13h4.5',
   key: 'M15 4a5 5 0 1 1-4.3 7.6L4 18.3V20.5h2.5v-2h2v-2h2l1-1A5 5 0 0 1 15 4zM16.5 8v.1',
   userx: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21c0-3.9 2.9-7 6.5-7 1.6 0 3 .6 4.1 1.5M16 15l5 5M21 15l-5 5',
   userplus: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 21c0-3.9 2.9-7 6.5-7s6.5 3.1 6.5 7M19 8v6M16 11h6',
@@ -290,7 +290,7 @@ const ICONS = {
   eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   belloff: 'M8.6 4.9A6 6 0 0 1 18 11v4M6 11v5l-1.5 2H17M10 20.5a2 2 0 0 0 4 0M3.5 3.5l17 17',
   chevdown: 'M6.5 9.5 12 15l5.5-5.5',
-  chat: 'M4.5 5h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4.5 3.5V17h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 9.5h8M8 12.5h5',
+  chat: 'M4.5 5h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4.5 3.5V17h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z|M8 9.5h8M8 12.5h5',
   // Agent metrics' channels
   mail: 'M4 6h16a.5.5 0 0 1 .5.5v11a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5v-11A.5.5 0 0 1 4 6zM4 6.8l8 6.2 8-6.2',
   sms: 'M5 4.5h14A1.5 1.5 0 0 1 20.5 6v8.5A1.5 1.5 0 0 1 19 16h-8.5L6 19.5V16H5a1.5 1.5 0 0 1-1.5-1.5V6A1.5 1.5 0 0 1 5 4.5zM8.5 10.3h.01M12 10.3h.01M15.5 10.3h.01',
@@ -301,8 +301,11 @@ const ICONS = {
   feedback: 'M4.5 5h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4.5 3.5V17h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM12 8v4.2M12 14.3v.2',
 };
 // an icon that sits in a line of text, a button or a Home row (sized to the text)
-const ic = (n, cls) => '<svg class="ico ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + (ICONS[n] || '') + '"/></svg>';
-const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + ICONS[n] + '"/></svg>';
+// an icon is one path, or two split by | (the second part is its accent: the house's door, the lines in a message). Both
+// take the text color, except where a page colors .ic2 differently, like the sidebar.
+const icPaths = (d) => { const [m, x] = String(d || '').split('|'); return '<path d="' + m + '"/>' + (x ? '<path class="ic2" d="' + x + '"/>' : ''); };
+const ic = (n, cls) => '<svg class="ico ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + icPaths(ICONS[n]) + '</svg>';
+const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + icPaths(ICONS[n]) + '</svg>';
 // the sidebar folded down to icons (Account keeps the choice; the page applies it before it draws)
 const railOn = () => document.documentElement.getAttribute('data-nav') === 'rail';
 ACT.navRail = async () => { const on = !railOn(); document.documentElement.setAttribute('data-nav', on ? 'rail' : ''); if (window.AT_THEME) AT_THEME.use(Object.assign({}, AT_THEME.look(), { nav: on ? 'rail' : null })); route();
@@ -339,7 +342,7 @@ let richT = null; const richSoon = () => { clearTimeout(richT); richT = setTimeo
 new MutationObserver((list) => { if (list.some((m) => m.type === 'attributes' || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches('.rich,.rbody') || n.querySelector('.rich,.rbody'))))) richSoon(); })
   .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-cb'] });
 // a small icon chip in the area's accent next to each page title, so each area is easy to recognize
-const TITLE_ICON = { leadnotes: 'lectern', bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'floppy', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', metrics: 'linechart', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
+const TITLE_ICON = { leadnotes: 'leadnotes', bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'floppy', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', metrics: 'linechart', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
 function titleChip(active) {
   const pg = $('#main .page'); if (pg && S.lastPaintHash !== location.hash) { pg.classList.add('enter'); S.lastPaintHash = location.hash; }   // fade in only when the page changes
   const h = $('#main .page>header h1') || $('#main .page>h1'), n = TITLE_ICON[active];
@@ -381,7 +384,7 @@ function searchActs() {
   L.push(go('Home', '#/home', 'dashboard'), go('Calendar', '#/calendar', 'events', 'calendar'), go('Personal notes', '#/notes', 'notebook', 'notes'), go('Account', '#/account', 'password settings theme time zone picture', 'users'), go('User guide', '#/guide', 'help', 'teamnotes'));
   if (isMgr()) L.push(go(isDir() ? 'Teams overview' : 'Team overview', '#/attendance', 'team attendance roster agents add person share import', 'attendance'), go('Choose modules', '#/modules', 'modules turn on features status schedules files builds shared notes', 'modules'));
   if ((N.teams || []).length) L.push(go('Team notes', '#/team-notes', 'daily', 'teamnotes'));
-  if ((N.leads || []).length) L.push(go('Leadership notes', '#/lead-notes', 'leaders managers director meeting private', 'lectern'));
+  if ((N.leads || []).length) L.push(go('Leadership notes', '#/lead-notes', 'leaders managers director meeting private', 'leadnotes'));
   if (N.oneones) L.push(go('1x1s', '#/oneones', 'one on one', 'oneones'));
   if (N.msg) L.push(go('Messages', '#/messages', 'chat dm direct group talk', 'chat'), { label: 'New message', kw: 'chat dm send write someone', ico: 'chat', run: () => { location.hash = '#/messages'; setTimeout(() => ACT.mgNew && ACT.mgNew(), 300); } });
   if (N.files) L.push(go('Files', '#/files', 'documents', 'floppy'));
@@ -439,7 +442,7 @@ document.addEventListener('keydown', (e) => {
   }
   keyG = e.key === 'g' && !e.shiftKey ? Date.now() : 0;
 });
-const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', leadNotes: 'lectern', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link' };
+const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', leadNotes: 'leadnotes', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link' };
 const mark = (text, term) => { const t = esc(text || ''), q = esc(term); if (!q) return t; const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + q.length) + '</mark>' + t.slice(i + q.length); };
 async function viewSearch(term) {
   S.searchQ = term;

@@ -2496,35 +2496,35 @@ nav.side .me .fbbtn .nbadge{margin-left:2px}
 .dghost{position:fixed;z-index:200;pointer-events:none;opacity:.92;transform:rotate(1deg) scale(1.01);box-shadow:var(--sh-3);border-radius:16px;cursor:grabbing;display:flex;flex-direction:column;background:var(--panel)}
 .dghost>*:not(.dtbar){flex:1 1 0;min-height:0;overflow:hidden}.dghost .dtrsz{display:none}
 
-/* ---------- sidebar: two-toned outline icons, each page in its own color (the sidebar is dark in both themes) ---------- */
+/* ---------- sidebar: two-tone outline icons. Each icon's outline is in the page's color and its accent part (.ic2: the
+   house's door, the lines in a message) in a second color. No fill, no glow. The sidebar is dark in both themes. ---------- */
 :root{--nh-blue:#60A5FA;--nh-sky:#38BDF8;--nh-teal:#2DD4BF;--nh-green:#4ADE80;--nh-lime:#A3E635;--nh-amber:#FBBF24;--nh-orange:#FB923C;--nh-rose:#FB7185;--nh-pink:#F472B6;--nh-violet:#A78BFA;--nh-indigo:#818CF8;--nh-cyan:#22D3EE}
-nav.side .grp a{--ni:var(--nh-blue)}
-nav.side .grp a .ico{opacity:1;color:var(--ni);fill:color-mix(in srgb,var(--ni) 30%,transparent);transition:transform .15s,filter .15s}
-nav.side .grp a:hover .ico{transform:translateY(-1px)}
-nav.side .grp a.on .ico{color:var(--ni);fill:color-mix(in srgb,var(--ni) 45%,transparent);filter:drop-shadow(0 0 6px color-mix(in srgb,var(--ni) 55%,transparent))}
+nav.side .grp a{--ni:var(--nh-blue);--ni2:var(--nh-violet)}
+nav.side .grp a .ico{opacity:1;color:var(--ni);fill:none}
+nav.side .grp a .ico .ic2{stroke:var(--ni2)}
 nav.side .grp a.on::before{background:var(--ni)}
-nav.side a[href="#/home"]{--ni:var(--nh-blue)}
-nav.side a[href="#/catch-up"]{--ni:var(--nh-sky)}
-nav.side a[href="#/messages"]{--ni:var(--nh-teal)}
-nav.side a[href="#/today"],nav.side a[href="#/status"]{--ni:var(--nh-green)}
-nav.side a[href="#/attendance"],nav.side a[href="#/me"]{--ni:var(--nh-indigo)}
-nav.side a[href="#/director"]{--ni:var(--nh-teal)}
-nav.side a[href="#/team-notes"]{--ni:var(--nh-amber)}
-nav.side a[href="#/oneones"]{--ni:var(--nh-pink)}
-nav.side a[href="#/lead-notes"]{--ni:var(--nh-violet)}
-nav.side a[href="#/bulletin"]{--ni:var(--nh-orange)}
-nav.side a[href="#/cards"]{--ni:var(--nh-rose)}
-nav.side a[href="#/files"]{--ni:var(--nh-cyan)}
-nav.side a[href="#/shared-notes"]{--ni:var(--nh-lime)}
-nav.side a[href="#/schedule"]{--ni:var(--nh-sky)}
-nav.side a[href="#/builds"]{--ni:var(--nh-orange)}
-nav.side a[href="#/metrics"]{--ni:var(--nh-lime)}
-nav.side a[href="#/calendar"]{--ni:var(--nh-indigo)}
-nav.side a[href="#/notes"]{--ni:var(--nh-violet)}
-nav.side a[href="#/admin/users"]{--ni:var(--nh-blue)}
-nav.side a[href="#/admin/teams"]{--ni:var(--nh-indigo)}
-nav.side a[href="#/admin/holidays"]{--ni:var(--nh-amber)}
-nav.side a[href="#/admin/storage"]{--ni:var(--nh-cyan)}
-nav.side a[href="#/admin/health"]{--ni:var(--nh-rose)}
-nav.side a[href="#/admin/activity"]{--ni:var(--nh-green)}
-nav.side a[href="#/admin/dev"]{--ni:var(--nh-violet)}
+nav.side a[href="#/home"]{--ni:var(--nh-blue);--ni2:var(--nh-violet)}
+nav.side a[href="#/catch-up"]{--ni:var(--nh-sky);--ni2:var(--nh-blue)}
+nav.side a[href="#/messages"]{--ni:var(--nh-teal);--ni2:var(--nh-sky)}
+nav.side a[href="#/today"],nav.side a[href="#/status"]{--ni:var(--nh-green);--ni2:var(--nh-teal)}
+nav.side a[href="#/attendance"],nav.side a[href="#/me"]{--ni:var(--nh-indigo);--ni2:var(--nh-pink)}
+nav.side a[href="#/director"]{--ni:var(--nh-teal);--ni2:var(--nh-sky)}
+nav.side a[href="#/team-notes"]{--ni:var(--nh-amber);--ni2:var(--nh-orange)}
+nav.side a[href="#/oneones"]{--ni:var(--nh-pink);--ni2:var(--nh-violet)}
+nav.side a[href="#/lead-notes"]{--ni:var(--nh-violet);--ni2:var(--nh-amber)}
+nav.side a[href="#/bulletin"]{--ni:var(--nh-orange);--ni2:var(--nh-rose)}
+nav.side a[href="#/cards"]{--ni:var(--nh-rose);--ni2:var(--nh-pink)}
+nav.side a[href="#/files"]{--ni:var(--nh-cyan);--ni2:var(--nh-blue)}
+nav.side a[href="#/shared-notes"]{--ni:var(--nh-lime);--ni2:var(--nh-green)}
+nav.side a[href="#/schedule"]{--ni:var(--nh-sky);--ni2:var(--nh-blue)}
+nav.side a[href="#/builds"]{--ni:var(--nh-orange);--ni2:var(--nh-rose)}
+nav.side a[href="#/metrics"]{--ni:var(--nh-lime);--ni2:var(--nh-green)}
+nav.side a[href="#/calendar"]{--ni:var(--nh-indigo);--ni2:var(--nh-pink)}
+nav.side a[href="#/notes"]{--ni:var(--nh-violet);--ni2:var(--nh-amber)}
+nav.side a[href="#/admin/users"]{--ni:var(--nh-blue);--ni2:var(--nh-violet)}
+nav.side a[href="#/admin/teams"]{--ni:var(--nh-indigo);--ni2:var(--nh-pink)}
+nav.side a[href="#/admin/holidays"]{--ni:var(--nh-amber);--ni2:var(--nh-orange)}
+nav.side a[href="#/admin/storage"]{--ni:var(--nh-cyan);--ni2:var(--nh-blue)}
+nav.side a[href="#/admin/health"]{--ni:var(--nh-rose);--ni2:var(--nh-pink)}
+nav.side a[href="#/admin/activity"]{--ni:var(--nh-green);--ni2:var(--nh-teal)}
+nav.side a[href="#/admin/dev"]{--ni:var(--nh-violet);--ni2:var(--nh-amber)}
