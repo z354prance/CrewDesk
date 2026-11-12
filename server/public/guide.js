@@ -289,7 +289,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
-    { date: '2026-11-12', roles: ['agent', 'manager', 'director', 'admin'], text: 'A brighter sidebar: each page has its own colored icon. Leadership notes has a lectern and Files a floppy disk.' },
+    { date: '2026-11-12', roles: ['agent', 'manager', 'director', 'admin'], text: 'A brighter sidebar: each page has its own two-toned icon color. Leadership notes has a lectern and Files a floppy disk.' },
     { date: '2026-11-12', roles: ['agent', 'manager', 'director', 'admin'], text: 'Home’s **Edit layout** is now a grid cards snap to: drag a card to move it and drag its corner to resize it (half or full width, 1 to 4 rows), so short cards can stack beside a tall one with no gaps. Folding is gone. [How](#/guide/home)' },
     { date: '2026-11-12', roles: ['agent', 'manager', 'director'], text: 'The notes editor can be resized: drag either bottom corner. Double-click a corner to put it back to the normal size.' },
     { date: '2026-11-12', roles: ['manager', 'director'], text: '**Agent metrics** has a cleaner layout: each channel has its own icon and color, a **Channels** bar shows where the team’s tasks came from, and clicking an agent shows a card per channel. [How](#/guide/metrics)' },

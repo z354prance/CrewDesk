@@ -2496,15 +2496,13 @@ nav.side .me .fbbtn .nbadge{margin-left:2px}
 .dghost{position:fixed;z-index:200;pointer-events:none;opacity:.92;transform:rotate(1deg) scale(1.01);box-shadow:var(--sh-3);border-radius:16px;cursor:grabbing;display:flex;flex-direction:column;background:var(--panel)}
 .dghost>*:not(.dtbar){flex:1 1 0;min-height:0;overflow:hidden}.dghost .dtrsz{display:none}
 
-/* ---------- sidebar: each link's icon sits in a small tile of its own color (the sidebar is dark in both themes) ---------- */
+/* ---------- sidebar: two-toned outline icons, each page in its own color (the sidebar is dark in both themes) ---------- */
 :root{--nh-blue:#60A5FA;--nh-sky:#38BDF8;--nh-teal:#2DD4BF;--nh-green:#4ADE80;--nh-lime:#A3E635;--nh-amber:#FBBF24;--nh-orange:#FB923C;--nh-rose:#FB7185;--nh-pink:#F472B6;--nh-violet:#A78BFA;--nh-indigo:#818CF8;--nh-cyan:#22D3EE}
 nav.side .grp a{--ni:var(--nh-blue)}
-nav.side .grp a .ico{width:30px;height:30px;padding:6px;box-sizing:border-box;border-radius:9px;opacity:1;color:var(--ni);background:color-mix(in srgb,var(--ni) 13%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ni) 18%,transparent);transition:background .15s,box-shadow .15s,transform .15s}
-nav.side .grp a{padding:6px 10px;gap:10px}
-nav.side .grp a:hover .ico{background:color-mix(in srgb,var(--ni) 22%,transparent);transform:translateY(-1px)}
-nav.side .grp a.on .ico{color:#0B1220;background:var(--ni);box-shadow:0 4px 14px -4px color-mix(in srgb,var(--ni) 80%,transparent)}
+nav.side .grp a .ico{opacity:1;color:var(--ni);fill:color-mix(in srgb,var(--ni) 30%,transparent);transition:transform .15s,filter .15s}
+nav.side .grp a:hover .ico{transform:translateY(-1px)}
+nav.side .grp a.on .ico{color:var(--ni);fill:color-mix(in srgb,var(--ni) 45%,transparent);filter:drop-shadow(0 0 6px color-mix(in srgb,var(--ni) 55%,transparent))}
 nav.side .grp a.on::before{background:var(--ni)}
-:root[data-nav=rail] nav.side .grp a .ico{width:34px;height:34px;padding:7px}
 nav.side a[href="#/home"]{--ni:var(--nh-blue)}
 nav.side a[href="#/catch-up"]{--ni:var(--nh-sky)}
 nav.side a[href="#/messages"]{--ni:var(--nh-teal)}
