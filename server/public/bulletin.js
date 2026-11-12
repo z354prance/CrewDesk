@@ -168,17 +168,17 @@ function homeTiles(R) {
   if (b) {
     B.d = b; S.nav.bullN = count(b);
     const news = b.posts.filter((p) => p.kind === 'announce' && !p.read && !p.mine).slice(0, 3), polls = b.posts.filter((p) => p.kind === 'poll' && !p.closed && p.myChoice == null && !p.mine).slice(0, 2);
-    const mine = b.posts.filter((p) => p.kind === 'announce' && p.mine && p.readBy && p.readBy.length && Date.now() - p.at < 7 * 864e5).slice(0, 3);
     const justClosed = b.posts.filter((p) => p.kind === 'poll' && p.closed && p.results).slice(0, 1);
+    // the latest announcements already read (or posted by you) under what's new, so the card always shows the Bulletin
+    const recent = b.posts.filter((p) => p.kind === 'announce' && (p.read || p.mine)).slice(0, 6);
     const rows = news.map((p) => '<div class="blhn"><div class="between"><b>' + esc(p.title) + '</b><button class="btn sm primary" data-act="blRead" data-id="' + p.id + '">Got it</button></div><span class="blmeta">' + esc(p.by || '') + ' · ' + esc(p.where) + '</span>' +
         (p.body ? '<div class="nprev blbody blclip">' + md(p.body) + '</div>' : '') + '</div>').join('') +
       polls.map((p) => '<div class="blhn"><b>' + esc(p.title) + '</b><span class="blmeta">Poll · ' + esc(p.where) + (p.until ? ' · closes ' + dayTxt(p.until) : '') + '</span><div class="blopts sm">' + p.options.map((x, i) => '<button class="blopt" data-act="blVote" data-id="' + p.id + '" data-i="' + i + '"><span class="blradio"></span>' + esc(x) + '</button>').join('') + '</div></div>').join('') +
       justClosed.map((p) => '<div class="blhn"><b>' + esc(p.title) + '</b><span class="blmeta">Poll results · ' + p.voters + ' answered</span>' + bars(p) + '</div>').join('') +
-      (mine.length ? '<h3 class="blh3">You posted</h3>' : '') + mine.map((p) => '<a class="blrow" href="#/bulletin"><span>' + esc(p.title) + '</span><span class="muted">' + ic('eye') + ' Read by ' + p.readBy.filter((r) => r.read).length + ' of ' + p.readBy.length + '</span></a>').join('');
-    // one Bulletin card: what's new first, then the team's quick links as chips
-    const links = b.posts.filter((p) => p.kind === 'link');
-    const chips = links.length ? (rows ? '<h3 class="blh3">Quick links</h3>' : '') + '<div class="blchips">' + links.slice(0, 12).map((p) => '<a class="blchip" href="' + esc(p.url) + '" target="_blank" rel="noopener" title="' + esc(p.body || host(p.url)) + '">' + ic('link') + esc(p.title) + '</a>').join('') + (links.length > 12 ? '<a class="blchip more" href="#/bulletin/links">' + (links.length - 12) + ' more</a>' : '') + '</div>' : '';
-    if (b.posts.length || b.canPost.length) out.push({ k: 'bulletin', label: 'Bulletin', empty: !rows && !chips, html: card('Bulletin', '<a class="dashlink" href="#/bulletin' + (rows ? '' : '/links') + '">' + (rows ? 'Open Bulletin' : 'All links') + '</a>', rows + chips, 'dbull') });
+      (recent.length && (news.length || polls.length || justClosed.length) ? '<h3 class="blh3">Earlier</h3>' : '') +
+      recent.map((p) => '<a class="blrow" href="#/bulletin"><span><b>' + esc(p.title) + '</b><span class="blmeta">' + esc(p.by || 'Someone') + ' · ' + atTxt(p.at) + '</span></span>' +
+        (p.mine && p.readBy ? '<span class="muted">' + ic('eye') + ' Read by ' + p.readBy.filter((r) => r.read).length + ' of ' + p.readBy.length + '</span>' : '') + '</a>').join('');
+    if (b.posts.length || b.canPost.length) out.push({ k: 'bulletin', label: 'Bulletin', empty: !rows, html: card('Bulletin', '<a class="dashlink" href="#/bulletin">Open Bulletin</a>', rows, 'dbull') });
   }
   if (o && o.mine && o.mine.done < o.mine.items.length) out.push({ k: 'onboard', label: 'Getting started', html: card('Getting started', '<span class="muted" style="font-size:12.5px">From ' + esc(o.mine.by || 'your manager') + '</span>', progress(o.mine) + checklist(o.mine, S.me.id), 'donb') });
   if (o && o.people && o.people.length) out.push({ k: 'onboard', label: 'New agents', html: card('New agents', '', o.people.map((p) => '<a class="blrow" href="#/person/' + p.personId + '"><span class="blwho">' + av(p.name, 'sm', p.id) + '<b>' + esc(p.name) + '</b></span>' + progress(p.list) + '</a>').join(''), 'donb') });

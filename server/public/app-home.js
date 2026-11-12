@@ -503,7 +503,7 @@ ACT.fbDel = async (b) => { const id = +b.dataset.id; closeModal(); await api('DE
 const HOME_CARDS = {
   attention: ['agent manager director admin', 'you', 'Late starts, notes and 1x1s waiting, and other to-dos', 'alert'],
   celebrate: ['manager director', 'team', 'Birthdays and work anniversaries coming up in the next 3 weeks, with Start a card', 'gift'],
-  bulletin: ['agent manager director', 'team', 'New announcements and polls from your manager or director, with Got it and voting right on Home, plus your team’s quick links', 'megaphone'],
+  bulletin: ['agent manager director', 'team', 'Announcements and polls from your manager or director: new ones first with Got it and voting right on Home, then the latest ones you’ve read', 'megaphone'],
   onboard: ['agent manager director', 'team', 'A new agent’s first-steps checklist, or how far along your new agents are', 'checkc'],
   catchup: ['agent manager director', 'you', 'New messages, notes and schedule changes, with a preview', 'inbox'],
   reminders: ['agent manager director', 'team', 'Your team’s reminders, until they expire', 'pin'],
