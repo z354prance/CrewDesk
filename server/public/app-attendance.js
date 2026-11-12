@@ -76,6 +76,13 @@ async function viewHome(teamId, peekId) {
   }).catch(() => {});
   if (peekId && splitOK()) await openPeek(team.id, peekId);
 }
+// the director's Teams overview: the same Actions menu, for every team in their department at once (the modules only
+// a director turns on, like Department files and Website builds, are in each team's list)
+function dirActions(teams) {
+  const it = (act, label, attr) => '<button class="flmi" data-act="' + act + '" ' + attr + '>' + label + '</button>', h = (t) => '<span class="flmh">' + t + '</span>';
+  return dropMenu('Actions', h('Modules') + '<a class="flmi" href="#/modules">Every team’s modules</a>' + teams.map((t) => it('teamModules', 'Modules: ' + esc(t.name), 'data-team="' + t.id + '"')).join('') +
+    h('Monthly report') + teams.map((t) => '<a class="flmi" href="#/report/' + t.id + '">' + esc(t.name) + '</a>').join(''));
+}
 // Team overview's less-used actions under one Actions menu; each item shows only to whoever could use it before
 function teamActions(team, canManage) {
   if (team.level === 'shadow') return '';   // a manager's shadow sees the team's attendance, nothing else from here
@@ -125,7 +132,7 @@ async function viewDirector() {
   const all = per.flatMap((x) => x.rows), allPeople = per.flatMap((x) => x.people), A = avg(all.map((r) => r.v));
   per.sort((a, b) => b.avg - a.avg);
   shell('attendance', '<header class="between"><div><h1>' + (depNames.length === 1 ? esc(depNames[0]) : 'Teams overview') + helpLink('teams-overview') + '</h1><p class="sub">' + (manyDeps ? depNames.map(esc).join(', ') + ' · ' : '') + mine.length + (mine.length === 1 ? ' team' : ' teams') + ', ' + all.length + (all.length === 1 ? ' agent' : ' agents') + '. Click a team to see it the way its manager does.</p></div>' +
-      '<div class="row noprint"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/director">Managers &amp; teams</a></div></header>' +
+      '<div class="row noprint">' + dirActions(mine) + '<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/director">Managers &amp; teams</a></div></header>' +
     '<section class="stats" style="--n:5">' + stat('Teams', mine.length, mine.filter((t) => !t.owner).length ? mine.filter((t) => !t.owner).length + ' without a manager' : 'All have a manager') +
       stat('Agents', all.length, 'across your teams') +
       stat('At risk', '<span style="color:' + (per.some((x) => x.risk) ? 'var(--c2)' : 'inherit') + '">' + per.reduce((n, x) => n + x.risk, 0) + '</span>', '4% up to 6%') +

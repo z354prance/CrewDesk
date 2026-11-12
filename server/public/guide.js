@@ -72,7 +72,7 @@ window.CREWDESK_GUIDE = {
       tips: ['Each code works once. Home reminds you when you have two or fewer left; making new codes replaces the old ones.', 'Using a code signs you out everywhere and is in the activity log.', 'Recovery codes only work for admin accounts. Everyone else gets a temporary password from their manager, director or an admin.', 'With more than one admin, an admin can also give another admin a temporary password under **Users & roles**.', 'Last resort, on the computer CrewDesk runs on: `node server/recover-admin.js <username>` inside the container prints a temporary password.'] },
     { id: 'teams-overview', area: 'Attendance', title: 'Teams overview', roles: ['director'],
       intro: 'Teams overview shows every team in your department with its averages, so you can spot where to look.',
-      steps: ['Open **Teams overview**, then click a team to see its attendance as its manager does.', 'From a team, click a person to open their record.', 'On a team, **Actions ▾** has **Monthly report**, **Share**, **Modules** and **Import**; **Add person** sits beside it.'],
+      steps: ['Open **Teams overview**, then click a team to see its attendance as its manager does.', 'From a team, click a person to open their record.', 'On a team, **Actions ▾** has **Monthly report**, **Share**, **Modules** and **Import**; **Add person** sits beside it.', 'On **Teams overview** itself, **Actions ▾** has each team’s **Modules** (including the ones only you turn on, like Department files and Website builds), **Every team’s modules** on one page, and each team’s **Monthly report**.'],
       tips: ['**Managers & teams** is where you make someone a manager, create a team in your department and move people between your teams.'] },
     { id: 'extra-teams', area: 'Attendance', title: 'Agents on more than one team', roles: ['agent', 'manager', 'director'], needs: ['dept'],
       intro: 'A cross-trained agent can be on up to two extra teams in the same department as their home team. Their home team keeps their attendance, 1x1s and schedule.',
@@ -312,6 +312,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-12', roles: ['director'], text: '**Teams overview** has an **Actions** menu: each team’s **Modules**, every team’s modules on one page, and each team’s monthly report. [How](#/guide/teams-overview)' },
     { date: '2026-11-12', roles: ['manager', 'director'], text: 'New in **Files**: **Leadership** files, next to Team and Department, for a department’s director and its managers. The director runs them like a team’s files; managers see them, add to them and change their own. [How](#/guide/files)' },
     { date: '2026-11-12', roles: ['manager'], text: 'New: **Manager shadow**. Let an agent help with the parts of your job you pick (team notes, Bulletin, the schedule and more), with their work waiting for you first if you like. Open their record › **Actions** › **Manager shadow…**. [How](#/guide/manager-shadow)' },
     { date: '2026-11-12', roles: ['agent'], text: 'If your manager lets you shadow them, a **Shadow tasks** card on Home shows what you can help with, and you can practice writing 1x1s. Teammates can also choose to let a shadow help with their 1x1s. [How](#/guide/shadowing)' },
