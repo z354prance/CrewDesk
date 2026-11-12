@@ -178,7 +178,9 @@ function homeTiles(R) {
       (recent.length && (news.length || polls.length || justClosed.length) ? '<h3 class="blh3">Earlier</h3>' : '') +
       recent.map((p) => '<a class="blrow" href="#/bulletin"><span><b>' + esc(p.title) + '</b><span class="blmeta">' + esc(p.by || 'Someone') + ' · ' + atTxt(p.at) + '</span></span>' +
         (p.mine && p.readBy ? '<span class="muted">' + ic('eye') + ' Read by ' + p.readBy.filter((r) => r.read).length + ' of ' + p.readBy.length + '</span>' : '') + '</a>').join('');
-    if (b.posts.length || b.canPost.length) out.push({ k: 'bulletin', label: 'Bulletin', empty: !rows, html: card('Bulletin', '<a class="dashlink" href="#/bulletin">Open Bulletin</a>', rows, 'dbull') });
+    // always there, even with nothing posted: a quiet empty state instead of the card disappearing
+    const none = '<div class="emptyc"><span class="emptyart">' + ic('megaphone') + '</span><p class="sub">' + (b.canPost.length ? 'No announcements right now. Post one from the <a href="#/bulletin">Bulletin</a> and your team sees it here.' : 'No announcements right now. When your manager or director posts one, it shows up here.') + '</p></div>';
+    out.push({ k: 'bulletin', label: 'Bulletin', html: card('Bulletin', '<a class="dashlink" href="#/bulletin">Open Bulletin</a>', rows || none, 'dbull') });
   }
   if (o && o.mine && o.mine.done < o.mine.items.length) out.push({ k: 'onboard', label: 'Getting started', html: card('Getting started', '<span class="muted" style="font-size:12.5px">From ' + esc(o.mine.by || 'your manager') + '</span>', progress(o.mine) + checklist(o.mine, S.me.id), 'donb') });
   if (o && o.people && o.people.length) out.push({ k: 'onboard', label: 'New agents', html: card('New agents', '', o.people.map((p) => '<a class="blrow" href="#/person/' + p.personId + '"><span class="blwho">' + av(p.name, 'sm', p.id) + '<b>' + esc(p.name) + '</b></span>' + progress(p.list) + '</a>').join(''), 'donb') });

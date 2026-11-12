@@ -289,7 +289,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
-    { date: '2026-11-12', roles: ['agent', 'manager', 'director'], text: 'The **Bulletin** card on Home now shows announcements: new ones first, then the latest ones you’ve read. Quick links stay on the Bulletin’s **Quick links** tab and in Search. [How](#/guide/bulletin)' },
+    { date: '2026-11-12', roles: ['agent', 'manager', 'director'], text: 'The **Bulletin** card on Home now shows announcements: new ones first, then the latest ones you’ve read. When there’s nothing posted, the card says so instead of disappearing. Quick links stay on the Bulletin’s **Quick links** tab and in Search. [How](#/guide/bulletin)' },
     { date: '2026-11-12', roles: ['agent', 'manager', 'director', 'admin'], text: 'Sidebar icons are back to their bright two-tone colors, and every page now has its own color pair.' },
     { date: '2026-11-12', roles: ['agent', 'manager', 'director', 'admin'], text: 'A brighter sidebar: each page’s outline icon is two-toned, like a house in one color with its door in another. Leadership notes has a notebook with a star, and Files a floppy disk.' },
     { date: '2026-11-12', roles: ['agent', 'manager', 'director', 'admin'], text: 'Home’s **Edit layout** is now a grid cards snap to: drag a card to move it and drag its corner to resize it (half or full width, 2 to 4 rows), so short cards can stack beside a tall one with no gaps. Folding is gone. [How](#/guide/home)' },
