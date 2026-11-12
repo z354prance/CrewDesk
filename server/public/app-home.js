@@ -80,8 +80,8 @@ function dashTimeline(items, col, other) {
     (nowIn ? '<span class="tdnowl" style="left:' + X(n) + '%"></span><span class="tdnowp" style="left:' + X(n) + '%">' + mfmt(n) + '</span>' : '') + '</div>' + mini + '</div>';
 }
 function layoutTimeline() {}   // the day's bars are laid out by the page itself now
-const tdToggle = (show) => (show ? '<span class="tdseg" role="group" aria-label="Show"><button type="button" data-act="tdView" data-v="near" aria-pressed="' + !tdWhole() + '">Next few hours</button><button type="button" data-act="tdView" data-v="day" aria-pressed="' + tdWhole() + '">Whole day</button></span>' : '');
-ACT.tdView = (b) => { lsSet('at.tdview.' + S.me.id, b.dataset.v === 'day' ? 'day' : ''); route(); };
+const tdToggle = (show) => (show ? '<span class="tdseg" role="group" aria-label="Show"><button type="button" data-act="homeTlView" data-v="near" aria-pressed="' + !tdWhole() + '">Next few hours</button><button type="button" data-act="homeTlView" data-v="day" aria-pressed="' + tdWhole() + '">Whole day</button></span>' : '');
+ACT.homeTlView = (b) => { lsSet('at.tdview.' + S.me.id, b.dataset.v === 'day' ? 'day' : ''); route(); };   // not tdView: that name is the Today page's Table/Cards switch
 const mondayOf = (d) => addDays(d, -((d.getDay() + 6) % 7));
 const inDays = (d, t) => { const k = Math.round((d - t) / 86400e3); return k === 0 ? 'today' : k === 1 ? 'tomorrow' : 'in ' + k + ' days'; };
 const dayName = (iso1, t) => { const k = Math.round((parse(iso1) - t) / 86400e3); return k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : nice(parse(iso1)); };

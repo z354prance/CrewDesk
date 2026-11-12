@@ -314,5 +314,19 @@ async function homeLive() {
     t2.querySelectorAll('details').forEach((d, i) => { if (open[i]) d.open = true; }); };
   await fill('status', homeCard); await fill('mgrs', homeManagers);
 }
+// the department Break/Lunch list: drawn on the page itself, beside the chip, so it isn't clipped by a Home card that scrolls
+function whoFloat(chip) {
+  whoHide(); const src = chip && chip.querySelector('.stwho'); if (!src) return;
+  const pop = src.cloneNode(true); pop.classList.add('stfloat'); pop.id = 'stWhoFloat'; pop.removeAttribute('role'); document.body.appendChild(pop);
+  const r = chip.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight, gap = 6;
+  const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)), below = r.bottom + gap + h <= window.innerHeight - 8;
+  pop.style.left = left + 'px'; pop.style.top = (below ? r.bottom + gap : Math.max(8, r.top - gap - h)) + 'px';
+}
+function whoHide() { const p = document.getElementById('stWhoFloat'); if (p) p.remove(); }
+document.addEventListener('mouseover', (e) => { const c = e.target.closest && e.target.closest('.stchip.dept'); if (c && !(e.relatedTarget && c.contains(e.relatedTarget))) whoFloat(c); });
+document.addEventListener('mouseout', (e) => { const c = e.target.closest && e.target.closest('.stchip.dept'); if (c && !(e.relatedTarget && c.contains(e.relatedTarget))) whoHide(); });
+document.addEventListener('focusin', (e) => { const c = e.target.closest && e.target.closest('.stchip.dept'); if (c) whoFloat(c); });
+document.addEventListener('focusout', (e) => { if (e.target.closest && e.target.closest('.stchip.dept')) whoHide(); });
+document.addEventListener('scroll', whoHide, true); window.addEventListener('hashchange', whoHide);
 window.CDSTATUS = { live, viewStatus, pill, load, homeCard, homeRows, homeManagers, paintTab, boardHtml: (d) => board(d), me: () => ST.me, refresh: async () => { await load(); repaint(); } };
 })();

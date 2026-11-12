@@ -2410,10 +2410,10 @@ nav.side .me .fbbtn .nbadge{margin-left:2px}
 .stchip.dept{position:relative;cursor:default;outline:none}
 .stwho{display:none;position:absolute;left:0;top:calc(100% + 6px);z-index:30;min-width:220px;max-width:300px;max-height:260px;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh-3);padding:8px 10px;flex-direction:column;gap:5px;font-size:12.5px;font-weight:400;white-space:normal}
 .stwho>b{font-size:12px;font-weight:600;margin-bottom:2px}
-.stchip.dept:hover .stwho,.stchip.dept:focus .stwho{display:flex}
+/* shown as a copy on the page itself (status.js, whoFloat), so the card's own scrolling never cuts it off */
+.stwho.stfloat{display:flex;position:fixed;z-index:200;pointer-events:none}
 .stwhorow{display:flex;align-items:center;gap:7px}.stwhorow>span:nth-child(2){flex:1}
 .sthome{overflow:visible}.sthome>.sthead{border-radius:var(--r-card) var(--r-card) 0 0}   /* the department hover list can spill past the card */
-.dtile:has(.stchip.dept:hover),.dtile:has(.stchip.dept:focus){position:relative;z-index:6}   /* Home tiles each sit in their own layer (their fade-in): lift this one while its hover list is open */
 /* ---------- Agent metrics (metrics.js): colors from the accent ---------- */
 .mxgap{margin-right:auto}
 .mxsp{display:inline-block;vertical-align:middle;overflow:visible}.mxsp path{fill:none;stroke:color-mix(in srgb,var(--accent) 70%,var(--faint));stroke-width:1.6}.mxsp circle{fill:var(--accent)}

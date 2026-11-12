@@ -78,3 +78,20 @@ test('importers accept .odt', () => {
   assert.ok(!/niDocx\(buf\)\)\.blocks/.test(ni), 'files are read through niZipDoc, so .odt works everywhere');
   assert.match(read('files.js'), /\\\.\(docx\|odt\)\$/, 'Files previews .odt');
 });
+
+// ACT/FORM/CHANGE handlers share one object across the front end's scripts: a second `ACT.name =` in another file silently
+// replaces the first (Home's Whole day toggle once stopped working that way). Wrapping on purpose (`const out = ACT.logout;
+// ACT.logout = ...`) is fine.
+test('no two scripts define the same click, form or change handler', () => {
+  const by = new Map();
+  for (const f of scripts) {
+    const src = read(f);
+    for (const m of src.matchAll(/(?<![\w.])(ACT|FORM|CHANGE)\.(\w+)\s*=(?!=)/g)) {
+      const k = m[1] + '.' + m[2], wraps = new RegExp('=\\s*' + m[1] + '\\.' + m[2] + '\\s*;').test(src);
+      if (!by.has(k)) by.set(k, []);
+      if (!wraps) by.get(k).push(f);
+    }
+  }
+  const dup = [...by].filter(([, fs]) => new Set(fs).size > 1).map(([k, fs]) => k + ': ' + [...new Set(fs)].join(', '));
+  assert.deepStrictEqual(dup, []);
+});
