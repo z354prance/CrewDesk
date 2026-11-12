@@ -23,8 +23,8 @@ const chOf = (d) => { const all = CH.map(([k, l, icon]) => ({ k, l, icon, n: d['
   return { list: all.sort((a, b) => b.n - a.n).map((c) => ({ ...c, share: tot ? c.n / tot : 0 })), tot }; };
 const chVar = (k) => 'var(--ch-' + k.replace('_call', '') + ')';
 const share = (x) => (x >= 0.995 ? 'all' : x < 0.01 ? 'under 1%' : Math.round(x * 100) + '%');
-// in a row: the channels an agent's tasks came from, biggest first, as icon + count chips
-function chips(d, max = 3) {
+// in a row: every channel an agent's tasks came from, biggest first, as icon + count chips
+function chips(d, max = 99) {
   const { list } = chOf(d); if (!list.length) return '<span class="muted">—</span>';
   const more = list.slice(max);
   return '<span class="mxchips">' + list.slice(0, max).map((c) => '<span class="mxchip" style="--c:' + chVar(c.k) + '" title="' + esc(c.l + ': ' + fmtN(c.n) + ' task' + (c.n === 1 ? '' : 's') + ' (' + share(c.share) + ')') + '">' + ic(c.icon) + fmtN(c.n) + '</span>').join('') +
@@ -74,7 +74,7 @@ async function viewMetrics(tid, week) {
     (d.canImport ? '<button class="linkbtn" data-act="mxRemove">Remove this week</button>' : '') + '</div>';
   const picker = ts.length > 1 ? '<select data-change="mxTeam" aria-label="Team" style="height:40px">' + (director ? '<option value="dept">All teams</option>' : '') + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '';
   shell('metrics', '<header class="between"><div><h1>Agent metrics' + helpLink('metrics') + '</h1><p class="sub">' + (d.role === 'director' ? 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>. You can read everything here.' : 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>, one week at a time. Only you' + (d.role === 'share' ? ', the team’s manager' : '') + ' and your director see it.') + '</p></div>' +
-    '<div class="row">' + picker + (d.canImport ? '<button class="btn primary" data-act="mxImport" title="Pick the report’s By Agent file">Import</button>' : '') + '</div></header>' +
+    '<div class="row">' + picker + (d.canImport ? '<button class="btn primary" data-act="mxImport" title="Import one week at a time, Sunday to Saturday: the report doesn’t split longer ranges into weeks">Import</button><span class="muted mximpnote">One week at a time, Sunday to Saturday</span>' : '') + '</div></header>' +
     (ws.length ? weekBar + '<div id="mxBody"></div>'
       : '<div class="card pad emptyc"><span class="emptyart">' + ic('linechart') + '</span><p class="sub">No weeks yet.' + (d.canImport ? ' Click <b>Import</b> and pick this week’s By Agent file from the report.' : ' The team’s manager imports them.') + '</p></div>'));
   if (ws.length) paint();
@@ -118,9 +118,9 @@ function detail(x) {
   const { list } = chOf(x);
   const lc = x.tasks_completed_livechat ? '<p class="sub mxextra">' + ic('chat') + 'Live chat replies: median ' + secs(x.median_seconds_to_reply_livechat) + ', average ' + secs(x.avg_seconds_to_reply_livechat) + (x.pct_replied_in_standard_livechat != null ? ', ' + pct(x.pct_replied_in_standard_livechat) + ' within standard' : '') + '</p>' : '';
   const calls = x.outbound_calls_placed ? '<p class="sub mxextra">' + ic('phoneout') + fmtN(x.outbound_calls_placed) + ' outbound call' + (x.outbound_calls_placed === 1 ? '' : 's') + ' placed</p>' : '';
-  return (list.length ? '<div class="mxchtiles">' + list.map((c) => '<div class="mxchtile" style="--c:' + chVar(c.k) + '"><div class="mxchhd">' + ic(c.icon) + '<b>' + c.l + '</b><span class="muted">' + share(c.share) + '</span></div>' +
-      '<span class="mxchn">' + fmtN(c.n) + '<small> task' + (c.n === 1 ? '' : 's') + '</small></span><span class="mxshare"><i style="width:' + (c.share * 100).toFixed(1) + '%"></i></span>' +
-      (c.med == null && c.avg == null ? '<span class="sub">The report has no times for this channel.</span>' : '<span class="sub">Median ' + (c.med == null ? '—' : mins(c.med)) + ' · average ' + (c.avg == null ? '—' : mins(c.avg)) + '</span>') + '</div>').join('') + '</div>' : '<p class="muted">No tasks by channel this week.</p>') + calls + lc;
+  return (list.length ? '<div class="mxchtiles">' + list.map((c) => '<div class="mxchtile" style="--c:' + chVar(c.k) + '"><div class="mxchhd">' + ic(c.icon) + '<b>' + c.l + '</b><span class="mxchn">' + fmtN(c.n) + '</span><span class="muted">' + share(c.share) + '</span></div>' +
+      '<span class="mxshare"><i style="width:' + (c.share * 100).toFixed(1) + '%"></i></span>' +
+      (c.med == null && c.avg == null ? '<span class="sub">No times in the report</span>' : '<span class="sub" title="Median ' + (c.med == null ? '—' : mins(c.med)) + ', average ' + (c.avg == null ? '—' : mins(c.avg)) + '">Median ' + (c.med == null ? '—' : mins(c.med)) + ' · avg ' + (c.avg == null ? '—' : mins(c.avg)) + '</span>') + '</div>').join('') + '</div>' : '<p class="muted">No tasks by channel this week.</p>') + calls + lc;
 }
 ACT.mxOpen = (el) => { const id = +el.dataset.id; if (MX.open.has(id)) MX.open.delete(id); else MX.open.add(id); paint(); };
 ACT.mxSort = (b) => { const k = b.dataset.k; if (MX.sort === k) MX.dir = -MX.dir; else { MX.sort = k; MX.dir = k === 'tpd' || k === 'tasks' ? -1 : 1; } paint(); };
@@ -153,6 +153,7 @@ ACT.mxImport = () => {
     '<li>In the company’s reports, open <b>V2 Customer Service Standards and Outputs</b>.</li>' +
     '<li>Set <b>Date</b> to the week (Sunday to Saturday), choose yourself under <b>Supervisor (Primary)</b> and click <b>Run</b>.</li>' +
     '<li>At the bottom of the page, switch to <b>By Agent</b>, then click <b>Export ▾</b> at the top right of the table, choose <b>CSV</b>, and choose that file below.</li></ol>' +
+    '<div class="banner info mxnudge"><span><b>One week per file, Sunday to Saturday.</b> The report adds up whatever dates you run it for and doesn’t split them into weeks, so a longer range would show up here as a single week.</span></div>' +
     '<div class="banner info mxnudge"><span><b>Don’t rename the file</b>: CrewDesk reads the week from its name.</span></div>' +
     '<label class="f" style="margin-top:12px">File<input type="file" accept=".csv,text/csv" data-change="mxFiles" style="height:auto;padding:8px"></label><div class="err"></div><div id="mxPrev"></div>', true);
 };
