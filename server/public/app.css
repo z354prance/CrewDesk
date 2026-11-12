@@ -1459,22 +1459,20 @@ div.empty.emptyc{border:0}
 .phrow{display:flex;gap:18px;align-items:center}.phrow h2{margin:0}
 
 /* Home tiles: arranged by each person (Edit layout); two columns when there's room */
-.dtiles{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start;grid-auto-flow:row dense}
+.dtiles{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:stretch;grid-auto-flow:row dense;grid-auto-rows:var(--hr,150px)}
+.dtile.h1{grid-row:span 1}.dtile.h2{grid-row:span 2}.dtile.h3{grid-row:span 3}.dtile.h4{grid-row:span 4}
+.dtile{min-height:0}
+.dtile>*:not(.dtbar):not(.dtrsz){flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .dtile{min-width:0;display:flex;flex-direction:column;gap:14px}
 .dtile>.dsec:first-child{margin-top:4px}
-.dtile.fixh{--th:280px;height:var(--th)}
-.dtile.fixh>*:not(.dtbar){flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.dtile.fixh>.card.pad>.between:first-child{position:sticky;top:-18px;z-index:2;margin:-18px -20px 8px;padding:18px 20px 8px;background:var(--panel);border-radius:14px 14px 0 0}
-.dhome.editing .dtile.fixh{height:calc(var(--th) + 64px)}
-@container (min-width:880px){.dtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.dtile.full{grid-column:1/-1}}
+.dtile>.card.pad>.between:first-child{position:sticky;top:-18px;z-index:2;margin:-18px -20px 8px;padding:18px 20px 8px;background:var(--panel);border-radius:14px 14px 0 0}
+@container (min-width:880px){.dtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.dtile.w2{grid-column:1/-1}}
 .page:has(.dhome){max-width:1640px}.dhome{max-width:none}
 .dedit{font-size:13px;margin-left:14px}
 .dedbar{position:sticky;top:10px;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--accent) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));box-shadow:0 10px 30px -18px var(--accent);font-size:13.5px}
 .dedbar .ic{color:var(--accent);margin-right:4px}
 .dhome.editing .dtile{position:relative;border:2px dashed color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:16px;padding:10px;background:color-mix(in srgb,var(--accent) 3%,transparent);cursor:grab}
-.dhome.editing .dtile>*:not(.dtbar){pointer-events:none;opacity:.92}
-.dhome.editing .dtile.dragging{opacity:.45}
-.dhome.editing .dtile.dropb{box-shadow:0 -4px 0 0 var(--accent)}.dhome.editing .dtile.dropa{box-shadow:0 4px 0 0 var(--accent)}
+.dhome.editing .dtile>*:not(.dtbar):not(.dtrsz){pointer-events:none}
 .dhome.editing .dtile.hid{opacity:.6;border-style:dotted}
 .dtbar{display:flex;align-items:center;gap:10px;padding:2px 2px 8px;border-bottom:1px solid var(--line2);font-size:13.5px}
 .dtgrip{color:var(--faint);letter-spacing:-2px;font-weight:700;cursor:grab}
@@ -2341,8 +2339,6 @@ nav.side .me .fbbtn:hover span,nav.side .me .fbbtn:focus-visible span{text-decor
 .dmtstats em{font-style:normal;font-size:12.5px;color:var(--muted)}.dmtstats em.dwarn{color:var(--c1)}
 .dcovs .dquiet{margin:10px 0 0;padding-top:10px;border-top:1px solid var(--line2)}
 .tnexthol{margin:10px 0 0;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tnexthol .tlegend{display:inline-flex}
-.dtile.folded{align-self:start}.dfoldbar{width:100%;display:flex;align-items:center;gap:10px;padding:14px 18px;border:1px solid var(--line);border-radius:var(--r,14px);background:var(--panel);color:var(--ink);cursor:pointer;font:inherit;text-align:left}
-.dfoldbar:hover{border-color:var(--accent-line)}.dfoldbar b{flex:1;font-size:15px}.dfoldbar .ic{width:18px;height:18px;color:var(--muted)}.dfoldbar .ic:last-child{transform:rotate(-90deg)}.dfoldbar .muted{font-size:13px}
 .stdept .sthead{cursor:default}.stdteam{border-top:1px solid var(--line2)}.stdteam:first-of-type{margin-top:6px}
 .stdteam summary{list-style:none;display:flex;align-items:center;gap:14px;padding:10px 2px;cursor:pointer}.stdteam summary::-webkit-details-marker{display:none}
 .stdname{display:flex;flex-direction:column;min-width:170px}.stdname .sub{font-size:12.5px}.stdteam summary .stbar{flex:1;height:10px}.stbar0{flex:1;background:var(--line2)}
@@ -2483,3 +2479,19 @@ nav.side .me .fbbtn .nbadge{margin-left:2px}
 .ateam.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
 .ateam .between{align-items:center;width:100%}.ateam .between .muted,.ateam>span:last-child{font-size:12.5px}
 .ateamwarn{color:var(--c2)}
+
+/* Home's Edit layout: move by dragging the card, resize from its corner (app-home.js) */
+.dhome.editing .dtile{position:relative;padding:0;cursor:grab;touch-action:none}
+.dhome.editing .dtile>*:not(.dtbar):not(.dtrsz){opacity:.55;filter:saturate(.7)}
+:is(.dhome.editing,.dghost) .dtbar{position:absolute;top:8px;left:8px;right:8px;z-index:3;padding:8px 8px 8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:var(--sh-1)}
+.dtbar .dtgrip{display:inline-flex;letter-spacing:0}.dtbar .dtgrip .ico{width:16px;height:16px}
+.dtbar b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dtsize{font-size:12px;white-space:nowrap}
+.dtbar .dtx{width:28px;height:28px}.dtbar .dtx .ico{width:15px;height:15px}
+.dtrsz{position:absolute;right:4px;bottom:4px;width:22px;height:22px;z-index:3;cursor:nwse-resize;border-radius:0 0 12px 0;
+  background:linear-gradient(135deg,transparent 46%,var(--accent) 46%,var(--accent) 53%,transparent 53%,transparent 67%,var(--accent) 67%,var(--accent) 74%,transparent 74%)}
+.dhome.editing .dtile.resizing{outline:2px solid var(--accent);outline-offset:2px;border-style:solid}
+.dhome.editing .dtile.dplace{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.dhome.editing .dtile.dplace>*{visibility:hidden}
+.dtiles.sizing>.dtile{transition:none}
+.dghost{position:fixed;z-index:200;pointer-events:none;opacity:.92;transform:rotate(1deg) scale(1.01);box-shadow:var(--sh-3);border-radius:16px;cursor:grabbing;display:flex;flex-direction:column;background:var(--panel)}
+.dghost>*:not(.dtbar){flex:1 1 0;min-height:0;overflow:hidden}.dghost .dtrsz{display:none}

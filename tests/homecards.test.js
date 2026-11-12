@@ -6,7 +6,7 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const { startServer, seed } = require('./helpers');
 const src = fs.readFileSync(path.join(__dirname, '../server/public/app-home.js'), 'utf8');
 const ctx = vm.createContext({ S: { me: null } });
-vm.runInContext(src.slice(src.indexOf('const HOME_CARDS = {'), src.indexOf('const GAL_GROUPS')) + ';this.H={HOME_CARDS,cardAllowed,homeLayout,homePlan,HOME_OFF,homeFolded};', ctx);
+vm.runInContext(src.slice(src.indexOf('const HOME_CARDS = {'), src.indexOf('const GAL_GROUPS')) + ';this.H={HOME_CARDS,cardAllowed,homeLayout,homePlan,HOME_OFF,homeSize};', ctx);
 const H = ctx.H, every = Object.keys(H.HOME_CARDS).map((k) => ({ k, label: k, html: '<p>x</p>' }));
 const plan = (role, home) => { ctx.S.me = { role, prefs: { home: home || null } }; return H.homePlan(every, H.homeLayout(), role); };
 const keys = (xs) => xs.map((x) => x.k).sort();
@@ -50,22 +50,26 @@ test('cards someone added are kept on their account', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url);
   const r = await W.lani.put('/api/me/prefs', { home: { order: ['pins'], hidden: ['myatt'], added: ['weekahead', 'Bad Key', 'catchup'] } });
-  assert.deepEqual(r.json.prefs.home, { order: ['pins'], hidden: ['myatt'], half: [], full: [], added: ['weekahead', 'catchup'], short: [], tall: [], fold: [], open: [] });
+  assert.deepEqual(r.json.prefs.home, { order: ['pins'], hidden: ['myatt'], half: [], full: [], added: ['weekahead', 'catchup'], short: [], tall: [], fold: [], open: [], size: {} });
   assert.deepEqual((await W.lani.get('/api/me')).json.user.prefs.home.added, ['weekahead', 'catchup']);
+  const z = await W.lani.put('/api/me/prefs', { home: { size: { pins: [2, 3], myatt: [3, 1], week: [1, 9], Bad: [1, 1], timers: '1x2' } } });
+  assert.deepEqual(z.json.prefs.home.size, { pins: [2, 3] }, 'sizes: 1–2 columns, 1–4 rows, known-looking keys only');
 });
 
-test('empty cards stay off Home but in Add a card; directors start with a few cards folded', () => {
+const sz = (...a) => [...H.homeSize(...a)];
+test('empty cards stay off Home but in Add a card; card sizes', () => {
   ctx.S.me = { role: 'manager', prefs: { home: null } };
   const tiles = every.map((x) => (x.k === 'pins' ? { ...x, html: '', empty: true } : x)), r = H.homePlan(tiles, H.homeLayout(), 'manager');
   assert.ok(!r.shown.some((x) => x.k === 'pins') && r.gallery.some((x) => x.k === 'pins'), 'no pins: hidden, still in Add a card');
+  assert.deepEqual(sz(H.homeLayout(), 'attention'), [1, 2], 'half width, 2 rows to start');
+  assert.deepEqual(sz(H.homeLayout(), 'reminders'), [2, 1], 'reminders: wide, one row');
   ctx.S.me = { role: 'director', prefs: { home: null } };
-  assert.equal(H.homeFolded(H.homeLayout(), 'timeoff'), true, 'folded for a new director');
-  assert.equal(H.homeFolded(H.homeLayout(), 'attention'), false);
-  ctx.S.me = { role: 'director', prefs: { home: { open: ['timeoff'] } } };
-  assert.equal(H.homeFolded(H.homeLayout(), 'timeoff'), false, 'opened stays open');
-  ctx.S.me = { role: 'manager', prefs: { home: { fold: ['attention'] } } };
-  assert.equal(H.homeFolded(H.homeLayout(), 'attention'), true, 'anyone can fold a card');
-  assert.equal(H.homeFolded(H.homeLayout(), 'timeoff'), false, 'managers don’t start folded');
+  assert.deepEqual(sz(H.homeLayout(), 'timeoff'), [1, 1], 'directors start a few lower cards small (they used to be folded)');
+  ctx.S.me = { role: 'manager', prefs: { home: { fold: ['attention'], full: ['week'], tall: ['pins'], short: ['myatt'] } } };
+  const L = H.homeLayout();
+  assert.deepEqual([sz(L, 'attention'), sz(L, 'week'), sz(L, 'pins'), sz(L, 'myatt')], [[1, 1], [2, 2], [1, 4], [1, 2]], 'older layouts carry over: folded = 1 row, full = 2 columns, 2 boxes = 4 rows, 1 box = 2 rows');
+  ctx.S.me = { role: 'manager', prefs: { home: { fold: ['attention'], size: { attention: [2, 3] } } } };
+  assert.deepEqual(sz(H.homeLayout(), 'attention'), [2, 3], 'a size set in Edit layout wins');
 });
 
 test('Quick links is part of the Bulletin card now; old layouts that mention it still read well', () => {

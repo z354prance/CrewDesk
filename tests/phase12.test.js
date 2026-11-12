@@ -90,7 +90,7 @@ test('backlog phases 1 and 2', async (t) => {
 
   await t.test('Home cards can be kept at a fixed height', async () => {
     const r = await W.lani.put('/api/me/prefs', { home: { order: ['attention'], short: ['attention', 'Bad Key'], tall: ['status'] } });
-    assert.deepStrictEqual(r.json.prefs.home, { order: ['attention'], hidden: [], half: [], full: [], added: [], short: ['attention'], tall: ['status'], fold: [], open: [] });
+    assert.deepStrictEqual(r.json.prefs.home, { order: ['attention'], hidden: [], half: [], full: [], added: [], short: ['attention'], tall: ['status'], fold: [], open: [], size: {} });
   });
 
   await t.test('managers set extra teams for their own agents; the home team stays with directors and admins', async () => {

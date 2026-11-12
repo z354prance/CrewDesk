@@ -539,11 +539,22 @@ const HOME_OLD = { team: ['coverage', 'teamcards', 'timeoff'], me: ['myatt', 'ti
 const HOME_GONE = { links: 'bulletin' };   // cards folded into another: their place in the order passes on; hiding, sizes and folds don't
 function homeLayout() {
   const h = (S.me && S.me.prefs && S.me.prefs.home) || {}, up = (v, ord) => [...new Set((v || []).flatMap((k) => HOME_OLD[k] || (HOME_GONE[k] ? (ord ? [HOME_GONE[k]] : []) : [k])))];
-  return { order: up(h.order, true), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added), short: up(h.short), tall: up(h.tall), fold: up(h.fold), open: up(h.open) };
+  const size = {}; if (h.size && typeof h.size === 'object') for (const [k, v] of Object.entries(h.size)) { const n = HOME_GONE[k] ? null : k; if (n && Array.isArray(v)) size[n] = v; }
+  return { order: up(h.order, true), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added), short: up(h.short), tall: up(h.tall), fold: up(h.fold), open: up(h.open), size };
 }
-// folded to one line: cards someone folded, and for directors (whose Home runs long) a few lower cards until they open them
-const HOME_FOLD = { director: new Set(['timeoff', 'pins', 'timehol']) };
-const homeFolded = (L, k) => L.fold.includes(k) || (!!HOME_FOLD[S.me.role] && HOME_FOLD[S.me.role].has(k) && !L.open.includes(k));
+// Home is a grid that cards snap to: 2 columns (1 on a narrow window) and rows HOME_ROW px high. Each card takes 1–2 columns
+// and 1–4 rows, and scrolls inside when it has more to show. The browser packs the cards in order, filling holes.
+// A card's size: what the person set in Edit layout, else what their older layout said (half/full width; fits/1 box/2
+// boxes; folded = 1 row), else the card's own starting size.
+const HOME_ROW = 150, HOME_MAXH = 4;
+const HOME_H = { reminders: 1, teamtoday: 3, status: 3 };   // starting heights in rows (2 when not listed)
+const HOME_SMALL = { director: new Set(['timeoff', 'pins', 'timehol']) };   // directors' Home runs long: these start small
+function homeSize(L, k, wideHint) {
+  const s = L.size[k]; if (s && s.length === 2) return [Math.min(2, Math.max(1, s[0] | 0)), Math.min(HOME_MAXH, Math.max(1, s[1] | 0))];
+  const w = L.full.includes(k) ? 2 : L.half.includes(k) ? 1 : HOME_FULL.has(k) || wideHint ? 2 : 1;
+  const h = L.fold.includes(k) ? 1 : L.tall.includes(k) ? 4 : L.short.includes(k) ? 2 : HOME_SMALL[S.me.role] && HOME_SMALL[S.me.role].has(k) && !L.open.includes(k) ? 1 : HOME_H[k] || 2;
+  return [w, h];
+}
 const homeOn = (L, k) => !L.hidden.includes(k) && (!HOME_OFF.has(k) || L.added.includes(k));
 // what's on Home, in order, and what Add a card offers: pure, so the tests can check each role's cards
 function homePlan(tiles, L, role) {
@@ -569,22 +580,18 @@ function galPrev(k) {
 const GAL_GROUPS = [['you', 'For you'], ['team', 'Your team'], ['planner', 'Planner'], ['admin', 'Admin']];
 function homeTiles(tiles) {
   const L = homeLayout(), E = S.homeEdit, P = homePlan(tiles, L, S.me.role);
-  const wide = (k) => (L.full.includes(k) ? true : L.half.includes(k) ? false : HOME_FULL.has(k) || !!(P.shown.find((x) => x.k === k) || {}).wide);
-  // a card can stay at a fixed height (one box, or two boxes and the gap between them) and scroll, so a long one doesn't leave gaps beside it
-  const tall = (k) => (L.tall.includes(k) ? 2 : L.short.includes(k) ? 1 : 0), TALL = ['Height: fits', 'Height: 1 box', 'Height: 2 boxes'];
-  const grid = '<div class="dtiles">' + P.shown.map((x) => { const w = wide(x.k), h = tall(x.k);
-    if (!E && homeFolded(L, x.k)) return '<div class="dtile folded' + (w ? ' full' : '') + '" data-tile="' + x.k + '"><button type="button" class="dfoldbar" data-act="tileFold" data-k="' + x.k + '" aria-expanded="false">' + ic((HOME_CARDS[x.k] || [])[3] || 'modules') + '<b>' + esc(x.label) + '</b><span class="muted">Open</span>' + ic('chevdown') + '</button></div>';
-    return '<div class="dtile' + (w ? ' full' : '') + (h ? ' fixh fixh' + h : '') + '" data-tile="' + x.k + '"' + (E ? ' draggable="true"' : '') + '>' +
-      (E ? '<div class="dtbar"><span class="dtgrip" aria-hidden="true">⋮⋮</span><b>' + esc(x.label) + '</b><span class="row" style="gap:6px;margin-left:auto">' +
-        '<button class="btn sm" data-act="tileFold" data-k="' + x.k + '" title="Show just its title on Home, opened with a click">' + (homeFolded(L, x.k) ? 'Unfold' : 'Fold') + '</button><button class="btn sm" data-act="tileWide" data-k="' + x.k + '">' + (w ? 'Make half width' : 'Make full width') + '</button><button class="btn sm" data-act="tileTall" data-k="' + x.k + '" data-h="' + h + '" title="Keep this card at a fixed height. It scrolls when it has more to show.">' + TALL[h] + '</button><button class="btn sm" data-act="tileHide" data-k="' + x.k + '">Remove</button>' +
-        '<button class="btn sm" data-act="tileMove" data-k="' + x.k + '" data-d="-1" aria-label="Move up">↑</button><button class="btn sm" data-act="tileMove" data-k="' + x.k + '" data-d="1" aria-label="Move down">↓</button></span></div>' : '') +
-      x.html + '</div>'; }).join('') + (P.shown.length ? '' : '<div class="dtile full"><div class="card pad emptyc"><span class="emptyart">' + ic('modules') + '</span><p class="sub">Your Home has no cards. Use <b>Edit layout</b> › <b>Add a card</b> to put some back.</p></div></div>') + '</div>';
+  const grid = '<div class="dtiles" style="--hr:' + HOME_ROW + 'px">' + P.shown.map((x) => { const [w, h] = homeSize(L, x.k, x.wide);
+    return '<div class="dtile w' + w + ' h' + h + '" data-tile="' + x.k + '" data-w="' + w + '" data-h="' + h + '">' +
+      (E ? '<div class="dtbar"><span class="dtgrip" aria-hidden="true">' + ic('menu') + '</span><b>' + esc(x.label) + '</b><span class="dtsize muted">' + homeSizeLabel(w, h) + '</span>' +
+        '<button class="ibtn dtx" data-act="tileHide" data-k="' + x.k + '" title="Remove from Home" aria-label="Remove ' + esc(x.label) + ' from Home">' + ic('close') + '</button></div>' +
+        '<span class="dtrsz" data-resize="1" title="Drag to resize" aria-hidden="true"></span>' : '') +
+      x.html + '</div>'; }).join('') + (P.shown.length ? '' : '<div class="dtile w2 h2"><div class="card pad emptyc"><span class="emptyart">' + ic('modules') + '</span><p class="sub">Your Home has no cards. Use <b>Edit layout</b> › <b>Add a card</b> to put some back.</p></div></div>') + '</div>';
   if (!E) return grid;
   const gal = '<aside class="dgal" aria-label="Add a card"><div class="dgalh"><h2>Add a card</h2><input type="search" id="dgalq" placeholder="Search cards" aria-label="Search cards" autocomplete="off"></div>' +
     GAL_GROUPS.map(([g, name]) => { const xs = P.gallery.filter((x) => x.group === g); return xs.length ? '<div class="dgalg"><p class="dgalk">' + name + '</p>' + xs.map((x) =>
       '<div class="dgalc' + (x.on ? ' on' : '') + '" data-q="' + esc((x.label + ' ' + x.blurb).toLowerCase()) + '">' + galPrev(x.k) + '<span class="dgalt"><b>' + esc(x.label) + '</b><span>' + esc(x.blurb) + '</span></span>' +
       (x.on ? '<span class="dgalon">' + ic('checkc') + ' On Home</span>' : '<button class="btn sm primary" data-act="tileShow" data-k="' + x.k + '">Add</button>') + '</div>').join('') + '</div>' : ''; }).join('') + '</aside>';
-  return '<div class="dedbar"><span>' + ic('modules') + ' Drag the cards to arrange your Home. Make one <b>half</b> or <b>full</b> width, set a <b>height</b> so a long card scrolls, <b>remove</b> what you don’t use, and add cards from the list.</span><span class="row" style="gap:8px"><button class="btn sm" data-act="homeReset">Reset layout</button><button class="btn sm primary" data-act="homeEdit">Done</button></span></div>' +
+  return '<div class="dedbar"><span>' + ic('modules') + ' Drag a card to move it. Drag its bottom-right corner to resize it: it snaps to one or two columns and one to four rows. <b>×</b> removes a card; add cards from the list.</span><span class="row" style="gap:8px"><button class="btn sm" data-act="homeReset">Reset layout</button><button class="btn sm primary" data-act="homeEdit">Done</button></span></div>' +
     '<div class="dedwrap">' + grid + gal + '</div>';
 }
 document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'dgalq') return; const v = e.target.value.trim().toLowerCase();
@@ -601,24 +608,47 @@ async function chkSet(id, line, on) {
 }
 CHANGE.chkTick = async (el) => { const id = +el.dataset.id, line = +el.dataset.line; el.disabled = true;
   try { await chkSet(id, line, true); route(); toast('Ticked off.', { label: 'Undo', fn: async () => { try { await chkSet(id, line, false); route(); } catch (e) { toast(e.message); } } }); } catch (e) { el.checked = false; el.disabled = false; toast(e.message); } };
-ACT.tileFold = (b) => { const L = homeLayout(), k = b.dataset.k, was = homeFolded(L, k); L.fold = L.fold.filter((x) => x !== k); L.open = L.open.filter((x) => x !== k); (was ? L.open : L.fold).push(k); saveHome(L); };
-ACT.tileTall = (b) => { const L = homeLayout(), k = b.dataset.k, next = (+b.dataset.h + 1) % 3; L.short = L.short.filter((x) => x !== k); L.tall = L.tall.filter((x) => x !== k); if (next === 1) L.short.push(k); if (next === 2) L.tall.push(k); saveHome(L); };
-ACT.homeReset = () => { const was = homeLayout(); saveHome({ order: [], hidden: [], half: [], full: [], added: [], short: [], tall: [], fold: [], open: [] }); toast('Your Home is back to how it started.', { label: 'Undo', fn: () => saveHome(was) }); };
+ACT.homeReset = () => { const was = homeLayout(); saveHome({ order: [], hidden: [], half: [], full: [], added: [], short: [], tall: [], fold: [], open: [], size: {} }); toast('Your Home is back to how it started.', { label: 'Undo', fn: () => saveHome(was) }); };
 ACT.tileHide = (b) => { const L = homeLayout(), k = b.dataset.k, label = (HOME_CARDS[k] ? b.closest('.dtile').querySelector('.dtbar b').textContent : k);
   L.hidden = [...new Set(L.hidden.concat(k))]; L.added = L.added.filter((x) => x !== k); saveHome(L);
   toast(label + ' is off your Home. Add it back from Add a card.', { label: 'Undo', fn: () => ACT.tileShow({ dataset: { k } }) }); };
 ACT.tileShow = (b) => { const L = homeLayout(), k = b.dataset.k; L.hidden = L.hidden.filter((x) => x !== k); if (HOME_OFF.has(k)) L.added = [...new Set(L.added.concat(k))];
   if (!L.order.includes(k)) { const o = tileOrder(); L.order = o.length ? o.concat(k) : L.order; } saveHome(L); };
-ACT.tileWide = (b) => { const L = homeLayout(), k = b.dataset.k, now = b.textContent.includes('half'); L.half = L.half.filter((x) => x !== k); L.full = L.full.filter((x) => x !== k); (now ? L.half : L.full).push(k); saveHome(L);
-  const g = $('.dtiles'); if (now && g && getComputedStyle(g).gridTemplateColumns.split(' ').length < 2) toast('Saved. Home needs a wider window for two columns, so cards show full width until then.'); };
-ACT.tileMove = (b) => { const L = homeLayout(), o = tileOrder(), i = o.indexOf(b.dataset.k), j = i + +b.dataset.d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; L.order = o; saveHome(L); };
-// dragging a card: it goes before or after the card it's dropped on
-let dragTile = null;
-document.addEventListener('dragstart', (e) => { const t = e.target.closest && e.target.closest('.dhome.editing .dtile'); if (!t) return; dragTile = t.dataset.tile; t.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', dragTile); } catch {} });
-document.addEventListener('dragend', () => { dragTile = null; document.querySelectorAll('.dtile.dragging,.dtile.dropb,.dtile.dropa').forEach((x) => x.classList.remove('dragging', 'dropb', 'dropa')); });
-document.addEventListener('dragover', (e) => { if (!dragTile) return; const t = e.target.closest('.dtile'); if (!t || t.dataset.tile === dragTile) return; e.preventDefault(); const r = t.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2; document.querySelectorAll('.dtile.dropb,.dtile.dropa').forEach((x) => x.classList.remove('dropb', 'dropa')); t.classList.add(after ? 'dropa' : 'dropb'); });
-document.addEventListener('drop', (e) => { if (!dragTile) return; const t = e.target.closest('.dtile'); if (!t || t.dataset.tile === dragTile) return; e.preventDefault(); const r = t.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-  const o = tileOrder().filter((k) => k !== dragTile), i = o.indexOf(t.dataset.tile); o.splice(after ? i + 1 : i, 0, dragTile); const L = homeLayout(); L.order = o; dragTile = null; saveHome(L); });
+const homeSizeLabel = (w, h) => (w === 2 ? 'Wide' : 'Half') + ' · ' + h + (h === 1 ? ' row' : ' rows');
+const homeCols = (g) => getComputedStyle(g).gridTemplateColumns.split(' ').length;
+function tileSize(t, w, h) { t.classList.remove('w1', 'w2', 'h1', 'h2', 'h3', 'h4'); t.classList.add('w' + w, 'h' + h); t.dataset.w = w; t.dataset.h = h; const l = t.querySelector('.dtsize'); if (l) l.textContent = homeSizeLabel(w, h); }
+// Edit layout: drag a card by its body to move it (the others make room as you go), or by its corner to resize it
+document.addEventListener('pointerdown', (e) => {
+  const t = e.target.closest('.dhome.editing .dtiles .dtile[data-tile]'); if (!t || e.button !== 0 || (e.target.closest('button,a,input,select') && !e.target.closest('.dtrsz'))) return;
+  const g = t.parentElement, x0 = e.clientX, y0 = e.clientY, z = parseFloat(document.documentElement.style.zoom) || 1;
+  e.preventDefault();
+  if (e.target.closest('.dtrsz')) {   // resize: snap to whole columns and rows
+    const r0 = t.getBoundingClientRect(), gap = parseFloat(getComputedStyle(g).rowGap) || 18, cols = homeCols(g), colW = (g.getBoundingClientRect().width / z - gap * (cols - 1)) / cols;
+    const w0 = r0.width / z, h0 = r0.height / z; t.classList.add('resizing'); g.classList.add('sizing');
+    const move = (ev) => { const w = Math.min(Math.max(cols, 1), Math.max(1, Math.round((w0 + (ev.clientX - x0) / z + gap) / (colW + gap)))), h = Math.min(HOME_MAXH, Math.max(1, Math.round((h0 + (ev.clientY - y0) / z + gap) / (HOME_ROW + gap))));
+      if (w !== +t.dataset.w || h !== +t.dataset.h) tileSize(t, cols < 2 ? +t.dataset.w : w, h); };
+    const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); t.classList.remove('resizing'); g.classList.remove('sizing');
+      const L = homeLayout(); L.size = { ...L.size, [t.dataset.tile]: [+t.dataset.w, +t.dataset.h] }; saveHome(L); };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); return;
+  }
+  // move: after a few pixels the card lifts and follows the pointer; its place in the grid moves with it
+  let ghost = null, dx = 0, dy = 0;
+  const lift = () => { const r = t.getBoundingClientRect(); dx = x0 - r.left; dy = y0 - r.top;
+    ghost = t.cloneNode(true); ghost.classList.add('dghost'); ghost.style.width = r.width / z + 'px'; ghost.style.height = r.height / z + 'px'; document.body.appendChild(ghost); t.classList.add('dplace'); g.classList.add('sizing'); };
+  const move = (ev) => {
+    if (!ghost) { if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return; lift(); }
+    ghost.style.left = (ev.clientX - dx) / z + 'px'; ghost.style.top = (ev.clientY - dy) / z + 'px';
+    const over = [...g.children].find((c) => c !== t && c.dataset.tile && (() => { const r = c.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom; })());
+    if (!over) return;
+    const r = over.getBoundingClientRect(), before = +over.dataset.w === 2 || g.children.length < 2 ? ev.clientY < r.top + r.height / 2 : ev.clientX < r.left + r.width / 2;
+    const ref = before ? over : over.nextSibling; if (ref !== t && ref !== t.nextSibling) g.insertBefore(t, ref);
+  };
+  const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+    if (!ghost) return; ghost.remove(); t.classList.remove('dplace'); g.classList.remove('sizing');
+    const L = homeLayout(), o = tileOrder(); if (o.join() !== was) { L.order = o; saveHome(L); } };
+  const was = tileOrder().join();
+  document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+});
 // ---------- a new manager's first steps: ticks itself off, and goes away when it's all done (or hidden) ----------
 async function setupSteps() {
   const T = (await api('GET', '/api/teams')).teams.filter((t) => t.level === 'owner'); if (!T.length) return null;
