@@ -1462,7 +1462,7 @@ div.empty.emptyc{border:0}
 .dtiles{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:stretch;grid-auto-flow:row dense;grid-auto-rows:var(--hr,150px)}
 .dtile.h1{grid-row:span 1}.dtile.h2{grid-row:span 2}.dtile.h3{grid-row:span 3}.dtile.h4{grid-row:span 4}
 .dtile{min-height:0}
-.dtile>*:not(.dtbar):not(.dtrsz){flex:1 1 0;min-height:0;overflow-y:auto;scrollbar-width:thin}
+.dtile>*:not(.dtbar):not(.dtrsz){flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
 .dtile{min-width:0;display:flex;flex-direction:column;gap:14px}
 .dtile>.dsec:first-child{margin-top:4px}
 .dtile>.card.pad>.between:first-child{position:sticky;top:-18px;z-index:2;margin:-18px -20px 8px;padding:18px 20px 8px;background:var(--panel);border-radius:14px 14px 0 0}
