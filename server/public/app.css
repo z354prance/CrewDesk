@@ -878,6 +878,9 @@ button.oopick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .uattn .linkbtn{font-weight:600}
 .utable .ugroup td{background:var(--panel2);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:8px 14px;color:var(--muted)}
 .utable .urow.off{opacity:.6}
+.utable .ugroup .ugsub{margin-left:12px;font-weight:500;text-transform:none;letter-spacing:0;font-size:12.5px}
+.utable .usub td{font-weight:600;font-size:13px;padding:8px 14px 6px 28px;color:var(--ink);border-bottom:1px solid var(--line2)}
+.utable .ugroup~.urow td:first-child{padding-left:28px}
 .utable .uname{color:var(--ink);font-size:14px;text-align:left}
 .utable .uname:hover{color:var(--accent);text-decoration:underline}
 .ubadges{display:block;font-size:12px}
@@ -2440,3 +2443,15 @@ nav.side .me .fbbtn .nbadge{margin-left:2px}
 .mxhb .sub{font-size:12.5px}.mxbig>b{font-size:26px;font-weight:700;letter-spacing:-.01em;margin-right:4px;font-variant-numeric:tabular-nums}
 .mxhome{display:flex;flex-direction:column}.mxhl{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line2);color:inherit;text-decoration:none}.mxhl:first-child{border-top:0}
 .mxhb:hover,.mxhl:hover{background:color-mix(in srgb,var(--accent) 4%,transparent)}
+
+/* Teams & access: teams nested under their department */
+.adepts{gap:14px}
+.adept{padding:0;overflow:hidden}
+.adepthd{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--line2)}
+.adepthd h2{font-size:15px;margin:0 0 2px}.adepthd span{font-size:12.5px;display:block}
+.ateams{display:flex;flex-direction:column;gap:6px;padding:10px}
+.ateam{display:flex;flex-direction:column;gap:2px;text-align:left;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:9px 12px;cursor:pointer}
+.ateam:hover{border-color:var(--line);background:var(--panel2)}
+.ateam.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--panel))}
+.ateam .between{align-items:center;width:100%}.ateam .between .muted,.ateam>span:last-child{font-size:12.5px}
+.ateamwarn{color:var(--c2)}

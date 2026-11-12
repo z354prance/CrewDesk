@@ -37,12 +37,37 @@ function paintUserRows() {
       '<td><label class="sr" for="r' + u.id + '">Role for ' + esc(u.name) + '</label><select id="r' + u.id + '" data-change="role" data-id="' + u.id + '" style="height:34px">' + ['agent', 'manager', 'director', 'admin'].map((r) => '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r[0].toUpperCase() + r.slice(1) + '</option>').join('') + '</select></td>' +
       '<td>' + uWhere(u) + '</td><td class="muted nowrap">' + (u.last_login ? when(u.last_login) : 'Never') + '</td><td><span class="pill' + (cls ? ' ' + cls : '') + '">' + lab + '</span></td>' +
       '<td class="right"><button class="btn sm" data-act="uManage" data-id="' + u.id + '">Manage</button></td></tr>'; };
-  let h = '';
-  if (!rows.length) h = '<tr><td colspan="6" class="muted" style="padding:18px">No one matches.</td></tr>';
-  else if (S.filter === 'all' && !q) for (const r of Object.keys(ROLE_LABEL)) { const g = rows.filter((u) => u.role === r); if (g.length) h += '<tr class="ugroup"><td colspan="6">' + ROLE_LABEL[r] + ' <span class="muted">' + g.length + '</span></td></tr>' + g.map(row).join(''); }
-  else h = rows.map(row).join('');
-  $('#uRows').innerHTML = h;
+  $('#uRows').innerHTML = rows.length ? uGrouped(rows, row) : '<tr><td colspan="6" class="muted" style="padding:18px">No one matches.</td></tr>';
 }
+// People grouped like Teams & access: each department (its director first, then each team with its manager and agents),
+// then teams with no department, then anyone not on a team yet, then admins.
+const U_RANK = { director: 0, manager: 1, agent: 2, admin: 3 };
+function uGrouped(rows, row) {
+  const at = S.adminTeams, teamOf = new Map(); at.teams.forEach((t) => t.people.forEach((p) => teamOf.set(p.id, t)));
+  const place = (u) => {   // → [department id, or 'none' / 'admin'; team id or null]
+    if (u.role === 'admin') return ['admin', null];
+    if (u.role === 'director') { const d = at.departments.find((x) => x.director_id === u.id); return [d ? d.id : 'none', null]; }
+    const t = u.role === 'manager' ? at.teams.find((x) => x.owner_id === u.id) : u.person_id && teamOf.get(u.person_id);
+    return t ? [t.department_id || 'none', t.id] : ['none', null];
+  };
+  const by = new Map(); for (const u of rows) { const [d, t] = place(u), k = d + '|' + (t || ''); if (!by.has(k)) by.set(k, []); by.get(k).push(u); }
+  const sorted = (g) => g.slice().sort((a, b) => U_RANK[a.role] - U_RANK[b.role] || a.name.localeCompare(b.name));
+  const count = (d) => [...by.entries()].filter(([k]) => k.split('|')[0] === String(d)).reduce((n, [, g]) => n + g.length, 0);
+  const group = (label, sub, n) => '<tr class="ugroup"><td colspan="6">' + label + ' <span class="muted">' + n + '</span>' + (sub ? '<span class="ugsub">' + sub + '</span>' : '') + '</td></tr>';
+  const team = (d, t) => { const g = by.get(d + '|' + t.id); return g ? '<tr class="usub"><td colspan="6">' + esc(t.name) + ' <span class="muted">' + g.length + '</span></td></tr>' + sorted(g).map(row).join('') : ''; };
+  let h = '';
+  for (const d of at.departments) {
+    const n = count(d.id); if (!n) continue;
+    const top = by.get(d.id + '|') || [];
+    h += group(esc(d.name), d.director ? 'Director: ' + esc(d.director) : 'No director', n) + sorted(top).map(row).join('') + at.teams.filter((t) => t.department_id === d.id).map((t) => team(d.id, t)).join('');
+  }
+  const loose = by.get('none|') || [], nn = count('none');
+  if (nn) h += group('No department', '', nn) + at.teams.filter((t) => !t.department_id).map((t) => team('none', t)).join('') +
+    (loose.length ? '<tr class="usub"><td colspan="6">Not on a team or department yet <span class="muted">' + loose.length + '</span></td></tr>' + sorted(loose).map(row).join('') : '');
+  const ad = by.get('admin|'); if (ad) h += group('Admins', 'Back end only', ad.length) + sorted(ad).map(row).join('');
+  return h;
+}
+
 function usersSignin() {
   $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
@@ -183,27 +208,40 @@ FORM.linkPerson = async (d) => { await api('PATCH', '/api/admin/users/' + d.uid,
 // ---------- admin: teams & access ----------
 async function viewTeams(sel) {
   const at = await api('GET', '/api/admin/teams'); S.adminTeams = at;
-  const t = at.teams.find((x) => x.id === +sel) || at.teams[0];
+  const shown = at.departments.flatMap((d) => at.teams.filter((x) => x.department_id === d.id)).concat(at.teams.filter((x) => !x.department_id));   // the order of the list on the left
+  const t = at.teams.find((x) => x.id === +sel) || shown[0];
   const mgrOpts = (cur) => at.managers.map((m) => '<option value="' + m.id + '"' + (m.id === cur ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('');
   shell('teams', '<header class="between"><div><h1>Teams &amp; access' + helpLink('admin-teams') + '</h1><p class="sub">Group teams into departments (a department’s director oversees its teams), set each team’s manager, and move people between teams. Managers and directors share teams with each other themselves. History always moves with the person.</p></div><div class="row"><button class="btn" data-act="newDept">New department</button><button class="btn primary" data-act="newTeam">New team</button></div></header>' +
-    '<section class="card"><div class="cardhead"><h2>Departments</h2><span class="muted" style="font-size:12px">' + at.departments.length + '</span></div>' + (at.departments.length ? at.departments.map((d) => '<div class="dirline"><span><b>' + esc(d.name) + '</b> <span class="muted" style="font-size:12px">' + d.teams + (d.teams === 1 ? ' team' : ' teams') + '</span></span>' +
-      '<span class="row" style="gap:10px;align-items:center"><label class="row" style="gap:8px;align-items:center;font-size:13px">Director<select data-change="deptDir" data-id="' + d.id + '" style="height:34px;min-width:180px"><option value="">No director</option>' + at.directors.map((m) => '<option value="' + m.id + '"' + (m.id === d.director_id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></label>' +
-      '<button class="linkbtn" data-act="renameDept" data-id="' + d.id + '">Rename</button><button class="linkbtn" style="color:var(--red)" data-act="delDept" data-id="' + d.id + '">Delete</button></span></div>').join('') : '<p class="empty">No departments. Departments are optional: add one when a director should oversee a group of teams.</p>') + '</section>' +
-    (at.teams.length ? '<div class="cols"><section class="aside" style="flex:1 1 280px" aria-label="Teams">' + at.teams.map((x) => '<button class="card pad" style="text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;font:inherit;' + (x.id === t.id ? 'border:2px solid var(--accent)' : '') + '" data-act="selTeam" data-id="' + x.id + '"><span class="between" style="align-items:center;width:100%"><b>' + esc(x.name) + '</b><span class="muted" style="font-size:13px">' + x.people.length + ' people</span></span>' +
-      '<span style="font-size:13px;' + (x.owner ? '' : 'color:var(--c2)') + '">' + (x.owner ? 'Manager: ' + esc(x.owner) : 'No manager') + (x.department ? ' · ' + esc(x.department) + (x.director ? ' (' + esc(x.director) + ')' : '') : '') + '</span></button>').join('') + '</section>' +
-    '<section class="main" style="display:flex;flex-direction:column;gap:16px">' +
+    (at.teams.length || at.departments.length ? '<div class="cols"><section class="aside adepts" aria-label="Departments and teams">' + adminDeptList(at, t) + '</section>' +
+    (t ?     '<section class="main" style="display:flex;flex-direction:column;gap:16px">' +
       '<form class="card pad between" data-form="teamOwner"><input type="hidden" name="id" value="' + t.id + '"><div><span class="stat" style="border:0;padding:0"><span class="l">Team</span></span><h2 style="font-size:22px">' + esc(t.name) + ' <button type="button" class="linkbtn" style="font-size:13px;font-weight:500" data-act="renameTeam" data-id="' + t.id + '">Rename</button> <button type="button" class="linkbtn" style="font-size:13px;font-weight:500;color:var(--red)" data-act="deleteTeam" data-id="' + t.id + '">Delete team</button></h2></div>' +
         '<div class="row"><label class="f">Department<select name="departmentId" style="min-width:180px"><option value="">No department</option>' + at.departments.map((d) => '<option value="' + d.id + '"' + (d.id === t.department_id ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select></label><label class="f">Manager<select name="ownerId" style="min-width:180px"><option value="">No manager</option>' + mgrOpts(t.owner_id) + '</select></label><button class="btn dark" type="submit">Save</button></div><div class="err" style="flex-basis:100%"></div></form>' +
       '<div class="card pad" id="teamGated" data-team="' + t.id + '" hidden></div>' +
       '<div class="card"><div class="cardhead"><h2>People on this team</h2></div>' + (t.people.length ? t.people.map((p) => moveRow(p, at.teams.filter((x) => x.id !== t.id), true, false)).join('') : '<p class="empty">No one yet.</p>') + '</div>' +
       adminAlsoOn(t, at) +
-    '</section></div>' : '<div class="card pad"><p class="sub">No teams yet. Create the first one.</p></div>') +
+    '</section>' : '<section class="main"><div class="card pad"><p class="sub">No teams yet. Click <b>New team</b> to create the first one.</p></div></section>') + '</div>' : '<div class="card pad"><p class="sub">No teams yet. Create the first one.</p></div>') +
     (at.unassigned.length ? '<div class="card"><div class="cardhead"><h2>Not on a team</h2><span class="muted" style="font-size:12px">' + at.unassigned.length + ' tracking on their own</span></div>' + at.unassigned.map((p) => moveRow(p, at.teams, false, false)).join('') + '</div>' : '') +
     '<section class="card pad" id="modAdmin"></section>');   // which modules are offered to teams at all
   S.selTeam = t && t.id;
   if (t) paintTeamGated(t.id);
   modAdminPaint();
 }
+// the left column: each department with its director and its teams, then the teams with no department
+function adminDeptList(at, sel) {
+  const tile = (x) => '<button class="ateam' + (sel && x.id === sel.id ? ' on' : '') + '" data-act="selTeam" data-id="' + x.id + '"' + (sel && x.id === sel.id ? ' aria-current="true"' : '') + '><span class="between"><b>' + esc(x.name) + '</b><span class="muted">' + x.people.length + (x.people.length === 1 ? ' person' : ' people') + '</span></span>' +
+    '<span class="' + (x.owner ? 'muted' : 'ateamwarn') + '">' + (x.owner ? 'Manager: ' + esc(x.owner) : 'No manager') + '</span></button>';
+  const box = (head, teams, empty) => '<div class="card adept">' + head + '<div class="ateams">' + (teams.length ? teams.map(tile).join('') : '<p class="empty" style="padding:6px 4px">' + empty + '</p>') + '</div></div>';
+  const loose = at.teams.filter((x) => !x.department_id);
+  return at.departments.map((d) => box('<div class="adepthd"><div><h2>' + esc(d.name) + '</h2><span class="' + (d.director ? 'muted' : 'ateamwarn') + '">' + (d.director ? 'Director: ' + esc(d.director) : 'No director') + '</span></div><button class="linkbtn" data-act="editDept" data-id="' + d.id + '">Edit</button></div>',
+      at.teams.filter((x) => x.department_id === d.id), 'No teams yet. Open a team and choose this department.')).join('') +
+    (loose.length || !at.departments.length ? box('<div class="adepthd"><div><h2>No department</h2><span class="muted">' + (at.departments.length ? 'Teams without a director' : 'Departments are optional: add one when a director should oversee a group of teams.') + '</span></div></div>', loose, 'None.') : '');
+}
+ACT.editDept = (b) => { const d = S.adminTeams.departments.find((x) => x.id === +b.dataset.id);
+  modal('<h2>Edit ' + esc(d.name) + '</h2><form data-form="editDept"><input type="hidden" name="id" value="' + d.id + '"><label class="f">Department name<input name="name" value="' + esc(d.name) + '" required maxlength="80"></label>' +
+    '<label class="f">Director<select name="directorId"><option value="">No director</option>' + S.adminTeams.directors.map((m) => '<option value="' + m.id + '"' + (m.id === d.director_id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></label>' +
+    (S.adminTeams.directors.length ? '' : '<p class="sub" style="font-size:13px">No directors yet: make someone a director under Users &amp; roles.</p>') +
+    '<div class="err"></div><div class="acts" style="justify-content:space-between"><button type="button" class="linkbtn" style="color:var(--red)" data-act="delDept" data-id="' + d.id + '">Delete department</button><span class="row"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></span></div></form>'); };
+FORM.editDept = async (d) => { await api('PATCH', '/api/admin/departments/' + d.id, { name: d.name, directorId: d.directorId ? +d.directorId : null }); closeModal(); toast('Saved.'); route(); };
 // the team's modules: a switch for each, as the team's manager and director have under Team overview › Actions › Modules. Never what's in them.
 async function paintTeamGated(tid) {
   const box = $('#teamGated'); if (!box) return;
@@ -232,10 +270,7 @@ ACT.selTeam = (b) => { location.hash = '#/admin/teams/' + b.dataset.id; };
 ACT.newDept = () => modal('<h2>New department</h2><form data-form="newDept"><label class="f">Department name<input name="name" required maxlength="80" placeholder="Customer Support"></label><label class="f">Director<select name="directorId"><option value="">Choose later</option>' + S.adminTeams.directors.map((m) => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('') + '</select></label>' +
   (S.adminTeams.directors.length ? '' : '<p class="sub" style="font-size:13px">No directors yet: make someone a director under Users &amp; roles.</p>') + '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Create department</button></div></form>');
 FORM.newDept = async (d) => { await api('POST', '/api/admin/departments', { name: d.name, directorId: d.directorId ? +d.directorId : null }); closeModal(); toast(d.name + ' created. Put teams in it from each team’s settings below.'); route(); };
-CHANGE.deptDir = async (el) => { try { await api('PATCH', '/api/admin/departments/' + el.dataset.id, { directorId: el.value ? +el.value : null }); toast('Director updated.'); } catch (e) { toast(e.message); } route(); };
-ACT.renameDept = (b) => { const d = S.adminTeams.departments.find((x) => x.id === +b.dataset.id); modal('<h2>Rename department</h2><form data-form="renameDept"><input type="hidden" name="id" value="' + d.id + '"><label class="f">Department name<input name="name" value="' + esc(d.name) + '" required maxlength="80"></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>'); };
-FORM.renameDept = async (d) => { await api('PATCH', '/api/admin/departments/' + d.id, { name: d.name }); closeModal(); route(); };
-ACT.delDept = async (b) => { const d = S.adminTeams.departments.find((x) => x.id === +b.dataset.id); if (!(await ask('Delete ' + d.name + '? Its ' + d.teams + ' team' + (d.teams === 1 ? '' : 's') + ' stay as they are, with their managers, just without a department or director. Its department notes are deleted with it; a director can download them first from Account › Backup & restore.', 'Delete department', true))) return; await api('DELETE', '/api/admin/departments/' + d.id); toast(d.name + ' deleted.'); route(); };
+ACT.delDept = async (b) => { const d = S.adminTeams.departments.find((x) => x.id === +b.dataset.id); closeModal(); if (!(await ask('Delete ' + d.name + '? Its ' + d.teams + ' team' + (d.teams === 1 ? '' : 's') + ' stay as they are, with their managers, just without a department or director. Its department notes are deleted with it; a director can download them first from Account › Backup & restore.', 'Delete department', true))) return; await api('DELETE', '/api/admin/departments/' + d.id); toast(d.name + ' deleted.'); route(); };
 ACT.mergeAdmin = (b) => { S.person = { person: { id: +b.dataset.id, name: b.dataset.name } }; ACT.mergeInto(); };
 ACT.newTeam = () => modal('<h2>New team</h2><form data-form="newTeam"><label class="f">Team name<input name="name" required></label><label class="f">Department<select name="departmentId"><option value="">No department</option>' + S.adminTeams.departments.map((d) => '<option value="' + d.id + '">' + esc(d.name) + '</option>').join('') + '</select></label><label class="f">Manager<select name="ownerId"><option value="">No manager yet</option>' + S.adminTeams.managers.map((m) => '<option value="' + m.id + '">' + esc(m.name) + '</option>').join('') + '</select></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Create team</button></div></form>');
 FORM.newTeam = async (d) => { const r = await api('POST', '/api/admin/teams', { name: d.name, ownerId: d.ownerId ? +d.ownerId : null, departmentId: d.departmentId ? +d.departmentId : null }); closeModal(); location.hash = '#/admin/teams/' + r.id; };
