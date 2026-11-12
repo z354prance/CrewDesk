@@ -231,7 +231,13 @@ function restoreRange(id) {
   if (ed.range) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(ed.range); }
 }
 function closeMenus(except) { document.querySelectorAll('.tpop').forEach((p) => { if (p !== except) p.hidden = true; }); }
-function openMenu(id, name) { const p = ED[id].root.querySelector('[data-pop="' + name + '"]'); closeMenus(p); p.hidden = !p.hidden; }
+function openMenu(id, name) {
+  const root = ED[id].root, p = root.querySelector('[data-pop="' + name + '"]'); closeMenus(p); p.hidden = !p.hidden;
+  // keep it inside the editor (and the window): a menu near the right end of the toolbar slides left instead of running off
+  p.style.left = ''; if (p.hidden) return;
+  const r = p.getBoundingClientRect(), box = root.getBoundingClientRect(), right = Math.min(box.right, document.documentElement.clientWidth) - 8, left = Math.max(box.left, 0) + 8;
+  if (r.right > right) p.style.left = Math.round(Math.max(left - r.left, right - r.right)) + 'px';
+}
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('.tmenu')) closeMenus(); });
 ACT.edMenu = (b) => openMenu(b.dataset.ed, b.dataset.menu);
 ACT.edCmd = (b) => {
