@@ -2615,3 +2615,11 @@ a.shmod:hover{border-color:var(--accent-line);background:var(--accent-soft)}
 .shh{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:12px 0 4px}
 .shprev{border:1px solid var(--line);border-radius:10px;padding:12px 14px;max-height:360px;overflow:auto;margin-bottom:10px}
 #pShadow h2 svg{width:18px;height:18px;vertical-align:-3px;margin-right:4px;color:var(--accent)}
+/* the sidebar scrolls when its links don't fit (managers and directors have the most): a slim bar in the sidebar's own colors,
+   always the same width (so nothing shifts), seen only while you point at the sidebar */
+nav.side{scrollbar-width:thin;scrollbar-color:transparent transparent;scrollbar-gutter:stable}
+nav.side:hover,nav.side:focus-within{scrollbar-color:color-mix(in srgb,var(--navlink) 45%,transparent) transparent}
+nav.side::-webkit-scrollbar{width:6px}nav.side::-webkit-scrollbar-track{background:transparent}
+nav.side::-webkit-scrollbar-thumb{background:transparent;border-radius:6px}
+nav.side:hover::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--navlink) 45%,transparent)}
+nav.side::-webkit-scrollbar-button{display:none;height:0}
