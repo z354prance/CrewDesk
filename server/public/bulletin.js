@@ -29,7 +29,8 @@ async function view(tab) {
   const d = B.d, can = d.canPost.length > 0, of = (k) => d.posts.filter((p) => p.kind === k);
   const n = { news: of('announce').filter((p) => !p.read && !p.mine).length, polls: of('poll').filter((p) => !p.closed && p.myChoice == null && !p.mine).length, links: 0 };
   const tabs = '<div class="tabs" role="tablist">' + TABS.map(([k, l]) => '<a role="tab" class="' + (B.tab === k ? 'on' : '') + '" href="#/bulletin' + (k === 'news' ? '' : '/' + k) + '">' + l + (n[k] ? ' <span class="nbadge">' + n[k] + '</span>' : '') + '</a>').join('') + '</div>';
-  const add = can ? '<button class="btn primary" data-act="blNew" data-kind="' + ({ news: 'announce', polls: 'poll', links: 'link' })[B.tab] + '">' + ic(B.tab === 'links' ? 'link' : B.tab === 'polls' ? 'chart' : 'megaphone') + ' ' + ({ news: 'New announcement', polls: 'New poll', links: 'Add a link' })[B.tab] + '</button>' : '';
+  const lead = d.canPost.some((x) => !x.shadow), canHere = B.tab === 'links' ? lead : can;   // a manager's shadow posts announcements and polls, never links
+  const add = canHere ? '<button class="btn primary" data-act="blNew" data-kind="' + ({ news: 'announce', polls: 'poll', links: 'link' })[B.tab] + '">' + ic(B.tab === 'links' ? 'link' : B.tab === 'polls' ? 'chart' : 'megaphone') + ' ' + ({ news: 'New announcement', polls: 'New poll', links: 'Add a link' })[B.tab] + '</button>' : '';
   let body;
   if (B.tab === 'news') { const xs = of('announce'); body = xs.length ? xs.map(newsHtml).join('') : empty('megaphone', can ? 'Post news for your team or the whole department. You’ll see who has read it.' : 'Announcements from your manager and director show up here.'); }
   else if (B.tab === 'polls') { const xs = of('poll').sort((a, b) => a.closed - b.closed || b.at - a.at); body = xs.length ? xs.map(pollHtml).join('') : empty('chart', can ? 'Ask your team one quick question, like where to go for the team lunch. Votes are anonymous: everyone sees the totals when it closes.' : 'Polls from your manager and director show up here.'); }
@@ -37,7 +38,7 @@ async function view(tab) {
   shell('bulletin', '<header class="between"><h1>Bulletin' + helpLink('bulletin') + '</h1><div class="row">' + add + '</div></header>' + tabs + '<div class="blwrap">' + body + '</div>');
 }
 const empty = (i, t) => '<div class="card pad emptyc"><span class="emptyart">' + ic(i) + '</span><p class="sub">' + t + '</p></div>';
-const meta = (p) => '<span class="blmeta">' + esc(p.where) + ' · ' + esc(p.by || 'Someone') + ' · ' + atTxt(p.at) + '</span>';
+const meta = (p) => '<span class="blmeta">' + esc(p.where) + ' · ' + shName(p.by || 'Someone', p.byShadow ? [p.by] : null) + ' · ' + atTxt(p.at) + '</span>';
 const tools = (p, extra) => p.canEdit ? '<span class="bltools">' + (extra || '') + '<button class="linkbtn" data-act="blEdit" data-id="' + p.id + '">Edit</button><button class="linkbtn" data-act="blDel" data-id="' + p.id + '">Remove</button></span>' : '';
 
 function newsHtml(p) {
@@ -96,8 +97,9 @@ function afterChange() { route(); load().then(paintBadges); }
 ACT.blNew = (b) => form(b.dataset.kind);
 ACT.blEdit = (b) => { const p = B.d.posts.find((x) => x.id === +b.dataset.id); if (p) form(p.kind, p); };
 function form(kind, p) {
-  const d = B.d, sc = d.canPost, L = { announce: ['announcement', 'Title', 'What do people need to know?'], poll: ['poll', 'Question', 'Where should we go for the team lunch?'], link: ['link', 'Name', 'Ticket queue'] }[kind];
-  const where = p ? '<p class="sub">For ' + esc(p.where) + '</p>' : '<label class="f">Post to<select name="scope" required>' + sc.map((s) => '<option value="' + esc(s.scope) + '">' + esc(s.name) + (s.kind === 'department' ? ' (whole department)' : '') + '</option>').join('') + '</select></label>';
+  const d = B.d, sc = d.canPost.filter((x) => kind !== 'link' || !x.shadow), L = { announce: ['announcement', 'Title', 'What do people need to know?'], poll: ['poll', 'Question', 'Where should we go for the team lunch?'], link: ['link', 'Name', 'Ticket queue'] }[kind];
+  const where = (p ? '<p class="sub">For ' + esc(p.where) + '</p>' : '<label class="f">Post to<select name="scope" required>' + sc.map((s) => '<option value="' + esc(s.scope) + '">' + esc(s.name) + (s.kind === 'department' ? ' (whole department)' : '') + (s.shadow && s.drafts ? ' (for your manager to review)' : '') + '</option>').join('') + '</select></label>') +
+    (!p && sc.length && sc.every((s) => s.shadow && s.drafts) ? '<p class="banner info" style="margin:0 0 8px">' + ic('learn') + ' You’re shadowing your manager: this goes to them to review and publish.</p>' : '');
   const opts = kind === 'poll' ? (() => { const o = p ? p.options : ['', '', '']; const locked = p && p.voters > 0;
     return '<div class="f"><span>Answers' + (locked ? ' <small class="muted">locked: people have voted</small>' : '') + '</span><div class="blofields" id="blOpts">' + o.map((v, i) => '<input name="o' + i + '" maxlength="100" placeholder="Answer ' + (i + 1) + '" value="' + esc(v) + '"' + (locked ? ' disabled' : '') + '>').join('') + '</div>' +
       (locked ? '' : '<button type="button" class="linkbtn" data-act="blOptAdd">+ Add an answer</button>') + '</div>'; })() : '';
@@ -115,7 +117,8 @@ FORM.blSave = async (d, f) => {
   const kind = f.dataset.kind, id = f.dataset.id, b = { title: d.title, body: d.body || '' };
   if (kind === 'link') b.url = d.url; else b.until = d.until || null;
   if (kind === 'poll' && !f.querySelector('#blOpts input[disabled]')) b.options = Object.keys(d).filter((k) => /^o\d$/.test(k)).sort().map((k) => d[k]);
-  if (id) await api('PATCH', '/api/bulletin/' + id, b); else await api('POST', '/api/bulletin', Object.assign(b, { kind, scope: d.scope }));
+  const r = id ? await api('PATCH', '/api/bulletin/' + id, b) : await api('POST', '/api/bulletin', Object.assign(b, { kind, scope: d.scope }));
+  if (r && r.draft) { closeModal(); toast('Sent to your manager to review. It’s on your Shadow tasks card.'); return; }   // a manager's shadow, drafts first
   closeModal(); toast(id ? 'Saved.' : kind === 'link' ? 'Link added.' : 'Posted.');
   if (!id && location.hash.startsWith('#/bulletin')) location.hash = '#/bulletin' + ({ announce: '', poll: '/polls', link: '/links' })[kind]; afterChange();
 };
@@ -134,10 +137,10 @@ document.addEventListener('dragend', async () => { if (!drag) return; const r = 
 async function personPaint(person) {
   const box = $('#pOnb'); if (!box) return;
   let r; try { r = await api('GET', '/api/onboarding/' + person.userId); } catch { return box.remove(); }
-  if (!r.canEdit) return box.remove();
+  if (!r.canEdit && !(shMod('checklist') && r.list)) return box.remove();   // a manager's shadow with Read sees a list that's there
   const l = r.list, first = esc(person.name.split(' ')[0]); box.hidden = false; box.dataset.user = person.userId; box.dataset.name = person.name;
-  box.innerHTML = '<div class="between" style="align-items:baseline"><h2>New-agent checklist</h2>' + (l ? '<span class="row"><button class="btn sm" data-act="onbEdit">Edit steps</button><button class="linkbtn" data-act="onbDel">Remove</button></span>' : '') + '</div>' +
-    (l ? progress(l) + checklist(l, person.userId) : '<p class="sub" style="font-size:13px">Give ' + first + ' a list of first steps. It shows on their Home, they tick steps off as they go, and you see how far along they are.</p><button class="btn" data-act="onbEdit">' + ic('checkc') + ' Set up a checklist</button>');
+  box.innerHTML = '<div class="between" style="align-items:baseline"><h2>New-agent checklist</h2>' + (l && r.canEdit ? '<span class="row"><button class="btn sm" data-act="onbEdit">Edit steps</button>' + (r.canRemove ? '<button class="linkbtn" data-act="onbDel">Remove</button>' : '') + '</span>' : '') + '</div>' +
+    (l ? progress(l) + (r.canEdit ? checklist(l, person.userId) : checklist(l, person.userId).replace(/<input /g, '<input disabled ')) : '<p class="sub" style="font-size:13px">Give ' + first + ' a list of first steps. It shows on their Home, they tick steps off as they go, and you see how far along they are.</p><button class="btn" data-act="onbEdit">' + ic('checkc') + ' Set up a checklist</button>');
 }
 const progress = (l) => '<div class="onbprog"><span class="wkbar"><i class="ok" style="width:' + Math.round(l.done * 100 / (l.items.length || 1)) + '%"></i></span><span class="muted">' + l.done + ' of ' + l.items.length + ' done</span></div>';
 const checklist = (l, uid) => '<div class="dchk">' + l.items.map((i) => '<label class="dchkrow' + (i.done ? ' done' : '') + '"><input type="checkbox" data-change="onbTick" data-user="' + uid + '" data-id="' + i.id + '"' + (i.done ? ' checked' : '') + '><span><i class="onbt">' + esc(i.text) + '</i>' +
@@ -183,7 +186,7 @@ function homeTiles(R) {
     out.push({ k: 'bulletin', label: 'Bulletin', html: card('Bulletin', '<a class="dashlink" href="#/bulletin">Open Bulletin</a>', rows || none, 'dbull') });
   }
   if (o && o.mine && o.mine.done < o.mine.items.length) out.push({ k: 'onboard', label: 'Getting started', html: card('Getting started', '<span class="muted" style="font-size:12.5px">From ' + esc(o.mine.by || 'your manager') + '</span>', progress(o.mine) + checklist(o.mine, S.me.id), 'donb') });
-  if (o && o.people && o.people.length) out.push({ k: 'onboard', label: 'New agents', html: card('New agents', '', o.people.map((p) => '<a class="blrow" href="#/person/' + p.personId + '"><span class="blwho">' + av(p.name, 'sm', p.id) + '<b>' + esc(p.name) + '</b></span>' + progress(p.list) + '</a>').join(''), 'donb') });
+  if (o && o.people && o.people.length && !out.some((x) => x.k === 'onboard')) out.push({ k: 'onboard', label: 'New agents', html: card('New agents', '', o.people.map((p) => '<a class="blrow" href="#/person/' + p.personId + '"><span class="blwho">' + av(p.name, 'sm', p.id) + '<b>' + esc(p.name) + '</b></span>' + progress(p.list) + '</a>').join(''), 'donb') });
   return out;
 }
 

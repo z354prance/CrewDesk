@@ -44,20 +44,21 @@ async function viewSchedule(tid, week, tab) {
   const ts = S.nav.schedules || [];
   if (!ts.length) return shell('schedules', '<h1>Schedule</h1><div class="card pad emptyc"><span class="emptyart">' + ic('schedules') + '</span><p class="sub">None of your teams use Schedules. A team’s manager turns it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === SC.team) || ts[0]; SC.team = team.id;
-  SC.week = mondayOf(week || SC.week || today()); SC.tab = ['week', 'coverage', 'adherence'].includes(tab) && team.role !== 'agent' ? tab : 'week';
+  const shadowing = team.role === 'agent' && !!shMod('schedules') && S.me.shadow.team === team.id;   // a manager's shadow plans (or reads) the manager's grid
+  SC.week = mondayOf(week || SC.week || today()); SC.tab = ['week', 'coverage', 'adherence'].includes(tab) && (team.role !== 'agent' || shadowing) ? tab : 'week';
   SC.d = await api('GET', base() + '?week=' + SC.week);
   if (SC.d.role === 'agent') return paintMine(ts);
-  const d = SC.d, E = d.role === 'manager', last = addDays(SC.week, 6), href = (w, t) => '#/schedule/' + team.id + '/' + w + (t && t !== 'week' ? '/' + t : '');
+  const d = SC.d, M = d.role === 'manager', E = M || !!d.canPlan, last = addDays(SC.week, 6), href = (w, t) => '#/schedule/' + team.id + '/' + w + (t && t !== 'week' ? '/' + t : '');
   const range = MON[parseDay(SC.week).getMonth()] + ' ' + parseDay(SC.week).getDate() + ' – ' + (parseDay(last).getMonth() !== parseDay(SC.week).getMonth() ? MON[parseDay(last).getMonth()] + ' ' : '') + parseDay(last).getDate();
   const state = d.published ? (d.dirty ? '<span class="pill warn">Changes not published</span>' : '<span class="pill ok">Published</span>') : '<span class="pill">Draft</span>';
   const tb = (k, l) => '<a href="' + href(SC.week, k) + '" class="' + (SC.tab === k ? 'on' : '') + '"' + (SC.tab === k ? ' aria-current="page"' : '') + '>' + l + '</a>';
-  shell('schedules', '<header class="between"><div><h1>Schedule' + helpLink('schedules-manager') + '</h1><p class="sub">' + (E ? 'Plan each agent’s week for <b>' + esc(team.name) + '</b>. Agents see their own once you publish it, in their own time zone.' : 'The schedule for <b>' + esc(team.name) + '</b>. You can read everything here.') + '</p>' +
-      '<p class="sctz">' + (E ? '<label>Times in <select data-change="scTz" aria-label="The time zone this schedule is planned in">' + tzOptions(d.tz) + '</select></label>' : 'Times are in ' + esc(tzName(d.tz)) + '.') + '</p></div>' +
+  shell('schedules', '<header class="between"><div><h1>Schedule' + helpLink('schedules-manager') + '</h1><p class="sub">' + (M ? 'Plan each agent’s week for <b>' + esc(team.name) + '</b>. Agents see their own once you publish it, in their own time zone.' : d.shadow ? ic('learn') + ' You’re shadowing your manager on <b>' + esc(team.name) + '</b>’s schedule. ' + (E ? (d.canPublish ? 'Plan the week and publish it when it’s ready.' : 'Plan the week; your manager checks and publishes it.') : 'You can read everything here.') : 'The schedule for <b>' + esc(team.name) + '</b>. You can read everything here.') + '</p>' +
+      '<p class="sctz">' + (M ? '<label>Times in <select data-change="scTz" aria-label="The time zone this schedule is planned in">' + tzOptions(d.tz) + '</select></label>' : 'Times are in ' + esc(tzName(d.tz)) + '.') + '</p></div>' +
       (ts.length > 1 ? '<select data-change="scTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') + '</header>' +
     '<div class="scbar"><div class="scweek"><a class="btn sm" href="' + href(addDays(SC.week, -7), SC.tab) + '" aria-label="Previous week">‹</a><b>' + range + '</b><a class="btn sm" href="' + href(addDays(SC.week, 7), SC.tab) + '" aria-label="Next week">›</a>' + (SC.week !== mondayOf(today()) ? '<a class="linkbtn" href="' + href(mondayOf(today()), SC.tab) + '">This week</a>' : '') + state +
       (d.published ? '<span class="sub" style="font-size:12.5px">' + 'Published ' + window.CD.when(d.publishedAt).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + (d.publishedBy ? ' by ' + esc(d.publishedBy) : '') + '</span>' : '') + '</div>' +
       (E ? '<div class="row"><div class="flmenu"><button class="btn" data-act="scFillMenu" aria-haspopup="true">Fill ' + ic('chevdown') + '</button><div class="flmpop" id="scFill" hidden><button class="flmi" data-act="scFill" data-from="lastweek">Copy last week</button><button class="flmi" data-act="scFill" data-from="default">Use default weeks</button></div></div>' +
-        '<button class="btn primary" data-act="scPublish"' + (d.dirty ? '' : ' disabled') + '>' + (d.published ? 'Publish changes' : 'Publish') + '</button></div>' : '') + '</div>' +
+        (M || d.canPublish ? '<button class="btn primary" data-act="scPublish"' + (d.dirty ? '' : ' disabled') + '>' + (d.published ? 'Publish changes' : 'Publish') + '</button>' : '<span class="pill">Your manager publishes</span>') + '</div>' : '') + '</div>' +
     '<nav class="wbtabs" aria-label="Schedule">' + tb('week', 'Week') + tb('coverage', 'Coverage') + tb('adherence', 'Scheduled vs actual') + '</nav><div id="scBody" class="stbody"></div>');
   if (SC.tab === 'week') paintGrid(); else if (SC.tab === 'coverage') paintCoverage(); else await paintAdherence();
 }
@@ -72,7 +73,7 @@ document.addEventListener('click', (e) => { const m = $('#scFill'); if (m && !m.
 
 // ---------- the week grid ----------
 function paintGrid() {
-  const d = SC.d, E = d.role === 'manager', td = today(), F = d.floating || { on: false };
+  const d = SC.d, E = d.role === 'manager' || !!d.canPlan, td = today(), F = d.floating || { on: false };
   const cell = (g, day) => {
     const dr = (d.draft[g.id] || {})[day], pb = (d.pub[g.id] || {})[day], x = dr || null, off = (d.timeoff[g.id] || {})[day] || [];
     const changed = d.published && JSON.stringify(dr || null) !== JSON.stringify(pb || null);
@@ -88,15 +89,16 @@ function paintGrid() {
       (n ? '<label class="row" style="gap:6px;align-items:center">Put in<select id="scPickT"><option value="">a template…</option>' + T.map((t) => '<option value="' + t.id + '">' + esc(t.name) + ' (' + hm(t.start) + '–' + hm(t.end) + ')</option>').join('') + '</select></label><button class="btn sm" data-act="scPickApply">Apply</button><button class="btn sm" data-act="scPickOff">Day off</button><button class="btn sm" data-act="scPickClear">Clear</button>' : '') +
       '<span style="margin-left:auto" class="row"><button class="linkbtn" data-act="scPickAll">Pick all weekdays</button><button class="btn sm primary" data-act="scPickDone">Done</button></span></div>'
     : '<div class="scgridtools"><button class="btn sm" data-act="scPickStart">' + ic('checkc') + ' Pick several days</button><button class="btn sm" data-act="scTemplates">' + ic('list') + ' Shift templates' + (T.length ? ' (' + T.length + ')' : '') + '</button>' +
-      (F.on ? '' : '<button class="btn sm" data-act="scSpread">' + ic('hourglass') + ' Spread breaks</button>') + '<button class="btn sm" data-act="scFloat">' + ic('hourglass') + ' Breaks and lunch: ' + (F.on ? 'floating' : 'planned') + '</button>' +
+      (F.on ? '' : '<button class="btn sm" data-act="scSpread">' + ic('hourglass') + ' Spread breaks</button>') + (d.role !== 'manager' ? '</div>' :   // the schedule's settings: the manager's, not a shadow's
+      '<button class="btn sm" data-act="scFloat">' + ic('hourglass') + ' Breaks and lunch: ' + (F.on ? 'floating' : 'planned') + '</button>' +
       '<button class="btn sm" data-act="scTeamView" aria-pressed="' + !!d.teamView + '">' + ic('eye') + ' Agents see: ' + (d.teamView ? 'the whole team' : 'their own shifts') + '</button>' +
-      '<button class="btn sm" data-act="scHomeAdh" aria-pressed="' + !!d.homeAdh + '" title="Add a Schedule adherence card to your Home: how closely the team kept to the schedule last week, and who’s late or over a limit now">' + ic('linechart') + ' Adherence on Home: ' + (d.homeAdh ? 'on' : 'off') + '</button></div>';
+      '<button class="btn sm" data-act="scHomeAdh" aria-pressed="' + !!d.homeAdh + '" title="Add a Schedule adherence card to your Home: how closely the team kept to the schedule last week, and who’s late or over a limit now">' + ic('linechart') + ' Adherence on Home: ' + (d.homeAdh ? 'on' : 'off') + '</button></div>');
   const floatNote = (F.on ? '<p class="scfloat">' + ic('hourglass') + '<span><b>Floating breaks and lunch:</b> ' + floatRule(F, d.breakLengths) + '</span></p>' : '') +
     (d.teamView ? '<p class="scfloat">' + ic('eye') + '<span><b>The team can see the schedule:</b> agents see everyone’s published week, not your draft. Pre-planned time off shows its type and hours, other time off just says Off, and notes are never shown.</span></p>' : '');
   $('#scBody').innerHTML = tools + floatNote + (d.agents.length ? '<section class="card scgridcard' + (SC.picking ? ' picking' : '') + '"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
     d.agents.map((g) => '<tr' + (g.mgr ? ' class="scmgr"' : '') + '><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + mgrTag(g) + '</span></span>' + (g.tz && g.tz !== d.tz ? '<span class="sctzn" title="' + esc(g.name) + ' sees their shifts in ' + esc(tzName(g.tz)) + '">' + esc(String(g.tz).split('/').pop().replace(/_/g, ' ')) + ' time' + '</span>' : '') + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button><button class="linkbtn scdef" data-act="scCopyWeek" data-u="' + g.id + '">Copy week to…</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
     extraRows(d, td) +
-    '<p class="sub" style="font-size:12.5px">' + (E ? 'Click a day to plan it. ' : '') + 'Time off already in CrewDesk shows on each day. ' + (d.published ? 'A dot means a change you haven’t published yet.' : 'Nothing here is seen by agents until you publish.') + '</p>'
+    '<p class="sub" style="font-size:12.5px">' + (E ? 'Click a day to plan it. ' : '') + 'Time off already in CrewDesk shows on each day. ' + (d.published ? 'A dot means a change that isn’t published yet.' : 'Nothing here is seen by agents until it’s published.') + '</p>'
     : '<div class="card pad"><p class="sub">No agents on this team yet.</p></div>' + extraRows(d, td));
 }
 // the team's manager has a row too (their own shifts), marked so it's not mistaken for an agent's
@@ -489,7 +491,7 @@ async function homeRows() {
 // ---------- Today: one screen for leads (live status, today's schedule, who's off, where coverage is short); a wallboard too ----------
 let TODAY_T = null;
 async function viewToday(tid, wall, tab) {
-  const ts = (S.nav.status || []).filter((t) => t.role !== 'agent');
+  const ts = (S.nav.status || []).filter((t) => t.role !== 'agent' || t.shadow);   // leads, and a manager's shadow given the Today board
   if (!ts.length) return shell('today', '<h1>Today</h1><div class="card pad emptyc"><span class="emptyart">' + ic('activity') + '</span><p class="sub">Today needs Team status on one of your teams. Turn it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts[0], schedOn = (S.nav.schedules || []).some((t) => t.id === team.id);
   // History and Settings: Team status's own tabs, on this page for leads (Team status itself is for agents)
@@ -502,7 +504,7 @@ async function viewToday(tid, wall, tab) {
     shell('today', head(tab === 'history' ? 'How <b>' + esc(team.name) + '</b>’s time adds up, by status.' : 'Statuses, break and lunch limits for <b>' + esc(team.name) + '</b>.') + tabs + '<div id="stBody" class="stbody"></div>');
     return window.CDSTATUS.paintTab(team.id, tab);
   }
-  const [st, sc, late] = await Promise.all([api('GET', '/api/teams/' + team.id + '/status'), schedOn ? api('GET', '/api/teams/' + team.id + '/schedule?week=' + mondayOf(today())).catch(() => null) : null,
+  const [st, sc, late] = await Promise.all([api('GET', '/api/teams/' + team.id + '/status'), schedOn ? api('GET', '/api/teams/' + team.id + '/schedule?lead=1&week=' + mondayOf(today())).catch(() => null) : null,
     schedOn ? api('GET', '/api/schedules/late').catch(() => ({ late: [] })) : { late: [] }]);
   const tz = (sc && sc.tz) || myTz(), mz = myTz(), nowMs = st.now || Date.now(), w = wallZ(tz, nowMs), day = w.day, m = w.min;
   const T = new Map(((sc && sc.types) || []).map((t) => [t.id, t])), lateIds = new Set(late.late.filter((x) => x.team === team.id).map((x) => x.userId));

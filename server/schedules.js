@@ -8,7 +8,7 @@
 // working hours for build time), attendance (time off already in CrewDesk shows on the grid) and each agent's Calendar
 // (published shifts are added to a "Work schedule" calendar, which syncs to phones).
 module.exports = function setupSchedules(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS, categories, addCategory, insertEvent } = x;
+  const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS, categories, addCategory, insertEvent } = x;
   const validZone = x.validZone || (() => false), HOME_TZ = x.HOME_TZ || process.env.TZ || 'America/Chicago', userTz = x.userTz || (() => HOME_TZ);
   db.exec(`
   CREATE TABLE IF NOT EXISTS sc_days(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -87,13 +87,23 @@ module.exports = function setupSchedules(x) {
     // an agent on it as an extra team: only when the team can see the schedule (their own shifts are planned by their home team)
     return user.role === 'agent' && !!user.person_id && x.personTeams(user.person_id).includes(teamId) && teamView(teamId) ? 'agent' : null;
   }
-  function need(user, teamId, what) {
+  // what: 'edit' (the manager: settings), 'plan' (the grid: the manager, or a shadow at Read-write), 'publish' (the manager, or a
+  // shadow at Read-write without Drafts first), 'lead' (anyone but a plain agent). A manager's shadow given Schedules sees the
+  // manager's planning grid of their home team; their planning waits in the draft for the manager unless Drafts first is off.
+  // A shadow given the Today board (and not Schedules) reads the lead's week only for Today (lead=true).
+  function need(user, teamId, what, week, lead) {
     const team = q('SELECT id, name FROM teams WHERE id=?').get(+teamId); if (!team) deny();
     const role = roleOn(user, team.id); if (!role) deny();
     if (!MODS.isOn(team.id, 'schedules')) throw new HttpError(403, 'Schedules is turned off for this team.');
-    if (what === 'edit' && role !== 'manager') throw new HttpError(403, 'Only the team’s manager changes the schedule.');
-    if (what === 'lead' && role === 'agent') deny();
-    return { team, role };
+    const mine = role === 'agent' && SH && teamOf(user) === team.id, l0 = mine ? SH.level(user, team.id, 'schedules') : null;
+    const l = l0 || (mine && (lead || what === 'lead') && SH.level(user, team.id, 'today') ? { level: 'read', drafts: false } : null), sh = l ? l.level : null;
+    const plans = role === 'manager' || sh === 'write', publishes = role === 'manager' || (sh === 'write' && !l.drafts);
+    if (what === 'edit' && role !== 'manager') throw new HttpError(403, 'Only the team’s manager changes the schedule’s settings.');
+    if (what === 'plan' && !plans) throw new HttpError(403, 'Only the team’s manager changes the schedule.');
+    if (what === 'publish' && !publishes) throw new HttpError(403, sh === 'write' ? 'Your manager publishes the schedule. Your changes wait in the draft for them.' : 'Only the team’s manager publishes the schedule.');
+    if (what === 'lead' && role === 'agent' && !sh) deny();
+    if (what === 'plan' && sh) { if (l.drafts) SH.scheduleDraft(user, team.id, mondayOf(week)); else SH.did(user, team.id, 'schedules', { link: '#/schedule/' + team.id }); }
+    return { team, role, sh, plans, publishes, drafts: !!(l && l.drafts) };
   }
   const teams = (user) => { if (user.role === 'admin' || !MODS.allowed('schedules')) return [];
     return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='schedules' ORDER BY t.name COLLATE NOCASE").all().map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role); };
@@ -176,9 +186,9 @@ module.exports = function setupSchedules(x) {
 
   // ---------- the week ----------
   route('GET', '/api/teams/:id/schedule', ({ user, params, url }) => {
-    const a = need(user, params.id), wk = mondayOf(url.searchParams.get('week')), days = weekDays(wk), types = activities(a.team.id);
+    const a = need(user, params.id, null, null, url.searchParams.get('lead') === '1'), wk = mondayOf(url.searchParams.get('week')), days = weekDays(wk), types = activities(a.team.id);
     const w = q('SELECT * FROM sc_weeks WHERE team_id=? AND week=?').get(a.team.id, wk), published = !!(w && w.published_at), tz = tzOf(a.team.id);
-    if (a.role === 'agent') {   // their own published days, nothing else; a day either side too, since in their own time zone the week can start or end a day off
+    if (a.role === 'agent' && !a.sh) {   // their own published days, nothing else; a day either side too, since in their own time zone the week can start or end a day off
       const extra = teamOf(user) !== a.team.id, around = [addDays(days[0], -1), addDays(days[6], 1)];   // on it as an extra team: their shifts come from their home team
       const mine = (extra ? extraPub(a.team.id, Array.from({ length: 9 }, (_, i) => addDays(around[0], i)), extrasOf(a.team.id).filter((g) => g.id === user.id))
         : layerOf(a.team.id, 'pub', around, [user.id]))[user.id] || {};
@@ -192,12 +202,12 @@ module.exports = function setupSchedules(x) {
     const off = {}; for (const g of ags) { if (!g.person_id) continue; for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ?').all(g.person_id, days[0], days[6])) ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e); }
     const defaults = new Set(q('SELECT DISTINCT user_id FROM sc_defaults WHERE team_id=?').all(a.team.id).map((r) => r.user_id));
     const ex = extrasOf(a.team.id).concat(mgrElsewhere(a.team.id));   // cross-trained agents (and a manager planned on another team): read-only rows; time off is just "Off"
-    return { extras: ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName, mgr: !!g.mgr })), extraPub: extraPub(a.team.id, days, ex), extraOff: extraOff(days, ex), role: a.role, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g), mgr: !!g.mgr })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
+    return { extras: ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName, mgr: !!g.mgr })), extraPub: extraPub(a.team.id, days, ex), extraOff: extraOff(days, ex), role: a.sh ? 'shadow' : a.role, shadow: a.sh ? { level: a.sh, drafts: a.drafts } : null, canPlan: a.plans, canPublish: a.publishes, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g), mgr: !!g.mgr })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
       breakLengths: lengths(a.team.id), floating: floatOf(a.team.id),
       teamView: teamViewOn, homeAdh: homeAdh(a.team.id), published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
   });
   route('PUT', '/api/teams/:id/schedule/day', ({ user, params, body }) => {   // { userId, day, start, end, blocks, off } in the draft
-    const a = need(user, params.id, 'edit'), B = body || {};
+    const a = need(user, params.id, 'plan', body && body.day), B = body || {};
     if (!isAgent(a.team.id, B.userId)) bad('Choose an agent on this team.'); if (!isDay(B.day)) bad('Choose a day.');
     const d = cleanDay(a.team.id, B);
     if (B.clear) q("DELETE FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='draft'").run(a.team.id, +B.userId, B.day);
@@ -209,7 +219,7 @@ module.exports = function setupSchedules(x) {
   // ---------- shift templates: named shifts (with blocks) to apply in one click ----------
   const templatesOf = (teamId) => q('SELECT id, name, start, end, blocks FROM sc_templates WHERE team_id=? ORDER BY start, name COLLATE NOCASE').all(teamId).map((t) => ({ ...t, blocks: JSON.parse(t.blocks || '[]') }));
   route('POST', '/api/teams/:id/schedule/templates', ({ user, params, body }) => {
-    const a = need(user, params.id, 'edit'), B = body || {}, name = String(B.name || '').trim().slice(0, 40); if (!name) bad('Give the template a name, like Early or Late.');
+    const a = need(user, params.id, 'plan'), B = body || {}, name = String(B.name || '').trim().slice(0, 40); if (!name) bad('Give the template a name, like Early or Late.');
     const d = cleanDay(a.team.id, B); if (d.start == null) bad('Fill in when the shift starts and ends.');
     if (q('SELECT COUNT(*) c FROM sc_templates WHERE team_id=?').get(a.team.id).c >= 40) bad('That’s a lot of templates. Remove one first.');
     const dup = q('SELECT id FROM sc_templates WHERE team_id=? AND lower(name)=lower(?)').get(a.team.id, name);
@@ -218,11 +228,11 @@ module.exports = function setupSchedules(x) {
     return { templates: templatesOf(a.team.id) };
   });
   route('DELETE', '/api/teams/:id/schedule/templates/:tid', ({ user, params }) => {
-    const a = need(user, params.id, 'edit'); q('DELETE FROM sc_templates WHERE id=? AND team_id=?').run(+params.tid, a.team.id); return { templates: templatesOf(a.team.id) };
+    const a = need(user, params.id, 'plan'); q('DELETE FROM sc_templates WHERE id=? AND team_id=?').run(+params.tid, a.team.id); return { templates: templatesOf(a.team.id) };
   });
   // many days at once (picked in the grid): a template, a day off, or cleared. cells: [{ userId, day }]
   route('POST', '/api/teams/:id/schedule/apply', ({ user, params, body }) => {
-    const a = need(user, params.id, 'edit'), B = body || {}, cells = Array.isArray(B.cells) ? B.cells.slice(0, 400) : [];
+    const a = need(user, params.id, 'plan', body && Array.isArray(body.cells) && body.cells[0] && body.cells[0].day), B = body || {}, cells = Array.isArray(B.cells) ? B.cells.slice(0, 400) : [];
     const ags = new Set(plannedOf(a.team.id).map((g) => g.id));
     let d = null;
     if (B.template) { const t = templatesOf(a.team.id).find((x) => x.id === +B.template); if (!t) bad('That template is gone.'); const ok = new Set(activities(a.team.id).map((x) => x.id)); d = cleanDay(a.team.id, { ...t, blocks: t.blocks.filter((k) => ok.has(k.type)) }); }
@@ -235,7 +245,7 @@ module.exports = function setupSchedules(x) {
   });
   // copy one agent's week (the draft) to other agents
   route('POST', '/api/teams/:id/schedule/copyweek', ({ user, params, body }) => {
-    const a = need(user, params.id, 'edit'), B = body || {}, ags = new Set(plannedOf(a.team.id).map((g) => g.id)), days = weekDays(mondayOf(B.week));
+    const a = need(user, params.id, 'plan', body && body.week), B = body || {}, ags = new Set(plannedOf(a.team.id).map((g) => g.id)), days = weekDays(mondayOf(B.week));
     if (!ags.has(+B.from)) bad('Choose whose week to copy.');
     const to = (Array.isArray(B.to) ? B.to : []).map(Number).filter((x) => ags.has(x) && x !== +B.from); if (!to.length) bad('Choose who to copy it to.');
     const src = layerOf(a.team.id, 'draft', days, [+B.from])[+B.from] || {};
@@ -280,7 +290,7 @@ module.exports = function setupSchedules(x) {
   });
   // fill the week's draft: from last week, or from each agent's default week. Days that already have something are kept unless replace.
   route('POST', '/api/teams/:id/schedule/fill', ({ user, params, body }) => {
-    const a = need(user, params.id, 'edit'), wk = mondayOf(body && body.week), days = weekDays(wk), from = body && body.from, replace = !!(body && body.replace);
+    const a = need(user, params.id, 'plan', body && body.week), wk = mondayOf(body && body.week), days = weekDays(wk), from = body && body.from, replace = !!(body && body.replace);
     if (!['lastweek', 'default'].includes(from)) bad('Choose where to fill it from.');
     const ags = plannedOf(a.team.id), have = layerOf(a.team.id, 'draft', days, ags.map((g) => g.id)); let n = 0;
     tx(() => {
@@ -298,7 +308,7 @@ module.exports = function setupSchedules(x) {
   });
   // an agent's draft week becomes their default week
   route('POST', '/api/teams/:id/schedule/default', ({ user, params, body }) => {
-    const a = need(user, params.id, 'edit'), B = body || {}; if (!isAgent(a.team.id, B.userId)) bad('Choose an agent on this team.');
+    const a = need(user, params.id, 'plan'), B = body || {}; if (!isAgent(a.team.id, B.userId)) bad('Choose an agent on this team.');
     const days = weekDays(mondayOf(B.week)), mine = layerOf(a.team.id, 'draft', days, [+B.userId])[+B.userId] || {};
     if (!Object.keys(mine).length) bad('Plan their week first, then save it as their default.');
     tx(() => { q('DELETE FROM sc_defaults WHERE team_id=? AND user_id=?').run(a.team.id, +B.userId); days.forEach((day, i) => { const d = mine[day]; if (d) q('INSERT INTO sc_defaults(team_id,user_id,dow,start,end,blocks) VALUES(?,?,?,?,?,?)').run(a.team.id, +B.userId, i, d.start, d.end, JSON.stringify(d.blocks)); }); });
@@ -306,7 +316,7 @@ module.exports = function setupSchedules(x) {
   });
   // publish: the draft becomes what agents see; whoever's days changed gets a note on Home, and their Calendar is updated
   route('POST', '/api/teams/:id/schedule/publish', ({ user, params, body }) => {
-    const a = need(user, params.id, 'edit'), wk = mondayOf(body && body.week), days = weekDays(wk), ags = plannedOf(a.team.id), uids = ags.map((g) => g.id);
+    const a = need(user, params.id, 'publish'), wk = mondayOf(body && body.week), days = weekDays(wk), ags = plannedOf(a.team.id), uids = ags.map((g) => g.id);
     const first = !(q('SELECT published_at FROM sc_weeks WHERE team_id=? AND week=?').get(a.team.id, wk) || {}).published_at;
     const draft = layerOf(a.team.id, 'draft', days, uids), pub = layerOf(a.team.id, 'pub', days, uids), changes = new Map();
     tx(() => {
@@ -327,6 +337,7 @@ module.exports = function setupSchedules(x) {
     });
     for (const g of ags) if (first || changes.has(g.id)) calendarSync(a.team.id, g.id, days);
     audit(user.id, 'schedule.published', { team: a.team.id, detail: { week: wk, people: changes.size } });   // no shifts or names
+    if (SH) { SH.settleSchedule(a.team.id, user.id); if (a.sh) SH.did(user, a.team.id, 'schedule_publish', { link: '#/schedule/' + a.team.id }); }
     return { ok: true, changed: changes.size };
   });
 
@@ -411,7 +422,7 @@ module.exports = function setupSchedules(x) {
     return plan;
   }
   route('POST', '/api/teams/:id/schedule/spread', ({ user, params, body }) => {   // { week, days: [...], lunch, brk, breaks, replace }
-    const a = need(user, params.id, 'edit'), B = body || {}, days = weekDays(mondayOf(B.week)), pick = (Array.isArray(B.days) ? B.days : days).filter((d) => days.includes(d));
+    const a = need(user, params.id, 'plan', body && body.week), B = body || {}, days = weekDays(mondayOf(B.week)), pick = (Array.isArray(B.days) ? B.days : days).filter((d) => days.includes(d));
     if (!pick.length) bad('Choose at least one day.');
     if (floatOf(a.team.id).on) bad('Floating breaks and lunch are on, so agents take their own. Turn it off to plan them here.');
     const len = (v, n, max) => { const m = Math.round(+v); if (!(m >= 0 && m <= max) || m % 5) bad(n + ' has to be in minutes, like 30.'); return m; };
@@ -432,7 +443,7 @@ module.exports = function setupSchedules(x) {
   });
   // puts draft days back as they were (Undo): [{ userId, day, start, end, blocks }]
   route('POST', '/api/teams/:id/schedule/restore', ({ user, params, body }) => {
-    const a = need(user, params.id, 'edit'), ags = new Set(plannedOf(a.team.id).map((g) => g.id)), rows = Array.isArray(body && body.rows) ? body.rows.slice(0, 400) : [];
+    const a = need(user, params.id, 'plan', body && Array.isArray(body.rows) && body.rows[0] && body.rows[0].day), ags = new Set(plannedOf(a.team.id).map((g) => g.id)), rows = Array.isArray(body && body.rows) ? body.rows.slice(0, 400) : [];
     const plan = rows.filter((r) => r && ags.has(+r.userId) && isDay(r.day)).map((r) => ({ uid: +r.userId, day: r.day, d: cleanDay(a.team.id, r) }));
     tx(() => { for (const r of plan) putRow(a.team.id, r.uid, r.day, 'draft', r.d, user.id); });
     return { restored: plan.length };
@@ -521,9 +532,10 @@ module.exports = function setupSchedules(x) {
   // ---------- Home, for the manager and director: who was due to start and is still Offline ----------
   const LATE_MS = 10 * 60e3;
   route('GET', '/api/schedules/late', ({ user }) => {
-    if (!['manager', 'director'].includes(user.role)) return { late: [] };
+    const sht = SH && user.role === 'agent' ? SH.teamFor(user, 'today') : null;   // a shadow with the Today board: their home team
+    if (!['manager', 'director'].includes(user.role) && !sht) return { late: [] };
     const out = [], t = now();
-    for (const tm of teams(user).filter((x) => x.role === 'manager' || x.role === 'director')) {
+    for (const tm of teams(user).filter((x) => x.role === 'manager' || x.role === 'director' || x.id === sht)) {
       if (!MODS.isOn(tm.id, 'status')) continue;
       const tz = tzOf(tm.id), day = wallZ(tz, t).day;
       for (const g of agentsOf(tm.id)) {

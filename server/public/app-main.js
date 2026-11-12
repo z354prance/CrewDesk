@@ -381,6 +381,7 @@ async function route() {
     else if ((r = m(/^#\/dept-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewDeptNotes(r[1], r[2] ? { print: r[2] } : null);
     else if ((r = m(/^#\/lead-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewDeptNotes(r[1], r[2] ? { print: r[2] } : null, true);
     else if ((r = m(/^#\/team-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewTeamNotes(r[1], r[2] ? { print: r[2] } : null);
+    else if ((r = m(/^#\/oneones\/practice(?:\/(\d+|new))?$/)) && window.CDSHADOW) await window.CDSHADOW.viewPractice(r[1]);   // Manager shadow: practice 1x1s
     else if ((r = m(/^#\/oneones(?:\/(\d+))?$/))) await viewOneOnes(r[1]);
     else if ((r = m(/^#\/search(?:\/(.*))?$/))) await viewSearch(r[1] ? decodeURIComponent(r[1]) : '');
     else if (h === '#/calendar') await viewCalendar();
@@ -404,10 +405,10 @@ async function route() {
     else if (isAdmin() && h === '#/admin/storage') await viewStorage();
     else if (isAdmin() && h === '#/admin/health') await viewHealth();
     else if (isMgr() && (r = m(/^#\/report\/(\d+)(?:\/(\d{4}-\d{2}))?/))) await viewReport(r[1], r[2]);
-    else if (isMgr() && (r = m(/^#\/team\/(\d+)(?:\/p\/(\d+))?/))) await viewHome(r[1], r[2]);
+    else if ((isMgr() || shMod('attendance')) && (r = m(/^#\/team\/(\d+)(?:\/p\/(\d+))?/))) await viewHome(r[1], r[2]);
     else if (isDir() && h === '#/attendance') await viewDirector();
     else if (isDir() && h === '#/director') await viewDirectorAdmin();
-    else if (isMgr() && h === '#/attendance') await viewHome(S.homeTeam);
+    else if ((isMgr() || shMod('attendance')) && h === '#/attendance') await viewHome(S.homeTeam);   // a manager's shadow given Team overview
     else if (!isAdmin() && h === '#/catch-up') await viewCatchUp();
     else if (h === '#/home') await viewDashboard();
     else { location.replace(homeHash()); return; }

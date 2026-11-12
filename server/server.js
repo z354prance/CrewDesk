@@ -247,7 +247,8 @@ function personAccess(user, personId) {
   if (!p) return { p: null, view: false, edit: false };
   const own = user.person_id === p.id;
   const lvl = teamLevel(user, p.team_id);
-  return { p, own, lvl, view: own || !!lvl, edit: own || canManageTeam(lvl) };
+  const sh = !own && !lvl && SH && p.team_id != null ? SH.level(user, p.team_id, 'attendance') : null;   // a shadow with Team overview (never their own record through it)
+  return { p, own, lvl, sh: sh ? sh.level : null, view: own || !!lvl || !!sh, edit: own || canManageTeam(lvl) || (!!sh && sh.level === 'write') };
 }
 function visibleTeams(user) {
   if (!LEADERS.includes(user.role)) return [];
@@ -327,7 +328,7 @@ const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const k
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5) }; };
 function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb }; }
-const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, feedback: feedbackOn(), fbNew: FEEDBACK && u.role !== 'admin' ? FEEDBACK.newFor(u.id) : 0, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
+const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, shadow: SH && u.role === 'agent' ? SH.forMe(u) : null, feedback: feedbackOn(), fbNew: FEEDBACK && u.role !== 'admin' ? FEEDBACK.newFor(u.id) : 0, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -354,7 +355,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
+let SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -393,6 +394,7 @@ function nightly() {
   if (TNX) { const r = TNX.cleanupImages(7); if (r.pictures || r.files) console.log('cleaned up ' + r.pictures + ' unused pictures, ' + r.files + ' files'); }
   // compact only when there's real space to win back (a whole rewrite of the database otherwise); the backup itself is always compact
   const pg = (k) => db.prepare('PRAGMA ' + k).get()[k], free = pg('freelist_count'), pages = pg('page_count');
+  if (SH) { try { SH.nightly(); } catch (e) { console.error('shadow nightly failed', e); } }
   if (METRICS) { try { const n = METRICS.prune(); if (n) console.log('Agent metrics: removed ' + n + ' weeks older than a year'); } catch (e) { console.error('agent metrics trim failed', e); } }
   if (FILES) { try { const r = FILES.nightly(); if (r.bin || r.versions || r.blobs) console.log('Files: removed ' + r.bin + ' from recycle bins, ' + r.versions + ' old versions'); } catch (e) { console.error('files cleanup failed', e); } }
   if (free > 256 && free / pages > 0.1) db.exec('VACUUM');
@@ -732,18 +734,22 @@ route('POST', '/api/me/totp/disable', async ({ user, body, sess }) => {
 route('GET', '/api/holidays', () => ({ holidays: q('SELECT * FROM holidays ORDER BY month, day, id').all() }));
 
 // --- teams & people ---
+// a shadow with Team overview sees their home team here too (level 'shadow', with shadow: 'read' or 'write')
+const shadowTeams = (user) => { const t = SH && SH.teamFor(user, 'attendance'); if (!t) return [];
+  const r = q('SELECT t.*, o.name AS owner, dp.name AS department FROM teams t LEFT JOIN users o ON o.id=t.owner_id LEFT JOIN departments dp ON dp.id=t.department_id WHERE t.id=?').get(t);
+  return r ? [{ ...r, level: 'shadow', shadow: SH.level(user, t, 'attendance').level }] : []; };
 route('GET', '/api/teams', ({ user }) => ({
-  teams: visibleTeams(user).map((t) => ({ id: t.id, name: t.name, level: t.level, department: t.department || null, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name : null,
+  teams: visibleTeams(user).concat(shadowTeams(user)).map((t) => ({ ...(t.shadow ? { shadow: t.shadow } : {}), id: t.id, name: t.name, level: t.level, department: t.department || null, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name : null,
     count: q("SELECT COUNT(*) c FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent')").get(t.id).c,
     grant: t.level === 'view' || t.level === 'edit' ? (({ level, until, granted_by }) => ({ level, until, by: granted_by ? (q('SELECT name FROM users WHERE id=?').get(granted_by) || {}).name || null : null }))(shareFor(user.id, t.id)) : null })),
 }));
 function entriesFor(personIds, since) {
   if (!personIds.length) return [];
-  return q(`SELECT id, person_id, date, hours, cat, type, note, agent_touched FROM entries WHERE deleted=0 AND date>=? AND person_id IN (${personIds.map(() => '?').join(',')}) ORDER BY date DESC`).all(since, ...personIds);
+  return q(`SELECT id, person_id, date, hours, cat, type, note, agent_touched, (SELECT group_concat(su.name, ', ') FROM shadow_marks sm JOIN users su ON su.id=sm.user_id WHERE sm.kind='entry' AND sm.ref=entries.id) AS shadow_by FROM entries WHERE deleted=0 AND date>=? AND person_id IN (${personIds.map(() => '?').join(',')}) ORDER BY date DESC`).all(since, ...personIds);
 }
 const sinceDate = (months) => { const d = new Date(); d.setMonth(d.getMonth() - months); return d.toISOString().slice(0, 10); };
 route('GET', '/api/teams/:id', ({ user, params }) => {
-  const lvl = teamLevel(user, +params.id); if (!lvl) deny();
+  const lvl = teamLevel(user, +params.id) || (SH && SH.can(user, +params.id, 'attendance') ? 'shadow' : null); if (!lvl) deny();
   const t = q('SELECT * FROM teams WHERE id=?').get(+params.id);
   const people = q(`SELECT p.id, p.name, p.settings, u.username, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id=? AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.name`).all(t.id);   // managers' own records aren't tracked
   const ents = entriesFor(people.map((p) => p.id), sinceDate(38));
@@ -753,7 +759,8 @@ route('GET', '/api/teams/:id', ({ user, params }) => {
   const extraCands = lvl === 'director' && t.department_id ? q(`SELECT p.id, p.name, h.name AS home FROM people p JOIN teams h ON h.id=p.team_id LEFT JOIN users u ON u.person_id=p.id
     WHERE p.deleted=0 AND h.department_id=? AND h.id<>? AND (u.id IS NULL OR u.role='agent') AND p.id NOT IN (SELECT person_id FROM team_members WHERE team_id=?)
       AND (SELECT COUNT(*) FROM team_members x WHERE x.person_id=p.id) < ? ORDER BY p.name COLLATE NOCASE`).all(t.department_id, t.id, t.id, MAX_EXTRA) : null;
-  return { extras, extraCands, extraRemove: lvl === 'director' || lvl === 'owner', team: { id: t.id, name: t.name, level: lvl, owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null, ownerId: t.owner_id || null, canResetOwner: !!t.owner_id && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(t.owner_id)) }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: byPerson.get(p.id) || [] })) };
+  const shadows = lvl === 'director' || lvl === 'owner' ? SH.onTeam(t.id).map((x) => ({ personId: x.personId, name: x.name, ends: x.ends, mods: x.mods.map((m) => ({ name: m.name, level: m.level })) })) : [];   // the "Shadowing" chip
+  return { shadows, extras, extraCands, extraRemove: lvl === 'director' || lvl === 'owner', team: { id: t.id, name: t.name, level: lvl, ...(lvl === 'shadow' ? { shadow: SH.level(user, t.id, 'attendance').level } : {}), owner: t.owner_id ? (q('SELECT name FROM users WHERE id=?').get(t.owner_id) || {}).name || null : null, ownerId: t.owner_id || null, canResetOwner: !!t.owner_id && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(t.owner_id)) }, people: people.map((p) => ({ ...p, settings: JSON.parse(p.settings), entries: byPerson.get(p.id) || [] })) };
 });
 route('POST', '/api/teams/:id/people', ({ user, params, body }) => {
   const lvl = teamLevel(user, +params.id); if (!canManageTeam(lvl)) deny();
@@ -767,7 +774,7 @@ route('GET', '/api/people/:id', ({ user, params }) => {
   const team = a.p.team_id ? q('SELECT id, name FROM teams WHERE id=?').get(a.p.team_id) : null;
   const linked = q('SELECT id, username FROM users WHERE person_id=?').get(a.p.id);
   const home = team && q('SELECT * FROM teams WHERE id=?').get(team.id), canExtras = user.role !== 'admin' && extrasBy(user, home) && !(linked && q("SELECT 1 FROM users WHERE id=? AND role<>'agent'").get(linked.id));
-  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, extraTeams: extraTeamsOf(a.p.id), canExtras, extraOptions: canExtras ? extraOptions(a.p, home) : [], username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own, canResetPassword: !!linked && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(linked.id)) },
+  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, extraTeams: extraTeamsOf(a.p.id), canExtras, extraOptions: canExtras ? extraOptions(a.p, home) : [], username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own, canShadow: a.lvl === 'owner' && !!linked && !a.own && !!q("SELECT 1 FROM users WHERE id=? AND role='agent' AND disabled=0").get(linked.id), shadowView: a.sh || null, canResetPassword: !!linked && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(linked.id)) },
     entries: entriesFor([a.p.id], sinceDate(38)) };
 });
 route('PATCH', '/api/people/:id', ({ user, params, body }) => {
@@ -841,6 +848,7 @@ route('POST', '/api/people/:id/entries', ({ user, params, body }) => {
   const e = cleanEntry(body);
   const r = q('INSERT INTO entries(person_id,date,hours,cat,type,note,agent_touched,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run(a.p.id, e.date, e.hours, e.cat, e.type, e.note, a.own && user.role === 'agent' ? 1 : a.own ? 1 : 0, user.id, now());
   audit(user.id, 'entry.added', { person: a.p.id, team: a.p.team_id, entry: r.lastInsertRowid, detail: { after: e, byOwner: !!a.own } });
+  if (a.sh) SH.did(user, a.p.team_id, 'attendance', { mark: ['entry', r.lastInsertRowid], link: '#/person/' + a.p.id });
   return { id: r.lastInsertRowid };
 });
 route('POST', '/api/people/:id/entries/bulk', ({ user, params, body }) => {
@@ -851,8 +859,10 @@ route('POST', '/api/people/:id/entries/bulk', ({ user, params, body }) => {
   const ids = tx(() => clean.map((e) => {
     const r = q('INSERT INTO entries(person_id,date,hours,cat,type,note,agent_touched,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run(a.p.id, e.date, e.hours, e.cat, e.type, e.note, a.own ? 1 : 0, user.id, now());
     audit(user.id, 'entry.added', { person: a.p.id, team: a.p.team_id, entry: r.lastInsertRowid, detail: { after: e, byOwner: !!a.own } });
+    if (a.sh) SH.mark('entry', r.lastInsertRowid, user.id);
     return r.lastInsertRowid;
   }));
+  if (a.sh) SH.did(user, a.p.team_id, 'attendance', { link: '#/person/' + a.p.id });
   return { ids };
 });
 route('POST', '/api/people/:id/merge', ({ user, params, body }) => {
@@ -893,12 +903,14 @@ route('PATCH', '/api/entries/:id', ({ user, params, body }) => {
   q('UPDATE entries SET date=?, hours=?, cat=?, type=?, note=?, updated_by=?, updated_at=?, agent_touched=CASE WHEN ? THEN 1 ELSE agent_touched END WHERE id=?')
     .run(n.date, n.hours, n.cat, n.type, n.note, user.id, now(), a.own ? 1 : 0, e.id);
   audit(user.id, 'entry.changed', { person: e.person_id, team: a.p.team_id, entry: e.id, detail: { before: entryDetail(e), after: n, byOwner: !!a.own } });
+  if (a.sh) SH.did(user, a.p.team_id, 'attendance', { mark: ['entry', e.id], link: '#/person/' + a.p.id });
   return { ok: true };
 });
 route('DELETE', '/api/entries/:id', ({ user, params }) => {
   const { e, a } = entryAccess(user, params.id);
   q('UPDATE entries SET deleted=1, updated_by=?, updated_at=? WHERE id=?').run(user.id, now(), e.id);
   audit(user.id, 'entry.removed', { person: e.person_id, team: a.p.team_id, entry: e.id, detail: { before: entryDetail(e), byOwner: !!a.own } });
+  if (a.sh) SH.did(user, a.p.team_id, 'attendance', { link: '#/person/' + a.p.id });
   return { ok: true };
 });
 route('POST', '/api/entries/:id/restore', ({ user, params }) => {
@@ -1951,7 +1963,8 @@ route('DELETE', '/api/me/dav', ({ user }) => {
   audit(user.id, 'account.calendar_app_password_removed');
   return { ok: true };
 });
-TNX = require('./teamnotes.js')({ db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
+SH = require('./shadow.js')({ db, q, now, route, bad, deny, HttpError, audit, tx, teamLevel, MODS: { isOn: (t, m) => MODS.isOn(t, m) }, today, isDate });   // Manager shadow: agents helping with parts of the manager's job
+TNX = require('./teamnotes.js')({ SH, db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
 MODS = require('./modules.js')({ db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
 FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
@@ -1986,13 +1999,13 @@ const HX = { FILES, SIDE, STARTED: Date.now() };   // the Health page (admins): 
 HEALTH = require('./health.js')(Object.assign(HX, { db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
 OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE });   // the website snapshot helper (Website builds)
-BUILDS = require('./builds.js')({ personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
-STATUS = require('./status.js')({ MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
-SCHED = require('./schedules.js')({ personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
-METRICS = require('./metrics.js')({ db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
+BUILDS = require('./builds.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
+STATUS = require('./status.js')({ SH, MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
+SCHED = require('./schedules.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
+METRICS = require('./metrics.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
 MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)
 CARDS = require('./cards.js')({ db, q, now, route, personTeams, bad, deny, HttpError, audit, tx, MSG: () => MSG, TNX, userTz });   // Cards (birthdays and other occasions)
-BULL = require('./bulletin.js')({ db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, teamLevel, canManageTeam, personTeams, isDate, today });   // Bulletin: announcements, polls, quick links; new-agent checklists
+BULL = require('./bulletin.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, teamLevel, canManageTeam, personTeams, isDate, today });   // Bulletin: announcements, polls, quick links; new-agent checklists
 FUN = require('./fun.js')({ db, q, now, route, bad, deny, today, MSG: () => MSG, readPrefs });   // Home break cards: daily trivia, the word puzzle, private badges
 pruneExtras();   // extra teams that stopped qualifying while the server was down
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });

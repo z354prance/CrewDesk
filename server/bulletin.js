@@ -4,7 +4,7 @@
 // director or a manager of one of its teams. Who sees: the team's (or department's) people, as in Messages' circles.
 // Admins never see any of it. Audit entries never hold the text.
 module.exports = function setupBulletin(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, tx, MSG, teamLevel, canManageTeam, personTeams, isDate, today } = x;
+  const { SH, db, q, now, route, bad, deny, HttpError, audit, tx, MSG, teamLevel, canManageTeam, personTeams, isDate, today } = x;
   db.exec(`
   CREATE TABLE IF NOT EXISTS bl_posts(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, scope TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
     url TEXT, options TEXT, until TEXT, pos REAL, closed_at INTEGER, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at INTEGER NOT NULL);
@@ -37,6 +37,11 @@ module.exports = function setupBulletin(x) {
     if (u.role === 'director' && q('SELECT 1 FROM departments WHERE id=? AND director_id=?').get(id, u.id)) return true;
     return u.role === 'manager' && !!q('SELECT 1 FROM teams WHERE department_id=? AND owner_id=?').get(id, u.id);
   }
+  // a manager's shadow (an agent with Bulletin given): Read shows a lead's view of their home team's posts (who read, poll totals);
+  // Read-write also posts announcements and polls there, as drafts for the manager unless Drafts first is off. Never links,
+  // never the department, never editing someone else's post.
+  const shadowTeam = (u, s) => (SH && u && u.role === 'agent' && /^t\d+$/.test(s || '') && SH.homeTeamOf(u) === +s.slice(1) ? SH.level(u, +s.slice(1), 'bulletin') : null);
+  const shadowWrites = (u, s) => { const l = shadowTeam(u, s); return !!l && l.level === 'write'; };
   // the people a post is for (its team, with the team's director, or its whole department)
   function audienceOf(s) {
     const id = +s.slice(1);
@@ -49,6 +54,7 @@ module.exports = function setupBulletin(x) {
   const postable = (u) => {   // the teams and departments someone can post to
     const out = [];
     for (const t of teamsOf(u)) if (canPost(u, 't' + t)) out.push({ scope: 't' + t, name: nameOfScope('t' + t), kind: 'team' });
+      else if (shadowWrites(u, 't' + t)) out.push({ scope: 't' + t, name: nameOfScope('t' + t), kind: 'team', shadow: true, drafts: shadowTeam(u, 't' + t).drafts });
     for (const c of MSG().circles(u)) if (c[0] === 'd' && canPost(u, c)) out.push({ scope: c, name: nameOfScope(c), kind: 'department' });
     return out;
   };
@@ -62,18 +68,19 @@ module.exports = function setupBulletin(x) {
   // ---------- reading ----------
   function out(u, p) {
     const o = { id: p.id, kind: p.kind, scope: p.scope, where: nameOfScope(p.scope), title: p.title, body: p.body, by: nameOf(p.created_by), mine: p.created_by === u.id,
-      canEdit: p.created_by === u.id || canPost(u, p.scope), at: p.created_at, until: p.until || null };
+      canEdit: p.created_by === u.id || canPost(u, p.scope), at: p.created_at, until: p.until || null, ...(SH && SH.marked('bl', p.id).has(p.created_by) ? { byShadow: true } : {}) };
+    const lead = o.canEdit || !!shadowTeam(u, p.scope);   // a shadow with Bulletin sees what a lead sees
     if (p.kind === 'link') o.url = p.url;
     if (p.kind === 'announce') {
       o.read = !!q('SELECT 1 FROM bl_reads WHERE post_id=? AND user_id=?').get(p.id, u.id);
-      if (o.canEdit) { const aud = audienceOf(p.scope).filter((x) => x.id !== p.created_by), seen = new Set(q('SELECT user_id FROM bl_reads WHERE post_id=?').all(p.id).map((r) => r.user_id));
+      if (lead) { const aud = audienceOf(p.scope).filter((x) => x.id !== p.created_by), seen = new Set(q('SELECT user_id FROM bl_reads WHERE post_id=?').all(p.id).map((r) => r.user_id));
         o.readBy = aud.map((x) => ({ id: x.id, name: x.name, read: seen.has(x.id) })).sort((a, b) => a.name.localeCompare(b.name)); }
     }
     if (p.kind === 'poll') {
       const opts = JSON.parse(p.options || '[]'), votes = q('SELECT user_id, choice FROM bl_votes WHERE post_id=?').all(p.id), mine = votes.find((v) => v.user_id === u.id);
       const closed = !!p.closed_at || (p.until && p.until < today());
       o.options = opts; o.closed = closed; o.myChoice = mine ? mine.choice : null; o.voters = votes.length; o.audience = audienceOf(p.scope).length;
-      if (closed || o.canEdit) o.results = opts.map((_, i) => votes.filter((v) => v.choice === i).length);   // counts only, never who voted for what
+      if (closed || lead) o.results = opts.map((_, i) => votes.filter((v) => v.choice === i).length);   // counts only, never who voted for what
     }
     return o;
   }
@@ -102,15 +109,31 @@ module.exports = function setupBulletin(x) {
   }
   route('POST', '/api/bulletin', ({ user, body }) => {
     const b = body || {}, kind = KINDS.includes(b.kind) ? b.kind : bad('Pick what to post.');
-    if (!canPost(user, b.scope)) deny();
-    const c = clean(kind, b), pos = kind === 'link' ? ((q("SELECT MAX(pos) m FROM bl_posts WHERE kind='link' AND scope=?").get(b.scope) || {}).m ?? -1) + 1 : null;
+    const asShadow = !canPost(user, b.scope) && shadowWrites(user, b.scope); if (!canPost(user, b.scope) && !asShadow) deny();
+    if (asShadow && kind === 'link') deny();
+    const c = clean(kind, b), team = asShadow ? +b.scope.slice(1) : null;
+    if (asShadow && shadowTeam(user, b.scope).drafts) return { draft: SH.draft(user, team, 'bulletin', { kind, scope: b.scope, ...c }) };   // waits for the manager
+    const pos = kind === 'link' ? ((q("SELECT MAX(pos) m FROM bl_posts WHERE kind='link' AND scope=?").get(b.scope) || {}).m ?? -1) + 1 : null;
     const id = q('INSERT INTO bl_posts(kind,scope,title,body,url,options,until,pos,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(kind, b.scope, c.title, c.body, c.url, c.options, c.until, pos, user.id, now()).lastInsertRowid;
     if (kind === 'announce') q('INSERT OR IGNORE INTO bl_reads(post_id,user_id,at) VALUES(?,?,?)').run(id, user.id, now());
     audit(user.id, 'bulletin.' + kind + '_posted', {});
+    if (asShadow) SH.did(user, team, 'bulletin', { mark: ['bl', id], link: '#/bulletin' });
     return { id };
+  });
+  // a shadow's draft, published by the manager: posted as the shadow, labeled
+  if (SH) SH.onPublish('bulletin', (d, data) => {
+    const kind = ['announce', 'poll'].includes(data.kind) ? data.kind : bad('That draft can’t be posted.'); if (data.scope !== 't' + d.team_id) bad('That draft can’t be posted.');
+    if (data.until && data.until < today()) data.until = null;
+    const c = clean(kind, data);
+    const id = q('INSERT INTO bl_posts(kind,scope,title,body,url,options,until,pos,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(kind, data.scope, c.title, c.body, null, c.options, c.until, null, d.user_id, now()).lastInsertRowid;
+    if (kind === 'announce') q('INSERT OR IGNORE INTO bl_reads(post_id,user_id,at) VALUES(?,?,?)').run(id, d.user_id, now());
+    SH.mark('bl', id, d.user_id); return { link: '#/bulletin' };
   });
   route('PATCH', '/api/bulletin/:id', ({ user, params, body }) => {
     const p = needPost(user, params.id, true), b = body || {};
+    if (!canPost(user, p.scope) && SH && SH.marked('bl', p.id).has(user.id)) {   // a shadow's own post: only while they still write there, and not around Drafts first
+      const l = shadowTeam(user, p.scope); if (!l || l.level !== 'write' || (l.drafts && !b.close && !b.reopen)) deny();
+    }
     if (b.close) { if (p.kind !== 'poll') bad('Only polls close.'); q('UPDATE bl_posts SET closed_at=? WHERE id=?').run(now(), p.id); return { ok: true }; }
     if (b.reopen) { q('UPDATE bl_posts SET closed_at=NULL WHERE id=?').run(p.id); return { ok: true }; }
     const c = clean(p.kind, b, p);
@@ -147,19 +170,22 @@ module.exports = function setupBulletin(x) {
   // ---------- a new agent's onboarding checklist ----------
   // set up by a lead of one of the agent's teams; seen by the agent, those leads and their director. The agent ticks items off.
   const leadsAgent = (u, a) => !!u && a.role === 'agent' && !!a.person_id && personTeams(a.person_id).some((t) => canManageTeam(teamLevel(u, t)));
+  // a manager's shadow with the New-agent checklist: teammates' lists on their home team (Read sees them, Read-write ticks and adds steps)
+  const shadowOn = (u, a) => { if (!SH || !u || u.role !== 'agent' || u.id === a.id || !a.person_id) return null; const t = SH.homeTeamOf(u);
+    return t && (q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(a.person_id) || {}).team_id === t ? SH.level(u, t, 'checklist') : null; };
   function needList(u, uid) {
     const a = userById(uid); if (!a || a.role !== 'agent') throw new HttpError(404, 'That person isn’t here.');
-    const lead = leadsAgent(u, a); if (!lead && u.id !== a.id) throw new HttpError(404, 'That person isn’t here.');
-    return { a, lead };
+    const lead = leadsAgent(u, a), sh = !lead && shadowOn(u, a); if (!lead && !sh && u.id !== a.id) throw new HttpError(404, 'That person isn’t here.');
+    return { a, lead, shadow: sh ? sh.level : null, team: sh ? SH.homeTeamOf(u) : null };
   }
   const listOut = (a) => {
     const l = q('SELECT * FROM onboarding WHERE user_id=?').get(a.id); if (!l) return null;
     const items = q('SELECT * FROM onboarding_items WHERE list_id=? ORDER BY pos, id').all(l.id).map((i) => ({ id: i.id, text: i.text, done: !!i.done_at, doneAt: i.done_at || null, doneBy: i.done_by ? nameOf(i.done_by) : null }));
     return { id: l.id, by: nameOf(l.created_by), at: l.created_at, items, done: items.filter((i) => i.done).length };
   };
-  route('GET', '/api/onboarding/:uid', ({ user, params }) => { const { a, lead } = needList(user, params.uid); return { list: listOut(a), canEdit: lead }; });
+  route('GET', '/api/onboarding/:uid', ({ user, params }) => { const { a, lead, shadow } = needList(user, params.uid); return { list: listOut(a), canEdit: lead || shadow === 'write', canRemove: lead }; });
   route('PUT', '/api/onboarding/:uid', ({ user, params, body }) => {
-    const { a, lead } = needList(user, params.uid); if (!lead) deny();
+    const { a, lead, shadow, team } = needList(user, params.uid); if (!lead && shadow !== 'write') deny();
     const texts = (body && body.items || []).map((s) => String(s || '').trim()).filter(Boolean);
     if (!texts.length) bad('Add at least one step.'); if (texts.length > 40) bad('Keep it to 40 steps.'); if (texts.some((s) => s.length > 200)) bad('Keep each step to 200 characters.');
     tx(() => {
@@ -169,22 +195,29 @@ module.exports = function setupBulletin(x) {
       q('DELETE FROM onboarding_items WHERE list_id=?').run(l.id);
       texts.forEach((t, i) => { const d = done.get(t); q('INSERT INTO onboarding_items(list_id,text,pos,done_at,done_by) VALUES(?,?,?,?,?)').run(l.id, t, i, d ? d.done_at : null, d ? d.done_by : null); });   // ticks survive edits
     });
-    audit(user.id, 'onboarding.set', {}); return { list: listOut(a) };
+    audit(user.id, 'onboarding.set', {}); if (shadow) SH.did(user, team, 'checklist', { link: '#/person/' + a.person_id });
+    return { list: listOut(a) };
   });
   route('DELETE', '/api/onboarding/:uid', ({ user, params }) => {
     const { a, lead } = needList(user, params.uid); if (!lead) deny();
     q('DELETE FROM onboarding WHERE user_id=?').run(a.id); return { ok: true };
   });
   route('PATCH', '/api/onboarding/:uid/items/:iid', ({ user, params, body }) => {
-    const { a } = needList(user, params.uid), l = q('SELECT * FROM onboarding WHERE user_id=?').get(a.id); if (!l) deny();
+    const { a, shadow, team } = needList(user, params.uid), l = q('SELECT * FROM onboarding WHERE user_id=?').get(a.id); if (!l) deny();
+    if (shadow && shadow !== 'write') deny();
     const i = q('SELECT * FROM onboarding_items WHERE id=? AND list_id=?').get(+params.iid, l.id); if (!i) deny();
     const on = !!(body && body.done); q('UPDATE onboarding_items SET done_at=?, done_by=? WHERE id=?').run(on ? now() : null, on ? user.id : null, i.id);
+    if (shadow) SH.did(user, team, 'checklist', { link: '#/person/' + a.person_id });
     return { list: listOut(a) };
   });
   // leads' Home: the new agents on their teams and how far along they are
   route('GET', '/api/onboarding', ({ user }) => {
     if (user.role === 'admin') deny();
-    if (user.role === 'agent') { const l = listOut(user); return { mine: l, people: [] }; }
+    if (user.role === 'agent') {   // their own list, and a shadow's teammates
+      const t = SH && SH.teamFor(user, 'checklist'), people = t ? q("SELECT u.* FROM onboarding o JOIN users u ON u.id=o.user_id AND u.disabled=0 AND u.role='agent' JOIN people p ON p.id=u.person_id AND p.deleted=0 AND p.team_id=? WHERE u.id<>?").all(t, user.id)
+        .map((a) => ({ id: a.id, name: a.name, personId: a.person_id, list: listOut(a) })).filter((p) => p.list && p.list.done < p.list.items.length) : [];
+      return { mine: listOut(user), people, shadow: !!t };
+    }
     const people = q("SELECT u.* FROM onboarding o JOIN users u ON u.id=o.user_id WHERE u.disabled=0").all().filter((a) => leadsAgent(user, a))
       .map((a) => ({ id: a.id, name: a.name, personId: a.person_id, list: listOut(a) })).filter((p) => p.list && p.list.done < p.list.items.length);
     return { mine: null, people };

@@ -22,6 +22,7 @@ server/fundata.js      Their built-in trivia questions and puzzle words, and whi
 server/feedback.js     the Feedback button (an admin turns it on): description + screenshot, read by admins on Home
 server/devdemo.js      the dev environment (admins): a made-up demo department, opened from Dev as its director, managers or agents
 server/messages.js     Messages (always on, no module switch): chats, members, pins, 30-day sweep, server-sent event stream (/api/messages/stream)
+server/shadow.js       Manager shadow: per-agent module levels set by the team's manager, drafts the manager publishes, labels, Shadow activity
 server/cards.js        Cards (always on): birthday and other cards, signatures (note + picture/GIF or sticker), birthdays; hidden from the recipient until the day
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags
@@ -40,6 +41,7 @@ server/public/
   messages.js          Messages page, sidebar badge and the live stream (wrapped, window.CDMSG)
   metrics.js           Agent metrics page, import preview and Who's who, the department view and Home card (wrapped, window.CDMETRICS; lazy-loaded)
   fun.js, fun-data.js  Home break cards and This month (agents), with the built-in words, history, riddles, facts and stretches (wrapped, window.CDFUN; lazy-loaded only when one is on Home)
+  shadow.js            Manager shadow: the setup on an agent's record, Shadow activity, reviewing drafts, the Shadow tasks card, 1x1 grants and Practice 1x1s (wrapped, window.CDSHADOW)
   cards.js             Cards page, one card, signing, Start a card, birthdays, the Home pieces and confetti (wrapped, window.CDCARDS)
 Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production
 tests/                 node --test suite (no dependencies)
@@ -112,6 +114,8 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `st_day_notes` | notes on a day of someone's status history (`team_id`, `user_id`, `day`, text, soft `deleted_at` for Undo) |
 | `mx_weeks`, `mx_rows`, `mx_std`, `mx_names`, `mx_undo` | Agent metrics: a team's imported weeks (`kind` is `agents`; `standards` weeks and `mx_std` are from before Nov 11, when the Standards tab was dropped, and are no longer read or written); one row per agent per week (`rkey` `p<person_id>` or `avg` for the report average, numbers as JSON by the export's column names); remembered Who's who choices; 10-minute Undo snapshots |
 | `fun_trivia`, `fun_puzzle`, `fun_badges` | Home break cards: each person’s daily trivia answer and puzzle guesses, and the badges they’ve earned (kept once earned; only the person ever sees them) |
+| `shadow`, `shadow_mod`, `shadow_drafts`, `shadow_marks`, `shadow_log` | Manager shadow: who shadows on which (home) team until when; each module's level (`read`/`write`) and `drafts`; drafts waiting for the manager (`kind` tnote/dnote/bulletin/schedule, soft `removed_at`); what a shadow wrote (`kind` tnote/dnote/bl/entry/oo + row id), for the label; the manager's activity list (no text) |
+| `oneone_grants`, `practice_1x1` | an agent letting a shadow into their 1x1 thread until `ends_at` (or `stopped_at`); a shadow's practice 1x1s, `submitted_at` for the manager's feedback |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
 | `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |
 

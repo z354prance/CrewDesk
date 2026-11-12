@@ -156,6 +156,17 @@ anything structural; this file is the short list of rules.
   Attached files are Files node ids: you can only attach what you can open, and each viewer sees a file's name only if `FILES.canOpen()`
   says they can (the download checks again). Muting keeps a chat out of the unread total but mentions still count. Search
   (`MSG.search`) only covers chats you're in, from your `since_id`. `msg.*` audit entries hold no text, titles or names and are hidden from the admin's log.
+- **Manager shadow** (`server/shadow.js`, front end `public/shadow.js`; 1x1 grants and practice 1x1s in `teamnotes.js`): a team's manager
+  (its owner, never a share, a director or an admin) lets an agent on their **home team** help, per module: Off / Read / Read-write, and
+  "Drafts first" under Read-write for Team notes, Department notes, Bulletin and Schedules (`shadow`, `shadow_mod`). Every check goes through
+  `SH.level()/can()` next to the module's own rules; nothing goes through `teamLevel` (it stays null for agents). Never Leadership notes,
+  never admin pages, never another person's status (Today Read-write changes settings only, and can't retire a status), never the shadow's own
+  attendance through it, Agent metrics for their own team only. Drafts (`shadow_drafts`) are published by the manager as the shadow; what a
+  shadow writes is marked (`shadow_marks`) and labeled "shadow" for good. The manager sees `shadow_log` (what and when, never text). 1x1s:
+  **decided Nov 12, the one widening of the 1x1 rule**: only while the manager has 1x1s on for that shadow, the *agent* may grant them their
+  own 1x1 thread with that manager for 1–30 days (`oneone_grants`), and stops it any time; it also ends when 1x1s or shadowing is turned off.
+  Practice 1x1s (`practice_1x1`) are read only by the shadow and, once sent for feedback, the team's manager; never the director or admins.
+  The director sees who is shadowing (the chip). `shadow.*` and `oneone.shadow_*` audit entries hold no names or text.
 - **Leadership notes** (`/api/leadnotes/:id/notes`, `lead_*` tables; the same code as Department notes, `noteSpace()` in `teamnotes.js`): a department's director and the managers who own a team in it read and write them; never agents (even on its teams), managers outside it or admins. @mentions only reach those leaders. Pictures are `note_images` scope `lead`. `lead.notes*` audit entries are hidden from the admin's log. The director's department backup carries them (`leadNotes`, restored with the notes part unless `lead=0`, members = the leaders), and Catch up shows unread ones.
 - **Managers on the schedule** (`plannedOf()` in `schedules.js`): the team's manager has a row (`mgr: true`, first in `agents`) planned like an agent's, on their first team with Schedules (`mgrHome`); their other teams show it read-only in `extras`. The director sees it; agents only through the whole-team view. Managers are left out of coverage, adherence, late starts, Spread breaks and schedule notices (those use `agentsOf`).
 - **Home layout** (`homeTiles()`/`homeSize()` in `app-home.js`): a CSS grid with fixed row units (`HOME_ROW`) packed `dense`; each card is 1–2 columns and 2–4 rows (1 for the reminders strip; `homeMinH()`) (`prefs.home.size`, checked by `cleanHome()`), scrolling inside. Edit layout moves cards by pointer drag and resizes from the corner. Older `half/full/short/tall/fold` lists are still read as fallbacks; there is no folding any more (decided Nov 12).

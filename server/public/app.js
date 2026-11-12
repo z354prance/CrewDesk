@@ -305,6 +305,7 @@ const ICONS = {
   trophy: 'M7 4h10v5a5 5 0 0 1-10 0zM12 14v3M8.5 20.5h7M10 17h4v3.5h-4z|M7 6H4.5v1.5A3 3 0 0 0 7.5 10.5M17 6h2.5v1.5a3 3 0 0 1-3 3',
   puzzle: 'M5 5h5a2 2 0 1 1 4 0h5v5a2 2 0 1 0 0 4v5h-5a2 2 0 1 0-4 0H5v-5a2 2 0 1 0 0-4z|M10 12h4',
   medal: 'M12 21a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z|M8.5 10.5 6 3h4l2 5M15.5 10.5 18 3h-4l-2 5M12 13.5v4',
+  learn: 'M2 9.5 12 4.5l10 5-10 5zM6 11.5v4.5c0 1.6 2.7 3 6 3s6-1.4 6-3v-4.5|M22 9.5v5.5',
 };
 // an icon that sits in a line of text, a button or a Home row (sized to the text)
 // an icon is one path, or two split by | (the second part is its accent: the house's door, the lines in a message). Both
@@ -328,6 +329,9 @@ setInterval(() => { const t = $('.sidetz'); if (t && S.me) t.outerHTML = sideZon
 // it closes on a click outside it or on one of its .flmi items
 ACT.flmToggle = (b) => { const m = b.parentElement.querySelector('.flmpop'); const was = m.hidden; document.querySelectorAll('.flmauto').forEach((x) => { x.hidden = true; }); m.hidden = !was; };
 document.addEventListener('click', (e) => { for (const m of document.querySelectorAll('.flmauto')) if (!m.hidden && (!m.parentElement.contains(e.target) || e.target.closest('.flmi'))) m.hidden = true; }, true);
+// Manager shadow: what the manager has given this agent (S.me.shadow, from /api/me), and the "(shadow)" label on what a shadow wrote
+const shMod = (m) => (S.me && S.me.shadow && S.me.shadow.mods && S.me.shadow.mods[m]) || null;
+const shName = (name, shadows) => esc(name) + (shadows && shadows.includes(name) ? ' <span class="shtag" title="Wrote this as a manager’s shadow">shadow</span>' : '');
 const dropMenu = (label, items, cls) => '<span class="flmenu"><button class="btn' + (cls ? ' ' + cls : '') + '" data-act="flmToggle" aria-haspopup="true">' + label + ' ' + ic('chevdown') + '</button><div class="flmpop flmauto" hidden>' + items + '</div></span>';
 // Colored text in notes must stay readable in the reader's theme. A color picked or pasted in dark mode (light text)
 // would vanish on a light page, and dark text or a light highlight would vanish in dark mode. After any rich text

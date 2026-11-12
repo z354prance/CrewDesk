@@ -24,29 +24,29 @@ async function viewBuilds(tid, tab, bid) {
   if (!ts.length) return shell('builds', '<h1>Website builds</h1><div class="card pad emptyc"><span class="emptyart">' + ic('builds') + '</span><p class="sub">None of your teams use Website builds. An admin or your director turns it on for the teams that need it.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === WB.team) || ts[0];
   if (WB.team !== team.id) Object.assign(WB, { team: team.id, q: '', type: '', agent: '', month: '' });
-  const lead = team.role === 'manager' || team.role === 'director';
-  WB.tab = ['active', 'done', 'dash', 'settings'].includes(tab) && (lead || !['dash', 'settings'].includes(tab)) ? tab : 'active';
+  const lead = team.role === 'manager' || team.role === 'director', sh = team.role === 'agent' && !!shMod('builds') && S.me.shadow.team === team.id;   // a manager's shadow sees every build and the Dashboard
+  WB.tab = ['active', 'done', 'dash', 'settings'].includes(tab) && (lead || (sh && tab === 'dash') || !['dash', 'settings'].includes(tab)) ? tab : 'active';
   const qs = WB.tab === 'done' ? '?view=done' + (WB.q ? '&q=' + encodeURIComponent(WB.q) : '') + (WB.type ? '&type=' + WB.type : '') + (WB.agent ? '&agent=' + WB.agent : '') + (WB.month ? '&month=' + WB.month : '') : '';
   WB.d = await api('GET', base() + qs);
   const d = WB.d, tb = (k, label) => '<a href="#/builds/' + team.id + '/' + k + '" class="' + (WB.tab === k ? 'on' : '') + '"' + (WB.tab === k ? ' aria-current="page"' : '') + '>' + label + '</a>';
   shell('builds', '<header class="between"><div><h1>Website builds' + helpLink(d.role === 'agent' ? 'builds-agent' : 'builds-manager') + '</h1><p class="sub">' +
-      (d.role === 'agent' ? 'Start a build when you begin working on a site, pause it when you step away, and complete it when it’s live. Finished builds go into the team’s library.' : d.role === 'manager' ? 'Builds for <b>' + esc(team.name) + '</b>: who’s working on what, the library of finished sites, and how long builds take.' : 'Builds for <b>' + esc(team.name) + '</b>. You can read everything here.') + '</p></div>' +
+      (d.shadow ? ic('learn') + ' You’re shadowing your manager: every build on <b>' + esc(team.name) + '</b> shows here' + (d.shadow === 'write' ? ', and you can reassign them' : '') + '. Your own builds work as always. ' : '') + (d.role === 'agent' ? 'Start a build when you begin working on a site, pause it when you step away, and complete it when it’s live. Finished builds go into the team’s library.' : d.role === 'manager' ? 'Builds for <b>' + esc(team.name) + '</b>: who’s working on what, the library of finished sites, and how long builds take.' : 'Builds for <b>' + esc(team.name) + '</b>. You can read everything here.') + '</p></div>' +
     '<div class="row">' + (ts.length > 1 ? '<select data-change="wbTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
       (d.role === 'agent' ? '<button class="btn primary" data-act="wbNew">+ New build</button>' : '') + '</div></header>' +
-    '<nav class="wbtabs" aria-label="Website builds">' + tb('active', (d.role === 'agent' ? 'My builds' : 'In progress') + ' <span class="muted">' + d.counts.active + '</span>') + tb('done', 'Completed builds <span class="muted">' + d.counts.done + '</span>') +
-      (lead ? tb('dash', 'Dashboard') + tb('settings', 'Settings') : '') + '</nav><div id="wbBody"></div>');
+    '<nav class="wbtabs" aria-label="Website builds">' + tb('active', (d.role === 'agent' && !d.shadow ? 'My builds' : 'In progress') + ' <span class="muted">' + d.counts.active + '</span>') + tb('done', 'Completed builds <span class="muted">' + d.counts.done + '</span>') +
+      (lead ? tb('dash', 'Dashboard') + tb('settings', 'Settings') : sh ? tb('dash', 'Dashboard') : '') + '</nav><div id="wbBody"></div>');
   if (WB.tab === 'active') paintActive(); else if (WB.tab === 'done') paintDone(); else if (WB.tab === 'dash') await paintDash(); else await paintSettings();
   if (WB.tab === 'active' && d.builds.some((b) => b.running)) WB.timer = setInterval(async () => { if (!$('#wbBody') || WB.tab !== 'active') { clearInterval(WB.timer); return; } try { WB.d = await api('GET', base()); paintActive(); } catch {} }, 60e3);
   if (bid) openBuild(+bid);
 }
 // ---------- in progress ----------
 function paintActive() {
-  const d = WB.d, agent = d.role === 'agent';
+  const d = WB.d, agent = d.role === 'agent' && !d.shadow;
   const row = (b) => '<div class="wbrow" data-act="wbOpen" data-id="' + b.id + '" role="button" tabindex="0"><div class="wbmain"><b>' + esc(b.name) + '</b><span class="sub">' + esc(b.type.name) + (agent ? '' : ' · ' + esc(b.agent.name)) + ' · started ' + day(b.createdAt) + (b.reopened ? ' · <span class="tag warn">Reopened</span>' : '') + (b.link ? ' · linked to an earlier build' : '') + '</span></div>' +
     '<div class="wbside"><span class="wbtime" title="Working time so far">' + dur(b.workMs) + '</span>' + clockPill(b) +
     (b.mine ? (b.running ? '<button class="btn sm" data-act="wbClock" data-id="' + b.id + '" data-k="pause">Pause</button>' : '<button class="btn sm primary" data-act="wbClock" data-id="' + b.id + '" data-k="resume">Resume</button>') + '<button class="btn sm" data-act="wbComplete" data-id="' + b.id + '"' + (d.requireZip && !b.files ? ' disabled title="Attach the zip first"' : '') + '>Complete</button>' : '') + '</div></div>';
   const waiting = d.builds.filter((b) => b.needsAgent);
-  $('#wbBody').innerHTML = (waiting.length && isMgrOf() ? '<div class="banner warn">' + waiting.length + (waiting.length === 1 ? ' build is' : ' builds are') + ' waiting for an agent: whoever had ' + (waiting.length === 1 ? 'it' : 'them') + ' isn’t on the team any more. Open ' + (waiting.length === 1 ? 'it' : 'one') + ' to reassign it.</div>' : '') +
+  $('#wbBody').innerHTML = (waiting.length && (isMgrOf() || d.shadow === 'write') ? '<div class="banner warn">' + waiting.length + (waiting.length === 1 ? ' build is' : ' builds are') + ' waiting for an agent: whoever had ' + (waiting.length === 1 ? 'it' : 'them') + ' isn’t on the team any more. Open ' + (waiting.length === 1 ? 'it' : 'one') + ' to reassign it.</div>' : '') +
     '<section class="card">' + (d.builds.length ? d.builds.map(row).join('') : '<p class="empty">' + (agent ? 'You’re not working on a build right now. Click <b>+ New build</b> when you start one.' : 'Nobody is working on a build right now.') + '</p>') + '</section>';
 }
 // ---------- the library ----------

@@ -9,7 +9,7 @@
 // every team's (and the department view). Never agents, other managers, partial shares or admins. `metrics.*` audit entries
 // hold no names or numbers and are hidden from the admin's log. A year of weeks is kept (pruned nightly).
 module.exports = function setupMetrics(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS } = x;
+  const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS } = x;
   const CSV = require('./public/companyimport.js');   // the CSV reader and name matcher the company data import uses
   db.exec(`
   CREATE TABLE IF NOT EXISTS mx_weeks(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, week TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('agents','standards')),
@@ -36,15 +36,21 @@ module.exports = function setupMetrics(x) {
     const lvl = teamLevel(user, teamId);
     return lvl === 'owner' ? 'manager' : lvl === 'edit' ? 'share' : lvl === 'director' ? 'director' : null;
   }
+  // a manager's shadow given Agent metrics: their own home team only (no department view); Read-write imports and removes weeks
+  const shadowOn = (user, teamId) => (SH && user && user.role === 'agent' ? SH.level(user, teamId, 'metrics') : null);
   function need(user, teamId, write) {
     const team = q('SELECT id, name, department_id FROM teams WHERE id=?').get(+teamId); if (!team) deny();
-    const role = roleOn(user, team.id); if (!role) deny();
+    const sh = shadowOn(user, team.id), role = roleOn(user, team.id) || (sh ? 'shadow' : null); if (!role) deny();
     if (!MODS.isOn(team.id, 'metrics')) throw new HttpError(403, 'Agent metrics is turned off for this team.');
     if (write && role === 'director') throw new HttpError(403, 'Directors read Agent metrics. The team’s manager imports it.');
-    return { team, role, canImport: role !== 'director' };
+    if (write && role === 'shadow' && sh.level !== 'write') throw new HttpError(403, 'You can read Agent metrics. Your manager imports it.');
+    return { team, role, canImport: role === 'shadow' ? sh.level === 'write' : role !== 'director', shadow: role === 'shadow' };
   }
-  const myTeams = (user) => (['manager', 'director'].includes(user.role) ? q('SELECT id, name, department_id FROM teams ORDER BY name COLLATE NOCASE').all() : [])
-    .map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role && MODS.isOn(t.id, 'metrics'));
+  const myTeams = (user) => {
+    if (user.role === 'agent') { const t = SH && SH.teamFor(user, 'metrics'); const r = t && q('SELECT id, name, department_id FROM teams WHERE id=?').get(t); return r ? [{ ...r, role: 'shadow', canImport: SH.can(user, t, 'metrics', 'write') }] : []; }
+    return (['manager', 'director'].includes(user.role) ? q('SELECT id, name, department_id FROM teams ORDER BY name COLLATE NOCASE').all() : [])
+      .map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role && MODS.isOn(t.id, 'metrics'));
+  };
   // the team's agents (home team and extra teams), by their attendance record
   const roster = (teamId) => q("SELECT p.id, p.name FROM team_people tp JOIN people p ON p.id=tp.person_id LEFT JOIN users u ON u.person_id=p.id WHERE tp.team_id=? AND (u.id IS NULL OR u.role='agent') GROUP BY p.id ORDER BY p.name COLLATE NOCASE").all(teamId);
 
@@ -158,6 +164,7 @@ module.exports = function setupMetrics(x) {
       }
     });
     audit(user.id, 'metrics.imported', { team: team.id, detail: { weeks: done.weeks.map((w) => w.week), agents: done.agents } });   // no names, no numbers
+    if (shadowOn(user, team.id) && !roleOn(user, team.id)) SH.did(user, team.id, 'metrics_import', { link: '#/metrics/' + team.id });
     return { ...done, undo: saveUndo(team.id, user.id, items) };
   });
   // remove a week, with Undo
@@ -167,6 +174,7 @@ module.exports = function setupMetrics(x) {
     const items = kinds.map((k) => snap(team.id, week, k));
     tx(() => { for (const k of kinds) clear(team.id, week, k); });
     audit(user.id, 'metrics.removed', { team: team.id, detail: { week, kinds } });
+    if (shadowOn(user, team.id) && !roleOn(user, team.id)) SH.did(user, team.id, 'metrics_remove', { link: '#/metrics/' + team.id });
     return { ok: true, undo: saveUndo(team.id, user.id, items) };
   });
   route('POST', '/api/teams/:id/metrics/undo/:uid', ({ user, params }) => {
@@ -207,7 +215,7 @@ module.exports = function setupMetrics(x) {
   route('GET', '/api/metrics', ({ user }) => {
     const ts = myTeams(user), depts = new Map();
     for (const t of ts) if (t.department_id && !depts.has(t.department_id)) depts.set(t.department_id, (q('SELECT name FROM departments WHERE id=?').get(t.department_id) || {}).name || '');
-    return { teams: ts.map((t) => ({ id: t.id, name: t.name, role: t.role, canImport: t.role !== 'director', dept: t.department_id ? depts.get(t.department_id) : null, latest: latest(t.id) })) };
+    return { teams: ts.map((t) => ({ id: t.id, name: t.name, role: t.role, canImport: t.role === 'shadow' ? !!t.canImport : t.role !== 'director', dept: t.department_id && t.role !== 'shadow' ? depts.get(t.department_id) : null, latest: latest(t.id) })) };
   });
   // one team's week, with the weeks before for trends and changes
   route('GET', '/api/teams/:id/metrics', ({ user, params, url }) => {

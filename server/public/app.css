@@ -2592,3 +2592,26 @@ button.fnopt{cursor:pointer}button.fnopt:hover{border-color:var(--accent);backgr
 @keyframes bpsp{0%{opacity:0;transform:translate(0,0) scale(.4)}25%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y)) scale(1.1)}}
 .bpop:has(.bpspark) .bpspark i{animation-iteration-count:2}
 .mximpnote{font-size:12px;margin-left:8px;max-width:150px;line-height:1.25}
+/* Manager shadow: the "shadow" label, the setup dialog, Shadow activity and the Shadow tasks card */
+.shtag,.tag.shchip{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:600;padding:1px 6px;border-radius:6px;background:var(--accent-soft);color:var(--accent-deep);vertical-align:1px;margin-left:5px}
+.tag.shchip svg,.shtag svg{width:12px;height:12px}
+.shmods{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.shmod{display:inline-flex;gap:4px;align-items:baseline;font-size:12.5px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);text-decoration:none}
+.shmod b{color:var(--ink);font-weight:600}
+a.shmod:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+.shform{display:flex;flex-direction:column;gap:10px}
+.shrows{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.shrow{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:10px 14px;border-top:1px solid var(--line)}
+.shrow:first-child{border-top:0}
+.shname{display:flex;flex-direction:column;gap:2px;min-width:0}
+.shname .muted{font-size:12.5px}
+.shdraft{display:flex;gap:6px;align-items:center;font-size:12.5px;margin-top:4px}
+.seg.shseg{height:32px;flex:none;background:var(--panel)}
+.seg.shseg button{padding:0 11px;font-size:13px;background:var(--panel);color:var(--ink)}
+.seg.shseg button.on{background:var(--ink);color:var(--panel)}
+.shact{align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line2)}
+.shact:first-child{border-top:0}
+.shact .aprep{display:block}
+.shh{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:12px 0 4px}
+.shprev{border:1px solid var(--line);border-radius:10px;padding:12px 14px;max-height:360px;overflow:auto;margin-bottom:10px}
+#pShadow h2 svg{width:18px;height:18px;vertical-align:-3px;margin-right:4px;color:var(--accent)}

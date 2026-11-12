@@ -8,7 +8,7 @@
 // With Website builds on: Away, Break, Lunch and Offline pause the agent's running builds, coming back resumes the ones the
 // status paused, and starting or resuming a build sets the team's build status.
 module.exports = function setupStatus(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS, personTeams } = x;
+  const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS, personTeams } = x;
   const SCHED = () => (x.SCHED ? x.SCHED() : null);   // Schedules: what someone is scheduled for now
   db.exec(`
   CREATE TABLE IF NOT EXISTS st_types(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, name TEXT NOT NULL,
@@ -50,7 +50,9 @@ module.exports = function setupStatus(x) {
     const team = q('SELECT id, name FROM teams WHERE id=?').get(+teamId); if (!team) deny();
     const role = roleOn(user, team.id); if (!role) deny();
     if (!MODS.isOn(team.id, 'status')) throw new HttpError(403, 'Team status is turned off for this team.');
-    return { team, role };
+    // a manager's shadow given the Today board: the lead's view of their home team (Read), and its settings (Read-write)
+    const sh = role === 'agent' && SH ? SH.level(user, team.id, 'today') : null;
+    return { team, role, sh: sh ? sh.level : null };
   }
   // ---------- statuses ----------
   function types(teamId) {
@@ -148,14 +150,14 @@ module.exports = function setupStatus(x) {
       const t = own && (byId.get(own.id) || ts.find((x) => !x.retired && same(own, x)) || own);
       const off = !t || t.base === 'offline';
       // their schedule right now: only for the manager, the director and themselves
-      const sc = SCHED() && (a.role !== 'agent' || p.id === user.id) ? SCHED().nowFor(home, p.id, user) : null;
+      const sc = SCHED() && (a.role !== 'agent' || a.sh || p.id === user.id) ? SCHED().nowFor(home, p.id, user) : null;
       // floating breaks: how many breaks and whether lunch is taken today, to the same people as `scheduled`
-      const br = SCHED() && SCHED().breaksToday && (a.role !== 'agent' || p.id === user.id) ? SCHED().breaksToday(home, p.id, user) : null;
+      const br = SCHED() && SCHED().breaksToday && (a.role !== 'agent' || a.sh || p.id === user.id) ? SCHED().breaksToday(home, p.id, user) : null;
       return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off, scheduled: sc, breaks: br,
         ...(extra ? { home: p.homeName, limits: limits(home) } : {}) };
     }).sort((x, y) => (x.off - y.off) || x.name.localeCompare(y.name));
     const counts = ts.filter((t) => !t.retired).map((t) => ({ ...typeOut(t), count: people.filter((p) => same(p.status, t)).length }));
-    return { team: a.team, role: a.role, people, counts, canHistory: a.role !== 'agent', dept: deptBreaks(a.team.id), limits: limits(a.team.id), now: now() };
+    return { team: a.team, role: a.role, shadow: a.sh, people, counts, canHistory: a.role !== 'agent' || !!a.sh, dept: deptBreaks(a.team.id), limits: limits(a.team.id), now: now() };
   });
   // how long Break and Lunch should last (minutes; 0 = no limit): the board marks anyone who's over
   const limits = (teamId) => { const s = q('SELECT break_limit b, lunch_limit l FROM st_settings WHERE team_id=?').get(teamId); return { break: s ? s.b : 15, lunch: s ? s.l : 30 }; };
@@ -189,7 +191,7 @@ module.exports = function setupStatus(x) {
     const back = range === 'week' ? Math.max(0, Math.min(56, Math.round(+url.searchParams.get('back') || 0))) : 0, wk = new Date(R.week); wk.setDate(wk.getDate() - 7 * back);
     const from = range === 'week' ? wk.getTime() : R[range], wkEnd = new Date(wk); wkEnd.setDate(wkEnd.getDate() + 7);
     const to = range === 'week' ? Math.min(wkEnd.getTime(), now()) : now();
-    const mine = a.role === 'agent', who = mine ? [{ id: user.id, name: user.name }] : agentsOf(a.team.id);
+    const mine = a.role === 'agent' && !a.sh, who = mine ? [{ id: user.id, name: user.name }] : agentsOf(a.team.id);
     // people who were on the team in this period but aren't any more still count, for managers
     if (!mine) for (const r of q('SELECT DISTINCT l.user_id id, u.name FROM st_log l JOIN users u ON u.id=l.user_id WHERE l.team_id=? AND COALESCE(l.to_at, ?)>?').all(a.team.id, now(), from)) if (!who.some((w) => w.id === r.id)) who.push({ id: r.id, name: r.name, left: true });
     const tt = totals('team_id=?' + (mine ? ' AND user_id=?' : ''), mine ? [a.team.id, user.id] : [a.team.id], from, to);
@@ -207,7 +209,7 @@ module.exports = function setupStatus(x) {
     // how many notes each person has on days in this period, so a manager knows whose days to open
     const f0 = dayStr(new Date(from)), t0 = dayStr(new Date(to - 1)), nn = new Map(q('SELECT user_id, COUNT(*) c FROM st_day_notes WHERE team_id=? AND deleted_at IS NULL AND day BETWEEN ? AND ? GROUP BY user_id').all(a.team.id, f0, t0).map((r) => [r.user_id, r.c]));
     for (const p of people) p.notes = nn.get(p.id) || 0;
-    return { range, from, to, back, types: ts, people: people.filter((p) => p.by.length || !p.left || p.notes), days, person: pid || null, mine, canNote: a.role === 'manager' || (mine && teamOf(user) === a.team.id) };
+    return { range, from, to, back, types: ts, people: people.filter((p) => p.by.length || !p.left || p.notes), days, person: pid || null, mine, canNote: a.role === 'manager' || (a.role === 'agent' && pid === user.id && teamOf(user) === a.team.id) };
   });
 
   // ---------- notes on a day: why a day's statuses look the way they do ----------
@@ -244,13 +246,14 @@ module.exports = function setupStatus(x) {
 
   // ---------- settings (the manager): the team's own statuses, colors, order, and which one means "on a build" ----------
   route('GET', '/api/teams/:id/status/settings', ({ user, params }) => {
-    const a = need(user, params.id); if (a.role === 'agent') deny();
+    const a = need(user, params.id); if (a.role === 'agent' && !a.sh) deny();
     const bt = buildType(a.team.id);
     const set_ = q('SELECT dept_breaks FROM st_settings WHERE team_id=?').get(a.team.id), dept = q('SELECT d.name FROM teams t JOIN departments d ON d.id=t.department_id WHERE t.id=?').get(a.team.id);
     const skip = deptSkip(a.team.id);
-    return { limits: limits(a.team.id), deptBreaks: !!(set_ && set_.dept_breaks), deptTeams: deptTeams(a.team.id).map((t) => ({ ...t, mine: t.id === a.team.id, counted: t.id === a.team.id || !skip.includes(t.id) })), department: dept ? dept.name : null, types: types(a.team.id).map((t) => ({ ...typeOut(t), used: q('SELECT COUNT(*) c FROM st_log WHERE type_id=?').get(t.id).c })), buildType: bt ? bt.id : null, builds: !!BUILDS() && MODS.isOn(a.team.id, 'builds'), canEdit: a.role === 'manager' };
+    return { limits: limits(a.team.id), deptBreaks: !!(set_ && set_.dept_breaks), deptTeams: deptTeams(a.team.id).map((t) => ({ ...t, mine: t.id === a.team.id, counted: t.id === a.team.id || !skip.includes(t.id) })), department: dept ? dept.name : null, types: types(a.team.id).map((t) => ({ ...typeOut(t), used: q('SELECT COUNT(*) c FROM st_log WHERE type_id=?').get(t.id).c })), buildType: bt ? bt.id : null, builds: !!BUILDS() && MODS.isOn(a.team.id, 'builds'), canEdit: a.role === 'manager' || a.sh === 'write' };
   });
-  const mgr = (user, id) => { const a = need(user, id); if (a.role !== 'manager') throw new HttpError(403, 'Only the team’s manager changes the statuses.'); return a; };
+  const mgr = (user, id) => { const a = need(user, id); if (a.role !== 'manager' && a.sh !== 'write') throw new HttpError(403, 'Only the team’s manager changes the statuses.');
+    if (a.sh) SH.did(user, a.team.id, 'today', { link: '#/today' }); return a; };
   const cleanName = (teamId, v, except) => { const n = String(v || '').trim().slice(0, 30); if (!n) bad('Give the status a name.'); if (q('SELECT 1 FROM st_types WHERE team_id=? AND name=? COLLATE NOCASE AND id<>? AND retired=0').get(teamId, n, except || 0)) bad('There’s already a status called “' + n + '”.'); return n; };
   const cleanColor = (v, d) => (v === undefined ? d : HEX.test(String(v)) ? String(v) : bad('Choose a color.'));
   route('POST', '/api/teams/:id/status/types', ({ user, params, body }) => {
@@ -271,6 +274,7 @@ module.exports = function setupStatus(x) {
     const a = mgr(user, params.id), t = q('SELECT * FROM st_types WHERE id=? AND team_id=?').get(+params.tid, a.team.id); if (!t) deny();
     const B = body || {};
     if (t.base && (B.name !== undefined || B.retired)) bad('The five built-in statuses stay as they are. You can change their color.');
+    if (a.sh && B.retired) throw new HttpError(403, 'Only the team’s manager retires a status, since it moves anyone on it to Available.');
     if (B.pauses !== undefined) {
       if (t.base) bad('Away, Break, Lunch and Offline always pause builds, and Available never does.');
       if (B.pauses && buildType(a.team.id) && buildType(a.team.id).id === t.id) bad('This is the status for working on a build, so it can’t pause builds. Choose another status for building first.');
@@ -388,7 +392,8 @@ module.exports = function setupStatus(x) {
     return { now: now(), managers: [...by.values()].sort((a, b) => (b.mine - a.mine) || (a.me - b.me) || a.name.localeCompare(b.name)) };
   });
   const teams = (user) => { if (user.role === 'admin' || !MODS.allowed('status')) return [];
-    return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='status' ORDER BY t.name COLLATE NOCASE").all().map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role); };
+    return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='status' ORDER BY t.name COLLATE NOCASE").all().map((t) => { const role = roleOn(user, t.id), sh = role === 'agent' && SH ? SH.level(user, t.id, 'today') : null;
+      return { ...t, role, ...(sh ? { shadow: sh.level } : {}) }; }).filter((t) => t.role); };   // shadow: a manager's shadow given the Today board
   route('GET', '/api/status/teams', ({ user }) => ({ teams: teams(user) }));
 
   // ---------- team backups: the statuses and the history (people by username) ----------

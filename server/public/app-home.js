@@ -175,6 +175,8 @@ async function viewDashboard() {
     extra: api('GET', '/api/home-extra').catch(() => null),
     files: S.nav.files ? api('GET', '/api/files/updates').catch(() => null) : null,
     builds: window.CDBUILDS ? window.CDBUILDS.homeRows().catch(() => []) : null,
+    sh: window.CDSHADOW && !isAdmin() ? window.CDSHADOW.homeRows().catch(() => []) : null,   // Manager shadow: drafts to review, practice 1x1s, shadowing that ends soon
+    shc: window.CDSHADOW && S.me.shadow ? window.CDSHADOW.homeCard().catch(() => null) : null,   // the shadow's own Shadow tasks card
     status: window.CDSTATUS ? window.CDSTATUS.homeCard().catch(() => '') : null,
     stl: window.CDSTATUS && window.CDSTATUS.homeRows && isMgr() ? window.CDSTATUS.homeRows().catch(() => []) : null,
     sched: window.CDSCHED ? window.CDSCHED.homeRows().catch(() => []) : null,
@@ -256,6 +258,7 @@ async function viewDashboard() {
     R.files.followed.forEach((f) => arow(aic('folder'), '<b>' + f.count + ' new or changed file' + (f.count === 1 ? '' : 's') + '</b> in ' + esc(f.name), '<a class="btn sm" href="#/files/' + f.space + '/f/' + f.folder + '">Open</a>'));
   }
   (R.builds || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
+  (R.sh || []).forEach((x) => arow(aic(x.icon), x.text, x.acts, x.team));
   // Cards: a card waiting for your signature is a to-do (birthdays coming up are on the Celebrations card)
   if (R.cards && window.CDCARDS) R.cards.toSign.filter((x) => !x.mine).slice(0, 4).forEach((x) => arow(av(x.recipient.name, 'sm', x.recipient.id),
     'Sign <b>' + esc(x.recipient.name) + '</b>’s ' + esc(window.CDCARDS.occWord(x)) + ' card<span class="aprep">Opens ' + nice(parse(x.deliverOn)) + ' · ' + x.signed + ' signed so far</span>', '<a class="btn sm primary" href="#/cards/' + x.id + '">Sign</a>'));
@@ -435,7 +438,7 @@ async function viewDashboard() {
   if (U.oneone) cuRows.push('<a class="arow curow" href="#/catchup">' + aic('oneones') + '<span class="atext"><b>' + U.oneone + ' new in your 1x1s</b></span></a>');
   (R.sched || []).filter((x) => x.icon === 'schedules').slice(0, 2).forEach((x) => cuRows.push('<div class="arow">' + aic(x.icon) + '<span class="atext">' + x.text + '</span></div>'));
   const catchup = isAdmin() ? '' : card('Catch up', link('#/catchup', 'See all'), cuRows.length ? cuRows.join('') : '<p class="aclear">' + ic('checkc') + ' You’re all caught up.</p>', 'dattn');
-  const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention }, ...(R.bull ? window.CDBULLETIN.homeTiles(R.bull) : []), R.cards && window.CDCARDS && { k: 'celebrate', label: 'Celebrations', html: window.CDCARDS.homeCelebrate(R.cards), empty: !(R.cards.soon || []).length },
+  const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention }, R.shc && { k: 'shadow', label: 'Shadow tasks', html: R.shc }, ...(R.bull ? window.CDBULLETIN.homeTiles(R.bull) : []), R.cards && window.CDCARDS && { k: 'celebrate', label: 'Celebrations', html: window.CDCARDS.homeCelebrate(R.cards), empty: !(R.cards.soon || []).length },
     ...sections.filter((x) => x.k === 'managers'), catchup && { k: 'catchup', label: 'Catch up', html: catchup }, R.tt && { k: 'teamtoday', label: 'Team today', html: R.tt },
     R.status && { k: 'status', label: isDir() && (S.nav.status || []).length > 1 ? 'Department right now' : 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, R.mgrs && { k: 'mgrs', label: 'Managers', html: R.mgrs },
     R.timers && { k: 'timers', label: 'Timers', html: (timersSet(R.timers), timersCard()) }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard, empty: !adhRows.length && !R.adh.some((y) => y.pct != null) }, R.mx && { k: 'metrics', label: 'Agent metrics', html: R.mx.html, empty: !!R.mx.empty }, ...sections.filter((x) => x.k !== 'managers'),
@@ -505,6 +508,7 @@ ACT.fbDel = async (b) => { const id = +b.dataset.id; closeModal(); await api('DE
 // Every card Home can show: who may have it, its group in Add a card, and a short line about it.
 const HOME_CARDS = {
   attention: ['agent manager director admin', 'you', 'Late starts, notes and 1x1s waiting, and other to-dos', 'alert'],
+  shadow: ['agent', 'you', 'When you’re shadowing your manager: what you’ve been given, your drafts and their feedback', 'learn'],
   celebrate: ['manager director', 'team', 'Birthdays and work anniversaries coming up in the next 3 weeks, with Start a card', 'gift'],
   bulletin: ['agent manager director', 'team', 'Announcements and polls from your manager or director: new ones first with Got it and voting right on Home, then the latest ones you’ve read', 'megaphone'],
   onboard: ['agent manager director', 'team', 'A new agent’s first-steps checklist, or how far along your new agents are', 'checkc'],

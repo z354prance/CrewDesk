@@ -11,7 +11,7 @@
 // that starts as "managers only"; agents download them from the build. The snapshot of the finished site is kept by its
 // SHA-256 like a file (server/files.js saveBytes), outside the folders.
 module.exports = function setupBuilds(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit } = x;
+  const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit } = x;
   const working = (user, teamId) => { try { const S = x.STATUS && x.STATUS(); if (S) S.onBuildWork(user, teamId); } catch (e) { console.error(e); } };   // Team status: starting or resuming a build sets their status
   db.exec(`
   CREATE TABLE IF NOT EXISTS wb_types(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, name TEXT NOT NULL,
@@ -59,12 +59,14 @@ module.exports = function setupBuilds(x) {
     const role = roleOn(user, team.id); if (!role) deny();
     if (!MODS.isOn(team.id, 'builds')) throw new HttpError(403, 'Website builds is turned off for this team.');
     leftTeam(team.id); types(team.id);
-    return { team, role };
+    // a manager's shadow given Website builds (their home team): sees every build (Read), and assigns and reassigns (Read-write)
+    const l = role === 'agent' && SH && SH.homeTeamOf(user) === team.id ? SH.level(user, team.id, 'builds') : null;
+    return { team, role, sh: l ? l.level : null };
   }
-  const sees = (user, role, b) => role === 'manager' || role === 'director' || b.agent_id === user.id && b.status === 'active' || b.status === 'done';
+  const sees = (user, role, b, sh) => role === 'manager' || role === 'director' || !!sh || b.agent_id === user.id && b.status === 'active' || b.status === 'done';
   function buildNeed(user, teamId, bid) {
     const t = teamNeed(user, teamId), b = q('SELECT * FROM wb_builds WHERE id=? AND team_id=?').get(+bid, t.team.id);
-    if (!b || !sees(user, t.role, b)) deny();
+    if (!b || !sees(user, t.role, b, t.sh)) deny();
     return { ...t, b, mine: t.role === 'agent' && b.agent_id === user.id && b.status === 'active' };
   }
   const managerOnly = (t) => { if (t.role !== 'manager') throw new HttpError(403, 'Only the team’s manager can do that.'); };
@@ -188,7 +190,7 @@ module.exports = function setupBuilds(x) {
   route('GET', '/api/teams/:id/builds', ({ user, params, url }) => {
     const t = teamNeed(user, params.id), sp = url.searchParams, view = sp.get('view') === 'done' ? 'done' : 'active', H = hoursFor(t.team.id);
     let rows;
-    if (view === 'active') rows = t.role === 'agent' ? q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=? ORDER BY created_at DESC").all(t.team.id, user.id)
+    if (view === 'active') rows = t.role === 'agent' && !t.sh ? q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=? ORDER BY created_at DESC").all(t.team.id, user.id)
       : q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' ORDER BY created_at DESC").all(t.team.id);
     else {   // the Completed builds library: everyone on the team
       const where = ["team_id=?", "status='done'"], args = [t.team.id], term = String(sp.get('q') || '').trim().slice(0, 100);
@@ -202,10 +204,10 @@ module.exports = function setupBuilds(x) {
     const months = q("SELECT DISTINCT strftime('%Y-%m', completed_at/1000, 'unixepoch', 'localtime') m FROM wb_builds WHERE team_id=? AND status='done' ORDER BY m DESC").all(t.team.id).map((r) => r.m);
     const doneBy = q("SELECT DISTINCT u.id, u.name FROM wb_builds b JOIN users u ON u.id=b.completed_by WHERE b.team_id=? AND b.status='done' ORDER BY u.name").all(t.team.id);
     return {
-      team: t.team, role: t.role, view, builds: rows.map((b) => out(b, user, t.role, H)),
+      team: t.team, role: t.role, shadow: t.sh, view, builds: rows.map((b) => out(b, user, t.role, H)),
       types: types(t.team.id).map((x) => ({ id: x.id, name: x.name, retired: !!x.retired })), months, doneBy,
       agents: agentsOf(t.team.id), filesOn: FILES.teamOn(t.team.id), snapshots: !!(SNAP && SNAP.configured()), requireZip: needsZip(t.team.id),
-      counts: { active: t.role === 'agent' ? q("SELECT COUNT(*) c FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=?").get(t.team.id, user.id).c : q("SELECT COUNT(*) c FROM wb_builds WHERE team_id=? AND status='active'").get(t.team.id).c,
+      counts: { active: t.role === 'agent' && !t.sh ? q("SELECT COUNT(*) c FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=?").get(t.team.id, user.id).c : q("SELECT COUNT(*) c FROM wb_builds WHERE team_id=? AND status='active'").get(t.team.id).c,
         done: q("SELECT COUNT(*) c FROM wb_builds WHERE team_id=? AND status='done'").get(t.team.id).c },
     };
   });
@@ -237,21 +239,21 @@ module.exports = function setupBuilds(x) {
     const t = buildNeed(user, params.id, params.bid), b = t.b, H = hoursFor(t.team.id), list = q('SELECT * FROM wb_events WHERE build_id=? ORDER BY at, id').all(b.id);
     const o = out(b, user, t.role, H), tm = timing(b, H, list.filter((e) => !e.removed));
     // the site's history: every build of this site the person can see, linked or not
-    const hist = q('SELECT * FROM wb_builds WHERE team_id=? AND site_key=? AND id<>? ORDER BY created_at DESC').all(t.team.id, b.site_key, b.id).filter((h) => sees(user, t.role, h))
+    const hist = q('SELECT * FROM wb_builds WHERE team_id=? AND site_key=? AND id<>? ORDER BY created_at DESC').all(t.team.id, b.site_key, b.id).filter((h) => sees(user, t.role, h, t.sh))
       .map((h) => ({ id: h.id, type: typeName(h.type_id), status: h.status, agent: nameOf(h.agent_id), completedAt: h.completed_at, createdAt: h.created_at, reopened: !!h.reopened, linked: h.id === b.link_id || h.link_id === b.id }));
     const files = q('SELECT * FROM wb_files WHERE build_id=? ORDER BY at DESC').all(b.id).map((f) => { const n = FILES.nodeInfo(f.node_id); return { id: f.node_id, name: n ? n.name : 'File', size: n ? n.size : 0, deleted: !n || n.deleted, at: n ? n.updated_at : f.at, by: nameOf(f.by_id) }; });
-    const M = t.role === 'manager';
+    const M = t.role === 'manager', SW = t.sh === 'write';
     return {
-      ...o, role: t.role, history: hist, files,
+      ...o, role: t.role, shadow: t.sh, history: hist, files,
       perAgent: Object.entries(tm.by).map(([id, ms]) => ({ name: nameOf(+id), ms })),
       timeline: list.filter((e) => !e.removed || M).map((e) => ({ id: e.id, kind: e.kind, at: e.at, by: nameOf(e.by_id), from: nameOf(e.from_id), to: nameOf(e.to_id), reason: e.reason || '', added: !!e.added, removed: !!e.removed,
         edited: e.orig_at ? { from: e.orig_at, by: nameOf(e.edited_by), at: e.edited_at } : null })),
       can: {
-        work: t.mine, edit: t.mine || (M && b.status === 'active') || (M && b.status === 'done'), handoff: t.mine, reassign: M && b.status === 'active', timeline: M,
+        work: t.mine, edit: t.mine || (M && b.status === 'active') || (M && b.status === 'done'), handoff: t.mine, reassign: (M || SW) && b.status === 'active', timeline: M,
         attach: (t.mine || M) && FILES.teamOn(t.team.id), complete: t.mine, reopen: b.status === 'done' && (t.role === 'agent' || M), del: M || t.mine,
         snapshot: b.status === 'done' && !b.snap_sha && b.snap_state !== 'taking' && (M || b.completed_by === user.id),   // a finished build's picture never changes; only a missing one can be added
       },
-      agents: t.mine || M ? agentsOf(t.team.id).filter((a) => a.id !== b.agent_id) : [],
+      agents: t.mine || M || SW ? agentsOf(t.team.id).filter((a) => a.id !== b.agent_id) : [],
       snapshotsOn: !!(SNAP && SNAP.configured()), requireZip: needsZip(t.team.id), hasZip: hasZip(b.id),
     };
   });
@@ -329,8 +331,10 @@ module.exports = function setupBuilds(x) {
     return { ok: true, to: to.name };
   }
   route('POST', '/api/teams/:id/builds/:bid/reassign', ({ user, params, body }) => {
-    const t = buildNeed(user, params.id, params.bid); managerOnly(t); if (t.b.status !== 'active') bad('This build is complete. Reopen it instead.');
-    return moveTo(t, user, 'reassign', body && body.toId, null);
+    const t = buildNeed(user, params.id, params.bid); if (t.sh !== 'write') managerOnly(t); if (t.b.status !== 'active') bad('This build is complete. Reopen it instead.');
+    const r = moveTo(t, user, 'reassign', body && body.toId, null);
+    if (t.sh === 'write') SH.did(user, t.team.id, 'builds', { link: '#/builds/' + t.team.id + '/' + t.b.id });
+    return r;
   });
   route('POST', '/api/teams/:id/builds/:bid/handoff', ({ user, params, body }) => {
     const t = buildNeed(user, params.id, params.bid); if (!t.mine) throw new HttpError(403, 'Only the agent working on this build can hand it off.');
@@ -451,7 +455,7 @@ module.exports = function setupBuilds(x) {
   const median = (a) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); };
   const avg = (a) => (a.length ? Math.round(a.reduce((s, v) => s + v, 0) / a.length) : 0);
   route('GET', '/api/teams/:id/builds/dashboard', ({ user, params, url }) => {
-    const t = teamNeed(user, params.id); if (t.role === 'agent') deny();
+    const t = teamNeed(user, params.id); if (t.role === 'agent' && !t.sh) deny();
     const H = hoursFor(t.team.id), d0 = new Date(); d0.setHours(0, 0, 0, 0);
     const day = d0.getTime(), wk = new Date(d0); wk.setDate(wk.getDate() - ((wk.getDay() + 6) % 7)); const week = wk.getTime(), month = new Date(d0.getFullYear(), d0.getMonth(), 1).getTime();
     const RANGES = { month, quarter: new Date(d0.getFullYear(), d0.getMonth() - 2, 1).getTime(), year: new Date(d0.getFullYear(), 0, 1).getTime(), all: 0 };
