@@ -117,10 +117,13 @@ const teamCh = (rows) => { const o = {}; for (const [k] of CH) o['tasks_complete
 function detail(x) {
   const { list } = chOf(x);
   const lc = x.tasks_completed_livechat ? '<p class="sub mxextra">' + ic('chat') + 'Live chat replies: median ' + secs(x.median_seconds_to_reply_livechat) + ', average ' + secs(x.avg_seconds_to_reply_livechat) + (x.pct_replied_in_standard_livechat != null ? ', ' + pct(x.pct_replied_in_standard_livechat) + ' within standard' : '') + '</p>' : '';
-  const calls = x.outbound_calls_placed ? '<p class="sub mxextra">' + ic('phoneout') + fmtN(x.outbound_calls_placed) + ' outbound call' + (x.outbound_calls_placed === 1 ? '' : 's') + ' placed</p>' : '';
+  // calls placed (dials) aren't the same as outbound-call tasks: they go inside the Outbound call card, or on their own line when there's no such card
+  const placed = x.outbound_calls_placed ? fmtN(x.outbound_calls_placed) + ' call' + (x.outbound_calls_placed === 1 ? '' : 's') + ' placed' : '';
+  const calls = placed && !list.some((c) => c.k === 'outbound_call') ? '<p class="sub mxextra">' + ic('phoneout') + 'Outbound: ' + placed + '</p>' : '';
   return (list.length ? '<div class="mxchtiles">' + list.map((c) => '<div class="mxchtile" style="--c:' + chVar(c.k) + '"><div class="mxchhd">' + ic(c.icon) + '<b>' + c.l + '</b><span class="mxchn">' + fmtN(c.n) + '</span><span class="muted">' + share(c.share) + '</span></div>' +
       '<span class="mxshare"><i style="width:' + (c.share * 100).toFixed(1) + '%"></i></span>' +
-      (c.med == null && c.avg == null ? '<span class="sub">No times in the report</span>' : '<span class="sub" title="Median ' + (c.med == null ? '—' : mins(c.med)) + ', average ' + (c.avg == null ? '—' : mins(c.avg)) + '">Median ' + (c.med == null ? '—' : mins(c.med)) + ' · avg ' + (c.avg == null ? '—' : mins(c.avg)) + '</span>') + '</div>').join('') + '</div>' : '<p class="muted">No tasks by channel this week.</p>') + calls + lc;
+      (c.med == null && c.avg == null ? '<span class="sub">No times in the report</span>' : '<span class="sub" title="Median ' + (c.med == null ? '—' : mins(c.med)) + ', average ' + (c.avg == null ? '—' : mins(c.avg)) + '">Median ' + (c.med == null ? '—' : mins(c.med)) + ' · avg ' + (c.avg == null ? '—' : mins(c.avg)) + '</span>') +
+      (c.k === 'outbound_call' && placed ? '<span class="sub" title="Calls dialed, whether or not they became a task">' + placed + '</span>' : '') + '</div>').join('') + '</div>' : '<p class="muted">No tasks by channel this week.</p>') + calls + lc;
 }
 ACT.mxOpen = (el) => { const id = +el.dataset.id; if (MX.open.has(id)) MX.open.delete(id); else MX.open.add(id); paint(); };
 ACT.mxSort = (b) => { const k = b.dataset.k; if (MX.sort === k) MX.dir = -MX.dir; else { MX.sort = k; MX.dir = k === 'tpd' || k === 'tasks' ? -1 : 1; } paint(); };
