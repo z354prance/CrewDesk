@@ -317,35 +317,50 @@ module.exports = function setupStatus(x) {
   const signedOut = (user) => { if (user) { goOffline(user.id); mgrOffline(user); } };
 
   // ---------- managers' own status: a manager's choice, shown to their agents and their director ----------
-  // Separate from Team status (which is only ever agents'): a manager who turns sharing on picks Available, Away or Offline
-  // themselves. Like agents, they start Offline at sign-in and go Offline on sign-out or after 10 minutes without a check-in.
+  // Separate from Team status (which is only ever agents'): a manager who turns sharing on picks Available, Away, Break, Lunch,
+  // Meeting or Offline themselves; Break and Lunch count down from their own limits. Like agents, they start Offline at sign-in and go Offline on sign-out or after 10 minutes without a check-in.
   // Seen by everyone in the same department (its agents, its managers and its director), like Messages' circle; a team without a
   // department is its own circle. Never admins.
   db.exec(`CREATE TABLE IF NOT EXISTS mgr_presence(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, shared INTEGER NOT NULL DEFAULT 0,
     state TEXT NOT NULL DEFAULT 'offline', since INTEGER NOT NULL, last_seen INTEGER NOT NULL)`);
-  const MGR = { available: ['Available', '#16A34A'], away: ['Away', '#D97706'], offline: ['Offline', '#64748B'] };
+  // Break and Lunch count down from the manager's own limits (minutes, set only when they turn sharing on; 15 and 30 to start)
+  for (const [col, def] of [['break_min', 15], ['lunch_min', 30]]) if (!q('PRAGMA table_info(mgr_presence)').all().some((c) => c.name === col)) db.exec('ALTER TABLE mgr_presence ADD COLUMN ' + col + ' INTEGER NOT NULL DEFAULT ' + def);
+  const MGR = { available: ['Available', '#16A34A'], away: ['Away', '#D97706'], break: ['Break', '#0891B2'], lunch: ['Lunch', '#7C3AED'], meeting: ['Meeting', '#DB2777'], offline: ['Offline', '#64748B'] };
+  const mins = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
   const mgrRow = (id) => q('SELECT * FROM mgr_presence WHERE user_id=?').get(id);
   function mgrOffline(user) { if (user && user.role === 'manager' && q("UPDATE mgr_presence SET state='offline', since=? WHERE user_id=? AND state<>'offline'").run(now(), user.id).changes) liveUser(user.id); }
   const mgrSweep = () => { for (const r of q("SELECT user_id FROM mgr_presence WHERE state<>'offline' AND last_seen<?").all(now() - IDLE)) liveUser(r.user_id);
     q("UPDATE mgr_presence SET state='offline', since=? WHERE state<>'offline' AND last_seen<?").run(now(), now() - IDLE); q("DELETE FROM mgr_presence WHERE user_id IN (SELECT id FROM users WHERE role<>'manager' OR disabled=1)").run(); };
   setInterval(() => { try { mgrSweep(); } catch (e) { console.error(e); } }, Math.min(60e3, IDLE / 3)).unref();
-  const mgrState = (r) => ({ state: r.state, name: MGR[r.state][0], color: MGR[r.state][1], since: r.since });
+  const mgrState = (r) => ({ state: r.state, name: MGR[r.state][0], color: MGR[r.state][1], since: r.since, limit: r.state === 'break' ? r.break_min : r.state === 'lunch' ? r.lunch_min : null });
   function mgrMe(user) {
     if (user.role !== 'manager') return { on: false };
     const r = mgrRow(user.id);
     if (r && r.shared) q('UPDATE mgr_presence SET last_seen=? WHERE user_id=?').run(now(), user.id);
-    return { on: true, shared: !!(r && r.shared), now: now(), current: r && r.shared ? mgrState(r) : null, states: Object.entries(MGR).map(([k, v]) => ({ state: k, name: v[0], color: v[1] })) };
+    return { on: true, shared: !!(r && r.shared), now: now(), current: r && r.shared ? mgrState(r) : null, limits: { break: r ? r.break_min : 15, lunch: r ? r.lunch_min : 30 }, states: Object.entries(MGR).map(([k, v]) => ({ state: k, name: v[0], color: v[1] })) };
   }
   route('GET', '/api/presence/me', ({ user }) => mgrMe(user));
   route('POST', '/api/presence/ping', ({ user }) => mgrMe(user));
   route('PUT', '/api/presence/me', ({ user, body }) => {
     if (user.role !== 'manager') deny();
     let r = mgrRow(user.id);
+    // the Break and Lunch limits: set only when sharing is turned on (to change them, stop sharing and share again)
+    let bm = null, lm = null;
+    if (body.breakMin !== undefined || body.lunchMin !== undefined) {
+      if (body.shared !== true) bad('Break and lunch times are set when you share your status. Stop sharing and share again to change them.');
+      bm = mins(body.breakMin ?? (r ? r.break_min : 15), 1, 120); lm = mins(body.lunchMin ?? (r ? r.lunch_min : 30), 1, 240);
+      if (bm == null) bad('Break should be 1 to 120 minutes.'); if (lm == null) bad('Lunch should be 1 to 240 minutes.');
+    }
     if (body.shared !== undefined) {
       if (body.shared && !r) q("INSERT INTO mgr_presence(user_id,shared,state,since,last_seen) VALUES(?,1,'offline',?,?)").run(user.id, now(), now());
       else if (r) q("UPDATE mgr_presence SET shared=?, state='offline', since=?, last_seen=? WHERE user_id=?").run(body.shared ? 1 : 0, now(), now(), user.id);
       audit(user.id, body.shared ? 'status.manager_shared' : 'status.manager_unshared', {});
       r = mgrRow(user.id); liveUser(user.id);
+    }
+    if (bm != null) {
+      if (!r) q("INSERT INTO mgr_presence(user_id,shared,state,since,last_seen,break_min,lunch_min) VALUES(?,0,'offline',?,?,?,?)").run(user.id, now(), now(), bm, lm);
+      else q('UPDATE mgr_presence SET break_min=?, lunch_min=? WHERE user_id=?').run(bm, lm, user.id);
+      r = mgrRow(user.id); if (r.shared) liveUser(user.id);
     }
     if (body.state !== undefined) {
       if (!r || !r.shared) bad('Turn on sharing your status first.');

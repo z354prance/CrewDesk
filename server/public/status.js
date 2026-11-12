@@ -17,19 +17,37 @@ async function load() {
   if (S.me && S.me.role === 'manager') { try { ST.mgr = await api('GET', '/api/presence/me'); } catch { ST.mgr = null; } } else ST.mgr = null;
   return ST.me;
 }
-// a manager's own status: off until they share it; then Available, Away or Offline, seen by their agents and director
+// a manager's own status: off until they share it; then Available, Away, Break, Lunch, Meeting or Offline, seen by their agents and
+// director. Break and Lunch count down from the manager's own limits, like an agent's do from the team's.
+const mgrSkew = () => (ST.mgr && ST.mgr.now ? (ST.mgr._seen || (ST.mgr._seen = Date.now())) - ST.mgr.now : 0);   // the server's clock, as for agents
+const mgrLeft = () => { const c = ST.mgr && ST.mgr.shared && ST.mgr.current; return c && c.limit && c.since ? c.limit * 60e3 - (Date.now() - mgrSkew() - c.since) : null; };
+const mgrLeftTxt = (ms) => (ms >= 0 ? clock(ms) + ' left of ' : clock(ms) + ' over the ') + ST.mgr.current.limit + (ms >= 0 ? ' min' : ' min limit');
 function mgrPill() {
   const g = ST.mgr; if (!g || !g.on) return '';
-  const c = g.current, col = c ? c.color : '#64748B';
-  return '<div class="stpill mgr noprint' + (g.shared ? '' : ' unshared') + '" style="--st:' + esc(col) + '"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" title="' + (c ? 'Your status: ' + esc(c.name) : 'Your status isn’t shared') + '">' +
-      '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + (c ? esc(c.name) : 'Status not shared') + '</b><small>' + (c ? since(c.since) : 'Click to share it') + '</small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
+  const c = g.current, col = c ? c.color : '#64748B', ms = mgrLeft();
+  return '<div class="stpill mgr noprint' + (g.shared ? '' : ' unshared') + (ms != null && ms < 0 ? ' over' : '') + '" style="--st:' + esc(col) + '"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" title="' + (c ? 'Your status: ' + esc(c.name) : 'Your status isn’t shared') + '">' +
+      '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + (c ? esc(c.name) : 'Status not shared') + '</b><small>' + (ms != null ? '<span class="stleft">' + mgrLeftTxt(ms) + '</span>' : c ? since(c.since) : 'Click to share it') + '</small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
     '<div class="stmenu" id="stMenu" hidden role="menu">' + (g.shared ? '<p class="stmhead">Set your status</p>' + g.states.map((t) => '<button type="button" role="menuitemradio" aria-checked="' + (t.state === c.state) + '" class="' + (t.state === c.state ? 'on' : '') + '" data-act="mgrSet" data-s="' + t.state + '">' + dot(t.color) + '<span>' + esc(t.name) + '</span>' + (t.state === c.state ? '<span class="stcheck" aria-hidden="true">✓</span>' : '') + '</button>').join('') +
         '<button type="button" class="stmoff" data-act="mgrShare" data-on="0">Stop sharing my status</button>'
-      : '<p class="stmhead">Your status</p><p class="stmnote">Share a status (Available, Away or Offline) with your agents and your director. You set it yourself, and you start each day Offline.</p><button type="button" class="stmoff" data-act="mgrShare" data-on="1">Share my status</button>') + '</div></div>';
+      : '<p class="stmhead">Your status</p><p class="stmnote">Share a status (Available, Away, Break, Lunch, Meeting or Offline) with your agents and your director. You set it yourself, and you start each day Offline.</p><button type="button" class="stmoff" data-act="mgrShare" data-on="1">Share my status</button>') + '</div></div>';
 }
 ACT.mgrSet = async (b) => { try { ST.mgr = await api('PUT', '/api/presence/me', { state: b.dataset.s }); repaint(); toast('You’re ' + ST.mgr.current.name + '.'); live(); } catch (e) { toast(e.message); } };
+// turning sharing on asks how long Break and Lunch are (15 and 30 minutes to start, then what they were last time).
+// That's the only time they're set: to change them, stop sharing and share again.
+function mgrLimitsForm() {
+  const L = (ST.mgr && ST.mgr.limits) || { break: 15, lunch: 30 };
+  modal('<h2>Share your status</h2><p class="sub">Your agents and director will see Available, Away, Break, Lunch, Meeting or Offline. On Break or Lunch, your status counts down from these, like your agents’ do. To change them later, stop sharing and share again.</p>' +
+    '<form data-form="mgrShareOn"><div class="row" style="gap:12px"><label class="f">Break (minutes)<input name="breakMin" type="number" min="1" max="120" required value="' + L.break + '"></label>' +
+    '<label class="f">Lunch (minutes)<input name="lunchMin" type="number" min="1" max="240" required value="' + L.lunch + '"></label></div><div class="err"></div>' +
+    '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Share my status</button></div></form>');
+}
+FORM.mgrShareOn = async (d) => {
+  ST.mgr = await api('PUT', '/api/presence/me', { shared: true, breakMin: +d.breakMin, lunchMin: +d.lunchMin }); closeModal(); repaint();
+  toast('Your agents and director can see your status now. Pick one from the top of the sidebar.', { label: 'Undo', fn: async () => { try { ST.mgr = await api('PUT', '/api/presence/me', { shared: false }); repaint(); } catch (e) { toast(e.message); } } });
+};
 ACT.mgrShare = async (b) => {
   const on = b.dataset.on === '1';
+  if (on) { document.querySelectorAll('.stmenu').forEach((x) => { x.hidden = true; }); return mgrLimitsForm(); }
   try { ST.mgr = await api('PUT', '/api/presence/me', { shared: on }); repaint();
     toast(on ? 'Your agents and director can see your status now. Pick one from the top of the sidebar.' : 'Your status isn’t shared any more.', { label: 'Undo', fn: async () => { try { ST.mgr = await api('PUT', '/api/presence/me', { shared: !on }); repaint(); } catch (e) { toast(e.message); } } });
   } catch (e) { toast(e.message); }
@@ -50,14 +68,16 @@ async function homeManagers() {
   return '<section class="card pad dash"><div class="between"><h2>Managers</h2><span class="muted" style="font-size:12.5px">' + r.managers.filter((m) => m.state !== 'offline').length + ' of ' + r.managers.length + ' online</span></div><div class="mgrlist">' +
     r.managers.map((m) => '<div class="mgrrow' + (m.state === 'offline' ? ' off' : '') + '"><span class="stpp' + (m.state === 'offline' ? ' off' : '') + '" style="--st:' + esc(m.color) + '">' + window.CD.av(m.name, 'sm', m.id) + '</span><span class="mgrwho"><b>' + esc(m.name) + (m.me ? ' <span class="muted" style="font-weight:400">(you)</span>' : m.mine ? ' <span class="ootag">Your manager</span>' : '') + '</b><small>' + esc(m.teams.join(', ')) + '</small></span><span class="mgrst">' + dot(m.color) + MGRN(m) + ' <small>' + since(m.since) + '</small></span></div>').join('') + '</div></section>';
 }
-const MGRN = (m) => ({ available: 'Available', away: 'Away', offline: 'Offline' }[m.state] || '');
+const MGRN = (m) => ({ available: 'Available', away: 'Away', break: 'Break', lunch: 'Lunch', meeting: 'Meeting', offline: 'Offline' }[m.state] || '');
 // on Break or Lunch: the time left of the team's limit, then how far over
 const leftMs = () => { const c = ST.me && ST.me.on && ST.me.current; return c && c.limit && c.since ? c.limit * 60e3 - (Date.now() - (ST.skew || 0) - c.since) : null; };
 const clock = (ms) => { const s = Math.abs(ms) / 1000, t = ms >= 0 ? Math.ceil(s) : Math.floor(s), m = Math.floor(t / 60); return (m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') : m) + ':' + String(t % 60).padStart(2, '0'); };
 const leftTxt = (ms) => (ms >= 0 ? clock(ms) + ' left of ' : clock(ms) + ' over the ') + ST.me.current.limit + (ms >= 0 ? ' min' : ' min limit');
 function tickPill() {
-  const ms = leftMs(); if (ms == null) return;
-  document.querySelectorAll('.stpill').forEach((el) => { el.classList.toggle('over', ms < 0); const s = el.querySelector('.stleft'); if (s) s.textContent = leftTxt(ms); });
+  document.querySelectorAll('.stpill').forEach((el) => {
+    const mg = el.classList.contains('mgr'), ms = mg ? mgrLeft() : leftMs(); if (ms == null) return;
+    el.classList.toggle('over', ms < 0); const s = el.querySelector('.stleft'); if (s) s.textContent = mg ? mgrLeftTxt(ms) : leftTxt(ms);
+  });
 }
 setInterval(tickPill, 1000);
 function pill() {

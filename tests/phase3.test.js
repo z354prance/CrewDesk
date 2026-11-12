@@ -64,6 +64,27 @@ test('backlog phase 3: timers, managers’ status, team events', async (t) => {
     assert.ok(!JSON.stringify((await W.admin.get('/api/admin/audit')).json).includes('manager_shared'));
   });
 
+  await t.test('a manager’s Break, Lunch and Meeting, with their own Break and Lunch limits', async () => {
+    assert.deepStrictEqual((await W.tay.get('/api/presence/me')).json.limits, { break: 15, lunch: 30 }, '15 and 30 minutes to start');
+    const on = (await W.tay.put('/api/presence/me', { shared: true, breakMin: 10, lunchMin: 45 })).json;
+    assert.deepStrictEqual([on.shared, on.limits], [true, { break: 10, lunch: 45 }], 'set when sharing is turned on');
+    assert.deepStrictEqual(on.states.map((x) => x.state), ['available', 'away', 'break', 'lunch', 'meeting', 'offline']);
+    let r = (await W.tay.put('/api/presence/me', { state: 'break' })).json.current; assert.deepStrictEqual([r.name, r.limit], ['Break', 10]);
+    r = (await W.tay.put('/api/presence/me', { state: 'lunch' })).json.current; assert.deepStrictEqual([r.name, r.limit], ['Lunch', 45]);
+    r = (await W.tay.put('/api/presence/me', { state: 'meeting' })).json.current; assert.deepStrictEqual([r.name, r.limit], ['Meeting', null], 'no countdown in a meeting');
+    assert.strictEqual((await W.lani.get('/api/presence/managers')).json.managers[0].state, 'meeting', 'agents see it');
+    assert.match((await W.tay.put('/api/presence/me', { breakMin: 20 })).json.error, /Stop sharing and share again/, 'only set when sharing is turned on');
+    assert.deepStrictEqual((await W.tay.get('/api/presence/me')).json.limits, { break: 10, lunch: 45 });
+    assert.strictEqual((await W.lani.put('/api/presence/me', { shared: true, breakMin: 20 })).status, 403, 'only managers');
+    await W.tay.put('/api/presence/me', { shared: false });
+    assert.deepStrictEqual((await W.tay.get('/api/presence/me')).json.limits, { break: 10, lunch: 45 }, 'kept for next time');
+    assert.strictEqual((await W.tay.put('/api/presence/me', { shared: true, breakMin: 0 })).status, 400);
+    assert.strictEqual((await W.tay.put('/api/presence/me', { shared: true, lunchMin: 500 })).status, 400);
+    assert.strictEqual((await W.tay.get('/api/presence/me')).json.shared, false, 'a bad time doesn’t turn sharing on');
+    assert.deepStrictEqual((await W.tay.put('/api/presence/me', { shared: true, breakMin: 20 })).json.limits, { break: 20, lunch: 45 }, 'sharing again changes them');
+    await W.tay.put('/api/presence/me', { shared: false });
+  });
+
   await t.test('team and department events land on the right calendars, read-only', async () => {
     const cal = async (c) => (await c.get('/api/cal?from=' + today + '&to=' + today)).json, mine = async (c) => (await cal(c)).events.filter((e) => e.shared);
     assert.deepStrictEqual((await cal(W.tay)).scopes, [{ scope: 'dept', id: D, name: 'Support' }, { scope: 'team', id: A, name: 'Team A' }], 'a manager posts to their department too');
