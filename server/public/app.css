@@ -1462,7 +1462,7 @@ div.empty.emptyc{border:0}
 .dtiles{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:stretch;grid-auto-flow:row dense;grid-auto-rows:var(--hr,150px)}
 .dtile.h1{grid-row:span 1}.dtile.h2{grid-row:span 2}.dtile.h3{grid-row:span 3}.dtile.h4{grid-row:span 4}
 .dtile{min-height:0}
-.dtile>*:not(.dtbar):not(.dtrsz){flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.dtile>*:not(.dtbar):not(.dtrsz){flex:1 1 0;min-height:0;overflow-y:auto;scrollbar-width:thin}
 .dtile{min-width:0;display:flex;flex-direction:column;gap:14px}
 .dtile>.dsec:first-child{margin-top:4px}
 .dtile>.card.pad>.between:first-child{position:sticky;top:-18px;z-index:2;margin:-18px -20px 8px;padding:18px 20px 8px;background:var(--panel);border-radius:14px 14px 0 0}
@@ -2481,7 +2481,7 @@ nav.side .me .fbbtn .nbadge{margin-left:2px}
 .ateamwarn{color:var(--c2)}
 
 /* Home's Edit layout: move by dragging the card, resize from its corner (app-home.js) */
-.dhome.editing .dtile{position:relative;padding:0;cursor:grab;touch-action:none}
+.dhome.editing .dtile{position:relative;padding:0;cursor:grab}
 .dhome.editing .dtile>*:not(.dtbar):not(.dtrsz){opacity:.55;filter:saturate(.7)}
 :is(.dhome.editing,.dghost) .dtbar{position:absolute;top:8px;left:8px;right:8px;z-index:3;padding:8px 8px 8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:var(--sh-1)}
 .dtbar .dtgrip{display:inline-flex;letter-spacing:0}.dtbar .dtgrip .ico{width:16px;height:16px}

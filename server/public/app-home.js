@@ -543,17 +543,18 @@ function homeLayout() {
   return { order: up(h.order, true), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added), short: up(h.short), tall: up(h.tall), fold: up(h.fold), open: up(h.open), size };
 }
 // Home is a grid that cards snap to: 2 columns (1 on a narrow window) and rows HOME_ROW px high. Each card takes 1–2 columns
-// and 1–4 rows, and scrolls inside when it has more to show. The browser packs the cards in order, filling holes.
+// and 2–4 rows (homeMinH), and scrolls inside when it has more to show. The browser packs the cards in order, filling holes.
 // A card's size: what the person set in Edit layout, else what their older layout said (half/full width; fits/1 box/2
 // boxes; folded = 1 row), else the card's own starting size.
 const HOME_ROW = 150, HOME_MAXH = 4;
+const homeMinH = (k) => (k === 'reminders' ? 1 : 2);   // one row only fits the reminders strip; everything else needs at least two
 const HOME_H = { reminders: 1, teamtoday: 3, status: 3 };   // starting heights in rows (2 when not listed)
-const HOME_SMALL = { director: new Set(['timeoff', 'pins', 'timehol']) };   // directors' Home runs long: these start small
+const HOME_SMALL = { director: new Set(['timeoff', 'pins', 'timehol']) };   // directors' Home runs long: these start at their smallest
 function homeSize(L, k, wideHint) {
-  const s = L.size[k]; if (s && s.length === 2) return [Math.min(2, Math.max(1, s[0] | 0)), Math.min(HOME_MAXH, Math.max(1, s[1] | 0))];
+  const s = L.size[k], lo = homeMinH(k); if (s && s.length === 2) return [Math.min(2, Math.max(1, s[0] | 0)), Math.min(HOME_MAXH, Math.max(lo, s[1] | 0))];
   const w = L.full.includes(k) ? 2 : L.half.includes(k) ? 1 : HOME_FULL.has(k) || wideHint ? 2 : 1;
   const h = L.fold.includes(k) ? 1 : L.tall.includes(k) ? 4 : L.short.includes(k) ? 2 : HOME_SMALL[S.me.role] && HOME_SMALL[S.me.role].has(k) && !L.open.includes(k) ? 1 : HOME_H[k] || 2;
-  return [w, h];
+  return [w, Math.max(lo, h)];
 }
 const homeOn = (L, k) => !L.hidden.includes(k) && (!HOME_OFF.has(k) || L.added.includes(k));
 // what's on Home, in order, and what Add a card offers: pure, so the tests can check each role's cards
@@ -591,7 +592,7 @@ function homeTiles(tiles) {
     GAL_GROUPS.map(([g, name]) => { const xs = P.gallery.filter((x) => x.group === g); return xs.length ? '<div class="dgalg"><p class="dgalk">' + name + '</p>' + xs.map((x) =>
       '<div class="dgalc' + (x.on ? ' on' : '') + '" data-q="' + esc((x.label + ' ' + x.blurb).toLowerCase()) + '">' + galPrev(x.k) + '<span class="dgalt"><b>' + esc(x.label) + '</b><span>' + esc(x.blurb) + '</span></span>' +
       (x.on ? '<span class="dgalon">' + ic('checkc') + ' On Home</span>' : '<button class="btn sm primary" data-act="tileShow" data-k="' + x.k + '">Add</button>') + '</div>').join('') + '</div>' : ''; }).join('') + '</aside>';
-  return '<div class="dedbar"><span>' + ic('modules') + ' Drag a card to move it. Drag its bottom-right corner to resize it: it snaps to one or two columns and one to four rows. <b>×</b> removes a card; add cards from the list.</span><span class="row" style="gap:8px"><button class="btn sm" data-act="homeReset">Reset layout</button><button class="btn sm primary" data-act="homeEdit">Done</button></span></div>' +
+  return '<div class="dedbar"><span>' + ic('modules') + ' Drag a card to move it. Drag its bottom-right corner to resize it: it snaps to one or two columns and two to four rows. Near the top or bottom of the window, the page scrolls as you drag. <b>×</b> removes a card; add cards from the list.</span><span class="row" style="gap:8px"><button class="btn sm" data-act="homeReset">Reset layout</button><button class="btn sm primary" data-act="homeEdit">Done</button></span></div>' +
     '<div class="dedwrap">' + grid + gal + '</div>';
 }
 document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'dgalq') return; const v = e.target.value.trim().toLowerCase();
@@ -620,22 +621,32 @@ function tileSize(t, w, h) { t.classList.remove('w1', 'w2', 'h1', 'h2', 'h3', 'h
 // Edit layout: drag a card by its body to move it (the others make room as you go), or by its corner to resize it
 document.addEventListener('pointerdown', (e) => {
   const t = e.target.closest('.dhome.editing .dtiles .dtile[data-tile]'); if (!t || e.button !== 0 || (e.target.closest('button,a,input,select') && !e.target.closest('.dtrsz'))) return;
-  const g = t.parentElement, x0 = e.clientX, y0 = e.clientY, z = parseFloat(document.documentElement.style.zoom) || 1;
+  const g = t.parentElement, x0 = e.clientX, y0 = e.clientY, z = parseFloat(document.documentElement.style.zoom) || 1, se = document.scrollingElement, sy0 = se.scrollTop;
   e.preventDefault();
+  // near the top or bottom of the window, the page scrolls by itself while you drag
+  let last = e, raf = 0, live = () => true;
+  const edge = () => { raf = 0; if (!live()) return; const m = 70, y = last.clientY, v = y < m ? -(m - y) / 3 : y > window.innerHeight - m ? (y - (window.innerHeight - m)) / 3 : 0;
+    if (v) { const before = se.scrollTop; se.scrollTop += Math.round(v); if (se.scrollTop !== before) { onMove(last); } raf = requestAnimationFrame(edge); } };
+  const track = (ev) => { last = ev; onMove(ev); if (!raf) raf = requestAnimationFrame(edge); };
+  const onScroll = () => onMove(last);   // scrolling with the wheel while dragging works too
+  window.addEventListener('scroll', onScroll, { passive: true });
+  const stop = () => { if (raf) cancelAnimationFrame(raf); raf = 0; window.removeEventListener('scroll', onScroll); };
+  let onMove = () => {};
   if (e.target.closest('.dtrsz')) {   // resize: snap to whole columns and rows
     const r0 = t.getBoundingClientRect(), gap = parseFloat(getComputedStyle(g).rowGap) || 18, cols = homeCols(g), colW = (g.getBoundingClientRect().width / z - gap * (cols - 1)) / cols;
-    const w0 = r0.width / z, h0 = r0.height / z; t.classList.add('resizing'); g.classList.add('sizing');
-    const move = (ev) => { const w = Math.min(Math.max(cols, 1), Math.max(1, Math.round((w0 + (ev.clientX - x0) / z + gap) / (colW + gap)))), h = Math.min(HOME_MAXH, Math.max(1, Math.round((h0 + (ev.clientY - y0) / z + gap) / (HOME_ROW + gap))));
+    const w0 = r0.width / z, h0 = r0.height / z, lo = homeMinH(t.dataset.tile); t.classList.add('resizing'); g.classList.add('sizing');
+    onMove = (ev) => { const w = Math.min(Math.max(cols, 1), Math.max(1, Math.round((w0 + (ev.clientX - x0) / z + gap) / (colW + gap)))), h = Math.min(HOME_MAXH, Math.max(lo, Math.round((h0 + (ev.clientY - y0 + se.scrollTop - sy0) / z + gap) / (HOME_ROW + gap))));
       if (w !== +t.dataset.w || h !== +t.dataset.h) tileSize(t, cols < 2 ? +t.dataset.w : w, h); };
-    const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); t.classList.remove('resizing'); g.classList.remove('sizing');
+    const move = track;
+    const up = () => { stop(); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); t.classList.remove('resizing'); g.classList.remove('sizing');
       const L = homeLayout(); L.size = { ...L.size, [t.dataset.tile]: [+t.dataset.w, +t.dataset.h] }; saveHome(L); };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); return;
   }
   // move: after a few pixels the card lifts and follows the pointer; its place in the grid moves with it
-  let ghost = null, dx = 0, dy = 0;
+  let ghost = null, dx = 0, dy = 0; live = () => !!ghost;
   const lift = () => { const r = t.getBoundingClientRect(); dx = x0 - r.left; dy = y0 - r.top;
     ghost = t.cloneNode(true); ghost.classList.add('dghost'); ghost.style.width = r.width / z + 'px'; ghost.style.height = r.height / z + 'px'; document.body.appendChild(ghost); t.classList.add('dplace'); g.classList.add('sizing'); };
-  const move = (ev) => {
+  onMove = (ev) => {
     if (!ghost) { if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return; lift(); }
     ghost.style.left = (ev.clientX - dx) / z + 'px'; ghost.style.top = (ev.clientY - dy) / z + 'px';
     const over = [...g.children].find((c) => c !== t && c.dataset.tile && (() => { const r = c.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom; })());
@@ -643,7 +654,8 @@ document.addEventListener('pointerdown', (e) => {
     const r = over.getBoundingClientRect(), before = +over.dataset.w === 2 || g.children.length < 2 ? ev.clientY < r.top + r.height / 2 : ev.clientX < r.left + r.width / 2;
     const ref = before ? over : over.nextSibling; if (ref !== t && ref !== t.nextSibling) g.insertBefore(t, ref);
   };
-  const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+  const move = track;
+  const up = () => { stop(); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
     if (!ghost) return; ghost.remove(); t.classList.remove('dplace'); g.classList.remove('sizing');
     const L = homeLayout(), o = tileOrder(); if (o.join() !== was) { L.order = o; saveHome(L); } };
   const was = tileOrder().join();

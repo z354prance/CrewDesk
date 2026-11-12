@@ -64,10 +64,12 @@ test('empty cards stay off Home but in Add a card; card sizes', () => {
   assert.deepEqual(sz(H.homeLayout(), 'attention'), [1, 2], 'half width, 2 rows to start');
   assert.deepEqual(sz(H.homeLayout(), 'reminders'), [2, 1], 'reminders: wide, one row');
   ctx.S.me = { role: 'director', prefs: { home: null } };
-  assert.deepEqual(sz(H.homeLayout(), 'timeoff'), [1, 1], 'directors start a few lower cards small (they used to be folded)');
+  assert.deepEqual(sz(H.homeLayout(), 'timeoff'), [1, 2], 'directors start a few lower cards at the smallest size (they used to be folded)');
   ctx.S.me = { role: 'manager', prefs: { home: { fold: ['attention'], full: ['week'], tall: ['pins'], short: ['myatt'] } } };
   const L = H.homeLayout();
-  assert.deepEqual([sz(L, 'attention'), sz(L, 'week'), sz(L, 'pins'), sz(L, 'myatt')], [[1, 1], [2, 2], [1, 4], [1, 2]], 'older layouts carry over: folded = 1 row, full = 2 columns, 2 boxes = 4 rows, 1 box = 2 rows');
+  assert.deepEqual([sz(L, 'attention'), sz(L, 'week'), sz(L, 'pins'), sz(L, 'myatt')], [[1, 2], [2, 2], [1, 4], [1, 2]], 'older layouts carry over: folded = the smallest size, full = 2 columns, 2 boxes = 4 rows, 1 box = 2 rows');
+  ctx.S.me = { role: 'manager', prefs: { home: { size: { attention: [1, 1], reminders: [2, 1] } } } };
+  assert.deepEqual([sz(H.homeLayout(), 'attention'), sz(H.homeLayout(), 'reminders')], [[1, 2], [2, 1]], 'no card smaller than 2 rows, except the reminders strip');
   ctx.S.me = { role: 'manager', prefs: { home: { fold: ['attention'], size: { attention: [2, 3] } } } };
   assert.deepEqual(sz(H.homeLayout(), 'attention'), [2, 3], 'a size set in Edit layout wins');
 });
