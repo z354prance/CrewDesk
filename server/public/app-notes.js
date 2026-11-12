@@ -349,7 +349,8 @@ async function openComposer(date) {
     '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
     '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, tables: true, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) +
     '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + niceY(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + niceY(date) + (r.template ? ', started from the team’s template' : '')) + '</span>' +
-    (r.canTemplate && sc.tplBase ? '<button class="linkbtn" data-act="cpSaveTpl" title="New days start from what’s in the box">Save as template</button>' : '') + '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>';
+    (r.canTemplate && sc.tplBase ? '<button class="linkbtn" data-act="cpSaveTpl" title="New days start from what’s in the box">Save as template</button>' : '') + '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>' +
+    '<span class="cpgrip l" data-resize="l" title="Drag to resize. Double-click for the normal size." aria-hidden="true"></span><span class="cpgrip r" data-resize="r" title="Drag to resize. Double-click for the normal size." aria-hidden="true"></span>';
   mountEditor('cpEd', { html: r.note ? r.note.html : r.template ? r.template.html : '', members: sc.members, upload: sc.upload, tables: true, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
   if (draft && draft.html && draft.html !== (r.note ? r.note.html : r.template ? r.template.html : '')) {
     const warn = $('#cpWarn'); warn.hidden = false;
@@ -357,6 +358,7 @@ async function openComposer(date) {
     CP.draft = draft;
   }
   const pos = cpPos(); if (pos && window.innerWidth > 760) { el.style.left = Math.min(pos.x, window.innerWidth - 120) + 'px'; el.style.top = Math.min(pos.y, window.innerHeight - 80) + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
+  cpSizeApply(el);
   el.hidden = false; cpPill(false); ED.cpEd.body.focus();
 }
 function saveDraft() {
@@ -429,6 +431,31 @@ document.addEventListener('pointerdown', (e) => {
   const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); lsSet('at.cpPos', JSON.stringify({ x: parseInt(el.style.left, 10), y: parseInt(el.style.top, 10) })); };
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
 });
+// resize it from either bottom corner; the size is remembered on this device (double-click a corner for the normal size)
+const CP_MIN_W = 420, CP_MIN_H = 340;
+const cpSize = () => { try { return JSON.parse(lsGet('at.cpSize', 'null')); } catch { return null; } };
+function cpSizeApply(el) {
+  const sz = cpSize(), z = parseFloat(document.documentElement.style.zoom) || 1;
+  if (!sz || window.innerWidth <= 760) { el.style.width = ''; el.style.height = ''; el.classList.remove('sized'); return; }
+  el.style.width = Math.max(CP_MIN_W, Math.min(sz.w, window.innerWidth / z - 16)) + 'px'; el.style.height = Math.max(CP_MIN_H, Math.min(sz.h, window.innerHeight / z - 16)) + 'px'; el.classList.add('sized');
+}
+document.addEventListener('pointerdown', (e) => {
+  const g = e.target.closest('#composer [data-resize]'); if (!g || window.innerWidth <= 760) return;
+  e.preventDefault();
+  const el = $('#composer'), z = parseFloat(document.documentElement.style.zoom) || 1, r = el.getBoundingClientRect(), left = g.dataset.resize === 'l';
+  const x0 = e.clientX, y0 = e.clientY, L = r.left / z, T = r.top / z, W = r.width / z, H = r.height / z, vw = window.innerWidth / z, vh = window.innerHeight / z;
+  el.style.left = L + 'px'; el.style.top = T + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; el.classList.add('sized', 'resizing');
+  const move = (ev) => {
+    const dx = (ev.clientX - x0) / z, dy = (ev.clientY - y0) / z, h = Math.max(CP_MIN_H, Math.min(H + dy, vh - T - 8));
+    if (left) { const w = Math.max(CP_MIN_W, Math.min(W - dx, L + W - 8)); el.style.left = (L + W - w) + 'px'; el.style.width = w + 'px'; }
+    else el.style.width = Math.max(CP_MIN_W, Math.min(W + dx, vw - L - 8)) + 'px';
+    el.style.height = h + 'px';
+  };
+  const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); el.classList.remove('resizing');
+    lsSet('at.cpSize', JSON.stringify({ w: parseInt(el.style.width, 10), h: parseInt(el.style.height, 10) })); lsSet('at.cpPos', JSON.stringify({ x: parseInt(el.style.left, 10), y: parseInt(el.style.top, 10) })); };
+  document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+});
+document.addEventListener('dblclick', (e) => { if (!e.target.closest('#composer [data-resize]')) return; try { localStorage.removeItem('at.cpSize'); } catch {} cpSizeApply($('#composer')); });
 window.addEventListener('beforeunload', (e) => { if (CP.dirty) { saveDraft(); } });
 
 // ---------- badges in the sidebar (unread team notes / 1x1s) ----------

@@ -79,7 +79,7 @@ window.CREWDESK_GUIDE = {
       tips: ['Teams that share their notes with you are under **Other teams**; you still land on your own team first.', 'Pinned reminders at the top disappear on their end date.'] },
     { id: 'writing-team-notes', area: 'Team notes', title: 'Writing team notes', roles: ['manager', 'director', 'agent'],
       intro: 'Managers write the team notes. A manager can also make agents note takers so they can write them too.',
-      steps: ['Click **Add today’s notes** (or **Edit today’s notes**). The editor opens beside the page.', 'Use the toolbar for colors, lists, stat pills, tables and charts, pictures and @mentions.', 'Click **Post**. Change the date in the editor to write another day.'],
+      steps: ['Click **Add today’s notes** (or **Edit today’s notes**). The editor opens beside the page. Drag its top bar to move it, and drag either bottom corner to make it bigger or smaller (double-click a corner for the normal size). It remembers both on this device.', 'Use the toolbar for colors, lists, stat pills, tables and charts, pictures and @mentions.', 'Click **Post**. Change the date in the editor to write another day.'],
       tips: ['If your team has a **Daily template**, a new day starts from it. **Use template** puts it back in; **Start from last notes** copies the layout of the previous entry instead.', 'Drafts save on this computer as you type, just for your account, so nothing is lost if you close the editor. If a draft can’t be saved, the editor tells you so you can copy your text.', 'If someone else saved the same day while you were writing, CrewDesk tells you. **Load their version** shows theirs and keeps yours as a draft; **Save mine over it** asks first, since it replaces their notes for everyone.'] },
     { id: 'team-notes-setup', area: 'Team notes', title: 'Header, reminders, note takers and imports', roles: ['manager'],
       intro: 'Set up the top of your team’s page and choose who else can write.',
@@ -289,6 +289,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-12', roles: ['agent', 'manager', 'director'], text: 'The notes editor can be resized: drag either bottom corner. Double-click a corner to put it back to the normal size.' },
     { date: '2026-11-12', roles: ['manager', 'director'], text: '**Agent metrics** has a cleaner layout: each channel has its own icon and color, a **Channels** bar shows where the team’s tasks came from, and clicking an agent shows a card per channel. [How](#/guide/metrics)' },
     { date: '2026-11-11', roles: ['admin'], text: '**Teams & access** lists each department with its teams under it (**Edit** renames it, picks its director or deletes it), and **Users & roles** groups people the same way: department, then team.' },
     { date: '2026-11-12', roles: ['manager', 'director'], text: 'New team module: **Agent metrics**. Import the By Agent file from the weekly V2 Customer Service Standards and Outputs report and see each agent’s tasks and times, week by week. Managers and directors only. [How](#/guide/metrics)' },
