@@ -299,6 +299,12 @@ const ICONS = {
   phonein: 'M5 4h3l2 5-2.5 1.5a11 11 0 0 0 5 5L14 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2zM21 3l-6 6M15 3.5V9h5.5',
   callback: 'M5 4h3l2 5-2.5 1.5a11 11 0 0 0 5 5L14 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2zM16.5 2.5L14 5l2.5 2.5M14 5h4a3 3 0 0 1 3 3v1',
   feedback: 'M4.5 5h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10l-4.5 3.5V17h-1a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM12 8v4.2M12 14.3v.2',
+  book: 'M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z|M12 6.5v13',
+  question: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z|M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01',
+  stretch: 'M12 6.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5zM12 9v6M12 15l-3 6M12 15l3 6|M5 5l7 4 7-4',
+  trophy: 'M7 4h10v5a5 5 0 0 1-10 0zM12 14v3M8.5 20.5h7M10 17h4v3.5h-4z|M7 6H4.5v1.5A3 3 0 0 0 7.5 10.5M17 6h2.5v1.5a3 3 0 0 1-3 3',
+  puzzle: 'M5 5h5a2 2 0 1 1 4 0h5v5a2 2 0 1 0 0 4v5h-5a2 2 0 1 0-4 0H5v-5a2 2 0 1 0 0-4z|M10 12h4',
+  medal: 'M12 21a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z|M8.5 10.5 6 3h4l2 5M15.5 10.5 18 3h-4l-2 5M12 13.5v4',
 };
 // an icon that sits in a line of text, a button or a Home row (sized to the text)
 // an icon is one path, or two split by | (the second part is its accent: the house's door, the lines in a message). Both

@@ -321,8 +321,8 @@ const atZ = (tz, day, min) => { const [y, m, d] = day.split('-').map(Number), gu
   const offAt = (ms) => { const w = wallZ(tz, ms), [a, b, c] = w.day.split('-').map(Number); return Date.UTC(a, b - 1, c, 0, w.min) - Math.floor(ms / 60e3) * 60e3; };
   let ms = guess - offAt(guess); ms = guess - offAt(ms); return ms; };
 // Home's layout: which tiles, in what order, half or full width, hidden (short keys only)
-const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const keys = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && /^[a-z]{2,20}$/.test(k)))].slice(0, 30) : []);
-  const size = {}; if (h.size && typeof h.size === 'object' && !Array.isArray(h.size)) for (const [k, v] of Object.entries(h.size).slice(0, 40)) if (/^[a-z]{2,20}$/.test(k) && Array.isArray(v) && v.length === 2 && [1, 2].includes(v[0]) && v[1] >= 1 && v[1] <= 4 && Number.isInteger(v[1])) size[k] = [v[0], v[1]];
+const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const keys = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && /^[a-z]{2,20}$/.test(k)))].slice(0, 60) : []);
+  const size = {}; if (h.size && typeof h.size === 'object' && !Array.isArray(h.size)) for (const [k, v] of Object.entries(h.size).slice(0, 60)) if (/^[a-z]{2,20}$/.test(k) && Array.isArray(v) && v.length === 2 && [1, 2].includes(v[0]) && v[1] >= 1 && v[1] <= 4 && Number.isInteger(v[1])) size[k] = [v[0], v[1]];
   return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full), added: keys(h.added), short: keys(h.short), tall: keys(h.tall), fold: keys(h.fold), open: keys(h.open), size }; };   // size: a card's columns (1–2) and rows (1–4) set in Edit layout   // fold/open: cards shown as one line, and default-folded ones someone opened   // short/tall: cards kept at a fixed height (they scroll)
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5) }; };
@@ -354,7 +354,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let PICS = null, MSG = null, CARDS = null, BULL = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
+let PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -1993,6 +1993,7 @@ METRICS = require('./metrics.js')({ db, q, now, route, bad, deny, HttpError, aud
 MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)
 CARDS = require('./cards.js')({ db, q, now, route, personTeams, bad, deny, HttpError, audit, tx, MSG: () => MSG, TNX, userTz });   // Cards (birthdays and other occasions)
 BULL = require('./bulletin.js')({ db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, teamLevel, canManageTeam, personTeams, isDate, today });   // Bulletin: announcements, polls, quick links; new-agent checklists
+FUN = require('./fun.js')({ db, q, now, route, bad, deny, today, MSG: () => MSG, readPrefs });   // Home break cards: daily trivia, the word puzzle, private badges
 pruneExtras();   // extra teams that stopped qualifying while the server was down
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies });

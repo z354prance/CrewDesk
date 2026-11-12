@@ -1,0 +1,124 @@
+// Home break cards (lazy-loaded with fun-data.js when one of them is on someone's Home): Word of the day, This day in
+// history, Riddle of the day, Fun fact, Stretch break, Daily trivia, Daily puzzle, Badges, and This month (agents).
+// Trivia, the puzzle and badges talk to the server (server/fun.js); the rest is built in. Badges are only ever your own.
+(function () {
+'use strict';
+const D = window.CDFUNDATA;
+const KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'badges', 'month'];
+const LABEL = { word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', puzzle: 'Daily puzzle', badges: 'Badges', month: 'This month' };
+const F = { stretchAdd: 0, riddleOpen: '', data: {} };
+const todayStr = () => iso(nowZ());
+const dayNum = (s) => Math.floor(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5);
+// a fixed shuffle so the lists don't run in the order they were written
+const order = (n, seed) => { const a = Array.from({ length: n }, (_, i) => i); let s = seed >>> 0; for (let i = n - 1; i > 0; i--) { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; const j = s % (i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const OW = order(D.WORDS.length, 11), OR = order(D.RIDDLES.length, 22), OF = order(D.FACTS.length, 33), OS = order(D.STRETCHES.length, 44);
+const pick = (list, ord, n) => list[ord[((n % ord.length) + ord.length) % ord.length]];
+const shortDate = (s) => { const d = new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); return WD[d.getDay()].slice(0, 3) + ', ' + MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate(); };
+const yearTxt = (y) => (y < 0 ? -y + ' BC' : y < 1000 ? 'AD ' + y : String(y));
+
+// ---------- the built-in ones ----------
+function wordCard() {
+  const [w, pos, mean, ex] = pick(D.WORDS, OW, dayNum(todayStr()));
+  return card('Word of the day', '', '<div class="fnword"><b>' + esc(w) + '</b><span class="muted">' + esc(pos) + '</span></div><p class="fnmean">' + esc(mean) + '</p><p class="fnex">“' + esc(ex) + '”</p>', 'dfun');
+}
+function historyCard() {
+  const t = nowZ(), k = String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'), h = D.HISTORY[k] || D.HISTORY['01-01'];
+  return card('This day in history', '', '<div class="fnhist"><span class="fnyear">' + esc(yearTxt(h[0])) + '</span><p>' + esc(h[1]) + '</p></div><p class="muted fnsmall">' + MONTHS[t.getMonth()] + ' ' + t.getDate() + ', ' + (t.getFullYear() - h[0]) + ' years ago</p>', 'dfun');
+}
+function riddleCard() {
+  const d = todayStr(), [qq, a] = pick(D.RIDDLES, OR, dayNum(d)), open = F.riddleOpen === d;
+  return card('Riddle of the day', '', '<p class="fnq">' + esc(qq) + '</p>' + (open ? '<p class="fnans">' + ic('checkc') + ' ' + esc(a) + '</p>' : '<button class="btn sm" data-act="funRiddle">Show the answer</button>'), 'dfun');
+}
+function factCard() {
+  const f = pick(D.FACTS, OF, dayNum(todayStr()));
+  return card('Fun fact', '', '<div class="fnfact"><span class="fnart">' + ic('sparkle') + '</span><p>' + esc(f) + '</p></div>', 'dfun');
+}
+function stretchCard() {
+  const t = nowZ(), [title, how] = pick(D.STRETCHES, OS, dayNum(todayStr()) * 24 + t.getHours() + F.stretchAdd);
+  return card('Stretch break', '<button class="linkbtn" data-act="funStretch">Another one</button>', '<p class="fnst"><b>' + esc(title) + '</b></p><p>' + esc(how) + '</p>', 'dfun');
+}
+
+// ---------- trivia: one question a day, the department's score this month ----------
+function triviaCard(T) {
+  if (!T) return card('Daily trivia', '', '<p class="sub">Trivia couldn’t load. Try again in a bit.</p>', 'dfun');
+  const m = T.mine, choices = '<div class="fnopts">' + T.choices.map((c, i) => {
+    const cls = !m ? '' : i === m.answer ? ' right' : i === m.choice ? ' wrong' : ' dim';
+    return m ? '<span class="fnopt' + cls + '">' + (i === m.answer ? ic('checkc') : i === m.choice ? ic('close') : '<i></i>') + esc(c) + '</span>' : '<button class="fnopt" data-act="funAnswer" data-i="' + i + '"><i></i>' + esc(c) + '</button>'; }).join('') + '</div>';
+  const verdict = m ? '<p class="fnverdict ' + (m.correct ? 'ok' : 'no') + '">' + (m.correct ? 'You got it!' : 'Not this time.') + ' A new question comes tomorrow.</p>' : '';
+  const b = T.board, month = MONTHS[nowZ().getMonth()];
+  const board = b && b.rows.length ? '<h3 class="blh3">' + esc(b.name || 'Your department') + ' in ' + month + '</h3><div class="fnboard">' + b.rows.slice(0, 8).map((r, i) => '<div class="fnrow' + (r.me ? ' me' : '') + '"><span class="fnrank">' + (i + 1) + '</span><span class="fnname">' + esc(r.me ? 'You' : r.name) + '</span><span class="muted">' + r.right + ' right</span></div>').join('') + '</div>' +
+    (b.rows.length > 8 ? '<p class="muted fnsmall">and ' + (b.rows.length - 8) + ' more</p>' : '') + '<p class="muted fnsmall">Only people with the Daily trivia card on their Home are counted.</p>' : '';
+  return card('Daily trivia', '', '<p class="fnq">' + esc(T.question) + '</p>' + choices + verdict + board, 'dfun');
+}
+
+// ---------- the daily word puzzle ----------
+function puzzleCard(P) {
+  if (!P) return card('Daily puzzle', '', '<p class="sub">The puzzle couldn’t load. Try again in a bit.</p>', 'dfun');
+  const rows = []; for (let r = 0; r < P.max; r++) { const g = P.guesses[r];
+    rows.push('<div class="fnprow">' + [0, 1, 2, 3, 4].map((i) => '<span class="fnpc' + (g ? ' m' + g.marks[i] : '') + '">' + (g ? esc(g.word[i].toUpperCase()) : '') + '</span>').join('') + '</div>'); }
+  const end = P.done ? '<p class="fnverdict ' + (P.solved ? 'ok' : 'no') + '">' + (P.solved ? 'Solved in ' + P.guesses.length + (P.guesses.length === 1 ? ' guess' : ' guesses') + '!' : 'The word was <b>' + esc(String(P.answer).toUpperCase()) + '</b>.') + ' A new one comes tomorrow.</p>'
+    : '<form data-form="funGuess" class="fnguess"><input name="word" maxlength="5" autocomplete="off" spellcheck="false" placeholder="5 letters" aria-label="Your guess"><button class="btn sm primary">Guess</button><p class="err fnsmall" role="alert"></p></form>';
+  return card('Daily puzzle', '', '<p class="muted fnsmall">Guess the five-letter word in ' + P.max + ' tries. <span class="fnkey"><i class="m2"></i>right spot <i class="m1"></i>wrong spot</span></p><div class="fnpgrid">' + rows.join('') + '</div>' + end, 'dfun');
+}
+
+// ---------- badges: yours only ----------
+function badgesCard(B) {
+  if (!B) return card('Badges', '', '<p class="sub">Badges couldn’t load. Try again in a bit.</p>', 'dfun');
+  const got = B.badges.filter((b) => b.earned), next = B.badges.filter((b) => !b.earned).sort((a, b) => b.have / b.need - a.have / a.need).slice(0, 3);
+  const chip = (b) => '<span class="fnbadge' + (b.earned ? ' on' : '') + '" title="' + esc(b.how) + '"><span class="fnbic">' + ic(b.icon) + '</span><span><b>' + esc(b.title) + '</b><small>' + (b.earned ? esc(b.how) : b.have + ' of ' + b.need + ' · ' + esc(b.how)) + '</small></span></span>';
+  return card('Badges', '<span class="muted fnsmall">' + got.length + ' of ' + B.badges.length + '</span>',
+    (got.length ? '<div class="fnbadges">' + got.map(chip).join('') + '</div>' : '<p class="sub">No badges yet. Answer today’s trivia or try the puzzle to earn your first.</p>') +
+    (next.length ? '<h3 class="blh3">Up next</h3><div class="fnbadges">' + next.map(chip).join('') + '</div>' : '') + '<p class="muted fnsmall">' + ic('lock') + ' Only you see your badges.</p>', 'dfun');
+}
+
+// ---------- This month (agents): holidays, your days off and team events ----------
+function monthCard(C) {
+  const t = nowZ(), y = t.getFullYear(), mo = t.getMonth(), first = new Date(y, mo, 1), last = new Date(y, mo + 1, 0), ts = iso(t);
+  const hol = holidaysBetween(first, last), abs = (C && C.absences) || [], evs = ((C && C.events) || []).filter((e) => e.shared);
+  const cells = []; for (let i = 0; i < first.getDay(); i++) cells.push('<span class="fnmd pad"></span>');
+  const items = [];
+  for (let d = 1; d <= last.getDate(); d++) {
+    const day = new Date(y, mo, d), ds = iso(day), h = hol.find((x) => iso(x.date) === ds), off = abs.filter((a) => a.date === ds), ev = evs.filter((e) => e.occurs === ds);
+    const kind = h ? 'hol' : off.length ? (off[0].cat === 'absent' ? 'abs' : 'pto') : '';
+    const tip = [h && h.name, off.length && (off[0].cat === 'absent' ? 'Absent' : 'Time off') + ' · ' + hrs(off.reduce((n, a) => n + a.hours, 0)) + ' hrs', ...ev.map((e) => e.title)].filter(Boolean).join(' · ');
+    cells.push('<span class="fnmd ' + kind + (ds === ts ? ' now' : '') + (day.getDay() === 0 || day.getDay() === 6 ? ' we' : '') + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + d + (ev.length ? '<i class="fnev"></i>' : '') + '</span>');
+    if (ds >= ts) { if (h) items.push([ds, 'hol', h.name]); if (off.length) items.push([ds, kind, off[0].cat === 'absent' ? 'Absent' : 'Time off']); ev.forEach((e) => items.push([ds, 'ev', e.title])); }
+  }
+  const list = items.slice(0, 5).map(([ds, k, label]) => '<div class="fnmi"><span class="fndot ' + k + '"></span><span class="fnmdate">' + shortDate(ds) + '</span><span>' + esc(label) + '</span></div>').join('');
+  return card(MONTHS[mo] + ' ' + y, '<a class="dashlink" href="#/calendar">Open calendar</a>',
+    '<div class="fnmonth"><div class="fnmh">' + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((x) => '<span>' + x + '</span>').join('') + '</div><div class="fnmg">' + cells.join('') + '</div></div>' +
+    (list ? '<div class="fnml">' + list + '</div>' : '<p class="muted fnsmall">Nothing else coming up this month.</p>') +
+    '<p class="fnlegend"><span><i class="fndot hol"></i>Holiday</span><span><i class="fndot pto"></i>Time off</span><span><i class="fndot ev"></i>Team event</span></p>', 'dfun');
+}
+
+const RENDER = { word: wordCard, history: historyCard, riddle: riddleCard, funfact: factCard, stretch: stretchCard, trivia: () => triviaCard(F.data.trivia), puzzle: () => puzzleCard(F.data.puzzle), badges: () => badgesCard(F.data.badges), month: () => monthCard(F.data.month) };
+// fetch what the cards that are on Home need
+async function homeData(on) {
+  const t = nowZ(), get = (k, p) => (on.includes(k) ? api('GET', p).catch(() => null) : null);
+  const [trivia, puzzle, badges, month] = await Promise.all([get('trivia', '/api/fun/trivia'), get('puzzle', '/api/fun/puzzle'), get('badges', '/api/fun/badges'),
+    get('month', '/api/cal?from=' + iso(new Date(t.getFullYear(), t.getMonth(), 1)) + '&to=' + iso(new Date(t.getFullYear(), t.getMonth() + 1, 0)))]);
+  Object.assign(F.data, { trivia, puzzle, badges, month });
+  return on;
+}
+const homeTiles = (on) => KEYS.map((k) => ({ k, label: LABEL[k], html: on.includes(k) ? RENDER[k]() : ' ' }));
+function redraw(k) {
+  const el = document.querySelector('.dtile[data-tile="' + k + '"] > section.card'); if (el) el.outerHTML = RENDER[k]();
+}
+const refreshBadges = async () => { if (!document.querySelector('.dtile[data-tile="badges"]')) return; try { F.data.badges = await api('GET', '/api/fun/badges'); redraw('badges'); } catch {} };
+
+ACT.funRiddle = () => { F.riddleOpen = todayStr(); redraw('riddle'); };
+ACT.funStretch = () => { F.stretchAdd++; redraw('stretch'); };
+ACT.funAnswer = async (b) => {
+  try { F.data.trivia = await api('POST', '/api/fun/trivia', { choice: +b.dataset.i }); } catch (e) { return toast(e.message); }
+  redraw('trivia'); refreshBadges();
+};
+FORM.funGuess = async (d) => {
+  const w = String(d.word || '').trim().toLowerCase();
+  if (!/^[a-z]{5}$/.test(w)) throw new Error('Type a five-letter word.');
+  F.data.puzzle = await api('POST', '/api/fun/puzzle', { word: w });
+  redraw('puzzle'); const inp = document.querySelector('.dtile[data-tile="puzzle"] input[name=word]'); if (inp) inp.focus();
+  if (F.data.puzzle.done) refreshBadges();
+};
+
+window.CDFUN = { KEYS, LABEL, homeData, homeTiles };
+})();

@@ -17,6 +17,8 @@ server/builds.js       Website builds (a team module an admin or the director tu
 server/status.js       Team status (a team module): statuses, the board, history (st_log), automatic Offline, pauses/resumes builds
 server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub, publish → notices + Work schedule calendar events, adherence, floating breaks
 server/metrics.js      Agent metrics (a team module): the weekly report's By Agent CSV, a week at a time; Who's who, Undo, a year kept
+server/fun.js          Home break cards: daily trivia (department board, card holders only), the daily word puzzle, private badges
+server/fundata.js      Their built-in trivia questions and puzzle words, and which one goes with a day
 server/feedback.js     the Feedback button (an admin turns it on): description + screenshot, read by admins on Home
 server/devdemo.js      the dev environment (admins): a made-up demo department, opened from Dev as its director, managers or agents
 server/messages.js     Messages (always on, no module switch): chats, members, pins, 30-day sweep, server-sent event stream (/api/messages/stream)
@@ -37,6 +39,7 @@ server/public/
   noteimport.js        reads .docx/.doc/.htm/.txt notes for the team-notes and 1x1 importers
   messages.js          Messages page, sidebar badge and the live stream (wrapped, window.CDMSG)
   metrics.js           Agent metrics page, import preview and Who's who, the department view and Home card (wrapped, window.CDMETRICS; lazy-loaded)
+  fun.js, fun-data.js  Home break cards and This month (agents), with the built-in words, history, riddles, facts and stretches (wrapped, window.CDFUN; lazy-loaded only when one is on Home)
   cards.js             Cards page, one card, signing, Start a card, birthdays, the Home pieces and confetti (wrapped, window.CDCARDS)
 Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production
 tests/                 node --test suite (no dependencies)
@@ -108,6 +111,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `notes_removed` | days of team or department notes removed in the last 10 minutes (the Undo), each with its seen rows, reactions and mentions as JSON; swept every 5 minutes |
 | `st_day_notes` | notes on a day of someone's status history (`team_id`, `user_id`, `day`, text, soft `deleted_at` for Undo) |
 | `mx_weeks`, `mx_rows`, `mx_std`, `mx_names`, `mx_undo` | Agent metrics: a team's imported weeks (`kind` is `agents`; `standards` weeks and `mx_std` are from before Nov 11, when the Standards tab was dropped, and are no longer read or written); one row per agent per week (`rkey` `p<person_id>` or `avg` for the report average, numbers as JSON by the export's column names); remembered Who's who choices; 10-minute Undo snapshots |
+| `fun_trivia`, `fun_puzzle`, `fun_badges` | Home break cards: each person’s daily trivia answer and puzzle guesses, and the badges they’ve earned (kept once earned; only the person ever sees them) |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
 | `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |
 
