@@ -17,8 +17,25 @@ const wkLabel = (w, to) => niceY(w) + ' – ' + niceY(to);
 // a change, without judging it
 const delta = (cur, prev, unit, dp = 1) => { if (cur == null || prev == null) return ''; const d = Math.round((cur - prev) * Math.pow(10, dp)) / Math.pow(10, dp);
   return d ? '<span class="mxd" title="Change from the week before">' + (d > 0 ? '▲ ' : '▼ ') + fmtN(Math.abs(d), dp) + (unit || '') + '</span>' : '<span class="mxd">no change</span>'; };
-const CH = [['email', 'Email'], ['sms', 'SMS'], ['voicemail', 'Voicemail'], ['outbound_call', 'Outbound call'], ['inbound_call', 'Inbound call'], ['livechat', 'Live chat'], ['callback', 'Callback']];
-const CHMIX = [100, 74, 54, 38, 26, 17, 10];   // shades of the theme's accent, one per channel
+// the report's channels, each with an icon and its own theme color (--ch-* in app.css)
+const CH = [['email', 'Email', 'mail'], ['sms', 'SMS', 'sms'], ['voicemail', 'Voicemail', 'voicemail'], ['outbound_call', 'Outbound call', 'phoneout'], ['inbound_call', 'Inbound call', 'phonein'], ['livechat', 'Live chat', 'chat'], ['callback', 'Callback', 'callback']];
+const chOf = (d) => { const all = CH.map(([k, l, icon]) => ({ k, l, icon, n: d['tasks_completed_' + k] || 0, med: d['median_minutes_to_complete_' + k], avg: d['avg_minutes_to_complete_' + k] })).filter((c) => c.n > 0), tot = all.reduce((a, c) => a + c.n, 0);
+  return { list: all.sort((a, b) => b.n - a.n).map((c) => ({ ...c, share: tot ? c.n / tot : 0 })), tot }; };
+const chVar = (k) => 'var(--ch-' + k.replace('_call', '') + ')';
+const share = (x) => (x >= 0.995 ? 'all' : x < 0.01 ? 'under 1%' : Math.round(x * 100) + '%');
+// in a row: the channels an agent's tasks came from, biggest first, as icon + count chips
+function chips(d, max = 3) {
+  const { list } = chOf(d); if (!list.length) return '<span class="muted">—</span>';
+  const more = list.slice(max);
+  return '<span class="mxchips">' + list.slice(0, max).map((c) => '<span class="mxchip" style="--c:' + chVar(c.k) + '" title="' + esc(c.l + ': ' + fmtN(c.n) + ' task' + (c.n === 1 ? '' : 's') + ' (' + share(c.share) + ')') + '">' + ic(c.icon) + fmtN(c.n) + '</span>').join('') +
+    (more.length ? '<span class="mxchip more" title="' + esc(more.map((c) => c.l + ' ' + fmtN(c.n)).join(' · ')) + '">+' + more.length + '</span>' : '') + '</span>';
+}
+// one bar split by channel, with a legend under it
+function chBar(d) {
+  const { list, tot } = chOf(d); if (!tot) return '<p class="sub">No tasks by channel this week.</p>';
+  return '<div class="mxbarch" role="img" aria-label="' + esc(list.map((c) => c.l + ' ' + share(c.share)).join(', ')) + '">' + list.map((c) => '<i style="flex:' + c.n + ';background:' + chVar(c.k) + '" title="' + esc(c.l + ': ' + fmtN(c.n)) + '"></i>').join('') + '</div>' +
+    '<div class="mxlegend">' + list.map((c) => '<span style="--c:' + chVar(c.k) + '"><b class="mxdot"></b>' + ic(c.icon) + c.l + ' <b>' + fmtN(c.n) + '</b><span class="muted">' + share(c.share) + '</span></span>').join('') + '</div>';
+}
 
 // a sparkline: values over the weeks, gaps where a week has none
 function spark(vals, w = 96, h = 26) {
@@ -32,17 +49,12 @@ function spark(vals, w = 96, h = 26) {
 // a small line chart for the team: weeks along the bottom, the first and last labeled
 function chart(title, pts, fmt) {
   const vals = pts.map((p) => p.v), have = vals.filter((v) => v != null);
-  if (have.length < 2) return '<div class="mxchart"><h3>' + esc(title) + '</h3><p class="sub">A trend shows once there are two weeks.</p></div>';
+  if (have.length < 2) return '<div class="mxchart"><h3>' + esc(title) + '</h3><p class="sub" style="font-size:12.5px">A trend shows once there are two weeks.</p></div>';
   const W = 320, H = 92, lo = Math.min(...have), hi = Math.max(...have), n = pts.length - 1, X = (i) => 8 + (i / n) * (W - 16), Y = (v) => (hi === lo ? H / 2 : H - 14 - ((v - lo) / (hi - lo)) * (H - 28));
   let path = '', up = false; vals.forEach((v, i) => { if (v == null) { up = false; return; } path += (up ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); up = true; });
   const dots = vals.map((v, i) => (v == null ? '' : '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="2.6"><title>' + esc(niceY(pts[i].week) + ': ' + fmt(v)) + '</title></circle>')).join('');
   return '<div class="mxchart"><h3>' + esc(title) + '<span class="muted">' + esc(fmt(have[have.length - 1])) + '</span></h3><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true"><path d="' + path + '"/>' + dots + '</svg>' +
     '<div class="mxaxis"><span>' + esc(niceY(pts[0].week)) + '</span><span>' + esc(niceY(pts[n].week)) + '</span></div></div>';
-}
-function mix(d) {
-  const parts = CH.map(([k, l], i) => ({ l, n: d['tasks_completed_' + k] || 0, c: CHMIX[i] })).filter((p) => p.n > 0), tot = parts.reduce((a, p) => a + p.n, 0);
-  if (!tot) return '<span class="muted">—</span>';
-  return '<span class="mxmix" title="' + esc(parts.map((p) => p.l + ' ' + p.n).join(' · ')) + '">' + parts.map((p) => '<i style="width:' + (p.n / tot * 100).toFixed(1) + '%;background:color-mix(in srgb,var(--accent) ' + p.c + '%,var(--panel2))"></i>').join('') + '</span>';
 }
 
 // ---------- the page ----------
@@ -83,22 +95,32 @@ function paintAgents() {
       '<td class="aname">' + (isAvg ? '<b>Report average</b>' : '<span class="mxcar' + (open ? ' on' : '') + '">' + ic('chevdown') + '</span>' + esc(r.name)) + '</td>' +
       '<td class="num' + (isAvg ? '' : better(x.tasks_per_agent_per_day, avg.tasks_per_agent_per_day, true)) + '"><b>' + fmtN(x.tasks_per_agent_per_day, 1) + '</b>' + (r.prev ? ' ' + delta(x.tasks_per_agent_per_day, r.prev.tpd, '') : '') + '</td>' +
       '<td class="num' + (isAvg ? '' : better(x.median_minutes_to_complete, avg.median_minutes_to_complete, false)) + '"><b>' + mins(x.median_minutes_to_complete) + '</b>' + (r.prev ? ' ' + delta(x.median_minutes_to_complete, r.prev.med, ' min', 0) : '') + '</td>' +
-      '<td class="num">' + fmtN(x.tasks_completed) + '</td><td class="num muted">' + mins(x.avg_minutes_to_complete) + '</td><td>' + mix(x) + '</td>' +
+      '<td class="num">' + fmtN(x.tasks_completed) + '</td><td class="num muted">' + mins(x.avg_minutes_to_complete) + '</td><td>' + chips(x) + '</td>' +
       '<td>' + (isAvg ? spark(A.avgTrend.map((p) => p.tpd)) : spark(r.trend.map((p) => p.tpd))) + '</td></tr>' + (open ? '<tr class="mxdet"><td colspan="7">' + detail(x) + '</td></tr>' : ''); };
-  const tile = (label, val, sub) => '<div class="mxtile"><span class="muted">' + label + '</span><b>' + val + '</b>' + (sub ? '<span class="sub">' + sub + '</span>' : '') + '</div>';
-  return '<div class="mxtiles">' + tile('Tasks per agent per day', fmtN(avg.tasks_per_agent_per_day, 1), 'report average') + tile('Median time to complete', mins(avg.median_minutes_to_complete), 'half of tasks finish faster') +
-      tile('Average time to complete', mins(avg.avg_minutes_to_complete), 'pulled up by a few long tasks') + tile('Tasks', fmtN(sumTasks), A.rows.length + ' agent' + (A.rows.length === 1 ? '' : 's') + ' matched') + '</div>' +
-    '<div class="mxcharts card pad">' + chart('Tasks per agent per day', A.avgTrend.map((p) => ({ week: p.week, v: p.tpd })), (v) => fmtN(v, 1)) + chart('Median time to complete', A.avgTrend.map((p) => ({ week: p.week, v: p.med })), mins) + '</div>' +
-    '<section class="card"><div class="scroll"><table class="mxtbl"><thead><tr>' + th('name', 'Agent') + th('tpd', 'Tasks/day', 'num') + th('med', 'Median time', 'num') + th('tasks', 'Tasks', 'num') + th('avg', 'Average time', 'num') + '<th>Channels</th><th>Trend</th></tr></thead><tbody>' +
+  const st = (l, v, sub) => '<div class="stat"><span class="l">' + l + '</span><span class="v">' + v + '</span><span class="s">' + sub + '</span></div>';
+  const prevAvg = A.avgTrend.length > 1 ? A.avgTrend[A.avgTrend.length - 2] : null, wasWeek = prevAvg && prevAvg.week === addDays7(MX.d.week);
+  return '<section class="stats" style="--n:4">' +
+      st('Tasks per agent per day', fmtN(avg.tasks_per_agent_per_day, 1), 'Report average' + (wasWeek ? ' ' + delta(avg.tasks_per_agent_per_day, prevAvg.tpd, '') : '')) +
+      st('Median time to complete', mins(avg.median_minutes_to_complete), 'Half of tasks finish faster' + (wasWeek ? ' ' + delta(avg.median_minutes_to_complete, prevAvg.med, ' min', 0) : '')) +
+      st('Average time to complete', mins(avg.avg_minutes_to_complete), 'Pulled up by a few long tasks') +
+      st('Tasks', fmtN(sumTasks), A.rows.length + ' agent' + (A.rows.length === 1 ? '' : 's') + ' on your team') + '</section>' +
+    '<div class="mxgrid"><section class="card"><div class="cardhead"><h2>Channels</h2><span class="muted" style="font-size:12px">Where your team’s tasks came from</span></div><div class="mxpad">' + chBar(teamCh(A.rows)) + '</div></section>' +
+      '<section class="card"><div class="cardhead"><h2>Trend</h2><span class="muted" style="font-size:12px">Report average, last ' + A.avgTrend.length + ' week' + (A.avgTrend.length === 1 ? '' : 's') + '</span></div><div class="mxpad mxcharts">' +
+      chart('Tasks per agent per day', A.avgTrend.map((p) => ({ week: p.week, v: p.tpd })), (v) => fmtN(v, 1)) + chart('Median time to complete', A.avgTrend.map((p) => ({ week: p.week, v: p.med })), mins) + '</div></section></div>' +
+    '<section class="card"><div class="cardhead"><h2>Agents</h2><span class="muted" style="font-size:12px">Click an agent for every channel. Click a column to sort.</span></div><div class="scroll"><table class="mxtbl"><thead><tr>' + th('name', 'Agent') + th('tpd', 'Tasks/day', 'num') + th('med', 'Median time', 'num') + th('tasks', 'Tasks', 'num') + th('avg', 'Average time', 'num') + '<th>Channels</th><th>Tasks/day, ' + A.avgTrend.length + ' wk</th></tr></thead><tbody>' +
     line(avg, true) + (rows.length ? rows.map((r) => line(r)).join('') : '<tr><td colspan="7" class="muted">Nobody on the team was matched this week.</td></tr>') + '</tbody></table></div></section>' +
-    '<p class="sub mxfoot">Highlighted numbers are better than the report average. The arrows are the change from the week before. Click an agent to see each channel.</p>';
+    '<p class="sub mxfoot">Highlighted numbers are better than the report average. The arrows are the change from the week before.</p>';
 }
+const addDays7 = (w) => { const [y, m, d] = w.split('-').map(Number), x = new Date(y, m - 1, d - 7); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+// the team's channel totals: the agents' tasks added up
+const teamCh = (rows) => { const o = {}; for (const [k] of CH) o['tasks_completed_' + k] = rows.reduce((a, r) => a + (r.data['tasks_completed_' + k] || 0), 0); return o; };
 function detail(x) {
-  const r = CH.map(([k, l]) => ({ l, n: x['tasks_completed_' + k], med: x['median_minutes_to_complete_' + k], avg: x['avg_minutes_to_complete_' + k] })).filter((c) => c.n);
-  const extra = [x.outbound_calls_placed ? fmtN(x.outbound_calls_placed) + ' outbound calls placed' : '', x.tasks_completed_livechat ? 'Live chat replies: median ' + secs(x.median_seconds_to_reply_livechat) + ', average ' + secs(x.avg_seconds_to_reply_livechat) + (x.pct_replied_in_standard_livechat != null ? ', ' + pct(x.pct_replied_in_standard_livechat) + ' within standard' : '') : ''].filter(Boolean);
-  return (r.length ? '<table class="mxch"><thead><tr><th>Channel</th><th class="num">Tasks</th><th class="num">Median time</th><th class="num">Average time</th></tr></thead><tbody>' +
-    r.map((c) => '<tr><td>' + c.l + '</td><td class="num">' + fmtN(c.n) + '</td><td class="num">' + (c.med == null ? '—' : mins(c.med)) + '</td><td class="num muted">' + (c.avg == null ? '—' : mins(c.avg)) + '</td></tr>').join('') + '</tbody></table>' : '<p class="muted">No tasks by channel this week.</p>') +
-    (extra.length ? '<p class="sub mxextra">' + extra.join(' · ') + '</p>' : '');
+  const { list } = chOf(x);
+  const lc = x.tasks_completed_livechat ? '<p class="sub mxextra">' + ic('chat') + 'Live chat replies: median ' + secs(x.median_seconds_to_reply_livechat) + ', average ' + secs(x.avg_seconds_to_reply_livechat) + (x.pct_replied_in_standard_livechat != null ? ', ' + pct(x.pct_replied_in_standard_livechat) + ' within standard' : '') + '</p>' : '';
+  const calls = x.outbound_calls_placed ? '<p class="sub mxextra">' + ic('phoneout') + fmtN(x.outbound_calls_placed) + ' outbound call' + (x.outbound_calls_placed === 1 ? '' : 's') + ' placed</p>' : '';
+  return (list.length ? '<div class="mxchtiles">' + list.map((c) => '<div class="mxchtile" style="--c:' + chVar(c.k) + '"><div class="mxchhd">' + ic(c.icon) + '<b>' + c.l + '</b><span class="muted">' + share(c.share) + '</span></div>' +
+      '<span class="mxchn">' + fmtN(c.n) + '<small> task' + (c.n === 1 ? '' : 's') + '</small></span><span class="mxshare"><i style="width:' + (c.share * 100).toFixed(1) + '%"></i></span>' +
+      (c.med == null && c.avg == null ? '<span class="sub">The report has no times for this channel.</span>' : '<span class="sub">Median ' + (c.med == null ? '—' : mins(c.med)) + ' · average ' + (c.avg == null ? '—' : mins(c.avg)) + '</span>') + '</div>').join('') + '</div>' : '<p class="muted">No tasks by channel this week.</p>') + calls + lc;
 }
 ACT.mxOpen = (el) => { const id = +el.dataset.id; if (MX.open.has(id)) MX.open.delete(id); else MX.open.add(id); paint(); };
 ACT.mxSort = (b) => { const k = b.dataset.k; if (MX.sort === k) MX.dir = -MX.dir; else { MX.sort = k; MX.dir = k === 'tpd' || k === 'tasks' ? -1 : 1; } paint(); };
@@ -112,7 +134,7 @@ function viewDept(ts) {
       '<td class="muted">' + (L.week ? esc(wkLabel(L.week, L.to)) : 'Nothing imported yet') + '</td></tr>'; }).join('');
   shell('metrics', '<header class="between"><div><h1>Agent metrics' + helpLink('metrics') + '</h1><p class="sub">Every team that uses Agent metrics, from its latest week. Click a team for its weeks.</p></div>' +
     '<div class="row"><select data-change="mxTeam" aria-label="Team" style="height:40px"><option value="dept" selected>All teams</option>' + ts.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select></div></header>' +
-    '<section class="card"><div class="scroll"><table class="mxtbl"><thead><tr><th>Team</th><th class="num">Tasks/day</th><th class="num">Median time</th><th class="num">Tasks</th><th>Latest week</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>');
+    '<section class="card"><div class="cardhead"><h2>Teams</h2><span class="muted" style="font-size:12px">' + ts.length + ' team' + (ts.length === 1 ? '' : 's') + '</span></div><div class="scroll"><table class="mxtbl"><thead><tr><th>Team</th><th class="num">Tasks/day</th><th class="num">Median time</th><th class="num">Tasks</th><th>Latest week</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>');
 }
 ACT.mxGo = (el) => { location.hash = '#/metrics/' + el.dataset.id; };
 CHANGE.mxTeam = (el) => { if (el.value === 'dept') { MX.team = null; location.hash = '#/metrics/dept'; } else location.hash = '#/metrics/' + el.value; };
