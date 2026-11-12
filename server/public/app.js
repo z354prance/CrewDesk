@@ -258,6 +258,8 @@ const ICONS = {
   image: 'M4.5 5h15a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 16l5-5 4 4 2.5-2.5 5 5M15.5 9.2v.1',
   archive: 'M4 4.5h16v3.5H4zM5.5 8v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V8M10 12h4',
   lock: 'M6 11h12v9.5H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  lectern: 'M4.5 6.5l15-2.5v4l-15 2.5zM12 10v9M8.5 20h7M9.5 14h5',   // Leadership notes
+  floppy: 'M5.5 4h11l3 3v12.5a.5.5 0 0 1-.5.5h-14a.5.5 0 0 1-.5-.5v-15a.5.5 0 0 1 .5-.5zM8 4v4.5h7.5V4M13 5.5v1.5M7.5 20v-6h9v6',   // Files
   pencil: 'M4.5 19.5 8.5 18.5 19 8l-3-3L5.5 15.5zM14 7l3 3',
   sparkle: 'M12 3.5v3.5M12 17v3.5M3.5 12H7M17 12h3.5M6 6l2.4 2.4M15.6 15.6 18 18M6 18l2.4-2.4M15.6 8.4 18 6',
   alert: 'M12 4 2.8 19.5h18.4zM12 10v4.2M12 16.8v.2',
@@ -337,7 +339,7 @@ let richT = null; const richSoon = () => { clearTimeout(richT); richT = setTimeo
 new MutationObserver((list) => { if (list.some((m) => m.type === 'attributes' || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches('.rich,.rbody') || n.querySelector('.rich,.rbody'))))) richSoon(); })
   .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-cb'] });
 // a small icon chip in the area's accent next to each page title, so each area is easy to recognize
-const TITLE_ICON = { leadnotes: 'lock', bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'files', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', metrics: 'linechart', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
+const TITLE_ICON = { leadnotes: 'lectern', bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'floppy', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', metrics: 'linechart', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
 function titleChip(active) {
   const pg = $('#main .page'); if (pg && S.lastPaintHash !== location.hash) { pg.classList.add('enter'); S.lastPaintHash = location.hash; }   // fade in only when the page changes
   const h = $('#main .page>header h1') || $('#main .page>h1'), n = TITLE_ICON[active];
@@ -379,10 +381,10 @@ function searchActs() {
   L.push(go('Home', '#/home', 'dashboard'), go('Calendar', '#/calendar', 'events', 'calendar'), go('Personal notes', '#/notes', 'notebook', 'notes'), go('Account', '#/account', 'password settings theme time zone picture', 'users'), go('User guide', '#/guide', 'help', 'teamnotes'));
   if (isMgr()) L.push(go(isDir() ? 'Teams overview' : 'Team overview', '#/attendance', 'team attendance roster agents add person share import', 'attendance'), go('Choose modules', '#/modules', 'modules turn on features status schedules files builds shared notes', 'modules'));
   if ((N.teams || []).length) L.push(go('Team notes', '#/team-notes', 'daily', 'teamnotes'));
-  if ((N.leads || []).length) L.push(go('Leadership notes', '#/lead-notes', 'leaders managers director meeting private', 'lock'));
+  if ((N.leads || []).length) L.push(go('Leadership notes', '#/lead-notes', 'leaders managers director meeting private', 'lectern'));
   if (N.oneones) L.push(go('1x1s', '#/oneones', 'one on one', 'oneones'));
   if (N.msg) L.push(go('Messages', '#/messages', 'chat dm direct group talk', 'chat'), { label: 'New message', kw: 'chat dm send write someone', ico: 'chat', run: () => { location.hash = '#/messages'; setTimeout(() => ACT.mgNew && ACT.mgNew(), 300); } });
-  if (N.files) L.push(go('Files', '#/files', 'documents', 'files'));
+  if (N.files) L.push(go('Files', '#/files', 'documents', 'floppy'));
   if ((N.snotes || []).length) L.push(go('Shared notes', '#/shared-notes', '', 'snotes'));
   if ((N.status || []).length) L.push(go('Team status', '#/status', 'who is on', 'status'));
   if ((N.schedules || []).length) L.push(go(S.me.role === 'agent' ? 'My schedule' : 'Schedule', '#/schedule', 'shifts week publish', 'schedules'));
@@ -437,7 +439,7 @@ document.addEventListener('keydown', (e) => {
   }
   keyG = e.key === 'g' && !e.shiftKey ? Date.now() : 0;
 });
-const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', leadNotes: 'lock', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link' };
+const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', leadNotes: 'lectern', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link' };
 const mark = (text, term) => { const t = esc(text || ''), q = esc(term); if (!q) return t; const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + q.length) + '</mark>' + t.slice(i + q.length); };
 async function viewSearch(term) {
   S.searchQ = term;

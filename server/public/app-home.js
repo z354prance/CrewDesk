@@ -747,11 +747,11 @@ async function viewCatchUp() {
   out.push(sec('teamnotes', 'Team notes', nN, noteRows));
   // Leadership notes (a department's director and managers only): each unread meeting
   const leadRows = [];
-  leads.forEach((d, i) => (lDays[i].length ? lDays[i] : [null]).slice(0, 4).forEach((n) => leadRows.push(row(aic('lock'), (ln.departments.length > 1 ? esc(d.name) + ' · ' : '') + (n ? day(n.date) : '<span class="muted">' + d.unread.count + ' new</span>'),
+  leads.forEach((d, i) => (lDays[i].length ? lDays[i] : [null]).slice(0, 4).forEach((n) => leadRows.push(row(aic('lectern'), (ln.departments.length > 1 ? esc(d.name) + ' · ' : '') + (n ? day(n.date) : '<span class="muted">' + d.unread.count + ' new</span>'),
     n ? (n.updated_by ? esc(n.updated_by.split(' ')[0]) + ': ' : '') + snip(n.html) : '', '#/lead-notes/' + d.id, n && n.mentionsMe ? ment : ''))));
   const lN = leads.reduce((n, d) => n + d.unread.count, 0);
   if (lN) counts.push(lN + ' leadership meeting' + (lN === 1 ? '' : 's'));
-  out.push(sec('lock', 'Leadership notes', lN, leadRows));
+  out.push(sec('lectern', 'Leadership notes', lN, leadRows));
   // 1x1s
   const ooRows = [];
   threads.forEach((x, i) => (oDays[i].length ? oDays[i] : [null]).slice(0, 3).forEach((e) => ooRows.push(row(av(x.with.name, 'sm'), '1x1 with ' + esc(x.with.name) + (e ? ' · ' + day(e.date) : ''), e ? snip(e.html) : '', '#/oneones/' + x.id))));

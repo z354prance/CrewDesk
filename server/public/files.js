@@ -15,7 +15,7 @@ const hashFor = (sp, folder, bin) => '#/files/' + sp + (bin ? '/bin' : folder ? 
 const allSpaces = () => { const L = FL.lv || {}; return [].concat(L.me && L.me.id ? [L.me] : [], L.teams || [], (L.depts || []).filter((d) => d.id)); };
 async function viewFiles(sp, folder, bin) {
   FL.lv = await api('GET', '/api/files');
-  if (!FL.lv.on) return shell('files', '<h1>Files</h1><div class="card pad emptyc"><span class="emptyart">' + ic('files') + '</span><p class="sub">An admin has turned Files off for now.</p></div>');
+  if (!FL.lv.on) return shell('files', '<h1>Files</h1><div class="card pad emptyc"><span class="emptyart">' + ic('floppy') + '</span><p class="sub">An admin has turned Files off for now.</p></div>');
   const spaces = allSpaces();
   if (!sp) {   // agents land on My files; leads on their team's files, then the department's, then My files
     const mine = FL.lv.me && FL.lv.me.id ? FL.lv.me : null;
