@@ -16,7 +16,7 @@ const pct = (v) => (v == null ? '—' : fmtN(v, 1) + '%');
 const wkLabel = (w, to) => niceY(w) + ' – ' + niceY(to);
 // a change, without judging it
 const delta = (cur, prev, unit, dp = 1) => { if (cur == null || prev == null) return ''; const d = Math.round((cur - prev) * Math.pow(10, dp)) / Math.pow(10, dp);
-  return d ? '<span class="mxd" title="Change from the week before">' + (d > 0 ? '▲ ' : '▼ ') + fmtN(Math.abs(d), dp) + (unit || '') + '</span>' : '<span class="mxd">no change</span>'; };
+  return d ? '<span class="mxd" title="Change from the week before">' + (d > 0 ? ic('arrowup') : ic('arrowdown')) + ' ' + fmtN(Math.abs(d), dp) + (unit || '') + '</span>' : '<span class="mxd">no change</span>'; };
 // the report's channels, each with an icon and its own theme color (--ch-* in app.css)
 const CH = [['email', 'Email', 'mail'], ['sms', 'SMS', 'sms'], ['voicemail', 'Voicemail', 'voicemail'], ['outbound_call', 'Outbound call', 'phoneout'], ['inbound_call', 'Inbound call', 'phonein'], ['livechat', 'Live chat', 'chat'], ['callback', 'Callback', 'callback']];
 const chOf = (d) => { const all = CH.map(([k, l, icon]) => ({ k, l, icon, n: d['tasks_completed_' + k] || 0, med: d['median_minutes_to_complete_' + k], avg: d['avg_minutes_to_complete_' + k] })).filter((c) => c.n > 0), tot = all.reduce((a, c) => a + c.n, 0);
@@ -49,7 +49,7 @@ function spark(vals, w = 96, h = 26) {
 // a small line chart for the team: weeks along the bottom, the first and last labeled
 function chart(title, pts, fmt) {
   const vals = pts.map((p) => p.v), have = vals.filter((v) => v != null);
-  if (have.length < 2) return '<div class="mxchart"><h3>' + esc(title) + '</h3><p class="sub" style="font-size:12.5px">A trend shows once there are two weeks.</p></div>';
+  if (have.length < 2) return '<div class="mxchart"><h3>' + esc(title) + '</h3><p class="sub" style="font-size:13px">A trend shows once there are two weeks.</p></div>';
   const W = 320, H = 92, lo = Math.min(...have), hi = Math.max(...have), n = pts.length - 1, X = (i) => 8 + (i / n) * (W - 16), Y = (v) => (hi === lo ? H / 2 : H - 14 - ((v - lo) / (hi - lo)) * (H - 28));
   let path = '', up = false; vals.forEach((v, i) => { if (v == null) { up = false; return; } path += (up ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); up = true; });
   const dots = vals.map((v, i) => (v == null ? '' : '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="2.6"><title>' + esc(niceY(pts[i].week) + ': ' + fmt(v)) + '</title></circle>')).join('');
@@ -71,7 +71,7 @@ async function viewMetrics(tid, week) {
   const weekBar = !ws.length ? '' : '<div class="mxweek"><a class="btn sm" ' + nav(i + 1) + ' aria-label="The week before">‹</a>' +
     '<select data-change="mxWeek" aria-label="Week" style="height:32px">' + ws.map((w) => '<option value="' + w.week + '"' + (w.week === d.week ? ' selected' : '') + '>' + esc(wkLabel(w.week, w.to)) + '</option>').join('') + '</select>' +
     '<a class="btn sm" ' + nav(i - 1) + ' aria-label="The week after">›</a><span class="mxgap"></span>' +
-    (d.canImport ? '<button class="linkbtn" data-act="mxRemove">Remove this week</button>' : '') + '</div>';
+    (d.canImport ? '<button class="linkbtn danger" data-act="mxRemove">Remove this week</button>' : '') + '</div>';
   const picker = ts.length > 1 ? '<select data-change="mxTeam" aria-label="Team" style="height:40px">' + (director ? '<option value="dept">All teams</option>' : '') + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '';
   shell('metrics', '<header class="between"><div><h1>Agent metrics' + helpLink('metrics') + '</h1><p class="sub">' + (d.role === 'director' ? 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>. You can read everything here.' : d.role === 'shadow' ? 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>. You see it because you’re shadowing your manager; your teammates don’t.' : 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>, one week at a time. Only you' + (d.role === 'share' ? ', the team’s manager' : '') + ' and your director see it.') + '</p></div>' +
     '<div class="row">' + picker + (d.canImport ? '<button class="btn primary" data-act="mxImport" title="Import one week at a time, Sunday to Saturday: the report doesn’t split longer ranges into weeks">Import</button><span class="muted mximpnote">One week at a time, Sunday to Saturday</span>' : '') + '</div></header>' +
@@ -152,7 +152,7 @@ ACT.mxRemove = async () => {
 // ---------- importing: the steps are on the button, like the company data import ----------
 ACT.mxImport = () => {
   MX.imp = null;
-  modal('<h2>Import the By Agent report</h2><p class="sub" style="font-size:13px;margin-bottom:6px">Where to get the file:</p><ol class="sub mxsteps">' +
+  modal('<h2>Import the By Agent report</h2><p class="sub" style="font-size:13px;margin-bottom:8px">Where to get the file:</p><ol class="sub mxsteps">' +
     '<li>In the company’s reports, open <b>V2 Customer Service Standards and Outputs</b>.</li>' +
     '<li>Set <b>Date</b> to the week (Sunday to Saturday), choose yourself under <b>Supervisor (Primary)</b> and click <b>Run</b>.</li>' +
     '<li>At the bottom of the page, switch to <b>By Agent</b>, then click <b>Export ▾</b> at the top right of the table, choose <b>CSV</b>, and choose that file below.</li></ol>' +
@@ -180,12 +180,12 @@ function mxPreview() {
       const sel = (n) => '<select class="mxwho" data-key="' + esc(n.key) + '" aria-label="Who is ' + esc(n.name) + '" style="height:32px"><option value="">Leave out</option>' + f.people.map((p) => '<option value="' + p.id + '"' + (p.id === n.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select>';
       const tr = (n) => '<tr><td>' + esc(n.name) + (n.sure ? (n.remembered ? '<span class="tag">remembered</span>' : '') : n.id ? '<span class="tag warn">check this</span>' : '<span class="tag warn">no match</span>') + '</td><td>' + sel(n) + '</td></tr>';
       h += '<p class="sub" style="margin:6px 0 0">' + sure.filter((n) => n.id).length + ' of ' + f.names.length + ' names matched to your team' + (f.average ? ', plus the report average' : '') + '.</p>' +
-        (unsure.length ? '<h3 class="mxwhoh">Who’s who</h3><p class="sub" style="font-size:12.5px;margin:0">Check the ones marked, or choose <b>Leave out</b>. Your choices are remembered for next week.</p><table class="mxwhot"><tbody>' + unsure.map(tr).join('') + '</tbody></table>' : '') +
+        (unsure.length ? '<h3 class="mxwhoh">Who’s who</h3><p class="sub" style="font-size:13px;margin:0">Check the ones marked, or choose <b>Leave out</b>. Your choices are remembered for next week.</p><table class="mxwhot"><tbody>' + unsure.map(tr).join('') + '</tbody></table>' : '') +
         (sure.length ? '<details class="mxall"><summary>' + (unsure.length ? 'The names that matched' : 'Check the names') + '</summary><table class="mxwhot"><tbody>' + sure.map(tr).join('') + '</tbody></table></details>' : '');
     }
     return h + '</div>';
   };
-  $('#mxPrev').innerHTML = P.map(box).join('') + '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="mxGoImport"' + (ok.length ? '' : ' disabled') + '>Import</button></div>';
+  $('#mxPrev').innerHTML = P.map(box).join('') + '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="mxGoImport"' + (ok.length ? '' : ' disabled') + '>Import</button></div>';
 }
 CHANGE.mxPick = (el) => { MX.imp.weeks[+el.dataset.i] = el.value; };
 ACT.mxGoImport = async (b) => {
@@ -209,7 +209,7 @@ function homeCard(teams) {
     : have.map((t) => { const L = t.latest;
       return '<a class="mxhb" href="#/metrics/' + t.id + '">' + (have.length > 1 ? '<b class="adhname">' + esc(t.name) + '</b>' : '') + '<span class="mxbig"><b>' + fmtN(L.tpd, 1) + '</b> tasks per agent per day ' + delta(L.tpd, L.tpdPrev, '') + '</span>' +
         '<span class="sub">' + [L.median != null ? 'Median time ' + mins(L.median) : '', L.tasks != null ? fmtN(L.tasks) + ' tasks' : ''].filter(Boolean).join(' · ') + '</span>' +
-        (L.movers && L.movers.length ? '<span class="sub">Biggest changes: ' + L.movers.map((m) => esc(m.name.split(' ')[0]) + ' ' + (m.d > 0 ? '▲ ' : '▼ ') + fmtN(Math.abs(m.d), 1) + ' tasks/day').join(', ') + '</span>' : '') + '</a>'; }).join('');
+        (L.movers && L.movers.length ? '<span class="sub">Biggest changes: ' + L.movers.map((m) => esc(m.name.split(' ')[0]) + ' ' + (m.d > 0 ? ic('arrowup') : ic('arrowdown')) + ' ' + fmtN(Math.abs(m.d), 1) + ' tasks/day').join(', ') + '</span>' : '') + '</a>'; }).join('');
   const wk = have[0].latest;
   return { html: '<section class="card pad dash dmx"><div class="between"><h2>Agent metrics</h2><a href="#/metrics' + (dir && have.length > 1 ? '/dept' : '') + '" class="dashlink">Open</a></div><p class="sub mxhwk">The week of ' + esc(niceY(wk.week)) + '</p>' + body + '</section>' };
 }

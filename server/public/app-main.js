@@ -39,7 +39,7 @@ async function viewModules() {
   const r = await api('GET', '/api/modules/teams');
   shell('modules', '<header><h1>Choose modules' + helpLink('team-modules') + '</h1><p class="sub">Extra features your team' + (r.teams.length > 1 ? 's' : '') + ' can use. Turn on only what a team needs; people on that team see it in the sidebar under Modules. Turning one off hides it and keeps everything in it.</p></header>' +
     (!r.teams.length ? '<div class="card pad"><p class="sub">You don’t run a team yet, so there’s nothing to turn on.</p></div>'
-      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:10px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => modRow(x, t.id, t.name)).join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('')));
+      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:12px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => modRow(x, t.id, t.name)).join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('')));
 }
 // ---------- shared notes (team module): saved notes for the team, by month and in folders ----------
 const SN = { team: null, d: null, cur: null, view: 'all', q: '', preview: true, timer: null };
@@ -57,7 +57,7 @@ async function viewSharedNotes(tid, nid) {
   const W = SN.d.canWrite;
   shell('snotes', '<header class="between"><div><h1>Shared notes' + helpLink(W ? 'shared-notes-write' : 'shared-notes-read') + '</h1><p class="sub">Saved notes for <b>' + esc(team.name) + '</b>, kept by month and in folders. ' + (W ? 'Everyone on the team can read them.' : 'Your manager keeps them for the team.') + '</p></div>' +
     '<div class="row">' + (ts.length > 1 ? '<select data-change="snTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
-      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button><button class="btn primary" data-act="snNew">+ New note</button>' : '') + '</div></header>' +
+      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button><button class="btn primary" data-act="snNew">' + ic('plus') + ' New note</button>' : '') + '</div></header>' +
     '<div class="notesgrid withfp' + (SN.cur ? ' editing' : '') + '" id="snGrid"><section class="card fpane" id="snfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="snq" type="search" placeholder="Search shared notes" aria-label="Search shared notes" value="' + esc(SN.q) + '"></div>' +
       '<div id="snselbar"></div><div id="snItems"></div></section>' +
     '<section class="card neditor" id="snEditor"></section></div>');
@@ -88,7 +88,7 @@ function snList() {
   const item = (n) => '<div class="nitemw' + (A.selecting ? ' sel' : '') + '"' + fpItemAttrs(A, n.id) + '>' + fpItemTick(A, n.id) + '<button class="nitem' + (SN.cur === n.id ? ' on' : '') + '" data-act="' + (A.selecting ? 'fpTickRow' : 'snOpen') + '" data-id="' + n.id + '"><b>' + (n.pinned ? ic('pin') + ' ' : '') + esc(noteTitle(n)) + '</b><span class="muted">' + esc(notePlain(n.body).replace(/- \[[ x]\] |[#*>`]|^\s*\d+\. /gm, '').replace(/\s+/g, ' ').trim().slice(0, 110)) + '</span>' +
     '<span class="muted" style="font-size:11px">' + (n.folderId ? ic('folder') + ' ' + esc(fname.get(n.folderId) || '') + ' · ' : '') + 'edited ' + when(n.updatedAt) + '</span></button></div>';
   let html = '';
-  if (!list.length) html = '<div class="empty">' + (SN.q ? 'No shared notes match.' : d.notes.length ? 'Nothing here.' : SN.d.canWrite ? 'No shared notes yet. Click <b>+ New note</b> to start one.' : 'No shared notes yet.') + '</div>';
+  if (!list.length) html = emptyBlock('snotes', SN.q ? 'No shared notes match.' : d.notes.length ? 'Nothing here.' : SN.d.canWrite ? 'No shared notes yet. Click <b>New note</b> to start one.' : 'No shared notes yet.');
   else if (SN.view === 'all' && !SN.q) {   // pinned first, then month by month (or in the order someone arranged them)
     const pins = list.filter((n) => n.pinned), rest = list.filter((n) => !n.pinned);
     if (pins.length) html += '<p class="snhead">Pinned</p>' + pins.map(item).join('');
@@ -99,7 +99,7 @@ function snList() {
 }
 function snEditor() {
   const box = $('#snEditor'), n = SN.d.notes.find((x) => x.id === SN.cur), W = SN.d.canWrite;
-  if (!n) { box.innerHTML = '<div class="empty" style="padding:48px 20px;text-align:center">' + (SN.d.notes.length ? 'Pick a note to read it.' : W ? 'Start the first note with <b>+ New note</b>.' : 'Nothing here yet.') + '</div>'; return; }
+  if (!n) { box.innerHTML = emptyBlock('snotes', SN.d.notes.length ? 'Pick a note to read it.' : W ? 'Start the first note with <b>New note</b>.' : 'Nothing here yet.'); return; }
   const meta = '<p class="muted snmeta">' + (n.by ? 'By ' + esc(n.by) + ' · ' : '') + 'started ' + MON[new Date(n.createdAt).getMonth()] + ' ' + new Date(n.createdAt).getDate() + ', ' + new Date(n.createdAt).getFullYear() + (n.editedBy && n.updatedAt > n.createdAt + 60e3 ? ' · last edited by ' + esc(n.editedBy) + ' ' + when(n.updatedAt) : '') + '</p>';
   if (!W) { box.innerHTML = '<div class="nbar snro"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button></div><h2 class="snread">' + esc(noteTitle(n)) + '</h2>' + meta + '<div class="nprev">' + md(n.body) + '</div>'; return; }
   const edit = !SN.preview;
@@ -178,7 +178,7 @@ ACT.edAttach = async (b) => {
   const id = b.dataset.ed;
   const pick = async (term) => (await api('GET', '/api/files/pick' + (term ? '?q=' + encodeURIComponent(term) : ''))).items;
   const list = (items) => items.length ? items.map((f) => '<button type="button" class="nitem" data-act="edAttachPick" data-ed="' + id + '" data-id="' + f.id + '" data-inline="' + (f.inline ? 1 : '') + '" data-name="' + esc(f.name) + '"><b>' + ic('clip') + ' ' + esc(f.name) + '</b><span class="muted" style="font-size:12px">' + esc(f.from) + (f.where ? ' / ' + esc(f.where) : '') + ' · ' + when(f.updated_at) + '</span></button>').join('') : '<p class="sub" style="padding:8px">No files match.</p>';
-  modal('<h2>Attach from Files</h2><p class="sub">The link only opens for people who can already see the file in Files.</p><input id="edAttQ" type="search" placeholder="Search file names" aria-label="Search file names" style="width:100%;margin:8px 0"><div id="edAttList" class="edattlist">' + list(await pick('')) + '</div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button></div>');
+  modal('<h2>Attach from Files</h2><p class="sub">The link only opens for people who can already see the file in Files.</p><input id="edAttQ" type="search" placeholder="Search file names" aria-label="Search file names" style="width:100%;margin:8px 0"><div id="edAttList" class="edattlist">' + list(await pick('')) + '</div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button></div>');
   let tm; $('#edAttQ').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { $('#edAttList').innerHTML = list(await pick(e.target.value.trim())); }, 250); });
 };
 ACT.edAttachPick = (b) => {
@@ -217,7 +217,7 @@ ACT.fbOpen = () => {
     '<form data-form="fbSend" class="fbform"><label class="f">What happened?<textarea name="text" rows="6" maxlength="4000" required placeholder="What you were doing, what you expected, and what happened instead"></textarea></label>' +
     '<div class="fbshot" id="fbShot">' + fbShotHtml() + '</div>' +
     '<p class="muted fbfrom">' + ic('link') + ' Sent with the page you’re on: <b>' + esc(S.fbFrom.name || S.fbFrom.hash) + '</b></p><p class="err" role="alert"></p>' +
-    '<div class="row" style="gap:8px"><button class="btn primary" type="submit">Send</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div></form>');
+    '<div class="row" style="gap:8px"><button class="btn primary" type="submit">Send</button><button type="button" class="btn" data-act="closeModal">Cancel</button></div></form>');
 };
 function fbShrink(src, type) {
   return new Promise((ok, no) => {
@@ -266,14 +266,14 @@ const fbThread = (x, mine) => (x.replies || []).map((r) => {
   return '<div class="fbrep' + (me ? ' me' : '') + '">' + av(r.name, 'sm', r.userId) + '<div><span class="fbrwho"><b>' + esc(mine && !r.admin ? 'You' : r.name) + '</b>' + (r.admin ? ' <span class="muted">Admin</span>' : '') + ' · ' + when(r.at) + '</span><div class="fbrtext">' + esc(r.text) + '</div></div></div>';
 }).join('');
 const fbReplyForm = (id, admin) => '<form class="fbreply" data-form="' + (admin ? 'fbAdminReply' : 'fbMyReply') + '" data-id="' + id + '"><textarea name="text" rows="3" maxlength="4000" required placeholder="' + (admin ? 'Write a reply. Only this person and admins see it.' : 'Write back to the admins') + '"></textarea><p class="err" role="alert"></p>' +
-  '<div class="row" style="gap:8px;align-items:center"><button class="btn primary sm" type="submit">' + 'Send reply</button>' + (admin ? '<label class="fbdonecb"><input type="checkbox" name="done" value="1"> Mark done after sending</label>' : '') + '</div></form>';
+  '<div class="row" style="gap:8px;align-items:center"><button class="btn sm primary" type="submit">' + 'Send reply</button>' + (admin ? '<label class="fbdonecb"><input type="checkbox" name="done" value="1"> Mark done after sending</label>' : '') + '</div></form>';
 ACT.fbMine = async () => {
   let r; try { r = await api('GET', '/api/feedback/mine'); } catch (e) { return toast(e.message); }
   const items = r.items, fresh = items.filter((x) => x.newReply);
   const one = (x) => '<section class="fbmine' + (x.newReply ? ' new' : '') + '"><div class="between" style="align-items:baseline"><span class="muted">' + when(x.at) + (x.page ? ' · ' + esc(x.page.split(' · ')[0]) : '') + '</span>' +
     (x.doneAt ? '<span class="pill ok">Done</span>' : x.newReply ? '<span class="pill info">New reply</span>' : x.replies.length ? '<span class="pill neu">Open</span>' : '<span class="pill neu">Sent</span>') + '</div>' +
     '<div class="fbtext sm">' + esc(x.text) + '</div>' + (x.shot ? '<p class="muted" style="font-size:12px">' + ic('image') + ' Screenshot attached</p>' : '') + fbThread(x, true) +
-    (x.replies.length && !x.doneAt ? fbReplyForm(x.id, false) : x.doneAt && x.replies.length ? '<p class="muted" style="font-size:12.5px">An admin marked this done. Send new feedback if there’s more.</p>' : '') + '</section>';
+    (x.replies.length && !x.doneAt ? fbReplyForm(x.id, false) : x.doneAt && x.replies.length ? '<p class="muted" style="font-size:13px">An admin marked this done. Send new feedback if there’s more.</p>' : '') + '</section>';
   modal('<div class="between" style="align-items:baseline"><h2>Your feedback</h2>' + (r.on ? '<button type="button" class="linkbtn" data-act="fbOpenNew">Send new feedback</button>' : '') + '</div>' +
     '<p class="sub">What you sent with the Feedback button, and what the admins wrote back. Only you and the admins see these.</p>' +
     (items.length ? '<div class="fbmines">' + items.map(one).join('') + '</div>' : '<div class="emptyc"><span class="emptyart">' + ic('feedback') + '</span><p class="sub">You haven’t sent any feedback yet.</p></div>') +

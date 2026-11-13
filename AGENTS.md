@@ -26,6 +26,16 @@ anything structural; this file is the short list of rules.
   to the file for its area. `files.js` and `noteimport.js` are wrapped and use `window.CD` instead.
 - **Icons, not emoji,** in the interface: `icon(name)` for the sidebar and `ic(name)` inline (both from `ICONS` in `app.js`).
   Emoji stay only where people write (the editor's emoji picker). Empty pages use `.emptyc` with an `.emptyart` drawing.
+- **One look everywhere** (`tests/consistency.test.js` checks most of it):
+  - Icons are `ic()` icons only, never typed characters (`✕ ▶ ▲ ▼ ☰ ▦ ⋯ ✓ +`); add a missing one to `ICONS` in `app.js`.
+  - No browser pop-ups: use `ask()` (yes/no) or `askText({ title, ... })` (a line of text) instead of `confirm()`/`prompt()`.
+  - Buttons: write classes as `btn sm primary` / `btn sm danger`. Delete and Remove are red: `ibtn del` (icon only, in lists),
+    `btn danger` (modal footers), `btn sm danger` (in a row) or `linkbtn danger` (small text link). Cancel is `type="button"`.
+    Modals say Cancel and Save for forms, Close for read-only views, Done only when changes already applied.
+  - A whole page or card with nothing in it is `emptyBlock(icon, html)`; a small "none" line inside a list may stay `<p class="empty">`.
+  - Times come from `timeOf()` ("2pm"), dates from `nice()` / `monDay()`; never `toLocale…String` for display (`en-CA` for an ISO date key is fine).
+  - Status colors are the tokens `--ok-*`, `--bad-*`, `--warn-*`, `--hot-*`, `--amber`; no new hex in rules. Type sizes are whole pixels
+    (11, 12, 13, 14, 15, 16, 18, 20, 22, 24); radii are `var(--r-*)`; inline spacing steps are 4, 8, 12, 16, 20.
 - **Undo instead of "Are you sure?"** for anything that can be put back (a personal note, an event, a reminder, a file to the bin,
   a status): do it, then `toast(msg, { label: 'Undo', fn })`. Keep `ask()` for what can't be undone or affects others.
 - **Escape everything** that goes into HTML with `esc()`. Rich text from users goes through the server-side

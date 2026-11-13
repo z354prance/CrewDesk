@@ -65,7 +65,7 @@ function paint() {
   const d = FL.d, s = FL.bin ? allSpaces().find((x) => x.id === FL.sp) : d.space;
   const title = s.kind === 'shared' ? esc(s.name) : s.kind === 'user' ? 'My files' : s.kind === 'team' ? esc(s.name) + ' files' : s.kind === 'lead' ? esc(s.name) + ' leadership files' : esc(s.name) + ' department files';
   const who = s.kind === 'shared' ? (d.shared.can === 'edit' ? 'Shared with you. You can add and change things here.' : 'Shared with you to look at.') : s.kind === 'user' ? 'Only you, and anyone you share something with, can see these. Admins see storage totals, not file names or contents.' : s.kind === 'lead' ? 'For the department’s director and the managers of its teams. Agents and admins never see these. Every manager can add files and change their own; folder settings can limit who sees a folder.' : s.kind === 'team' ? 'Folder settings can limit who sees or adds files. The team’s manager and director can see every folder in this space.' : 'The director chooses which teams can open department files. Folder settings can further limit who sees or adds files.';
-  const head = '<header class="between"><div><h1>' + title + helpLink('files') + '</h1><p class="sub">' + who + '</p></div>' + levelSwitch(s) + '</header>' + (s.kind === 'shared' ? '' : meter(FL.bin ? { ...s, used: d.used, bin: d.bin } : s));
+  const head = levelSwitch(s) + '<header><h1>' + title + helpLink('files') + '</h1><p class="sub">' + who + '</p></header>' + (s.kind === 'shared' ? '' : meter(FL.bin ? { ...s, used: d.used, bin: d.bin } : s));
   if (FL.bin) return paintBin(head, s);
   const can = d.can, crumbs = !d.crumbs.length ? '' : '<nav class="flcrumbs" aria-label="Folders">' + (s.kind === 'shared' ? '<a href="#/files/shared">Shared with me</a>' : '<a href="' + hashFor(s.id) + '" data-drop="">' + title + '</a>') + d.crumbs.map((c) => ' <span>›</span> <a href="' + hashFor(s.id, c.id) + '" data-drop="' + c.id + '">' + esc(c.name) + '</a>').join('') + '</nav>';
   const pick = (it) => (FL.selecting ? '<input type="checkbox" class="flsel" data-change="flSel" data-id="' + it.id + '"' + (FL.sel.has(it.id) ? ' checked' : '') + ' aria-label="Select ' + esc(it.name) + '">' : '');
@@ -86,7 +86,7 @@ function paint() {
       (it.versions ? b('flVersions', 'Earlier versions') : '') +
       (it.can && it.can.change ? b('flRename', 'Rename') + b('flMove', 'Move') + b('flDelete', 'Delete') : '');
     return (it.kind === 'file' ? '<a class="btn sm" href="/api/files/node/' + it.id + '/download" title="Download">Download</a>' : '<a class="btn sm" href="/api/files/node/' + it.id + '/zip" title="Download as a zip">Zip</a>') +
-      (more ? '<span class="flmenu"><button class="btn sm flmbtn" data-act="flMenu" aria-haspopup="true" aria-expanded="false" aria-label="More for ' + esc(it.name) + '" title="More">⋯</button><span class="flmpop" role="menu" hidden>' + more + '</span></span>' : '');
+      (more ? '<span class="flmenu"><button class="btn sm flmbtn" data-act="flMenu" aria-haspopup="true" aria-expanded="false" aria-label="More for ' + esc(it.name) + '" title="More">' + ic('more') + '</button><span class="flmpop" role="menu" hidden>' + more + '</span></span>' : '');
   };
   // grid: a tile per item, pictures as thumbnails
   const tile = (it) => '<div class="fltile' + (FL.sel.has(it.id) ? ' on' : '') + '"' + dnd(it) + '>' + pick(it) +
@@ -97,13 +97,13 @@ function paint() {
     // one tidy row: search, then Select and the view switch, a ⋯ for the occasional things, and + New for adding
     '<div class="card fltool"><div class="fltrow"><input id="flq" type="search" placeholder="Search names in ' + (s.kind === 'user' ? 'My files' : 'these files') + '" aria-label="Search files" value="' + esc(FL.q) + '">' +
       '<span class="fltbtns">' + (d.items.length ? '<button class="btn' + (FL.selecting ? ' on' : '') + '" data-act="flSelect">' + (FL.selecting ? 'Done selecting' : 'Select') + '</button>' : '') +
-      '<span class="seg flviews" role="group" aria-label="View"><button data-act="flViewAs" data-v="list" class="' + (FL.view === 'list' ? 'on' : '') + '" aria-pressed="' + (FL.view === 'list') + '" title="List">☰</button><button data-act="flViewAs" data-v="grid" class="' + (FL.view === 'grid' ? 'on' : '') + '" aria-pressed="' + (FL.view === 'grid') + '" title="Grid">▦</button></span>' +
-      (s.kind === 'shared' && !d.folder ? '' : '<span class="flmenu"><button class="btn flmbtn" data-act="flMenu" aria-haspopup="true" aria-expanded="false" title="More">⋯</button><span class="flmpop" role="menu" hidden>' +
+      '<span class="seg flviews" role="group" aria-label="View"><button data-act="flViewAs" data-v="list" class="' + (FL.view === 'list' ? 'on' : '') + '" aria-pressed="' + (FL.view === 'list') + '" title="List">' + ic('list') + '</button><button data-act="flViewAs" data-v="grid" class="' + (FL.view === 'grid' ? 'on' : '') + '" aria-pressed="' + (FL.view === 'grid') + '" title="Grid">' + ic('grid') + '</button></span>' +
+      (s.kind === 'shared' && !d.folder ? '' : '<span class="flmenu"><button class="btn flmbtn" data-act="flMenu" aria-haspopup="true" aria-expanded="false" title="More">' + ic('more') + '</button><span class="flmpop" role="menu" hidden>' +
         (s.kind === 'shared' ? '' : '<button class="flmi" data-act="flRecent">Recently changed</button><a class="flmi" href="' + hashFor(s.id, null, true) + '">Recycle bin</a>') +
-        (d.folder ? '<button class="flmi" data-act="flFollow" data-id="' + d.folder.id + '" data-on="' + (d.following ? '' : 1) + '" title="Get a note on Home when something new lands here">' + (d.following ? '✓ Following this folder' : 'Follow this folder') + '</button>' : '') + '</span></span>') +
-      (can.add ? '<span class="flmenu"><button class="btn primary flmbtn" data-act="flMenu" aria-haspopup="true" aria-expanded="false">+ New</button><span class="flmpop" role="menu" hidden>' +
+        (d.folder ? '<button class="flmi" data-act="flFollow" data-id="' + d.folder.id + '" data-on="' + (d.following ? '' : 1) + '" title="Get a note on Home when something new lands here">' + (d.following ? ic('check') + ' Following this folder' : 'Follow this folder') + '</button>' : '') + '</span></span>') +
+      (can.add ? '<span class="flmenu"><button class="btn primary flmbtn" data-act="flMenu" aria-haspopup="true" aria-expanded="false">' + ic('plus') + ' New</button><span class="flmpop" role="menu" hidden>' +
         '<label class="flmi">Upload files<input type="file" multiple data-change="flPick" hidden></label><label class="flmi">Upload a folder<input type="file" webkitdirectory multiple data-change="flPick" hidden></label><button class="flmi" data-act="flNewFolder">New folder</button></span></span>' : '') +
-      '</span></div>' + (d.following ? '<span class="sub" style="font-size:12px">✓ You’re following this folder.</span>' : '') + crumbs + '</div>' +
+      '</span></div>' + (d.following ? '<span class="sub" style="font-size:12px">' + ic('check') + ' You’re following this folder.</span>' : '') + crumbs + '</div>' +
     '<div class="card fldrop' + (can.add ? ' canadd' : '') + '" id="flDrop">' + (FL.selecting && d.items.length ? '<div class="flselall"><label class="nicb"><input type="checkbox" data-change="flSelAll"' + (FL.sel.size === d.items.length ? ' checked' : '') + '> Select everything here</label></div>' : '') +
       (d.items.length ? (FL.view === 'grid' ? '<div class="flgrid">' + d.items.map(tile).join('') + '</div>' : '<table class="fltable"><thead><tr><th>Name</th><th class="num">Size</th><th>Changed</th><th></th></tr></thead><tbody>' + d.items.map(row).join('') + '</tbody></table>')
       : '<div class="emptyc" style="padding:40px 20px"><span class="emptyart">' + ic('folder') + '</span><p class="sub">' + (d.search ? 'No names match “' + esc(d.search) + '”.' : can.add ? 'Nothing here yet. Drop files or a whole folder here, or use <b>Upload files</b>.' : 'Nothing here yet.') + '</div>') +
@@ -118,9 +118,9 @@ function paintBin(head, s) {
   shell('files', head + '<div class="card fltool"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><a class="btn" href="' + hashFor(s.id) + '">← Back to files</a><span class="sub" style="flex:1">Deleted things wait here ' + d.days + ' days, then they’re removed for good.' + (d.can.empty ? '' : ' You see what you deleted.') + '</span>' +
       (d.can.empty && d.items.length ? '<button class="btn danger" data-act="flEmpty">Empty the recycle bin</button>' : '') + '</div></div>' +
     '<div class="card">' + (d.items.length ? '<table class="fltable"><thead><tr><th>Name</th><th class="num">Size</th><th>Deleted</th><th></th></tr></thead><tbody>' + d.items.map((it) => '<tr><td class="flname"><span class="flico">' + ICON(it) + '</span>' + esc(it.name) + '</td><td class="num sub">' + size(it.size) + '</td>' +
-      '<td class="sub">' + when(it.deleted_at) + (it.deleted_by ? ' · ' + esc(it.deleted_by) : '') + ' · gone ' + new Date(it.purgeAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + '</td>' +
+      '<td class="sub">' + when(it.deleted_at) + (it.deleted_by ? ' · ' + esc(it.deleted_by) : '') + ' · gone ' + monDay(zd(it.purgeAt)) + '</td>' +
       '<td class="flacts"><button class="btn sm" data-act="flRestore" data-id="' + it.id + '">Restore</button>' + (d.can.empty ? '<button class="btn sm danger" data-act="flPurge" data-id="' + it.id + '">Delete for good</button>' : '') + '</td></tr>').join('') + '</tbody></table>'
-      : '<div class="empty" style="padding:40px 20px;text-align:center">The recycle bin is empty.</div>') + '</div>');
+      : emptyBlock('archive', 'The recycle bin is empty.')) + '</div>');
 }
 const reload = () => viewFiles(FL.sp, FL.folder, FL.bin);
 // ---------- views and select mode ----------
@@ -175,7 +175,7 @@ async function openViewer(id) {
   box.innerHTML = '<div class="flview' + (V.big ? ' big' : '') + '"><header class="flvhead"><span class="flico">' + ICON(it) + '</span><b class="flvname" title="' + esc(it.name) + '">' + esc(it.name) + '</b><span class="sub">' + size(it.size) + '</span>' +
     '<span class="flvbtns">' + (list.length > 1 ? '<button class="btn sm" data-act="flvPrev" title="Previous (←)" aria-label="Previous"' + (i <= 0 ? ' disabled' : '') + '>‹</button><button class="btn sm" data-act="flvNext" title="Next (→)" aria-label="Next"' + (i >= list.length - 1 ? ' disabled' : '') + '>›</button>' : '') +
       '<a class="btn sm" href="' + src + '" target="_blank" rel="noopener">Open in a new tab</a><a class="btn sm" href="/api/files/node/' + it.id + '/download">Download</a>' +
-      '<button class="btn sm" data-act="flvBig" title="Bigger or smaller" aria-label="Bigger or smaller">' + (V.big ? ic('shrink') : ic('expand')) + '</button><button class="btn sm" data-act="flvClose" aria-label="Close">✕</button></span></header><div class="flvbody" id="flvBody"><p class="sub" style="padding:20px">Opening…</p></div></div>';
+      '<button class="btn sm" data-act="flvBig" title="Bigger or smaller" aria-label="Bigger or smaller">' + (V.big ? ic('shrink') : ic('expand')) + '</button><button class="btn sm" data-act="flvClose" aria-label="Close">' + ic('close') + '</button></span></header><div class="flvbody" id="flvBody"><p class="sub" style="padding:20px">Opening…</p></div></div>';
   box.onclick = (e) => { if (e.target === box) ACT.flvClose(); };
   previewInto($('#flvBody'), it, null, () => V.id === id);
 }
@@ -283,12 +283,12 @@ function badge(it, s) {
 // Shared with me: what other people shared from their My files
 async function viewShared() {
   const r = await api('GET', '/api/files/shared'), s = { kind: 'shared' };
-  shell('files', '<header class="between"><div><h1>Shared with me' + helpLink('files') + '</h1><p class="sub">Files and folders people you work with shared from their My files.</p></div>' + levelSwitch(s) + '</header>' +
+  shell('files', levelSwitch(s) + '<header><h1>Shared with me' + helpLink('files') + '</h1><p class="sub">Files and folders people you work with shared from their My files.</p></header>' +
     '<div class="card">' + (r.items.length ? '<table class="fltable"><thead><tr><th>Name</th><th>From</th><th>Changed</th><th></th></tr></thead><tbody>' + r.items.map((it) => '<tr><td class="flname"><span class="flico">' + ICON(it) + '</span>' +
       (it.kind === 'folder' ? '<a href="' + hashFor(it.space, it.id) + '">' + esc(it.name) + '</a>' : '<a href="/api/files/node/' + it.id + '/download' + (it.inline ? '?inline=1" target="_blank" rel="noopener' : '') + '">' + esc(it.name) + '</a>') +
       '<span class="flbadge">' + (it.share === 'edit' ? 'Can change' : 'Can look') + '</span></td><td class="sub">' + esc(it.from) + '</td><td class="sub flwhen">' + when(it.updated_at) + '</td>' +
       '<td class="flacts">' + (it.kind === 'file' ? '<a class="btn sm" href="/api/files/node/' + it.id + '/download">Download</a>' : '<a class="btn sm" href="/api/files/node/' + it.id + '/zip">Zip</a>') + '</td></tr>').join('') + '</tbody></table>'
-      : '<div class="empty" style="padding:40px 20px;text-align:center">Nothing’s been shared with you yet.</div>') + '</div>');
+      : emptyBlock('folder', 'Nothing’s been shared with you yet.')) + '</div>');
 }
 // Access (team and department folders) and Share (My files)
 ACT.flAccess = async (el) => {
@@ -347,7 +347,7 @@ ACT.flCompare = async (el) => {
   const it = item(el.dataset.id), ver = +el.dataset.v, k = kindOf(it); closeModal(); if (!it) return;
   V.id = -1; const tok = {}; V.cmp = tok; const alive = () => V.cmp === tok && !!$('#flViewer');
   let box = $('#flViewer'); if (!box) { box = document.createElement('div'); box.id = 'flViewer'; box.className = 'flview-ov'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); document.body.appendChild(box); document.addEventListener('keydown', viewerKeys, true); }
-  box.innerHTML = '<div class="flview big"><header class="flvhead"><span class="flico">' + ICON(it) + '</span><b class="flvname">' + esc(it.name) + '</b><span class="sub">Earlier version and current</span><span class="flvbtns"><button class="btn sm" data-act="flvClose" aria-label="Close">✕</button></span></header>' +
+  box.innerHTML = '<div class="flview big"><header class="flvhead"><span class="flico">' + ICON(it) + '</span><b class="flvname">' + esc(it.name) + '</b><span class="sub">Earlier version and current</span><span class="flvbtns"><button class="btn sm" data-act="flvClose" aria-label="Close">' + ic('close') + '</button></span></header>' +
     '<div class="flcmp"><div class="flcmpcol"><div class="flcmph">Earlier · ' + when(+el.dataset.at) + '</div><div class="flvbody" id="cmpA"><p class="sub" style="padding:20px">Opening…</p></div></div>' +
     '<div class="flcmpcol"><div class="flcmph">Current · ' + when(it.updated_at) + '</div><div class="flvbody" id="cmpB"><p class="sub" style="padding:20px">Opening…</p></div></div></div></div>';
   box.onclick = (e) => { if (e.target === box) ACT.flvClose(); };

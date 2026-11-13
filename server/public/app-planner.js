@@ -44,7 +44,7 @@ function playSound(name) {
 const soundOpts = (sel) => SOUND_NAMES.map((s) => '<option value="' + s + '"' + (s === sel ? ' selected' : '') + '>' + soundLabel(s) + '</option>').join('');
 
 // --- alert engine: runs on every page while signed in ---
-const ALLDAY_AT = '09:00';   // all-day events alert at 9:00 AM
+const ALLDAY_AT = '09:00';   // all-day events alert at 9am
 let alertEvents = [], alertCats = [], alertTimers = null, fired = {};
 try { fired = JSON.parse(lsGet('at.fired', '{}')) || {}; } catch { fired = {}; }
 function saveFired() { const cut = Date.now() - 3 * 86400e3; for (const k in fired) if (fired[k] < cut) delete fired[k]; lsSet('at.fired', JSON.stringify(fired)); }
@@ -107,7 +107,7 @@ function timersCard() {
       '<span class="tmacts">' + (done ? '<button class="btn sm primary" data-act="tmDo" data-a="reset" data-id="' + t.id + '">Dismiss</button>' : run ? '<button class="btn sm" data-act="tmDo" data-a="pause" data-id="' + t.id + '">Pause</button>' : '<button class="btn sm primary" data-act="tmDo" data-a="start" data-id="' + t.id + '">' + (fresh ? 'Start' : 'Resume') + '</button>') +
       (!done && !fresh ? '<button class="btn sm" data-act="tmDo" data-a="reset" data-id="' + t.id + '">Reset</button>' : '') + '<button class="ibtn" data-act="tmEdit" data-id="' + t.id + '" aria-label="Change this timer" title="Change this timer">' + ic('pencil') + '</button></span>' +
       '<span class="tmbar"><i style="width:' + Math.max(0, Math.min(100, 100 - (left / (t.secs * 1000)) * 100)) + '%"></i></span></div>'; };
-  return '<section class="card pad dash dtimers"><div class="between"><h2>Timers</h2><button class="linkbtn dashlink" data-act="tmEdit" data-id="">+ New timer</button></div>' +
+  return '<section class="card pad dash dtimers"><div class="between"><h2>Timers</h2><button class="linkbtn dashlink" data-act="tmEdit" data-id="">' + ic('plus') + ' New timer</button></div>' +
     (TM.list.length ? TM.list.map(row).join('') : '<p class="sub" style="margin:0">No timers yet. Add one for a break, a callback, or anything you want a nudge for. The alarm rings while CrewDesk is open in a tab.</p>') + '</section>';
 }
 function timersPaint() { document.querySelectorAll('.dtimers').forEach((el) => { el.outerHTML = timersCard(); }); }
@@ -120,7 +120,7 @@ ACT.tmEdit = (b) => {
     '<label class="f">Name<input name="name" maxlength="40" placeholder="Break, callback, tea…" value="' + esc(t ? t.name : '') + '"></label>' +
     '<div class="row"><label class="f">Hours<input type="number" name="h" min="0" max="24" value="' + Math.floor(secs / 3600) + '"></label><label class="f">Minutes<input type="number" name="m" min="0" max="59" value="' + Math.floor((secs % 3600) / 60) + '"></label><label class="f">Seconds<input type="number" name="s" min="0" max="59" value="' + (secs % 60) + '"></label></div>' +
     '<div class="row tmquick" style="gap:6px">' + [5, 10, 15, 30, 60].map((m) => '<button type="button" class="btn sm" data-act="tmQuick" data-m="' + m + '">' + (m === 60 ? '1 hr' : m + ' min') + '</button>').join('') + '</div>' +
-    (t ? '' : '<label class="nicb" style="margin-top:10px"><input type="checkbox" name="start" checked> Start it right away</label>') + '<div class="err"></div>' +
+    (t ? '' : '<label class="nicb" style="margin-top:12px"><input type="checkbox" name="start" checked> Start it right away</label>') + '<div class="err"></div>' +
     '<div class="acts" style="justify-content:space-between">' + (t ? '<button type="button" class="btn danger" data-act="tmDel" data-id="' + t.id + '">Remove</button>' : '<span></span>') + '<span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
 };
 ACT.tmQuick = (b) => { const f = b.closest('form'), m = +b.dataset.m; f.elements.h.value = Math.floor(m / 60); f.elements.m.value = m % 60; f.elements.s.value = 0; };
@@ -200,7 +200,7 @@ function catModal() {
   modal('<h2>Categories</h2><p class="sub" style="margin-bottom:12px">Each category is its own calendar in connected calendar apps. Changes save as you make them.</p>' +
     '<div class="catlist">' + PL.cats.map((c) => '<div class="catrow"><input type="color" value="' + esc(c.color) + '" data-change="catColor" data-id="' + c.id + '" aria-label="Color for ' + esc(c.name) + '">' +
       '<input value="' + esc(c.name) + '" data-change="catName" data-id="' + c.id + '" maxlength="60" aria-label="Name">' +
-      (PL.cats.length > 1 ? '<button type="button" class="ibtn del" data-act="catDelete" data-id="' + c.id + '" aria-label="Delete ' + esc(c.name) + '">✕</button>' : '<span style="width:32px"></span>') + '</div>').join('') + '</div>' +
+      (PL.cats.length > 1 ? '<button type="button" class="ibtn del" data-act="catDelete" data-id="' + c.id + '" aria-label="Delete ' + esc(c.name) + '">' + ic('close') + '</button>' : '<span style="width:32px"></span>') + '</div>').join('') + '</div>' +
     '<form data-form="catAdd" class="catrow" style="margin-top:12px"><input type="color" name="color" value="' + (['#15803D', '#B91C1C', '#C2410C', '#7C3AED', '#0E7490', '#BE185D', '#64748B', '#2F5BEA'].find((x) => !PL.cats.some((c) => c.color.toUpperCase() === x)) || '#0E7490') + '" aria-label="Color"><input name="name" placeholder="New category, e.g. Work" maxlength="60" required aria-label="New category name"><button class="btn sm primary" type="submit">Add</button></form><div class="err"></div>' +
     '<div class="acts"><button type="button" class="btn primary" data-act="catDone">Done</button></div>');
 }
@@ -238,7 +238,7 @@ async function viewCalendar() {
   PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories; PL.scopes = PL.data.scopes || [];
   shell('calendar', '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.' + calZoneNote() + '</p></div>' +
     '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
-    '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">+ Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button><span class="flmenu"><button class="btn" data-act="flmToggle" aria-haspopup="true">' + ic('bell') + ' Alerts ' + ic('chevdown') + '</button>' + alertSettings() + '</span></div></header>' +
+    '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">' + ic('plus') + ' Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button><span class="flmenu"><button class="btn" data-act="flmToggle" aria-haspopup="true">' + ic('bell') + ' Alerts ' + ic('chevdown') + '</button>' + alertSettings() + '</span></div></header>' +
     catBar() +
     '<div class="calwrap"><section class="card calmain"><div class="caldow">' + WD.map((w) => '<div>' + w.slice(0, 3) + '</div>').join('') + '</div><div class="calgrid" id="calGrid"></div></section>' +
     '<aside class="card pad calday" id="calDay"></aside></div>');
@@ -277,7 +277,7 @@ function renderCalDay() {
     (it.evs.length ? it.evs.map((e) => '<button class="evrow"' + evStyle(e) + ' data-act="calEdit" data-id="' + e.id + '" data-o="' + e.occurs + '"><b>' + esc(e.title) + '</b><span class="muted">' + esc(catOf(e).name) + ' · ' +
       (e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + repeatText(e) + (e.alerts.length ? ' · ' + ic('bell') + ' ' + e.alerts.length : '') + '</span>' +
       (e.details ? '<span class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</span>' : '') + '</button>').join('') : '<p class="muted" style="margin:0 0 8px">Nothing scheduled.</p>') +
-    '<button class="btn sm" data-act="calNew" style="margin-top:4px">+ Add event on this day</button>' +
+    '<button class="btn sm" data-act="calNew" style="margin-top:4px">' + ic('plus') + ' Add event on this day</button>' +
     '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:18px 0 8px">Day note</h2>' +
     fmtBar('dayNote', true) + '<textarea id="dayNote" class="ta" rows="5" placeholder="Jot something about this day…">' + esc(it.note ? it.note.body : '') + '</textarea><div class="muted" id="dayNoteState" style="font-size:12px;min-height:16px"></div>';
   const ta = $('#dayNote'); ta.dataset.d = k;
@@ -332,11 +332,11 @@ function davModal(pw) {
     (pw ? field('App password (shown once: copy it now)', pw, 'davPw') + '<div class="banner warn" style="font-size:13px">This password only works for calendar apps. You can turn it off here at any time.</div>'
       : S.me.dav ? '<div class="banner ok" style="font-size:13px">A calendar app password is set up' + (S.me.davCreated ? ' (made ' + when(S.me.davCreated) + ')' : '') + '. Lost it? Make a new one; the old one stops working.</div>'
       : '<div class="banner info" style="font-size:13px">Calendar apps sign in with a separate app password, not your tracker password.</div>') + '</div>' +
-    '<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Steps for the Linux calendar</summary><ol class="steps">' +
+    '<details style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">Steps for the Linux calendar</summary><ol class="steps">' +
       '<li><b>GNOME</b> (Ubuntu, Fedora): open <b>Settings \u203a Online Accounts</b>, choose <b>Calendar, Contacts and Files</b> (or <b>WebDAV</b>), enter the server address, username and app password, and leave only <b>Calendar</b> turned on. The calendars appear in the Calendar app.</li>' +
       '<li>If your GNOME has no WebDAV option: open <b>Evolution</b> \u203a <b>File \u203a New \u203a Calendar</b>, type <b>CalDAV</b>, paste the server address, click <b>Find Calendars</b> and sign in. GNOME Calendar shows them too.</li>' +
       '<li><b>KDE</b>: in <b>Merkuro</b> or <b>KOrganizer</b>, add a calendar source \u203a <b>DAV groupware resource</b> \u203a <b>CalDAV</b>, then enter the same three details.</li></ol></details>' +
-    '<div class="acts" style="justify-content:space-between;margin-top:14px">' + (S.me.dav ? '<button type="button" class="btn danger" data-act="davOff">Turn off</button>' : '<span></span>') +
+    '<div class="acts" style="justify-content:space-between;margin-top:16px">' + (S.me.dav ? '<button type="button" class="btn danger" data-act="davOff">Turn off</button>' : '<span></span>') +
     '<span><button type="button" class="btn" data-act="closeModal">Close</button> <button type="button" class="btn primary" data-act="davNew">' + (S.me.dav ? 'Make a new app password' : 'Make an app password') + '</button></span></div>');
 }
 ACT.davSetup = () => davModal();
@@ -367,9 +367,9 @@ function eventForm(ev, date) {
       '<div class="row" style="align-items:center">Ends<select name="ends" data-change="evRepeat" style="height:34px">' + o([['never', 'Never'], ['on', 'On date']], ev && ev.until ? 'on' : 'never') + '</select><input type="date" name="until" value="' + (ev && ev.until || '') + '" style="height:34px"></div>' +
       '<div class="muted" id="evHint" style="font-size:12px"></div></div>' +
     '<div class="row"><label class="f">Start time (optional)<input type="time" name="start_time" value="' + (ev && ev.start_time || '') + '"></label><label class="f">End time<input type="time" name="end_time" value="' + (ev && ev.end_time || '') + '"></label></div>' +
-    '<div class="fgrp" id="evAlertsF">Alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">+ Add alert</button>' +
-      '<span class="fhelp">All-day events alert from 9:00 AM. Alerts ring while CrewDesk is open in a browser tab.</span></div>' +
-    '<label class="f" id="evCatF">Category<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><span class="dot big" id="evCatDot"></span><select name="category_id" data-change="evCat" style="flex:1">' + PL.cats.map((c) => '<option value="' + c.id + '"' + (c.id === PL.ev.category ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="new">+ New category…</option></select></span></label>' +
+    '<div class="fgrp" id="evAlertsF">Alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">' + ic('plus') + ' Add alert</button>' +
+      '<span class="fhelp">All-day events alert from 9am. Alerts ring while CrewDesk is open in a browser tab.</span></div>' +
+    '<label class="f" id="evCatF">Category<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><span class="dot big" id="evCatDot"></span><select name="category_id" data-change="evCat" style="flex:1">' + PL.cats.map((c) => '<option value="' + c.id + '"' + (c.id === PL.ev.category ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="new">New category…</option></select></span></label>' +
     '<label class="f">Details<textarea name="details" rows="2" class="ta">' + esc(ev ? ev.details : '') + '</textarea></label><div class="err"></div>' +
     '<div class="acts" style="justify-content:space-between">' + (ev ? '<button type="button" class="btn danger" data-act="evDelete">Delete</button>' : '<span></span>') +
     '<span><button type="button" class="btn" data-act="closeModal">Cancel</button> <button class="btn primary" type="submit">Save</button></span></div></form>');
@@ -416,7 +416,7 @@ ACT.evWd = (b) => {
 function evCatDot() { const c = PL.cats.find((x) => x.id === PL.ev.category); if (c) $('#evCatDot').style.background = c.color; }
 CHANGE.evCat = async (el) => {
   if (el.value !== 'new') { PL.ev.category = +el.value; evCatDot(); return; }
-  const name = (prompt('Name for the new category (for example Work, Personal, Medical):') || '').trim();
+  const name = (await askText({ title: 'New category', body: 'For example Work, Personal or Medical.', max: 40, okLabel: 'Add' }) || '').trim();
   if (!name) { el.value = String(PL.ev.category); return; }
   try {
     const r = await api('POST', '/api/cal/categories', { name }); PL.cats.push(r.category); PL.ev.category = r.category.id;
@@ -429,7 +429,7 @@ function renderEvAlerts() {
     ALERT_TIMES.map(([m, l]) => '<option value="' + m + '"' + (m === a.minutes ? ' selected' : '') + '>' + l + '</option>').join('') +
     (ALERT_TIMES.some(([m]) => m === a.minutes) ? '' : '<option value="' + a.minutes + '" selected>' + a.minutes + ' minutes before</option>') + '</select>' +
     '<select data-change="evAlert" data-i="' + i + '" data-k="sound" aria-label="Sound">' + soundOpts(a.sound) + '</select>' +
-    '<button type="button" class="ibtn" data-act="evAlertPlay" data-i="' + i + '" aria-label="Play sound">▶</button><button type="button" class="ibtn del" data-act="evAlertDel" data-i="' + i + '" aria-label="Remove alert">✕</button></div>').join('')
+    '<button type="button" class="ibtn" data-act="evAlertPlay" data-i="' + i + '" aria-label="Play sound">' + ic('play') + '</button><button type="button" class="ibtn del" data-act="evAlertDel" data-i="' + i + '" aria-label="Remove alert">' + ic('close') + '</button></div>').join('')
     : '<span style="font-weight:400">No alerts.</span>';
   $('#evAlertAdd').hidden = al.length >= 5;
 }
@@ -483,7 +483,7 @@ async function viewNotes() {
   [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => r.notes), api('GET', '/api/notes/folders').then((r) => r.folders)]);
   if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null;
   shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you.</p></div><button class="btn" data-act="nfOpen" data-kind="me">Import</button></header>' +
-    '<div class="notesgrid withfp' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card fpane" id="nfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">+ New</button></div><div id="nselbar"></div><div id="nitems"></div></section>' +
+    '<div class="notesgrid withfp' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card fpane" id="nfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">' + ic('plus') + ' New</button></div><div id="nselbar"></div><div id="nitems"></div></section>' +
     '<section class="card neditor" id="neditor"></section></div>');
   let tm; $('#nq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { PL.nq = e.target.value.trim(); PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; renderNoteList(); }, 250); });
   renderNoteList(); renderEditor();
@@ -509,15 +509,15 @@ function fpHtml(A) {
   const row = (v, label, n, icon, depth, f, drop) => '<div class="fprow' + (A.view === v ? ' on' : '') + '" style="--d:' + depth + '"' + (W && drop != null ? ' data-fdrop="' + drop + '" data-fk="' + A.key + '"' : '') + (W && f ? ' draggable="true" data-fdrag="' + f.id + '" data-fk="' + A.key + '"' : '') + '>' +
     (f && kids.has(f.id) ? '<button class="fptog' + (open.has(f.id) ? ' open' : '') + '" data-act="fpTog" data-k="' + A.key + '" data-id="' + f.id + '" aria-label="' + (open.has(f.id) ? 'Close ' : 'Open ') + esc(f.name) + '">' + ic('chevdown') + '</button>' : '<span class="fptog"></span>') +
     '<button class="fpbtn" data-act="fpView" data-k="' + A.key + '" data-v="' + v + '">' + ic(icon) + '<span>' + esc(label) + '</span>' + (n ? '<small>' + n + '</small>' : '') + '</button>' +
-    (W && f ? '<button class="ibtn fpmore" data-act="fpMenu" data-k="' + A.key + '" data-id="' + f.id + '" aria-label="Options for ' + esc(f.name) + '" title="Rename, move or delete">⋯</button>' : '') + '</div>';
+    (W && f ? '<button class="ibtn fpmore" data-act="fpMenu" data-k="' + A.key + '" data-id="' + f.id + '" aria-label="Options for ' + esc(f.name) + '" title="Rename, move or delete">' + ic('more') + '</button>' : '') + '</div>';
   const branch = (p, d) => (kids.get(p) || []).map((f) => row('f' + f.id, f.name, cnt((n) => n.folderId === f.id), 'folder', d, f, f.id) + (kids.has(f.id) && open.has(f.id) ? branch(f.id, d + 1) : '')).join('');
   const pins = cnt((n) => n.pinned);
-  return '<div class="fphead"><b>Folders</b>' + (W ? '<button class="btn sm" data-act="fpNew" data-k="' + A.key + '" data-p="">+ Folder</button>' : '') + '</div><div class="fptree">' +
+  return '<div class="fphead"><b>Folders</b>' + (W ? '<button class="btn sm" data-act="fpNew" data-k="' + A.key + '" data-p="">' + ic('plus') + ' Folder</button>' : '') + '</div><div class="fptree">' +
     row('all', 'All notes', real.length, A.allIcon || 'notes', 0, null, null) + (pins ? row('pinned', 'Pinned', pins, 'pin', 0, null, null) : '') + (tpls ? row('tpl', 'Templates', tpls, 'copy', 0, null, null) : '') +
     branch(0, 0) + (A.folders.length ? row('none', 'No folder', cnt((n) => !n.folderId), 'inbox', 0, null, '') : '') +
     (A.months && A.months.length ? '<p class="fpsub">By month</p>' + A.months.map((m) => row('m' + m.k, m.label, m.n, 'calendar', 0, null, null)).join('') : '') +
     (W ? (lsGet('cd.fpTipped', '') && !A.tipOpen ? '<button type="button" class="fptipq" data-act="fpTip" data-k="' + A.key + '" title="How to arrange notes and folders" aria-label="How to arrange notes and folders">?</button>'
-      : '<p class="fpnote">' + (A.folders.length ? 'Drag a note up or down the list to change the order, or onto a folder to move it. Drag a folder above or below another to reorder, or onto one to put it inside.' : 'Drag a note up or down the list to change the order. Make folders with <b>+ Folder</b>, then drag notes onto them.') + '</p>') : '') + '</div>';
+      : '<p class="fpnote">' + (A.folders.length ? 'Drag a note up or down the list to change the order, or onto a folder to move it. Drag a folder above or below another to reorder, or onto one to put it inside.' : 'Drag a note up or down the list to change the order. Make folders with <b>Folder</b>, then drag notes onto them.') + '</p>') : '') + '</div>';
 }
 function fpPaint(key) { const A = FPA[key], box = A && $(A.box); if (box) box.innerHTML = fpHtml(A); }
 ACT.fpView = (b) => { const A = FPA[b.dataset.k]; if (A) A.setView(b.dataset.v); };

@@ -204,10 +204,10 @@ async function viewDashboard() {
   const link = (href, label) => '<a href="' + href + '" class="dashlink">' + label + '</a>';
   const rows = [], ts = iso(t), wk = iso(mondayOf(t));
   // hero: what's next, today's timeline, the next 7 days
-  let today = [], later = [], col = () => '#2F5BEA', hero = '', doneMode = false, tItems = () => [], weekAhead = '';
+  let today = [], later = [], col = () => 'var(--accent)', hero = '', doneMode = false, tItems = () => [], weekAhead = '';
   if (R.cal) {
     const ev = R.cal.events, cats = R.cal.categories || [];
-    col = (e) => (e.ext ? e.color : (cats.find((c) => c.id === e.category_id) || { color: '#2F5BEA' }).color);
+    col = (e) => (e.ext ? e.color : (cats.find((c) => c.id === e.category_id) || { color: 'var(--accent)' }).color);
     today = ev.filter((e) => e.occurs === ts); later = ev.filter((e) => e.occurs > ts);
     const todayItems = () => shiftItems(ev, ts, S.homeHelpers.nowMin()); tItems = todayItems; let items = todayItems();
     const allDay = today.filter((e) => !e.start_time), abs = (R.cal.absences || []).filter((a) => a.date === ts);
@@ -406,7 +406,7 @@ async function viewDashboard() {
   const todo = (S.homeNotes || []).filter((n) => !n.template).flatMap((n) => n.body.split('\n').map((l, i) => { const m = l.match(/^\s*[-*]\s+\[ \]\s*(.*)$/); return m && m[1].trim() ? { id: n.id, line: i, text: m[1].trim(), title: noteTitle(n) } : null; }).filter(Boolean));
   me.push({ k: 'checklist', label: 'My checklist', empty: !todo.length, html: card('My checklist', link('#/notes', 'Open notes'), '<div class="dchk">' + todo.slice(0, 10).map((x) =>
     '<label class="dchkrow"><input type="checkbox" data-change="chkTick" data-id="' + x.id + '" data-line="' + x.line + '"><span>' + esc(x.text.replace(/\*\*|~~|`/g, '')) + '<small class="muted">' + esc(x.title) + '</small></span></label>').join('') + '</div>' +
-    (todo.length > 10 ? '<p class="muted" style="font-size:12.5px;margin:6px 0 0">And ' + (todo.length - 10) + ' more in your notes.</p>' : ''), 'dchkcard') });
+    (todo.length > 10 ? '<p class="muted" style="font-size:13px;margin:6px 0 0">And ' + (todo.length - 10) + ' more in your notes.</p>' : ''), 'dchkcard') });
   me.push({ k: 'pins', label: 'Pinned notes', empty: !R.pins.length, html: card('Pinned notes', link('#/notes', 'Open notes'), !R.pins.length ? '<p class="sub">No pinned notes yet. Pin one in <a href="#/notes">Personal notes</a> to keep it here.</p>' : R.pins.slice(0, 3).map((n) => { const lines = n.body.split('\n').filter((l) => l.trim()); const title = n.title || plain(lines[0] || 'Untitled');
     return '<a class="dpinn" href="#/notes" data-act="dOpenNote" data-id="' + n.id + '"><b>' + esc(title.slice(0, 60)) + '</b><span>' + esc((n.title ? lines : lines.slice(1)).map(plain).filter(Boolean).join(' · ').slice(0, 140)) + '</span></a>'; }).join('')) });
   sections.push(...me);
@@ -467,7 +467,7 @@ function fbCard(F) {
     '<span class="fbside">' + (x.newReply ? '<span class="pill info">New reply</span>' : x.replies && x.replies.length ? '<span title="Replies">' + ic('chat') + x.replies.length + '</span>' : '') + (x.shot ? '<span title="Has a screenshot" aria-label="Has a screenshot">' + ic('image') + '</span>' : '') + when(x.at) + '</span></button>';
   const head = done.length || S.fbShowDone ? '<button class="linkbtn dashlink" data-act="fbDoneList">' + (S.fbShowDone ? 'New (' + open.length + ')' : 'Done (' + done.length + ')') + '</button>' : '';
   const body = list.length ? '<p class="dsent">' + (S.fbShowDone ? '<b>' + done.length + '</b> marked done.' : '<b>' + open.length + '</b> new.') + '</p><div class="fblist">' + list.slice(0, S.fbAll ? 200 : TAKE).map(row).join('') + '</div>' +
-      (list.length > TAKE && !S.fbAll ? '<button class="btn sm ghost" data-act="fbMore" style="margin-top:6px">Show ' + (list.length - TAKE) + ' more</button>' : '')
+      (list.length > TAKE && !S.fbAll ? '<button class="btn sm ghost" data-act="fbMore" style="margin-top:8px">Show ' + (list.length - TAKE) + ' more</button>' : '')
     : '<div class="emptyc"><span class="emptyart">' + ic('feedback') + '</span><p class="sub">' + (S.fbShowDone ? 'Nothing marked done yet.' : 'No new feedback.') +
       (F.on ? '' : ' The Feedback button is off. Turn it on in <a href="#/admin/users" data-act="fbSettings">Users &amp; roles › Sign-in options</a>.') + '</p></div>';
   return card('Feedback', head, body, 'dfb');
@@ -490,9 +490,9 @@ ACT.fbView = (b) => {
     (x.shot ? '<a href="/api/admin/feedback/' + x.id + '/shot" target="_blank" rel="noopener" title="Open the screenshot full size"><img class="fbimg" src="/api/admin/feedback/' + x.id + '/shot" alt="Screenshot sent with this feedback"></a>' : '') +
     (x.agent ? '<p class="muted fbagent">' + esc(x.agent) + '</p>' : '') +
     (x.replies && x.replies.length ? '<h3 class="fbh3">Conversation</h3>' + fbThread(x, false) : '') +
-    (x.userId ? fbReplyForm(x.id, true) : '<p class="muted" style="font-size:12.5px">This person’s account was removed, so replies are off.</p>') +
+    (x.userId ? fbReplyForm(x.id, true) : '<p class="muted" style="font-size:13px">This person’s account was removed, so replies are off.</p>') +
     '<div class="row" style="gap:8px;margin-top:12px"><button class="btn' + (x.userId ? '' : ' primary') + '" data-act="fbDone" data-id="' + x.id + '" data-done="' + (x.doneAt ? '0' : '1') + '">' + ic('checkc') + (x.doneAt ? ' Mark as new' : ' Mark done') + '</button>' +
-    '<button class="btn" data-act="fbDel" data-id="' + x.id + '">Delete</button><button class="btn ghost" data-act="closeModal">Close</button></div>', true);
+    '<button class="btn danger" data-act="fbDel" data-id="' + x.id + '">Delete</button><button class="btn ghost" data-act="closeModal">Close</button></div>', true);
   if (x.newReply) api('POST', '/api/admin/feedback/' + x.id + '/seen').then(() => { x.newReply = false; }).catch(() => {});   // opening it marks the person's replies read
 };
 FORM.fbAdminReply = async (d, f) => {
@@ -698,7 +698,7 @@ async function setupSteps() {
 function setupTile(X) {
   if (!X) return '';
   const need = X.steps.filter((x) => !x.optional), left = need.filter((x) => !x.done).length; if (!left) return '';
-  return '<section class="card pad dsetup"><div class="between"><h2>Getting ' + esc(X.team.name) + ' set up</h2><span class="row" style="gap:10px;align-items:center"><span class="muted" style="font-size:12.5px">' + (need.length - left) + ' of ' + need.length + ' done</span><button class="linkbtn" style="font-size:12.5px" data-act="setupHide">Hide</button></span></div>' +
+  return '<section class="card pad dsetup"><div class="between"><h2>Getting ' + esc(X.team.name) + ' set up</h2><span class="row" style="gap:10px;align-items:center"><span class="muted" style="font-size:13px">' + (need.length - left) + ' of ' + need.length + ' done</span><button class="linkbtn" style="font-size:13px" data-act="setupHide">Hide</button></span></div>' +
     '<div class="dsbar"><i style="width:' + ((need.length - left) / need.length * 100) + '%"></i></div><ol class="dsteps">' + (X.steps.filter((x) => x.done).length >= 2 ? '<li class="done dsfold"><span class="dsck" aria-hidden="true">' + ic('checkc') + '</span><div><b>Done:</b> ' + X.steps.filter((x) => x.done).map((x) => esc(x.t.replace(/<[^>]*>/g, ''))).join(', ') + '</div></li>' : '') + X.steps.filter((x) => !(x.done && X.steps.filter((y) => y.done).length >= 2)).map((x) => '<li class="' + (x.done ? 'done' : '') + '"><span class="dsck" aria-hidden="true">' + (x.done ? ic('checkc') : '') + '</span><div><a href="' + x.href + '"><b>' + x.t + '</b></a>' + (x.optional ? ' <span class="muted">(optional)</span>' : '') + '<p>' + x.sub + '</p></div></li>').join('') + '</ol></section>';
 }
 ACT.setupHide = () => { lsSet('at.setup.' + S.me.id, 'hide'); route(); };

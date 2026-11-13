@@ -62,7 +62,7 @@ async function viewHome(teamId, peekId) {
       (rows.length ? (canManage ? '<div class="bulkbar" id="bulkbar" hidden></div>' : '') + '<div class="scroll"><table><thead><tr>' + (canManage ? '<th class="chk"><input type="checkbox" data-change="selAll" aria-label="Select all"></th>' : '') + '<th>Agent</th>' + (V.hide.includes('absent') ? '' : '<th><button class="linkbtn" style="color:inherit;cursor:default;font-weight:600" data-act="flipMetric">' + (S.showTrue ? 'Absent (true)' : 'Absent') + '</button></th>') + (V.hide.includes('missed') ? '' : '<th class="num">Missed hrs</th>') + (V.hide.includes('pto') ? '' : '<th class="num">Pre-planned hrs</th>') + (V.hide.includes('trend') ? '' : '<th>6-month trend</th>') + (V.hide.includes('next') ? '' : '<th>Next fall-off</th>') + '</tr></thead><tbody>' +
         shown.map((r) => '<tr>' + (canManage ? '<td class="chk"><input type="checkbox" data-change="sel" value="' + r.p.id + '" aria-label="Select ' + esc(r.p.name) + '"' + (S.sel.has(r.p.id) ? ' checked' : '') + '></td>' : '') + '<td class="aname"><a href="' + (splitOK() ? '#/team/' + team.id + '/p/' + r.p.id : '#/person/' + r.p.id) + '"' + (+peekId === r.p.id ? ' aria-current="true" class="peekon"' : '') + ' title="' + esc(r.p.name) + '" style="color:inherit;font-weight:600;text-decoration:none">' + esc(r.p.name) + '</a>' + (r.edited ? '<span class="tag agent" title="Changed by the agent">agent edit</span>' : '') + (shOf.has(r.p.id) ? '<span class="tag shchip" title="' + esc('Shadowing: ' + shOf.get(r.p.id).mods.map((m) => m.name + (m.level === 'write' ? ' (read-write)' : ' (read)')).join(', ') + (shOf.get(r.p.id).ends ? '. Until ' + nice(parse(shOf.get(r.p.id).ends)) : '')) + '">' + ic('learn') + 'Shadowing</span>' : '') + '</td>' +
           (V.hide.includes('absent') ? '' : '<td><span class="badge lv' + lv(r.v) + '">' + pct(r.v) + '</span></td>') + (V.hide.includes('missed') ? '' : '<td class="num">' + hrs(r.c.missed) + '</td>') + (V.hide.includes('pto') ? '' : '<td class="num">' + hrs(r.c.pto) + '</td>') + (V.hide.includes('trend') ? '' : '<td>' + spark(r.tr) + '</td>') + (V.hide.includes('next') ? '' : '<td class="muted">' + (r.c.next ? MON[r.c.next.getMonth()] + ' ' + r.c.next.getDate() : '—') + '</td>') + '</tr>').join('') +
-        '</tbody></table></div>' + (!shown.length && all.length ? '<p class="empty">Nobody matches <b>' + esc(VIEW_SHOW[V.show]) + '</b>. <button class="linkbtn" data-act="attShowAll">Show everyone</button></p>' : '') : '<p class="empty">No one on this team yet.' + (canManage ? ' Use <b>Add person</b> or <b>Actions › Import</b>.' : '') + '</p>') + '</section>' +
+        '</tbody></table></div>' + (!shown.length && all.length ? '<p class="empty">Nobody matches <b>' + esc(VIEW_SHOW[V.show]) + '</b>. <button class="linkbtn" data-act="attShowAll">Show everyone</button></p>' : '') : emptyBlock('users', 'No one on this team yet.' + (canManage ? ' Use <b>Add person</b> or <b>Actions › Import</b>.' : ''))) + '</section>' +
       '<aside class="aside">' + startTeam + attentionCard(rows) + alsoOnCard(team, extras || [], extraCands, extraRemove) + unassignedCard(teams) + '<section class="card pad"><h2 style="margin-bottom:8px">Recent agent changes</h2><div class="list">' + (changes.length ? changes.slice(0, 6).map((c) => '<div><b>' + esc(c.who) + '</b> ' + describe(c) + '<div class="muted" style="font-size:12px">' + when(c.at) + '</div></div>').join('') : '<div class="muted">No changes by agents yet.</div>') + '</div></section>' +
       '<section class="card pad"><h2 style="margin-bottom:8px">Upcoming holidays</h2><div class="list">' + (upcoming.length ? upcoming.map((h) => '<div class="between" style="align-items:center"><span>' + esc(h.name) + '</span><span class="muted">' + nice(h.date) + '</span></div>').join('') : '<div class="muted">None in the next 4 months.</div>') + '</div></section></aside></div>');
   if (S.homeTeam !== team.id) S.sel.clear();
@@ -105,7 +105,7 @@ function teamOverview(rows, people, title) {
   return '<section class="card pad tov"><div class="cardhead" style="padding:0 0 6px;border:0"><h2>' + (title || 'How the team is doing') + '</h2><span class="muted" style="font-size:12px">' + (title ? 'Average of everyone on your teams' : 'Team average') + ' ' + (S.showTrue ? 'absent (true)' : 'absent') + ', month by month</span></div>' +
     trendChart(pts) +
     '<div class="tovgrid">' +
-      '<div class="tovbox"><span class="tl">' + (title ? 'Average now' : 'Team average now') + '</span><b class="tv lvt' + lv(now) + '">' + pct(now) + '</b><span class="ts">' + (Math.abs(diff) < 0.01 ? 'About the same as 2 weeks ago' : (diff < 0 ? '▼ ' : '▲ ') + Math.abs(diff).toFixed(2) + ' pts since 2 weeks ago') + '</span>' +
+      '<div class="tovbox"><span class="tl">' + (title ? 'Average now' : 'Team average now') + '</span><b class="tv lvt' + lv(now) + '">' + pct(now) + '</b><span class="ts">' + (Math.abs(diff) < 0.01 ? 'About the same as 2 weeks ago' : (diff < 0 ? ic('arrowdown') : ic('arrowup')) + ' ' + Math.abs(diff).toFixed(2) + ' pts since 2 weeks ago') + '</span>' +
         '<span class="ts">' + (best ? best + ' improving' : '') + (best && worse ? ' · ' : '') + (worse ? worse + ' slipping' : '') + (!best && !worse ? 'No one has moved much' : '') + '</span></div>' +
       '<div class="tovbox"><span class="tl">Where everyone is</span><div class="tovbar">' + lvls.map((n, k) => (n ? '<i class="lvb' + k + '" style="flex:' + n + '" title="' + names[k] + ': ' + n + '"></i>' : '')).join('') + '</div>' +
         '<div class="tovleg">' + lvls.map((n, k) => '<span><i class="lvb' + k + '"></i>' + names[k] + ' <b>' + n + '</b></span>').join('') + '</div></div>' +
@@ -141,7 +141,7 @@ async function viewDirector() {
     teamOverview(all, allPeople, 'How your teams are doing') +
     '<section class="card"><div class="cardhead"><h2>Your teams</h2><span class="muted" style="font-size:12px">Highest average first</span></div><div class="scroll"><table class="dirtbl"><thead><tr><th>Team</th>' + (manyDeps ? '<th>Department</th>' : '') + '<th>Manager</th><th class="num">Agents</th><th>Average</th><th>Last 2 weeks</th><th class="num">At risk</th><th class="num">Critical</th><th>6-month trend</th><th class="num">Out today</th></tr></thead><tbody>' +
       per.map((x) => { const d = (x.avg - x.was) * 100; return '<tr class="dirrow" data-act="dirOpen" data-id="' + x.t.id + '" tabindex="0"><td><a href="#/team/' + x.t.id + '" style="color:inherit;font-weight:650;text-decoration:none">' + esc(x.t.name) + '</a></td>' + (manyDeps ? '<td class="muted">' + esc(x.t.department || '') + '</td>' : '') + '<td>' + (x.t.owner ? esc(x.t.owner) : '<span style="color:var(--c2)">No manager</span>') + '</td><td class="num">' + x.rows.length + '</td>' +
-        '<td>' + (x.rows.length ? '<span class="badge lv' + lv(x.avg) + '">' + pct(x.avg) + '</span>' : '<span class="muted">—</span>') + '</td><td class="muted">' + (!x.rows.length ? '' : Math.abs(d) < 0.01 ? 'About the same' : (d < 0 ? '▼ ' : '▲ ') + Math.abs(d).toFixed(2) + ' pts') + '</td>' +
+        '<td>' + (x.rows.length ? '<span class="badge lv' + lv(x.avg) + '">' + pct(x.avg) + '</span>' : '<span class="muted">—</span>') + '</td><td class="muted">' + (!x.rows.length ? '' : Math.abs(d) < 0.01 ? 'About the same' : (d < 0 ? ic('arrowdown') : ic('arrowup')) + ' ' + Math.abs(d).toFixed(2) + ' pts') + '</td>' +
         '<td class="num">' + (x.risk ? '<b style="color:var(--c2)">' + x.risk + '</b>' : 0) + '</td><td class="num">' + (x.crit ? '<b style="color:var(--red)">' + x.crit + '</b>' : 0) + '</td><td>' + (x.rows.length ? spark(x.tr) : '') + '</td><td class="num">' + x.out + '</td></tr>'; }).join('') +
     '</tbody></table></div></section>' + unassignedCard(teams));
 }
@@ -273,7 +273,7 @@ async function viewReport(teamId, ym) {
   const rows = people.map((p) => { const c = calc(p.settings, p.entries, end), pc = calc(p.settings, p.entries, prevEnd), inM = (cat) => p.entries.filter((e) => e.cat === cat && e.date >= fs && e.date <= es).reduce((a, e) => a + e.hours, 0);
     return { p, v: c[key], pv: pc[key], missed: inM('absent'), planned: inM('planned'), win: c.missed }; }).sort((a, b) => b.v - a.v);
   const avg = (f) => rows.length ? rows.reduce((a, r) => a + f(r), 0) / rows.length : 0, title = esc(team.name) + ' · ' + MONTHS[m - 1] + ' ' + y;
-  const delta = (r) => { const d = (r.v - r.pv) * 100; return Math.abs(d) < 0.005 ? '<span class="muted">—</span>' : '<span style="color:' + (d > 0 ? 'var(--red)' : 'var(--green)') + ';font-weight:600">' + (d > 0 ? '▲ +' : '▼ ') + d.toFixed(2) + '</span>'; };
+  const delta = (r) => { const d = (r.v - r.pv) * 100; return Math.abs(d) < 0.005 ? '<span class="muted">—</span>' : '<span style="color:' + (d > 0 ? 'var(--red)' : 'var(--green)') + ';font-weight:600">' + (d > 0 ? ic('arrowup') + ' +' : ic('arrowdown') + ' ') + d.toFixed(2) + '</span>'; };
   S.report = { title: team.name + ' ' + MONTHS[m - 1] + ' ' + y, rows, end };
   shell('attendance', '<a href="#/team/' + team.id + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(team.name) + '</a>' +
     '<header class="between"><div><h1>Monthly report</h1><p class="sub">' + title + ' · as of ' + niceY(end) + (end < last ? ' (month in progress)' : '') + '</p></div><div class="row noprint">' +
@@ -361,7 +361,7 @@ async function viewPerson(id) {
       '<label class="f">Hours<input name="hours" type="number" step="0.01" min="0.01" max="24" value="8" required></label><label class="f">Date<input name="date" type="date" value="' + iso(todayD()) + '" required></label>' +
       '<label class="f">Through (optional)<input name="through" type="date"></label>' +
       '<label class="f">Type<select name="type">' + typeOpts + '</select></label><label class="f note">Note (optional)<input name="note" maxlength="200"></label><button class="btn primary" type="submit">Add entry</button><div class="err" style="grid-column:1/-1"></div><div class="whatif" id="whatif" aria-live="polite"></div></form>' : '') +
-    '<section class="card pad"><div class="between" style="align-items:baseline;margin-bottom:6px"><h2>6-month trend</h2><span class="muted" style="font-size:12px">Absent at the end of each month</span></div>' + trendChart(trendPoints(person.settings, entries)) + outlook(person.settings, entries, own) + '</section>' +
+    '<section class="card pad"><div class="between" style="align-items:baseline;margin-bottom:8px"><h2>6-month trend</h2><span class="muted" style="font-size:12px">Absent at the end of each month</span></div>' + trendChart(trendPoints(person.settings, entries)) + outlook(person.settings, entries, own) + '</section>' +
     (isMgr() && !person.own ? extraTeamsCard(person) : '') +
     (isMgr() && !person.own && person.userId ? '<section class="card pad noprint" id="p1x1" hidden></section>' : '') +
     ((isMgr() || shMod('checklist')) && !person.own && person.userId && window.CDBULLETIN ? '<section class="card pad noprint" id="pOnb" hidden></section>' : '') +
@@ -380,10 +380,10 @@ async function viewPerson(id) {
 // agents whose extra team this is: names and home teams only (their attendance stays with their home team); a director adds and removes
 function alsoOnCard(team, extras, cands, canRemove) {
   if (!extras.length && !cands) return '';
-  return '<section class="card pad"><h2 style="margin-bottom:4px">Also on this team</h2><p class="sub" style="font-size:12.5px;margin:0 0 8px">Cross-trained agents from other teams. Their attendance and 1x1s stay with their home team.</p>' +
+  return '<section class="card pad"><h2 style="margin-bottom:4px">Also on this team</h2><p class="sub" style="font-size:13px;margin:0 0 8px">Cross-trained agents from other teams. Their attendance and 1x1s stay with their home team.</p>' +
     (extras.length ? '<div class="list">' + extras.map((x) => '<div class="between" style="align-items:center"><span class="whoav">' + av(x.name, 'sm') + '<span><b>' + esc(x.name) + '</b><div class="muted" style="font-size:12px">Home: ' + esc(x.home) + '</div></span></span>' +
-      (cands || canRemove ? '<button class="linkbtn" style="font-size:13px" data-act="extraRemove"' + (cands ? '' : ' data-ask="1"') + ' data-pid="' + x.id + '" data-tid="' + team.id + '" data-tname="' + esc(team.name) + '" data-name="' + esc(x.name) + '">Remove</button>' : '') + '</div>').join('') + '</div>' : '<p class="muted" style="margin:0">No one yet.</p>') +
-    (cands && cands.length ? '<label class="f" style="margin-top:10px">Add someone<select data-change="extraAdd2" data-tid="' + team.id + '" data-tname="' + esc(team.name) + '"><option value="">Choose an agent…</option>' + cands.map((c) => '<option value="' + c.id + '" data-name="' + esc(c.name) + '">' + esc(c.name) + ' (' + esc(c.home) + ')</option>').join('') + '</select></label>' : '') + '</section>';
+      (cands || canRemove ? '<button class="linkbtn danger" data-act="extraRemove"' + (cands ? '' : ' data-ask="1"') + ' data-pid="' + x.id + '" data-tid="' + team.id + '" data-tname="' + esc(team.name) + '" data-name="' + esc(x.name) + '">Remove</button>' : '') + '</div>').join('') + '</div>' : '<p class="muted" style="margin:0">No one yet.</p>') +
+    (cands && cands.length ? '<label class="f" style="margin-top:12px">Add someone<select data-change="extraAdd2" data-tid="' + team.id + '" data-tname="' + esc(team.name) + '"><option value="">Choose an agent…</option>' + cands.map((c) => '<option value="' + c.id + '" data-name="' + esc(c.name) + '">' + esc(c.name) + ' (' + esc(c.home) + ')</option>').join('') + '</select></label>' : '') + '</section>';
 }
 CHANGE.extraAdd2 = async (el) => { if (!el.value) return; const o = el.options[el.selectedIndex]; try { await extraSet(el.value, el.dataset.tid, true, o.dataset.name, el.dataset.tname); } catch (e) { el.value = ''; toast(e.message); } };
 // extra teams (cross-trained agents): shown to the home team's managers; the home team's director adds and removes them
@@ -392,8 +392,8 @@ function extraTeamsCard(person) {
   if (!person.canExtras && !xs.length) return '';
   return '<section class="card pad noprint"><div class="between" style="align-items:baseline"><h2>Extra teams</h2><span class="muted" style="font-size:12px">Up to 2, in the same department</span></div>' +
     '<p class="sub" style="font-size:13px;margin:4px 0 10px">' + esc(person.name.split(' ')[0]) + ' also sees ' + (xs.length === 1 ? 'this team’s' : 'these teams’') + ' notes, team chat and files. Their attendance, 1x1s and schedule stay with ' + (person.team ? esc(person.team.name) : 'their home team') + '.</p>' +
-    (xs.length ? '<div class="list">' + xs.map((x) => '<div class="between" style="align-items:center"><span class="row" style="gap:8px;align-items:center">' + ic('teams') + '<b>' + esc(x.name) + '</b></span>' + (person.canExtras ? '<button class="linkbtn" data-act="extraRemove" data-pid="' + person.id + '" data-tid="' + x.id + '" data-tname="' + esc(x.name) + '" data-name="' + esc(person.name) + '">Remove</button>' : '') + '</div>').join('') + '</div>' : '<p class="muted" style="margin:0">Not on any extra teams.</p>') +
-    (person.canExtras && xs.length < 2 && opts.length ? '<label class="row muted" style="gap:8px;align-items:center;font-size:13px;margin-top:10px">Add to<select data-change="extraAdd" data-pid="' + person.id + '" data-name="' + esc(person.name) + '" style="height:34px"><option value="">Choose a team…</option>' + opts.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select></label>' : '') +
+    (xs.length ? '<div class="list">' + xs.map((x) => '<div class="between" style="align-items:center"><span class="row" style="gap:8px;align-items:center">' + ic('teams') + '<b>' + esc(x.name) + '</b></span>' + (person.canExtras ? '<button class="linkbtn danger" data-act="extraRemove" data-pid="' + person.id + '" data-tid="' + x.id + '" data-tname="' + esc(x.name) + '" data-name="' + esc(person.name) + '">Remove</button>' : '') + '</div>').join('') + '</div>' : '<p class="muted" style="margin:0">Not on any extra teams.</p>') +
+    (person.canExtras && xs.length < 2 && opts.length ? '<label class="row muted" style="gap:8px;align-items:center;font-size:13px;margin-top:12px">Add to<select data-change="extraAdd" data-pid="' + person.id + '" data-name="' + esc(person.name) + '" style="height:34px"><option value="">Choose a team…</option>' + opts.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select></label>' : '') +
     (person.canExtras && !xs.length && !opts.length ? '<p class="muted" style="font-size:13px;margin:8px 0 0">There are no other teams in this department yet.</p>' : '') + '</section>';
 }
 // add or remove an extra team, with Undo; used from the person page, the team page and Teams & access
@@ -548,10 +548,10 @@ function download(name, text, type) { const a = document.createElement('a'); a.h
 // The file can hold the whole team; only the rows for the agent being looked at are used. Read here, sent as entries.
 const CO = { file: null, name: '', rows: [] };
 ACT.coImport = () => {
-  modal('<h2>Import company data</h2><p class="sub" style="font-size:13px;margin-bottom:6px">Where to get the file:</p><ol class="sub" style="font-size:13px;margin:0 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:4px">' +
+  modal('<h2>Import company data</h2><p class="sub" style="font-size:13px;margin-bottom:8px">Where to get the file:</p><ol class="sub" style="font-size:13px;margin:0 0 10px;padding-left:20px;display:flex;flex-direction:column;gap:4px">' +
     '<li>In the company’s reports, open the <b>Absence Rate</b> report.</li><li>Under <b>Employee</b>, choose <b>' + esc(S.person.person.name) + '</b> and click <b>Run</b>.</li>' +
     '<li>At the bottom of the page, switch to the <b>Time Off Requests</b> tab.</li><li>Click <b>Export ▾</b> at the top right of the table, choose <b>CSV</b>, and choose that file below.</li></ol>' +
-    '<p class="sub" style="font-size:12.5px">The report runs a few weeks behind: <b>Time Off Requests Week Available</b> on its first tab shows the newest week it has.</p>' +
+    '<p class="sub" style="font-size:13px">The report runs a few weeks behind: <b>Time Off Requests Week Available</b> on its first tab shows the newest week it has.</p>' +
     '<p class="sub" style="font-size:13px">Only the rows for <b>' + esc(S.person.person.name) + '</b> are used, even if the file has more people. Absent rows come in as Absent, Scheduled rows as Pre-planned. You see everything before it’s added, and rows already here are left out.</p>' +
     '<label class="f" style="margin-top:12px">File<input type="file" accept=".csv,text/csv" data-change="coFile" style="height:auto;padding:8px"></label><div class="err"></div><div id="coBox"></div>');
 };
@@ -562,7 +562,7 @@ CHANGE.coFile = async (el) => {
   if (hit) return coReview(hit);
   // no exact match: pick who in the file this is (names can be spelled differently in the company's system)
   $('#coBox').innerHTML = '<div class="banner warn" style="margin:12px 0">' + esc(S.person.person.name) + ' isn’t in this file by that name. Choose who they are in the company’s data, or choose another file.</div>' +
-    '<label class="f">In the file as<select id="coWho"><option value="">Choose…</option>' + CO.file.names.map((n) => '<option>' + esc(n) + '</option>').join('') + '</select></label><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="coWho">Next</button></div>';
+    '<label class="f">In the file as<select id="coWho"><option value="">Choose…</option>' + CO.file.names.map((n) => '<option>' + esc(n) + '</option>').join('') + '</select></label><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="coWho">Next</button></div>';
 };
 ACT.coWho = () => { const v = $('#coWho').value; if (!v) { toast('Choose a name from the list.'); return; } coReview(v); };
 function coReview(name) {
@@ -577,7 +577,7 @@ function coReview(name) {
     rows.map((r, i) => '<tr' + (r.on ? '' : ' style="color:var(--faint)"') + '><td class="chk"><input type="checkbox" data-change="coOn" data-i="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Include ' + niceY(r.date) + '"></td><td class="nowrap">' + nice(parse(r.date)) + '</td><td>' + (r.kind === 'absent' ? 'Absent' : 'Scheduled') + ' · ' + esc(r.earning || 'time off') + '<span class="muted">' + notice(r) + '</span>' +
       (r.dupe ? '<span class="tag new">already entered</span>' : r.overlap ? '<span class="tag warn">other ' + (r.cat === 'absent' ? 'absent' : 'pre-planned') + ' time this day</span>' : '') + '</td><td class="num">' + hrs(r.hours) + '</td>' +
       '<td><label class="sr" for="coc' + i + '">Add as</label><select id="coc' + i + '" data-change="coCat" data-i="' + i + '" style="height:32px"><option value="absent"' + (r.cat === 'absent' ? ' selected' : '') + '>Absent · ' + esc(r.cat === 'absent' ? r.type : 'UPTO') + '</option><option value="planned"' + (r.cat === 'planned' ? ' selected' : '') + '>Pre-planned · ' + esc(r.cat === 'planned' ? r.type : 'PTO') + '</option><option value="skip"' + (r.cat === 'skip' ? ' selected' : '') + '>Don’t track</option></select></td></tr>').join('') +
-    '</tbody></table></div><div class="err"></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="coAdd" id="coAdd"></button></div>', true);
+    '</tbody></table></div><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="coAdd" id="coAdd"></button></div>', true);
   coCount();
 }
 function coCount() { const n = CO.rows.filter((r) => r.on && r.cat !== 'skip'), b = $('#coAdd'); if (b) { b.textContent = n.length ? 'Add ' + n.length + ' ' + (n.length === 1 ? 'entry' : 'entries') + ' (' + hrs(n.reduce((a, r) => a + r.hours, 0)) + ' hrs)' : 'Nothing to add'; b.disabled = !n.length; } }
@@ -619,7 +619,7 @@ function ctMatch() {
     names.map((n, i) => { const m = CT.map[n];
       return '<tr><td>' + esc(n) + '<span class="muted"> · ' + count(n) + ' row' + (count(n) === 1 ? '' : 's') + '</span>' + (m.sure ? '' : m.id ? '<span class="tag warn">check this</span>' : '<span class="tag warn">no match</span>') + '</td>' +
         '<td><label class="sr" for="ctw' + i + '">On your team</label><select id="ctw' + i + '" data-name="' + esc(n) + '" class="ctwho" style="height:32px"><option value="">Leave out</option>' + ppl.map((p) => '<option value="' + p.id + '"' + (p.id === m.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></td></tr>'; }).join('') +
-    '</tbody></table></div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="ctMatched">Next</button></div>', true);
+    '</tbody></table></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="ctMatched">Next</button></div>', true);
 }
 ACT.ctMatched = () => {
   document.querySelectorAll('select.ctwho').forEach((el) => { CT.map[el.dataset.name] = { id: el.value ? +el.value : null, sure: true }; });
@@ -671,7 +671,7 @@ function ctCompareBox(r, i) {
   const theirs = '<div style="font-size:13px"><b>' + hrs(r.hours) + ' hrs</b> ' + ctLabel(r.cat, r.type) + '<div class="muted" style="font-size:12px">' + (r.kind === 'absent' ? 'Absent' : 'Scheduled') + ' · ' + esc(r.earning || 'time off') + '</div></div>';
   const opt = (v, l, dis) => '<label style="display:flex;gap:8px;align-items:center;font-size:13px' + (dis ? ';color:var(--faint)' : '') + '"><input type="radio" style="height:auto;width:auto;margin:0" name="ctp' + i + '" value="' + v + '" data-change="ctPick" data-i="' + i + '"' + (r.pick === v ? ' checked' : '') + (dis ? ' disabled' : '') + '>' + l + '</label>';
   return '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 8px">' + card('In CrewDesk, ' + nice(parse(r.date)), mine) + card('From the company data', theirs) + '</div>' +
-    '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:6px">' + opt('keep', 'Keep what’s in CrewDesk') + opt('add', 'Add the company’s entry too') + opt('replace', 'Replace it with the company’s' + (one ? '' : ' (only when there’s one entry that day)'), !one) + '</div>';
+    '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px">' + opt('keep', 'Keep what’s in CrewDesk') + opt('add', 'Add the company’s entry too') + opt('replace', 'Replace it with the company’s' + (one ? '' : ' (only when there’s one entry that day)'), !one) + '</div>';
 }
 ACT.ctCompare = (b) => { const tr = $('#ctc' + b.dataset.i); tr.hidden = !tr.hidden; b.textContent = tr.hidden ? 'Compare' : 'Done'; };
 CHANGE.ctPick = (el) => { const r = CT.rows[+el.dataset.i]; r.pick = el.value; $('#ctt' + el.dataset.i).textContent = ctPickLabel(r); ctCount(); };
@@ -710,7 +710,7 @@ ACT.ctAdd = async (b) => {
 };
 
 // history wording
-const when = (t) => { const d = zd(t), td = todayD(); const day = d >= td ? 'Today' : d >= addDays(td, -1) ? 'Yesterday' : MON[d.getMonth()] + ' ' + d.getDate(); return day + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+const when = (t) => { const d = zd(t), td = todayD(); const day = d >= td ? 'Today' : d >= addDays(td, -1) ? 'Yesterday' : MON[d.getMonth()] + ' ' + d.getDate(); return day + ', ' + timeOf(d); };
 const entryText = (e) => e ? MON[parse(e.date).getMonth()] + ' ' + parse(e.date).getDate() + ' · ' + hrs(e.hours) + ' hrs · ' + (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + ' · ' + esc(e.type) : '';
 function describe(h) {
   const d = h.detail || {}, who = h.person && !d.byOwner ? ' for ' + esc(h.person) : '';
@@ -757,7 +757,7 @@ CHANGE.importFile = (el) => {
     const n = people.reduce((a, p) => a + p.entries.length, 0);
     S.importData = { people, source: f.name };
     $('#importPreview').innerHTML = '<div class="banner info" style="margin:12px 0">' + people.length + (people.length === 1 ? ' person' : ' people') + ' and ' + n + ' entries found: ' + people.slice(0, 8).map((p) => esc(p.name)).join(', ') + (people.length > 8 ? '…' : '') + '.' + (note ? '<br>' + esc(note) : '') + '</div>' +
-      '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="doImport">Import</button></div>';
+      '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="doImport">Import</button></div>';
   });
 };
 // import a CSV into one person's attendance (the same layout Export CSV writes, or any sheet with Date and Hours columns)
@@ -783,7 +783,7 @@ CHANGE.importMineFile = (el) => {
     const days = add.map((e) => e.date).sort();
     box.innerHTML = '<div class="banner info" style="margin:12px 0">' + (add.length ? add.length + ' new ' + (add.length === 1 ? 'entry' : 'entries') + ' (' + hrs(add.reduce((a, e) => a + e.hours, 0)) + ' hrs), ' + niceY(days[0]) + ' – ' + niceY(days[days.length - 1]) + '.' : 'Nothing new to add.') +
       (dup ? ' ' + dup + ' already here.' : '') + (note ? '<br>' + esc(note) : '') + '</div>' +
-      '<div class="acts"><button class="btn" data-act="closeModal">Cancel</button>' + (add.length ? '<button class="btn primary" data-act="doImportMine">Import</button>' : '') + '</div>';
+      '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button>' + (add.length ? '<button class="btn primary" data-act="doImportMine">Import</button>' : '') + '</div>';
   });
 };
 ACT.doImportMine = async (b) => {

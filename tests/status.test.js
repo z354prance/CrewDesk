@@ -122,6 +122,27 @@ test('team status', async (t) => {
     assert.ok((await W.tay.get(base + '/settings')).json.buildType, 'the build status is kept');
   });
 
+  await t.test('a reminder to change status: Remind after per status (decided Nov 13), Break and Lunch use their limits', async () => {
+    const st = (await W.tay.get(base + '/settings')).json, by = (n) => st.types.find((x) => x.name === n);
+    assert.strictEqual(by('Email').remind, 60, '60 minutes to start'); assert.strictEqual(by('Away').remind, 60, 'Away too');
+    for (const n of ['Available', 'Offline', 'Break', 'Lunch']) assert.strictEqual(by(n).remind, null, n + ' has no Remind after of its own');
+    // who changes it: the team's manager only (never an agent, the director or an admin)
+    for (const c of [W.lani, W.dina, W.admin]) assert.strictEqual((await c.patch(base + '/types/' + by('Email').id, { remind: 30 })).status, 403);
+    assert.strictEqual((await W.tay.patch(base + '/types/' + by('Email').id, { remind: 500 })).status, 400);
+    for (const n of ['Available', 'Offline', 'Break', 'Lunch']) assert.strictEqual((await W.tay.patch(base + '/types/' + by(n).id, { remind: 30 })).status, 400, n);
+    assert.strictEqual((await W.tay.patch(base + '/types/' + by('Email').id, { remind: 30 })).status, 200);
+    assert.strictEqual((await W.tay.get(base + '/settings')).json.types.find((x) => x.name === 'Email').remind, 30);
+    // the agent's own status says when their tab reminds them
+    assert.strictEqual((await pick(W.lani, 'Email')).current.remind, 30);
+    assert.strictEqual((await pick(W.lani, 'Builds')).current.remind, 60);
+    assert.strictEqual((await pick(W.lani, 'Break')).current.remind, 20, 'Break: its limit (set to 20 above)');
+    assert.strictEqual((await pick(W.lani, 'Lunch')).current.remind, undefined, 'Lunch with no limit never reminds');
+    assert.strictEqual((await pick(W.lani, 'Available')).current.remind, undefined, 'Available never reminds');
+    await W.tay.patch(base + '/types/' + by('Email').id, { remind: 0 });
+    assert.strictEqual((await pick(W.lani, 'Email')).current.remind, undefined, '0 means never');
+    await pick(W.lani, 'Available');
+  });
+
   await t.test('the admin’s log never shows team status', async () => {
     assert.ok(!JSON.stringify((await W.admin.get('/api/admin/audit')).json.history).includes('status.'));
   });

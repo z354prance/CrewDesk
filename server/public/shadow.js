@@ -52,7 +52,7 @@ ACT.shSetup = async (b) => {
   let d; try { d = await api('GET', '/api/teams/' + team + '/shadow/' + user); } catch (e) { return toast(e.message); }
   SETUP = { team, user, ...d, on: d.on || !d.ended };
   if (!d.on && !d.modules.some((m) => m.level !== 'off')) SETUP.modules.forEach((m) => { if (['notes', 'bulletin', 'checklist'].includes(m.id)) m.level = 'read'; });   // a gentle start
-  modal('<h2>Manager shadow: ' + esc(d.name) + '</h2><p class="sub" style="margin-bottom:10px">' + esc(first(d.name)) + ' helps with the parts you pick, to learn the job. Everything they write is labeled “shadow”, and you see it under <b>Shadow activity</b>. Leadership notes are never shared, and agents still set only their own status.</p>' +
+  modal('<h2>Manager shadow: ' + esc(d.name) + '</h2><p class="sub" style="margin-bottom:12px">' + esc(first(d.name)) + ' helps with the parts you pick, to learn the job. Everything they write is labeled “shadow”, and you see it under <b>Shadow activity</b>. Leadership notes are never shared, and agents still set only their own status.</p>' +
     '<form data-form="shSave" class="shform"><label class="row" style="gap:8px;align-items:center;font-weight:600"><input type="checkbox" name="on"' + (SETUP.on ? ' checked' : '') + '> Shadowing is on</label>' +
     '<label class="f" style="max-width:240px">Ends (optional)<input type="date" name="ends" value="' + esc(d.ends && !d.ended ? d.ends : '') + '" min="' + iso(todayD()) + '"></label>' +
     '<div class="shrows" id="shRows">' + setupRows() + '</div><div class="err"></div>' +
@@ -73,7 +73,7 @@ FORM.shSave = async (d) => {
 ACT.shActivity = async (b) => {
   let d; try { d = await api('GET', '/api/teams/' + b.dataset.team + '/shadow/' + b.dataset.user + '/activity'); } catch (e) { return toast(e.message); }
   const row = (a) => '<div class="between shact"><span>' + esc(WHAT[a.what] || a.what) + (a.link ? ' <a href="' + esc(a.link) + '" data-act="closeModal">Open</a>' : '') + '</span><span class="muted">' + when(a.at) + '</span></div>';
-  modal('<h2>Shadow activity</h2><p class="sub" style="margin-bottom:10px">What they did with what you gave them, newest first. Only you see this.</p>' +
+  modal('<h2>Shadow activity</h2><p class="sub" style="margin-bottom:12px">What they did with what you gave them, newest first. Only you see this.</p>' +
     (d.drafts.length ? '<h3 class="shh">Drafts</h3><div class="list">' + d.drafts.map(draftRow).join('') + '</div>' : '') +
     '<h3 class="shh">Activity</h3>' + (d.activity.length ? '<div class="list">' + d.activity.map(row).join('') + '</div>' : '<p class="muted">Nothing yet.</p>') +
     '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
@@ -89,8 +89,8 @@ ACT.shDraft = async (b) => {
     ? (can ? '<label class="f">' + (x.kind === 'poll' ? 'Question' : 'Title') + '<input name="title" maxlength="160" value="' + esc(x.title) + '"></label><label class="f">' + (x.kind === 'poll' ? 'More about it (optional)' : 'Message') + '<textarea name="body" class="ta" rows="5" maxlength="5000">' + esc(x.body || '') + '</textarea></label>' +
         (x.kind === 'poll' ? '<p class="sub" style="font-size:13px">Answers: ' + (JSON.parse(x.options || '[]')).map(esc).join(' · ') + '</p>' : '')
       : '<h3>' + esc(x.title) + '</h3><div class="rich">' + esc(x.body || '').replace(/\n/g, '<br>') + '</div>')
-    : '<div class="rich shprev">' + (x.html || '') + '</div>' + (d.kind !== 'bulletin' && x.base ? '<p class="muted" style="font-size:12.5px">If the day changed since ' + esc(first(d.by)) + ' started, this goes below what’s there.</p>' : '');
-  modal('<h2>' + esc(draftTitle(d)) + '</h2><p class="sub" style="margin-bottom:10px">From <b>' + esc(d.by) + '</b> ' + when(d.at) + ' · <span class="pill ' + PILL[d.state][0] + '">' + PILL[d.state][1] + '</span>' + (d.comment ? '<span class="aprep">' + esc(d.comment) + '</span>' : '') + '</p>' +
+    : '<div class="rich shprev">' + (x.html || '') + '</div>' + (d.kind !== 'bulletin' && x.base ? '<p class="muted" style="font-size:13px">If the day changed since ' + esc(first(d.by)) + ' started, this goes below what’s there.</p>' : '');
+  modal('<h2>' + esc(draftTitle(d)) + '</h2><p class="sub" style="margin-bottom:12px">From <b>' + esc(d.by) + '</b> ' + when(d.at) + ' · <span class="pill ' + PILL[d.state][0] + '">' + PILL[d.state][1] + '</span>' + (d.comment ? '<span class="aprep">' + esc(d.comment) + '</span>' : '') + '</p>' +
     '<form data-form="shPublish" data-id="' + d.id + '">' + body +
     (can ? '<label class="f">Note for ' + esc(first(d.by)) + ' (if you send it back)<textarea name="comment" class="ta" rows="2" maxlength="1000" placeholder="What to change, or a thank-you"></textarea></label>' : '') + '<div class="err"></div>' +
     '<div class="acts" style="justify-content:space-between"><button type="button" class="btn danger" data-act="shDraftDel" data-id="' + d.id + '">' + (can || d.state === 'waiting' ? 'Delete draft' : 'Clear') + '</button><span class="row" style="gap:8px">' +
@@ -159,7 +159,7 @@ async function oneOnesPaint(M) {
   const pr = shMod('practice') ? await api('GET', '/api/practice').catch(() => null) : null;
   box.innerHTML = (parts.length ? '<section class="card pad"><h3 style="margin:0 0 4px">Help with your 1x1s</h3>' + parts.join('') + '</section>' : '') +
     (helping.length || pr ? '<section class="card pad"><div class="between" style="align-items:baseline"><h3 style="margin:0">' + ic('learn') + ' Shadowing</h3>' + (pr ? '<a class="btn sm" href="#/oneones/practice">Practice 1x1s' + (pr.practice.some((x) => x.newFeedback) ? ' <span class="nbadge">' + pr.practice.filter((x) => x.newFeedback).length + '</span>' : '') + '</a>' : '') + '</div>' +
-      (helping.length ? '<div class="list" style="margin-top:6px">' + helping.map((h) => '<a class="between shact" href="#/oneones/' + h.id + '" style="text-decoration:none;color:inherit"><span><b>' + esc(h.with.name) + '</b> let you help with their 1x1' + (h.unread ? ' <span class="nbadge">' + h.unread + '</span>' : '') + '</span><span class="muted">until ' + nice(new Date(h.until)) + '</span></a>').join('') + '</div>'
+      (helping.length ? '<div class="list" style="margin-top:8px">' + helping.map((h) => '<a class="between shact" href="#/oneones/' + h.id + '" style="text-decoration:none;color:inherit"><span><b>' + esc(h.with.name) + '</b> let you help with their 1x1' + (h.unread ? ' <span class="nbadge">' + h.unread + '</span>' : '') + '</span><span class="muted">until ' + nice(new Date(h.until)) + '</span></a>').join('') + '</div>'
         : '<p class="sub" style="font-size:13px;margin:4px 0 0">Practice writing 1x1s and send them to ' + esc((pr && pr.manager) || 'your manager') + ' for feedback.</p>') + '</section>' : '');
 }
 FORM.shGrant = async (d, f) => {
@@ -179,7 +179,7 @@ async function viewPractice(id) {
   if (!id) {
     const r = await api('GET', '/api/practice');
     return shell('oneones', head('Practice writing 1x1s: goals, wins, things to work on, follow-ups. Only you see them, until you send one to ' + esc(r.manager || 'your manager') + ' for feedback. The teammate you write about never sees it.') +
-      (r.can ? '<div class="row noprint" style="margin-bottom:10px"><a class="btn primary" href="#/oneones/practice/new">' + ic('pencil') + ' New practice 1x1</a></div>' : '') +
+      (r.can ? '<div class="row noprint" style="margin-bottom:12px"><a class="btn primary" href="#/oneones/practice/new">' + ic('pencil') + ' New practice 1x1</a></div>' : '') +
       (r.practice.length ? '<section class="card">' + r.practice.map((p) => '<a class="wbrow" href="#/oneones/practice/' + p.id + '" style="text-decoration:none;color:inherit"><div class="wbmain"><b>' + esc(p.title || (p.about ? 'About ' + p.about : 'A made-up situation')) + '</b><span class="sub">' + esc(p.snip || '') + '</span></div><div class="wbside">' +
         (p.newFeedback ? '<span class="pill ok">New feedback</span>' : p.feedback ? '<span class="pill">Feedback</span>' : p.submitted ? '<span class="pill">Sent for feedback</span>' : '<span class="pill">Draft</span>') + '<span class="muted">' + when(p.at) + '</span></div></a>').join('') + '</section>'
         : '<div class="card pad emptyc"><span class="emptyart">' + ic('learn') + '</span><p class="sub">' + (r.can ? 'No practice 1x1s yet. Start one about a made-up situation or a teammate.' : 'Practice 1x1s are on while your manager has them on for you.') + '</p></div>'));
@@ -194,11 +194,11 @@ async function viewPractice(id) {
   }
   const ed = r.canEdit;
   shell('oneones', head(isNew ? 'Write it the way you would a real 1x1. Save as you go, then send it for feedback.' : (p.submitted ? 'Sent for feedback ' + when(p.submitted) + '.' : 'A draft. Only you see it.'), '#/oneones/practice') +
-    (p.feedback ? '<section class="card pad shfb"><h3 style="margin:0 0 4px">' + ic('chat') + ' Feedback from ' + esc(p.feedbackBy || 'your manager') + ' <span class="muted" style="font-weight:400;font-size:12.5px">' + when(p.feedbackAt) + '</span></h3><div>' + esc(p.feedback).replace(/\n/g, '<br>') + '</div></section>' : '') +
+    (p.feedback ? '<section class="card pad shfb"><h3 style="margin:0 0 4px">' + ic('chat') + ' Feedback from ' + esc(p.feedbackBy || 'your manager') + ' <span class="muted" style="font-weight:400;font-size:13px">' + when(p.feedbackAt) + '</span></h3><div>' + esc(p.feedback).replace(/\n/g, '<br>') + '</div></section>' : '') +
     (ed ? '<form class="card pad" data-form="prSave"><div class="grid2" style="gap:10px"><label class="f">Title (optional)<input name="title" maxlength="120" value="' + esc(p.title || '') + '" placeholder="Weekly check-in"></label>' +
         '<label class="f">About<select name="aboutId"><option value="">A made-up situation</option>' + (r.teammates || []).map((x) => '<option value="' + x.id + '"' + (x.id === p.aboutId ? ' selected' : '') + '>' + esc(x.name) + ' (they never see this)</option>').join('') + '</select></label></div>' +
         editorHtml('prEd', { label: 'Practice 1x1', placeholder: 'Goals, wins, things to work on, follow-ups…', pills: true, tables: true }) + '<div class="err"></div>' +
-        '<div class="row" style="justify-content:space-between;margin-top:10px"><span>' + (isNew ? '' : '<button type="button" class="btn danger" data-act="prDel">Delete</button>') + '</span><span class="row" style="gap:8px"><button class="btn" type="submit">Save</button>' + (isNew ? '' : '<button type="button" class="btn primary" data-act="prSubmit">' + (p.submitted ? 'Send again for feedback' : 'Send for feedback') + '</button>') + '</span></div></form>'
+        '<div class="row" style="justify-content:space-between;margin-top:12px"><span>' + (isNew ? '' : '<button type="button" class="btn danger" data-act="prDel">Delete</button>') + '</span><span class="row" style="gap:8px"><button class="btn" type="submit">Save</button>' + (isNew ? '' : '<button type="button" class="btn primary" data-act="prSubmit">' + (p.submitted ? 'Send again for feedback' : 'Send for feedback') + '</button>') + '</span></div></form>'
       : '<section class="card pad">' + (p.title ? '<h2>' + esc(p.title) + '</h2>' : '') + '<div class="rich">' + p.html + '</div></section>'));
   if (ed) mountEditor('prEd', { html: p.html || '', tables: true });
 }

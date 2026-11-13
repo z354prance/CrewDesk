@@ -155,7 +155,7 @@ async function viewList() {
 const occSticker = (o) => ({ birthday: 'cake', farewell: 'balloons', thanks: 'heart', getwell: 'flowers', anniversary: 'trophy', congrats: 'medal', welcome: 'sparkles', newbaby: 'heart', retirement: 'sun', holiday: 'gift' }[o] || 'sparkles');
 const noteHtml = (c, s, cls) => '<figure class="' + cls + (s.mine ? ' mine' : '') + '">' + (s.pic ? '<img src="' + esc(s.pic) + '" alt="" loading="lazy">' : '') + (s.sticker ? sticker(s.sticker, 'big') : '') +
   (s.body ? '<p>' + esc(s.body) + '</p>' : '') + '<figcaption>' + av(s.user.name, 'sm', s.user.id) + '<b>' + esc(s.user.name) + '</b>' +
-  (s.mine && c.canSign ? '<span class="cdgrow"></span><button class="linkbtn" data-act="cardSign">Edit</button><button class="linkbtn" data-act="cardUnsign">Remove</button>' : '') + '</figcaption></figure>';
+  (s.mine && c.canSign ? '<span class="cdgrow"></span><button class="linkbtn" data-act="cardSign">Edit</button><button class="linkbtn danger" data-act="cardUnsign">Remove</button>' : '') + '</figcaption></figure>';
 // the inside pages: a first page that says who it's from, the notes a few to a page, and a last page
 function bookPages(c) {
   const pages = [], cap = 3.4, w = (s) => (s.pic ? 2.1 : s.sticker ? 1.1 : 0.6) + Math.min(2, (s.body || '').length / 170);
@@ -233,7 +233,7 @@ async function view(id) { return id ? viewCard(id) : viewList(); }
 ACT.cardWho = () => { const c = C.card; if (!c || !c.invited) return;
   const yes = c.invited.filter((p) => p.signed), no = c.invited.filter((p) => !p.signed), li = (p) => '<li>' + av(p.name, 'sm', p.id) + esc(p.name) + '</li>';
   modal('<h2>Who’s signed</h2><p class="sub">Everyone in ' + esc(first(c.recipient.name)) + '’s department is invited. Nobody gets a reminder, so you can nudge people yourself.</p><div class="cdwho"><div><h3>Signed (' + yes.length + ')</h3><ul>' + (yes.map(li).join('') || '<li class="muted">Nobody yet</li>') + '</ul></div>' +
-    '<div><h3>Not yet (' + no.length + ')</h3><ul>' + (no.map(li).join('') || '<li class="muted">Everyone has signed</li>') + '</ul></div></div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-act="closeModal">Close</button></div>'); };
+    '<div><h3>Not yet (' + no.length + ')</h3><ul>' + (no.map(li).join('') || '<li class="muted">Everyone has signed</li>') + '</ul></div></div><div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Close</button></div>'); };
 ACT.cardNow = async () => { const c = C.card; if (!c) return;
   if (!(await ask('Open the card now? ' + first(c.recipient.name) + ' sees it right away, and nobody else can open or sign it after that.', 'Open it now'))) return;
   try { await api('PATCH', '/api/cards/' + c.id, { deliverNow: true }); toast('The card is open for ' + first(c.recipient.name) + '.'); location.hash = '#/cards'; await load(); } catch (e) { toast(e.message); } };
@@ -252,7 +252,7 @@ function signForm() {
     '<div class="err"></div><div class="row" style="justify-content:flex-end;gap:8px"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">' + (s.user ? 'Save' : 'Sign') + '</button></div></form>', true);
   paintPic();
 }
-function paintPic() { const el = $('#cdPicPrev'); if (!el) return; el.innerHTML = C.pic ? '<img src="' + esc(C.pic.url) + '" alt=""><button type="button" class="linkbtn" data-act="cardPicOff">Remove picture</button>' : '';
+function paintPic() { const el = $('#cdPicPrev'); if (!el) return; el.innerHTML = C.pic ? '<img src="' + esc(C.pic.url) + '" alt=""><button type="button" class="linkbtn danger" data-act="cardPicOff">Remove picture</button>' : '';
   for (const b of document.querySelectorAll('.cdstkb')) { const on = b.dataset.k === C.sticker; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } }
 ACT.cardSign = () => { if (C.card) signForm(); };
 ACT.cardStk = (b) => { C.sticker = C.sticker === b.dataset.k ? null : b.dataset.k; if (C.sticker) C.pic = null; paintPic(); };
@@ -327,7 +327,7 @@ ACT.cardBdays = async () => {
   let P; try { P = await api('GET', '/api/cards/people'); } catch (e) { return toast(e.message); }
   const canSet = (p) => p.role === 'agent' || S.me.role === 'director';   // a manager's birthday is set by them or their director
   const rows = P.people.map((p) => '<div class="cdbrow">' + av(p.name, 'sm', p.id) + '<b>' + esc(p.name) + '</b><span class="cdgrow"></span>' + (canSet(p) ? '<span class="cdbset"><small>Birthday</small>' + mdPick(p.id, p.birthday) + '</span><span class="cdbset"><small>Started work</small><input type="date" data-change="cardStarted" data-user="' + p.id + '" value="' + esc(p.started || '') + '" max="' + iso(todayD()) + '" aria-label="Started work"></span>' : '<span class="muted">Only their director sets these</span>') + '</div>').join('');
-  modal('<h2>Birthdays and start dates</h2><p class="sub">A birthday is just the month and day; a start date counts work anniversaries. Only the person, their managers and their director see them. They fill in the day when you start a card, and show under <b>Coming up</b> and on the Celebrations card three weeks ahead.</p><div class="cdblist">' + (rows || '<p class="muted">Nobody here yet.</p>') + '</div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-act="closeModal">Done</button></div>', true);
+  modal('<h2>Birthdays and start dates</h2><p class="sub">A birthday is just the month and day; a start date counts work anniversaries. Only the person, their managers and their director see them. They fill in the day when you start a card, and show under <b>Coming up</b> and on the Celebrations card three weeks ahead.</p><div class="cdblist">' + (rows || '<p class="muted">Nobody here yet.</p>') + '</div><div class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn" data-act="closeModal">Close</button></div>', true);
 };
 CHANGE.cardStarted = async (el) => {
   try { const r = await api('PUT', '/api/cards/started/' + el.dataset.user, { started: el.value || null }); toast(r.started ? 'Start date saved: ' + dayTxt(r.started) + '.' : 'Start date removed.'); } catch (e) { toast(e.message); }

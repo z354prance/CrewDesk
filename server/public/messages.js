@@ -133,7 +133,7 @@ function msgHtml(m, prev) {
   const pinBtn = M.d.conv.canPin ? '<button type="button" data-act="mgPin" data-id="' + m.id + '" title="' + (m.pinned ? 'Unpin' : 'Pin') + '" aria-label="' + (m.pinned ? 'Unpin' : 'Pin') + '">' + ic('pin') + '</button>' : '';
   const acts = m.pending || m.failed ? '' : '<span class="mgacts" role="group" aria-label="Message actions"><button type="button" data-act="mgReactMenu" data-id="' + m.id + '" title="React" aria-label="React">' + ic('smile') + '</button>' + pinBtn +
     (m.mine ? '<button type="button" data-act="mgEdit" data-id="' + m.id + '" title="Edit" aria-label="Edit">' + ic('pencil') + '</button><button type="button" data-act="mgDel" data-id="' + m.id + '" title="Delete" aria-label="Delete">' + ic('close') + '</button>' : '') + '</span>';
-  const body = editing ? '<form class="mgedit" data-form="mgEditSave" data-id="' + m.id + '"><textarea id="mgEditText" name="body" maxlength="4000" aria-label="Edit your message">' + esc(M.editing.text) + '</textarea><span class="row" style="gap:6px"><button class="btn sm primary" type="submit">Save</button><button class="btn sm" type="button" data-act="mgEditCancel">Cancel</button><span class="sub" style="font-size:12px">Enter saves · Esc cancels</span></span></form>'
+  const body = editing ? '<form class="mgedit" data-form="mgEditSave" data-id="' + m.id + '"><textarea id="mgEditText" name="body" maxlength="4000" aria-label="Edit your message">' + esc(M.editing.text) + '</textarea><span class="row" style="gap:6px"><button class="btn sm primary" type="submit">Save</button><button type="button" class="btn sm" data-act="mgEditCancel">Cancel</button><span class="sub" style="font-size:12px">Enter saves · Esc cancels</span></span></form>'
     : (m.body ? '<div class="mgtext">' + richText(m) + (m.edited ? ' <span class="mgedited" title="Edited ' + esc(dayLabel(m.edited) + ' at ' + tm(m.edited)) + '">(edited)</span>' : '') + '</div>' : '') +
       ((m.files || []).length ? '<div class="mgfiles">' + m.files.map(fileChip).join('') + '</div>' : '') +
       ((m.reactions || []).length ? '<div class="mgreacts">' + m.reactions.map((r) => { const R = REACT.find((x) => x[0] === r.kind) || [r.kind, 'smile', r.kind]; return '<button type="button" class="mgreact' + (r.mine ? ' on' : '') + '" data-act="mgReact" data-id="' + m.id + '" data-k="' + r.kind + '" title="' + esc(R[2] + ': ' + r.names.join(', ')) + '" aria-pressed="' + r.mine + '">' + ic(R[1]) + '<b>' + r.count + '</b></button>'; }).join('') + '</div>' : '');
@@ -141,7 +141,7 @@ function msgHtml(m, prev) {
     (cont ? '<span class="mgside"><time>' + tm(m.at) + '</time></span>' : '<span class="mgside">' + av(m.by ? m.by.name : '?', 'sm', m.by && m.by.id) + '</span>') +
     '<div class="mgc">' + (cont ? '' : '<div class="mgwho"><b>' + esc(m.by ? m.by.name : 'Former coworker') + '</b><time>' + tm(m.at) + '</time>' + (m.pinned ? '<span class="mgpinned">' + ic('pin') + ' Pinned</span>' : '') + '</div>') +
     (cont && m.pinned ? '<span class="mgpinned">' + ic('pin') + ' Pinned</span>' : '') + body +
-    (m.failed ? '<p class="mgfail">Not sent. ' + esc(m.failed) + ' <button type="button" class="linkbtn" data-act="mgRetry" data-nonce="' + esc(m.nonce) + '">Try again</button> · <button type="button" class="linkbtn" data-act="mgDrop" data-nonce="' + esc(m.nonce) + '">Remove</button></p>' : '') + '</div>' + (editing ? '' : acts) + '</div>';
+    (m.failed ? '<p class="mgfail">Not sent. ' + esc(m.failed) + ' <button type="button" class="linkbtn" data-act="mgRetry" data-nonce="' + esc(m.nonce) + '">Try again</button> · <button type="button" class="linkbtn danger" data-act="mgDrop" data-nonce="' + esc(m.nonce) + '">Remove</button></p>' : '') + '</div>' + (editing ? '' : acts) + '</div>';
 }
 const atBottom = () => { const sc = $('#mgScroll'); return !sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80; };
 const toBottom = () => { const sc = $('#mgScroll'); if (sc) sc.scrollTop = sc.scrollHeight; const j = $('#mgJump'); if (j) j.hidden = true; };
@@ -285,7 +285,7 @@ ACT.mgUnattach = (b) => { M.attach = M.attach.filter((f) => f.id !== +b.dataset.
 ACT.mgAttach = async () => {
   const pick = async (term) => (await api('GET', '/api/files/pick' + (term ? '?q=' + encodeURIComponent(term) : ''))).items;
   const list = (items) => (items.length ? items.map((f) => '<button type="button" class="nitem" data-act="mgAttachPick" data-id="' + f.id + '" data-inline="' + (f.inline ? 1 : '') + '" data-name="' + esc(f.name) + '"><b>' + ic('clip') + ' ' + esc(f.name) + '</b><span class="muted" style="font-size:12px">' + esc(f.from) + (f.where ? ' / ' + esc(f.where) : '') + '</span></button>').join('') : '<p class="sub" style="padding:8px">No files match.</p>');
-  modal('<h2>Attach from Files</h2><p class="sub">People in the chat who can’t open the file in Files see only that there’s a file, not its name. Up to 5 a message.</p><input id="mgAttQ" type="search" placeholder="Search file names" aria-label="Search file names" style="width:100%;margin:8px 0"><div id="mgAttList" class="edattlist">' + list(await pick('')) + '</div><div class="acts"><button class="btn" data-act="closeModal">Cancel</button></div>');
+  modal('<h2>Attach from Files</h2><p class="sub">People in the chat who can’t open the file in Files see only that there’s a file, not its name. Up to 5 a message.</p><input id="mgAttQ" type="search" placeholder="Search file names" aria-label="Search file names" style="width:100%;margin:8px 0"><div id="mgAttList" class="edattlist">' + list(await pick('')) + '</div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button></div>');
   let t; $('#mgAttQ').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(async () => { const l = $('#mgAttList'); if (l) l.innerHTML = list(await pick(e.target.value.trim())); }, 250); });
 };
 ACT.mgAttachPick = (b) => {
@@ -346,7 +346,7 @@ function pickerModal(mode, preset) {
   modal('<h2>' + (mode === 'add' ? 'Add people to ' + esc(c.name) : 'New message') + '</h2><p class="sub" style="margin-top:-4px">' + (mode === 'add' ? 'They’ll see messages from now on, not what came before.' : 'Type a name. Choose one person for a direct message, or more for a group (up to 12).') + '</p>' +
     '<div class="mgpick"><div class="mgchips" id="mgChips"></div><input id="mgPick" type="search" placeholder="Type a name" aria-label="Type a name" autocomplete="off"><div class="mgfound" id="mgFound" role="listbox"></div></div>' +
     (mode === 'new' ? '<label class="f" id="mgTitleL" hidden>Group name (optional)<input id="mgTitle" maxlength="60" placeholder="Like Thursday handoff"></label>' : '') +
-    '<div class="err"></div><div class="row" style="justify-content:flex-end;margin-top:14px;gap:8px"><button class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="mgPickGo" id="mgPickGo" disabled>' + (mode === 'add' ? 'Add' : 'Start chat') + '</button></div>');
+    '<div class="err"></div><div class="row" style="justify-content:flex-end;margin-top:16px;gap:8px"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="mgPickGo" id="mgPickGo" disabled>' + (mode === 'add' ? 'Add' : 'Start chat') + '</button></div>');
   paintPick(); const i = $('#mgPick'); if (i) i.focus();
 }
 function paintPick() {
@@ -380,10 +380,10 @@ ACT.mgNew = () => pickerModal('new');
 ACT.mgPeople = () => {
   const c = M.d && M.d.conv; if (!c) return;
   const o = otherOf(c);
-  if (c.kind === 'team') return modal('<h2>People in ' + esc(c.name) + '</h2><p class="sub" style="margin-top:-4px">Everyone on the team, its manager and its director: ' + c.members.length + ' people. People join and leave the channel with the team.</p><div class="mgpeople">' + c.members.map(personRow).join('') + '</div><div class="lookrows" style="margin-top:14px">' + muteRow(c) + '</div>' +
+  if (c.kind === 'team') return modal('<h2>People in ' + esc(c.name) + '</h2><p class="sub" style="margin-top:-4px">Everyone on the team, its manager and its director: ' + c.members.length + ' people. People join and leave the channel with the team.</p><div class="mgpeople">' + c.members.map(personRow).join('') + '</div><div class="lookrows" style="margin-top:16px">' + muteRow(c) + '</div>' +
     '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn primary" data-act="closeModal">Done</button></div>');
   if (c.kind === 'direct') return modal('<h2>' + esc(c.name) + '</h2><div class="mgpeople">' + c.members.map(personRow).join('') + '</div>' +
-    '<div class="lookrows" style="margin-top:14px"><div class="lookrow"><div><b>Add people</b><p class="sub">Starts a new group with ' + esc(o ? o.name.split(' ')[0] : 'them') + ' and whoever you add. This chat stays just between you two.</p></div><button class="btn sm" data-act="mgDmGroup">Start a group</button></div>' +
+    '<div class="lookrows" style="margin-top:16px"><div class="lookrow"><div><b>Add people</b><p class="sub">Starts a new group with ' + esc(o ? o.name.split(' ')[0] : 'them') + ' and whoever you add. This chat stays just between you two.</p></div><button class="btn sm" data-act="mgDmGroup">Start a group</button></div>' +
     muteRow(c) + '<div class="lookrow"><div><b>Hide this chat</b><p class="sub">It comes back, with its messages, when either of you writes again.</p></div><button class="btn sm" data-act="mgLeave">Hide</button></div></div>' +
     '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Done</button></div>');
   modal('<h2>People in ' + esc(c.name) + '</h2><p class="sub" style="margin-top:-4px">' + c.members.length + ' of 12. ' + (c.owner ? 'You started this group, so you can remove people.' : 'Anyone can add people. Only the person who started the group removes them.') + '</p>' +
@@ -392,7 +392,7 @@ ACT.mgPeople = () => {
     '<div class="row" style="justify-content:space-between;margin-top:16px;gap:8px"><button class="btn danger" data-act="mgLeave">Leave group</button><span class="row" style="gap:8px">' + (c.members.length < 12 ? '<button class="btn" data-act="mgAdd">' + ic('userplus') + ' Add people</button>' : '') + '<button class="btn primary" data-act="closeModal">Done</button></span></div>');
 };
 const personRow = (p) => '<div class="mgperson">' + av(p.name, 'sm', p.id) + '<span class="mgpn"><b>' + dot(p.status) + esc(p.name) + (p.me ? ' <span class="muted">(you)</span>' : '') + '</b><small>' + (p.owner ? 'Started the group, removes people' : p.status ? esc(p.status.name) : '') + '</small></span>' +
-  (M.d.conv.kind === 'group' && M.d.conv.owner && !p.me ? '<button class="btn sm" data-act="mgRemove" data-id="' + p.id + '" data-name="' + esc(p.name) + '">Remove</button>' : '') + '</div>';
+  (M.d.conv.kind === 'group' && M.d.conv.owner && !p.me ? '<button class="btn sm danger" data-act="mgRemove" data-id="' + p.id + '" data-name="' + esc(p.name) + '">Remove</button>' : '') + '</div>';
 ACT.mgAdd = () => pickerModal('add');
 ACT.mgDmGroup = () => { const o = otherOf(M.d.conv); pickerModal('new', o ? [{ id: o.id, name: o.name }] : []); };
 FORM.mgRename = async (d) => { await api('PATCH', '/api/messages/convs/' + M.d.conv.id, { title: d.title }); closeModal(); toast(d.title.trim() ? 'Renamed.' : 'The group goes by its people’s names now.'); await syncOpen(); soonList(); };

@@ -31,6 +31,11 @@ module.exports = function setupStatus(x) {
   // a status the manager added can pause builds too (st_types.pauses); the built-in ones always do or never do
   if (!q('PRAGMA table_info(st_types)').all().some((c) => c.name === 'pauses')) db.exec('ALTER TABLE st_types ADD COLUMN pauses INTEGER NOT NULL DEFAULT 0');
   const pausesBuilds = (t) => !!t && (t.base ? PAUSES.has(t.base) : !!t.pauses);
+  // a reminder to the agent to change their status, in their browser tab (decided Nov 13: agents only, visual only): after
+  // st_types.remind_min minutes on it (60 to start; 0 = never). Available and Offline never remind; Break and Lunch use the
+  // team's Break and Lunch limits instead.
+  if (!q('PRAGMA table_info(st_types)').all().some((c) => c.name === 'remind_min')) db.exec('ALTER TABLE st_types ADD COLUMN remind_min INTEGER NOT NULL DEFAULT 60');
+  const NO_REMIND = new Set(['available', 'offline', 'break', 'lunch']);   // the ones without their own "Remind after"
   const IDLE = +process.env.STATUS_IDLE_MS || 10 * 60e3, KEEP_DAYS = 400;   // STATUS_IDLE_MS is for tests
   const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -60,7 +65,7 @@ module.exports = function setupStatus(x) {
     BASE.forEach(([b, n, c], i) => { if (!have.has(b)) q('INSERT INTO st_types(team_id,name,color,base,sort,created_at) VALUES(?,?,?,?,?,?)').run(teamId, n, c, b, i - 100, now()); });
     return q('SELECT * FROM st_types WHERE team_id=? ORDER BY sort, id').all(teamId);
   }
-  const typeOut = (t) => ({ id: t.id, name: t.name, color: t.color, base: t.base || null, retired: !!t.retired, pauses: pausesBuilds(t) });
+  const typeOut = (t) => ({ id: t.id, name: t.name, color: t.color, base: t.base || null, retired: !!t.retired, pauses: pausesBuilds(t), remind: NO_REMIND.has(t.base) ? null : t.remind_min });
   const baseType = (teamId, b) => types(teamId).find((t) => t.base === b);
   const buildType = (teamId) => {
     const s = q('SELECT build_type FROM st_settings WHERE team_id=?').get(teamId), ts = types(teamId);
@@ -126,7 +131,9 @@ module.exports = function setupStatus(x) {
     const teamId = teamOf(user); if (!teamId || !MODS.isOn(teamId, 'status')) return { on: false };
     const c = present(user, teamId);
     const lim = c.base === 'break' ? limits(teamId).break : c.base === 'lunch' ? limits(teamId).lunch : 0;   // minutes; the pill counts down from it
-    return { on: true, team: teamId, now: now(), current: { id: c.type_id, name: c.name, color: c.color, base: c.base, since: c.since, ...(lim ? { limit: lim } : {}) }, types: types(teamId).filter((t) => !t.retired).map(typeOut), builds: !!BUILDS() && MODS.isOn(teamId, 'builds'),
+    // when the tab reminds them to change status (minutes on it; none for Available and Offline, or when set to 0)
+    const rem = c.base === 'break' || c.base === 'lunch' ? lim : NO_REMIND.has(c.base) ? 0 : (q('SELECT remind_min FROM st_types WHERE id=?').get(c.type_id) || {}).remind_min || 0;
+    return { on: true, team: teamId, now: now(), current: { id: c.type_id, name: c.name, color: c.color, base: c.base, since: c.since, ...(lim ? { limit: lim } : {}), ...(rem ? { remind: rem } : {}) }, types: types(teamId).filter((t) => !t.retired).map(typeOut), builds: !!BUILDS() && MODS.isOn(teamId, 'builds'),
       breaks: SCHED() && SCHED().breaksToday ? SCHED().breaksToday(teamId, user.id, user) : null };   // floating breaks: what's left today
   };
   route('GET', '/api/status/me', ({ user }) => meOut(user));
@@ -275,6 +282,12 @@ module.exports = function setupStatus(x) {
     const B = body || {};
     if (t.base && (B.name !== undefined || B.retired)) bad('The five built-in statuses stay as they are. You can change their color.');
     if (a.sh && B.retired) throw new HttpError(403, 'Only the team’s manager retires a status, since it moves anyone on it to Available.');
+    if (B.remind !== undefined) {   // "Remind after" this many minutes on it (0 = never)
+      if (NO_REMIND.has(t.base)) bad(t.base === 'break' || t.base === 'lunch' ? t.name + ' reminds at its limit, under Break and lunch.' : t.name + ' never reminds anyone.');
+      const m = Math.round(+B.remind); if (!(m >= 0 && m <= 480)) bad('Remind after 0 to 480 minutes (0 means never).');
+      q('UPDATE st_types SET remind_min=? WHERE id=?').run(m, t.id);
+      audit(user.id, 'status.settings', { team: a.team.id });
+    }
     if (B.pauses !== undefined) {
       if (t.base) bad('Away, Break, Lunch and Offline always pause builds, and Available never does.');
       if (B.pauses && buildType(a.team.id) && buildType(a.team.id).id === t.id) bad('This is the status for working on a build, so it can’t pause builds. Choose another status for building first.');
@@ -402,7 +415,7 @@ module.exports = function setupStatus(x) {
     const ts = q('SELECT * FROM st_types WHERE team_id=? ORDER BY sort, id').all(t.id); if (!ts.length) return null;
     const un = new Map(); const uname = (id) => { if (!un.has(id)) un.set(id, (q('SELECT username FROM users WHERE id=?').get(id) || {}).username || null); return un.get(id); };
     const bt = q('SELECT build_type FROM st_settings WHERE team_id=?').get(t.id);
-    return { on: MODS.isOn(t.id, 'status'), types: ts.map((x) => ({ key: x.id, name: x.name, color: x.color, base: x.base, sort: x.sort, retired: !!x.retired, pauses: !x.base && !!x.pauses })), buildType: bt ? bt.build_type : null,
+    return { on: MODS.isOn(t.id, 'status'), types: ts.map((x) => ({ key: x.id, name: x.name, color: x.color, base: x.base, sort: x.sort, retired: !!x.retired, pauses: !x.base && !!x.pauses, remind: x.remind_min })), buildType: bt ? bt.build_type : null,
       log: q('SELECT * FROM st_log WHERE team_id=? AND to_at IS NOT NULL ORDER BY from_at').all(t.id).map((r) => ({ user: uname(r.user_id), type: r.type_id, from: r.from_at, to: r.to_at })).filter((r) => r.user) };
   }
   function importStatus(user, t, data, apply) {
@@ -419,7 +432,7 @@ module.exports = function setupStatus(x) {
     for (const x of data.types) {
       if (!x || typeof x.name !== 'string') continue;
       const m = x.base ? cur.find((c) => c.base === x.base) : cur.find((c) => !c.base && c.name.toLowerCase() === x.name.trim().toLowerCase());
-      map.set(x.key, m ? m.id : q('INSERT INTO st_types(team_id,name,color,sort,retired,pauses,created_at) VALUES(?,?,?,?,?,?,?)').run(t.id, x.name.trim().slice(0, 30), HEX.test(x.color) ? x.color : '#2F5BEA', sort++, x.retired ? 1 : 0, !x.base && x.pauses && x.key !== data.buildType ? 1 : 0, now()).lastInsertRowid);   // an existing status keeps its own setting
+      map.set(x.key, m ? m.id : q('INSERT INTO st_types(team_id,name,color,sort,retired,pauses,remind_min,created_at) VALUES(?,?,?,?,?,?,?,?)').run(t.id, x.name.trim().slice(0, 30), HEX.test(x.color) ? x.color : '#2F5BEA', sort++, x.retired ? 1 : 0, !x.base && x.pauses && x.key !== data.buildType ? 1 : 0, Number.isInteger(x.remind) && x.remind >= 0 && x.remind <= 480 ? x.remind : 60, now()).lastInsertRowid);   // an existing status keeps its own setting
     }
     for (const r of plan) { const ty = map.get(r.type); if (ty) q('INSERT INTO st_log(user_id,team_id,type_id,from_at,to_at) VALUES(?,?,?,?,?)').run(r.u, t.id, ty, +r.from, +r.to); }
     if (data.buildType && map.get(data.buildType) && !q('SELECT 1 FROM st_settings WHERE team_id=?').get(t.id)) q('INSERT INTO st_settings(team_id,build_type,break_limit,lunch_limit,set_by,set_at) VALUES(?,?,15,30,?,?)').run(t.id, map.get(data.buildType), user.id, now());

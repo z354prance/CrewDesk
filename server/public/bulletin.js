@@ -39,7 +39,7 @@ async function view(tab) {
 }
 const empty = (i, t) => '<div class="card pad emptyc"><span class="emptyart">' + ic(i) + '</span><p class="sub">' + t + '</p></div>';
 const meta = (p) => '<span class="blmeta">' + esc(p.where) + ' · ' + shName(p.by || 'Someone', p.byShadow ? [p.by] : null) + ' · ' + atTxt(p.at) + '</span>';
-const tools = (p, extra) => p.canEdit ? '<span class="bltools">' + (extra || '') + '<button class="linkbtn" data-act="blEdit" data-id="' + p.id + '">Edit</button><button class="linkbtn" data-act="blDel" data-id="' + p.id + '">Remove</button></span>' : '';
+const tools = (p, extra) => p.canEdit ? '<span class="bltools">' + (extra || '') + '<button class="linkbtn" data-act="blEdit" data-id="' + p.id + '">Edit</button><button class="linkbtn danger" data-act="blDel" data-id="' + p.id + '">Remove</button></span>' : '';
 
 function newsHtml(p) {
   const rb = p.readBy ? p.readBy.filter((r) => r.read).length : 0;
@@ -69,7 +69,7 @@ function linksHtml(xs, can) {
   return [...groups.values()].map((g) => '<section class="card pad"><h2>' + esc(g[0].where) + '</h2><div class="bllinks" data-scope="' + esc(g[0].scope) + '">' + g.map((p) =>
     '<div class="bllink"' + (p.canEdit ? ' draggable="true"' : '') + ' data-id="' + p.id + '">' + (p.canEdit ? '<span class="bldrag" title="Drag to reorder">' + ic('menu') + '</span>' : '') +
     '<a href="' + esc(p.url) + '" target="_blank" rel="noopener">' + ic('link') + '<span><b>' + esc(p.title) + '</b><small>' + esc(p.body || host(p.url)) + '</small></span></a>' + tools(p) + '</div>').join('') + '</div></section>').join('') +
-    (can && xs.some((p) => p.canEdit) ? '<p class="muted" style="font-size:12.5px">Drag a link up or down to change the order everyone sees.</p>' : '');
+    (can && xs.some((p) => p.canEdit) ? '<p class="muted" style="font-size:13px">Drag a link up or down to change the order everyone sees.</p>' : '');
 }
 
 // ---------- reading, voting ----------
@@ -102,13 +102,13 @@ function form(kind, p) {
     (!p && sc.length && sc.every((s) => s.shadow && s.drafts) ? '<p class="banner info" style="margin:0 0 8px">' + ic('learn') + ' You’re shadowing your manager: this goes to them to review and publish.</p>' : '');
   const opts = kind === 'poll' ? (() => { const o = p ? p.options : ['', '', '']; const locked = p && p.voters > 0;
     return '<div class="f"><span>Answers' + (locked ? ' <small class="muted">locked: people have voted</small>' : '') + '</span><div class="blofields" id="blOpts">' + o.map((v, i) => '<input name="o' + i + '" maxlength="100" placeholder="Answer ' + (i + 1) + '" value="' + esc(v) + '"' + (locked ? ' disabled' : '') + '>').join('') + '</div>' +
-      (locked ? '' : '<button type="button" class="linkbtn" data-act="blOptAdd">+ Add an answer</button>') + '</div>'; })() : '';
+      (locked ? '' : '<button type="button" class="linkbtn" data-act="blOptAdd">' + ic('plus') + ' Add an answer</button>') + '</div>'; })() : '';
   const until = kind === 'link' ? '' : '<label class="f">' + (kind === 'poll' ? 'Closes on <small class="muted">(optional; you can close it yourself)</small>' : 'Show until <small class="muted">(optional)</small>') + '<input type="date" name="until" min="' + d.today + '" value="' + esc(p && p.until || '') + '"></label>';
   modal('<h2>' + (p ? 'Edit the ' : kind === 'link' ? 'Add a ' : 'New ') + L[0] + '</h2><form data-form="blSave" class="cdform" data-kind="' + kind + '"' + (p ? ' data-id="' + p.id + '"' : '') + '>' + where +
     '<label class="f">' + L[1] + '<input name="title" maxlength="160" required placeholder="' + esc(L[2]) + '" value="' + esc(p ? p.title : '') + '"></label>' +
     (kind === 'link' ? '<label class="f">Web address<input name="url" type="url" required placeholder="https://" value="' + esc(p ? p.url : '') + '"></label><label class="f">Note <small class="muted">(optional)</small><input name="body" maxlength="200" value="' + esc(p ? p.body : '') + '"></label>'
       : '<div class="f"><span>' + (kind === 'poll' ? 'More about it <small class="muted">(optional)</small>' : 'Message') + '</span>' + fmtBar('blBody', true) + '<textarea id="blBody" name="body" class="ta" rows="' + (kind === 'poll' ? 2 : 6) + '">' + esc(p ? p.body : '') + '</textarea></div>') +
-    opts + until + (kind === 'announce' && !p ? '<p class="muted" style="font-size:12.5px;margin:0">Everyone it’s for sees it on Home until they click <b>Got it</b>. You’ll see who has.</p>' : kind === 'poll' && !p ? '<p class="muted" style="font-size:12.5px;margin:0">Votes are anonymous. You see the totals as they come in; everyone else sees them once it closes.</p>' : '') +
+    opts + until + (kind === 'announce' && !p ? '<p class="muted" style="font-size:13px;margin:0">Everyone it’s for sees it on Home until they click <b>Got it</b>. You’ll see who has.</p>' : kind === 'poll' && !p ? '<p class="muted" style="font-size:13px;margin:0">Votes are anonymous. You see the totals as they come in; everyone else sees them once it closes.</p>' : '') +
     '<div class="err"></div><div class="row end"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">' + (p ? 'Save' : kind === 'link' ? 'Add link' : 'Post') + '</button></div></form>');
 }
 ACT.blOptAdd = () => { const box = $('#blOpts'), n = box.querySelectorAll('input').length; if (n >= 8) return toast('A poll can have up to 8 answers.');
@@ -139,7 +139,7 @@ async function personPaint(person) {
   let r; try { r = await api('GET', '/api/onboarding/' + person.userId); } catch { return box.remove(); }
   if (!r.canEdit && !(shMod('checklist') && r.list)) return box.remove();   // a manager's shadow with Read sees a list that's there
   const l = r.list, first = esc(person.name.split(' ')[0]); box.hidden = false; box.dataset.user = person.userId; box.dataset.name = person.name;
-  box.innerHTML = '<div class="between" style="align-items:baseline"><h2>New-agent checklist</h2>' + (l && r.canEdit ? '<span class="row"><button class="btn sm" data-act="onbEdit">Edit steps</button>' + (r.canRemove ? '<button class="linkbtn" data-act="onbDel">Remove</button>' : '') + '</span>' : '') + '</div>' +
+  box.innerHTML = '<div class="between" style="align-items:baseline"><h2>New-agent checklist</h2>' + (l && r.canEdit ? '<span class="row"><button class="btn sm" data-act="onbEdit">Edit steps</button>' + (r.canRemove ? '<button class="linkbtn danger" data-act="onbDel">Remove</button>' : '') + '</span>' : '') + '</div>' +
     (l ? progress(l) + (r.canEdit ? checklist(l, person.userId) : checklist(l, person.userId).replace(/<input /g, '<input disabled ')) : '<p class="sub" style="font-size:13px">Give ' + first + ' a list of first steps. It shows on their Home, they tick steps off as they go, and you see how far along they are.</p><button class="btn" data-act="onbEdit">' + ic('checkc') + ' Set up a checklist</button>');
 }
 const progress = (l) => '<div class="onbprog"><span class="wkbar"><i class="ok" style="width:' + Math.round(l.done * 100 / (l.items.length || 1)) + '%"></i></span><span class="muted">' + l.done + ' of ' + l.items.length + ' done</span></div>';
@@ -185,7 +185,7 @@ function homeTiles(R) {
     const none = '<div class="emptyc"><span class="emptyart">' + ic('megaphone') + '</span><p class="sub">' + (b.canPost.length ? 'No announcements right now. Post one from the <a href="#/bulletin">Bulletin</a> and your team sees it here.' : 'No announcements right now. When your manager or director posts one, it shows up here.') + '</p></div>';
     out.push({ k: 'bulletin', label: 'Bulletin', html: card('Bulletin', '<a class="dashlink" href="#/bulletin">Open Bulletin</a>', rows || none, 'dbull') });
   }
-  if (o && o.mine && o.mine.done < o.mine.items.length) out.push({ k: 'onboard', label: 'Getting started', html: card('Getting started', '<span class="muted" style="font-size:12.5px">From ' + esc(o.mine.by || 'your manager') + '</span>', progress(o.mine) + checklist(o.mine, S.me.id), 'donb') });
+  if (o && o.mine && o.mine.done < o.mine.items.length) out.push({ k: 'onboard', label: 'Getting started', html: card('Getting started', '<span class="muted" style="font-size:13px">From ' + esc(o.mine.by || 'your manager') + '</span>', progress(o.mine) + checklist(o.mine, S.me.id), 'donb') });
   if (o && o.people && o.people.length && !out.some((x) => x.k === 'onboard')) out.push({ k: 'onboard', label: 'New agents', html: card('New agents', '', o.people.map((p) => '<a class="blrow" href="#/person/' + p.personId + '"><span class="blwho">' + av(p.name, 'sm', p.id) + '<b>' + esc(p.name) + '</b></span>' + progress(p.list) + '</a>').join(''), 'donb') });
   return out;
 }

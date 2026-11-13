@@ -56,12 +56,28 @@ function ask(msg, okLabel, danger) {
     const prev = document.activeElement, el = document.createElement('div');
     el.className = 'overlay askov'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'askT');
     el.innerHTML = '<div class="modal askbox"><h2 id="askT">' + esc(title) + '</h2>' + (body ? '<p>' + esc(body) + '</p>' : '') +
-      '<div class="acts"><button class="btn" data-k="no">Cancel</button><button class="btn ' + (danger ? 'danger solid' : 'primary') + '" data-k="yes">' + esc(okLabel || 'OK') + '</button></div></div>';
+      '<div class="acts"><button type="button" class="btn" data-k="no">Cancel</button><button class="btn ' + (danger ? 'danger solid' : 'primary') + '" data-k="yes">' + esc(okLabel || 'OK') + '</button></div></div>';
     const finish = (v) => { document.removeEventListener('keydown', key, true); el.remove(); if (prev && prev.focus) prev.focus(); done(v); };
     const key = (e) => { dialogTab(e, el); if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); finish(false); } };
     el.addEventListener('click', (e) => { e.stopPropagation(); const k = e.target.closest('[data-k]'); if (k) finish(k.dataset.k === 'yes'); else if (e.target === el) finish(false); });
     document.addEventListener('keydown', key, true);
     document.body.appendChild(el); el.querySelector('[data-k=' + (danger ? 'no' : 'yes') + ']').focus();
+  });
+}
+// a CrewDesk-styled "type something" box, in place of the browser's prompt(); resolves the text, or null when cancelled
+function askText(opts) {
+  return new Promise((done) => {
+    const prev = document.activeElement, el = document.createElement('div');
+    el.className = 'overlay askov'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'askT');
+    el.innerHTML = '<form class="modal askbox"><h2 id="askT">' + esc(opts.title) + '</h2>' + (opts.body ? '<p>' + esc(opts.body) + '</p>' : '') +
+      '<label class="f askfield"><span class="sr">' + esc(opts.title) + '</span><input name="v" type="' + (opts.type || 'text') + '" autocomplete="off" maxlength="' + (opts.max || 200) + '" value="' + esc(opts.value || '') + '" placeholder="' + esc(opts.placeholder || '') + '"></label>' +
+      '<div class="acts"><button type="button" class="btn" data-k="no">Cancel</button><button type="submit" class="btn primary">' + esc(opts.okLabel || 'Save') + '</button></div></form>';
+    const finish = (v) => { document.removeEventListener('keydown', key, true); el.remove(); if (prev && prev.focus) prev.focus(); done(v); };
+    const key = (e) => { dialogTab(e, el); if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); finish(null); } };
+    el.addEventListener('click', (e) => { e.stopPropagation(); if (e.target.closest('[data-k=no]') || e.target === el) finish(null); });
+    el.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); const v = el.querySelector('input').value.trim(); finish(v || null); });
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(el); const inp = el.querySelector('input'); inp.focus(); inp.select();
   });
 }
 function closeModal() { const was = !$('#modal').hidden; $('#modal').hidden = true; $('#modalBody').innerHTML = ''; if (was) { if (modalReturnFocus && modalReturnFocus.isConnected) modalReturnFocus.focus(); modalReturnFocus = null; document.dispatchEvent(new Event('modalclosed')); } }
@@ -101,6 +117,8 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const nice = (d) => WD[d.getDay()].slice(0, 3) + ', ' + MON[d.getMonth()] + ' ' + d.getDate();
+const monDay = (d) => MON[d.getMonth()] + ' ' + d.getDate();   // "Nov 2"
+const timeOf = (d) => { const h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? 'am' : 'pm'); };   // "2pm", "2:30pm"
 // a date in house style, with the year only when it isn't this year: "Mon, Sep 14", "Mon, Mar 15, 2027"
 const niceY = (v) => { const d = typeof v === 'string' ? parse(v) : v; return nice(d) + (d.getFullYear() !== new Date().getFullYear() ? ', ' + d.getFullYear() : ''); };
 // "now" in the person's own time zone (Account › Time zone). When they chose a zone other than their device's, zd(ms) is a Date
@@ -248,6 +266,14 @@ const ICONS = {
   status: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z|M12 7v5l3 2',
   builds: 'M3.5 5.5h17a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM2.5 9h19M5.5 7.25h.01M8 7.25h.01|M9 13.5l-2 1.5 2 1.5M15 13.5l2 1.5-2 1.5M13 12.5l-2 5',
   close: 'M6 6l12 12M18 6 6 18',
+  plus: 'M12 5v14M5 12h14',
+  play: 'M8 5.5l11 6.5-11 6.5z',
+  chevup: 'M6.5 14.5 12 9l5.5 5.5',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  grid: 'M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z',
+  more: 'M5.5 12v.01M12 12v.01M18.5 12v.01',
+  arrowup: 'M12 19V6M6.5 11.5 12 6l5.5 5.5',
+  arrowdown: 'M12 5v13M6.5 12.5 12 18l5.5-5.5',
   search: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20',
   health: 'M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z|M8 12.5h2l1.2-2.2 1.6 4 1.2-1.8H16',
   // small icons used inline in text, buttons and Home's rows (instead of emoji)
@@ -312,6 +338,8 @@ const ICONS = {
 // take the text color, except where a page colors .ic2 differently, like the sidebar.
 const icPaths = (d) => { const [m, x] = String(d || '').split('|'); return '<path d="' + m + '"/>' + (x ? '<path class="ic2" d="' + x + '"/>' : ''); };
 const ic = (n, cls) => '<svg class="ico ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + icPaths(ICONS[n]) + '</svg>';
+// a whole page or card with nothing in it: the soft drawing and one friendly line (small "none" lines inside a list stay a plain .empty)
+const emptyBlock = (n, html) => '<div class="emptyc"><span class="emptyart">' + ic(n) + '</span><p class="sub">' + html + '</p></div>';
 const icon = (n, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + icPaths(ICONS[n]) + '</svg>';
 // the sidebar folded down to icons (Account keeps the choice; the page applies it before it draws)
 const railOn = () => document.documentElement.getAttribute('data-nav') === 'rail';
@@ -321,7 +349,7 @@ ACT.navRail = async () => { const on = !railOn(); document.documentElement.setAt
 function sideZone() {
   let dev = null; try { dev = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
   const tz = (S.me.prefs && S.me.prefs.tz) || dev || S.me.homeTz, name = window.CDSCHED ? window.CDSCHED.tzName(tz) : String(tz).split('/').pop().replace(/_/g, ' ');
-  let now = ''; try { now = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date()).replace(' AM', 'am').replace(' PM', 'pm'); } catch {}
+  let now = ''; try { now = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date()).replace(':00', '').replace(' AM', 'am').replace(' PM', 'pm'); } catch {}
   return '<span class="sidetz" title="Your times are shown in ' + esc(name) + '. Change it in Account.">' + icon('globe') + '<span>' + esc(now ? now + ' · ' + name : name) + '</span></span>';
 }
 setInterval(() => { const t = $('.sidetz'); if (t && S.me) t.outerHTML = sideZone(); }, 30e3);
@@ -356,7 +384,11 @@ const TITLE_ICON = { leadnotes: 'leadnotes', bulletin: 'megaphone', cards: 'gift
 function titleChip(active) {
   const pg = $('#main .page'); if (pg && S.lastPaintHash !== location.hash) { pg.classList.add('enter'); S.lastPaintHash = location.hash; }   // fade in only when the page changes
   const h = $('#main .page>header h1') || $('#main .page>h1'), n = TITLE_ICON[active];
-  if (h && n && ICONS[n] && !h.querySelector('.hchip')) h.insertAdjacentHTML('afterbegin', '<span class="hchip" aria-hidden="true">' + ic(n) + '</span>');
+  if (h && n && ICONS[n] && !h.querySelector('.hchip')) {
+    h.insertAdjacentHTML('afterbegin', '<span class="hchip" aria-hidden="true">' + ic(n) + '</span>');
+    const link = $('nav.side a.on'), c = link ? getComputedStyle(link).getPropertyValue('--ni').trim() : '';   // the tile wears the same color as its sidebar icon
+    if (c) h.querySelector('.hchip').style.setProperty('--hc', c);
+  }
 }
 // a demo account opened from Dev: a reminder at the top of every page, with the way back
 const devBanner = () => (S.me && S.me.devAs ? '<p class="banner info devban noprint">' + ic('modules') + '<span>You’re looking at CrewDesk as <b>' + esc(S.me.name) + '</b>, a demo ' + esc(S.me.role) + ' account. Everything here is made up.</span><button class="btn sm" data-act="devBack">Back to admin</button></p>' : '');
@@ -472,7 +504,7 @@ async function viewSearch(term) {
     '<form data-form="goSearch" class="row srbar" role="search"><input name="q" type="search" value="' + esc(term) + '" placeholder="Search for a word or name" aria-label="Search everything" autofocus><button class="btn primary">Search</button></form>' +
     (!term ? '' : term.length < 2 ? '<p class="sub">Type at least two letters.</p>' : !r.groups.length ? '<div class="card pad emptyc"><span class="emptyart">' + ic('search') + '</span><p class="sub">Nothing matches “' + esc(term) + '”.</p></div>' :
       r.groups.map((g) => '<section class="card pad srgroup"><h2>' + ic(SR_ICON[g.kind] || 'search') + ' ' + esc(g.label) + '</h2>' + g.items.map((x, i) => go(g, x, i) + body(g, x) + '</button>').join('') +
-        (g.more ? '<p class="sub" style="margin:8px 0 0;font-size:12.5px">And more. Open one to search inside it, or try a longer word.</p>' : '') + '</section>').join('')));
+        (g.more ? '<p class="sub" style="margin:8px 0 0;font-size:13px">And more. Open one to search inside it, or try a longer word.</p>' : '') + '</section>').join('')));
   const inp = $('.srbar input'); if (inp && !term) inp.focus();
 }
 ACT.srGo = (b) => {
@@ -539,7 +571,7 @@ function viewSetup() {
 }
 // ---------- restore from a backup: first-run setup (empty install) or Admin > Storage & backups ----------
 ACT.restoreOpen = () => {
-  modal('<h2>Import from a backup</h2><p class="sub" style="margin-bottom:10px">Use the <b>.tar</b> file from <b>Download a backup</b> on the other CrewDesk (a <b>.db</b> file works too, without pictures). Everything comes over: accounts and passwords, teams, attendance, team notes, 1x1s, calendars and pictures.</p>' +
+  modal('<h2>Import from a backup</h2><p class="sub" style="margin-bottom:12px">Use the <b>.tar</b> file from <b>Download a backup</b> on the other CrewDesk (a <b>.db</b> file works too, without pictures). Everything comes over: accounts and passwords, teams, attendance, team notes, 1x1s, calendars and pictures.</p>' +
     '<ul class="restlist"><li><b>All data here is replaced</b> by the backup’s. What’s here now is kept in <code>data/backups</code> on the server.</li><li>Your account <b>' + esc(S.me.username) + '</b> stays an admin and you stay signed in' + ' (if the backup has a <b>' + esc(S.me.username) + '</b> too, yours takes it over).</li><li>Everyone else signs in with their usual username and password.</li></ul>' +
     '<form data-form="restore" class="restform"><label class="f">Backup file<input type="file" name="file" accept=".tar,.db" required style="height:auto;padding:8px"></label>' +
     '<label class="f">Your password<input type="password" name="password" required autocomplete="current-password"></label>' +
@@ -587,7 +619,7 @@ ACT.toSignup = () => viewSignup();
 ACT.toRecover = () => authPage('<form data-form="recover"><div><h2 style="font-size:24px">Use a recovery code</h2><p class="sub">For admin accounts. Each code from your printed list works once. Everyone else: ask your manager, director or an admin for a temporary password.</p></div>' +
   '<label class="f">Admin username<input name="username" required autocomplete="username"></label><label class="f">Recovery code<input name="code" required autocomplete="off" placeholder="ABCD-EFGH-JKLM" spellcheck="false"></label>' +
   '<label class="f">New password (10+ characters)<input name="password" type="password" required autocomplete="new-password"></label><label class="f">Confirm new password<input name="password2" type="password" required autocomplete="new-password"></label>' +
-  '<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" name="twoStep" style="margin-top:3px"><span>I can’t use my two-step phone either<br><span class="sub" style="font-size:12.5px">Turns off two-step sign-in. Set it up again under Account.</span></span></label>' +
+  '<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" name="twoStep" style="margin-top:4px"><span>I can’t use my two-step phone either<br><span class="sub" style="font-size:13px">Turns off two-step sign-in. Set it up again under Account.</span></span></label>' +
   '<div class="err"></div><button class="btn primary" type="submit">Set new password</button><button class="linkbtn" type="button" data-act="toLogin" style="align-self:flex-start">← Back to sign in</button></form>');
 FORM.recover = async (d) => {
   if (d.password !== d.password2) throw new Error('The passwords don’t match.');
@@ -603,7 +635,7 @@ const SSO_MSG = { denied: 'Single sign-on was canceled.', expired: 'That sign-in
 const ssoNote = (() => { const v = new URLSearchParams(location.search).get('sso'); if (v) history.replaceState(null, '', location.pathname + location.hash); return SSO_MSG[v] ? v : null; })();
 function viewSignup() {
   authPage('<form data-form="signup"><div><h2 style="font-size:24px">Create your account</h2><p class="sub">Track your own attendance. A manager can add you to their team later.</p></div>' +
-    '<div class="row" style="gap:10px"><label class="f" style="flex:1 1 140px">First name<input name="first" required autocomplete="given-name"></label><label class="f" style="flex:1 1 140px">Last name<input name="last" required autocomplete="family-name"></label></div><p class="sub" style="font-size:12.5px;margin:-6px 0 0">Your full name as your manager knows it, not a nickname.</p><label class="f">Choose a username<input name="username" required autocomplete="username"></label>' +
+    '<div class="row" style="gap:10px"><label class="f" style="flex:1 1 140px">First name<input name="first" required autocomplete="given-name"></label><label class="f" style="flex:1 1 140px">Last name<input name="last" required autocomplete="family-name"></label></div><p class="sub" style="font-size:13px;margin:-6px 0 0">Your full name as your manager knows it, not a nickname.</p><label class="f">Choose a username<input name="username" required autocomplete="username"></label>' +
     '<label class="f">Password (10+ characters)<input name="password" type="password" required autocomplete="new-password"></label><label class="f">Confirm password<input name="password2" type="password" required autocomplete="new-password"></label>' +
     '<div class="err"></div><button class="btn primary" type="submit">Create account</button><button class="linkbtn" type="button" data-act="toLogin" style="align-self:flex-start">← Back to sign in</button></form>');
 }

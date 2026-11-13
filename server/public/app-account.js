@@ -6,7 +6,7 @@
 function photoBox() {
   const has = !!photoOf(S.me.name, S.me.id);
   return '<div class="phrow">' + av(S.me.name, 'xl', S.me.id) + '<div><h2>Profile picture</h2><p class="sub" style="font-size:13px;margin:4px 0 10px">' + (has ? 'People see your picture next to your name around CrewDesk.' : 'Optional. Without one, people see your initials.') + '</p>' +
-    '<div class="row" style="gap:8px"><label class="btn sm">' + (has ? 'Change picture' : 'Add a picture') + '<input type="file" accept="image/png,image/jpeg,image/webp" data-change="photoPick" hidden></label>' + (has ? '<button class="btn sm" data-act="photoDel">Remove</button>' : '') + '</div></div></div>';
+    '<div class="row" style="gap:8px"><label class="btn sm">' + (has ? 'Change picture' : 'Add a picture') + '<input type="file" accept="image/png,image/jpeg,image/webp" data-change="photoPick" hidden></label>' + (has ? '<button class="btn sm danger" data-act="photoDel">Remove</button>' : '') + '</div></div></div>';
 }
 // the picture is cropped to a square and shrunk in the browser before it's sent (a small WebP)
 CHANGE.photoPick = async (el) => {
@@ -76,7 +76,7 @@ function lookPaint() {
       '<div class="lookrow"><div><b>Compact layout</b><p class="sub">Tighter spacing, so more rows fit on the screen. Good for big teams.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookDensity"' + (L.density === 'compact' ? ' checked' : '') + ' aria-label="Compact layout"></label></div>' +
       '<div class="lookrow"><div><b>Text size</b><p class="sub">Makes text and spacing larger or smaller everywhere.</p></div><select data-change="lookSize" aria-label="Text size">' + TEXT_SIZES.map((t) => '<option value="' + t[0] + '"' + (t[0] === L.size ? ' selected' : '') + '>' + t[1] + ' (' + t[0] + '%)</option>').join('') + '</select></div>' +
       '<div class="lookrow"><div><b>Colorblind-friendly status colors</b><p class="sub">Shows on-track and over-the-line in blue and orange instead of green and red.</p></div><label class="lookcb"><span class="cbdots"><i style="background:#0072B2"></i><i style="background:#E69F00"></i></span><input type="checkbox" data-change="lookCb"' + (L.cb ? ' checked' : '') + ' aria-label="Colorblind-friendly status colors"></label></div>' +
-    '</div>' + tzRow() + '<div style="margin-top:14px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
+    '</div>' + tzRow() + '<div style="margin-top:16px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
 }
 // your time zone: schedules (and anything else that shows times for you) use it; Automatic follows the device you're on
 function tzRow() {
@@ -117,7 +117,7 @@ ACT.deptExport = () => {
     '<label><input type="checkbox" name="notes" checked><span><b>Team notes</b><br><span class="muted">Every day’s notes, with pictures.</span></span></label>' +
     '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s with your managers</b><br><span class="muted">With pictures. Agents’ 1x1s belong to their managers and aren’t included. Keep this file somewhere private.</span></span></label>' +
     ((S.nav.builds || []).length || (S.nav.status || []).length || (S.nav.metrics || []).length ? '<label><input type="checkbox" name="builds" checked><span><b>Website builds, Team status and Agent metrics</b><br><span class="muted">Every build with its timeline, type and note, the build types, working hours and the pictures of finished sites (zips stay in Files), Team status’s statuses and history, Schedules, and Agent metrics’ weeks.</span></span></label>' : '') +
-    '</fieldset><div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div></form>');
+    '</fieldset><div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button type="button" class="btn" data-act="closeModal">Cancel</button></div></form>');
 };
 FORM.deptExport = (d) => {
   const parts = ['attendance', 'notes', 'oneones', 'builds'].filter((k) => d[k]); if (!parts.length) throw new Error('Choose at least one thing to include.');
@@ -132,7 +132,7 @@ ACT.myExport = async () => {
       '<label><input type="radio" name="format" value="ics" data-change="expFmt"><span><b>Calendar file (.ics)</b><br><span class="muted">Your events, for Outlook, Google Calendar, Apple Calendar or Thunderbird.</span></span></label>' +
       '<label><input type="radio" name="format" value="csv" data-change="expFmt"><span><b>Calendar spreadsheet (.csv)</b><br><span class="muted">Your events, for Excel or Google Sheets.</span></span></label></fieldset>' +
     (cats.length > 1 ? '<label class="f" id="expCat" hidden>Events from<select name="cat"><option value="all">All categories</option>' + cats.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('') + '</select></label>' : '') +
-    '<div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div></form>');
+    '<div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button type="button" class="btn" data-act="closeModal">Cancel</button></div></form>');
 };
 CHANGE.expFmt = (el) => { const c = $('#expCat'); if (c) c.hidden = el.value === 'json'; };
 FORM.myExport = (d) => { location.href = d.format === 'json' ? '/api/me/export' : '/api/cal/export?format=' + (d.format === 'csv' ? 'csv' : 'ics') + '&cat=' + encodeURIComponent(d.cat || 'all'); closeModal(); };
@@ -144,7 +144,7 @@ ACT.teamExport = () => {
     (S.me.role === 'manager' ? '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s</b><br><span class="muted">Your 1x1s with the agents on this team, with pictures. Keep this file somewhere private.</span></span></label>' : '') +
     (isDir() ? '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s with ' + esc(t.owner || 'the manager') + '</b><br><span class="muted">With pictures. Agents’ 1x1s belong to their manager and aren’t included. Keep this file somewhere private.</span></span></label>' : '') +
     ((S.nav.builds || []).concat(S.nav.status || [], S.nav.metrics || []).some((b) => b.id === t.id && b.role !== 'agent') ? '<label><input type="checkbox" name="builds" checked><span><b>Website builds, Team status and Agent metrics</b><br><span class="muted">Every build with its timeline, type and note, the build types, working hours and the pictures of finished sites (zips stay in Files), Team status’s statuses and history, Schedules, and Agent metrics’ weeks.</span></span></label>' : '') +
-    '</fieldset><div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div></form>');
+    '</fieldset><div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Download</button><button type="button" class="btn" data-act="closeModal">Cancel</button></div></form>');
 };
 FORM.teamExport = (d) => {
   const parts = ['attendance', 'notes', 'oneones', 'builds'].filter((k) => d[k]); if (!parts.length) throw new Error('Choose at least one thing to include.');
@@ -188,7 +188,7 @@ CHANGE.impFile = async (el) => {
       return '<span class="muted">' + (t.create ? 'New team' + (t.manager ? ', managed by ' + esc(t.manager) : ', no manager yet') + '. ' : '') + (bits ? 'Adds ' + bits + '.' : 'Nothing new.') +
         (r.oneones.manager && !r.oneones.manager.matched && r.has.oneones ? ' Your 1x1s with ' + esc(r.oneones.manager.from) + ' are left out: they don’t manage this team here.' : '') + (r.elsewhere.length ? ' Left out (on another team): ' + r.elsewhere.map(esc).join(', ') + '.' : '') + '</span>'; };
     h = '<p style="margin:12px 0 6px"><b>From “' + esc(P.department.from) + '”</b>' + (P.exported ? ', downloaded ' + esc(nice(parse(P.exported.slice(0, 10)))) : '') + (P.by ? ' by ' + esc(P.by) : '') + '.</p>' +
-      '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px;margin-top:6px"><fieldset class="expfmt imteams"><legend>Teams</legend>' +
+      '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px;margin-top:8px"><fieldset class="expfmt imteams"><legend>Teams</legend>' +
       P.teams.map((t, i) => '<label><input type="checkbox" name="team' + i + '" data-team="' + esc(t.from) + '"' + (t.conflict ? ' disabled' : ' checked') + '><span><b>' + esc(t.from) + '</b><br>' + line(t) + '</span></label>').join('') + '</fieldset>' +
       '<fieldset class="expfmt"><legend>Add</legend>' + box('attendance', impNum(tot.attendance, 'attendance entry', 'attendance entries'), tot.attendance.add > 0) + box('notes', impNum(tot.notes, 'day of team notes', 'days of team notes'), tot.notes.add + meet > 0, [meetTxt(P.deptNotes, 'Department notes'), meetTxt(P.leadNotes, 'Leadership notes')].filter(Boolean).join(' ') + 'Days that already have notes here are left as they are.') +
       box('oneones', impNum(tot.oneones, 'day of 1x1 notes', 'days of 1x1 notes'), tot.oneones.add > 0, 'Added as your 1x1s with each team’s manager.') +
@@ -198,7 +198,7 @@ CHANGE.impFile = async (el) => {
     h = '<p style="margin:12px 0 6px"><b>From “' + esc(P.team.from) + '”</b>' + (P.exported ? ', downloaded ' + esc(nice(parse(P.exported.slice(0, 10)))) : '') + (P.by ? ' by ' + esc(P.by) : '') + '.</p>' +
       (who ? '<p class="sub" style="font-size:13px">People: ' + who + '.</p>' : '') +
       (P.elsewhere.length ? '<p class="banner warn" style="font-size:13px">Left out because their account is on another team or isn’t an agent: ' + P.elsewhere.map(esc).join(', ') + '.</p>' : '') +
-      '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px;margin-top:10px"><fieldset class="expfmt"><legend>Add</legend>' +
+      '<form data-form="impGo" style="display:flex;flex-direction:column;gap:12px;margin-top:12px"><fieldset class="expfmt"><legend>Add</legend>' +
       (P.has.attendance ? box('attendance', impNum(P.attendance, 'attendance entry', 'attendance entries'), P.attendance.add > 0) : '') +
       (P.has.notes ? box('notes', impNum(P.notes, 'day of team notes', 'days of team notes'), P.notes.add > 0, 'Days that already have notes here are left as they are.') : '') +
       (P.has.oneones ? box('oneones', impNum(P.oneones, 'day of 1x1 notes', 'days of 1x1 notes'), ['manager', 'director'].includes(S.me.role) && P.oneones.add > 0,
@@ -212,7 +212,7 @@ CHANGE.impFile = async (el) => {
       (P.kind === 'ics' ? '<label class="f">Add events to<select name="cat">' + (await api('GET', '/api/cal/categories')).categories.map((c) => '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('') + '</select></label>' : '');
   }
   const any = /<input type="checkbox" name="\w+" checked/.test(h);
-  prev.innerHTML = h + (any ? '<div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Import</button><button class="btn" type="button" data-act="closeModal">Cancel</button></div>'
+  prev.innerHTML = h + (any ? '<div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">Import</button><button type="button" class="btn" data-act="closeModal">Cancel</button></div>'
     : '<p class="banner ok" style="font-size:13px">Everything in this file is already here. There’s nothing to add.</p><div class="row"><button class="btn" type="button" data-act="closeModal">Close</button></div>') + '</form>';
 };
 FORM.impGo = async (d, f) => {
@@ -236,7 +236,7 @@ async function ssoPaint() {
   box.innerHTML = '<div class="between" style="align-items:center;gap:16px;flex-wrap:wrap"><div><h2>Single sign-on</h2><p class="sub" style="font-size:13px;margin-top:4px">' +
     (M.linked ? 'Linked as <b>' + esc(M.linked.as || 'your company account') + '</b>' + (M.linked.lastUsed ? ', last used ' + when(M.linked.lastUsed).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) : '') + '. You can use “' + esc(M.label) + '” on the sign-in page' + (M.hasPassword ? ' or your password.' : '.') + (M.on ? '' : ' Single sign-on is turned off right now.')
       : 'Link your company sign-in so you can use “' + esc(M.label) + '” instead of your password. Your password keeps working.') + '</p></div>' +
-    (M.linked ? (M.hasPassword ? '<button class="btn sm" data-act="ssoUnlink">Unlink</button>' : '') : '<button class="btn primary sm" data-act="ssoLink">Link my account</button>') + '</div>';
+    (M.linked ? (M.hasPassword ? '<button class="btn sm" data-act="ssoUnlink">Unlink</button>' : '') : '<button class="btn sm primary" data-act="ssoLink">Link my account</button>') + '</div>';
 }
 ACT.ssoLink = () => { location.href = '/api/sso/start?link=1'; };
 ACT.ssoUnlink = async () => { if (!(await ask('Unlink single sign-on? You’ll sign in with your username and password until you link it again.', 'Unlink', true))) return; await api('DELETE', '/api/me/sso'); toast('Single sign-on unlinked.'); ssoPaint(); };
@@ -253,7 +253,7 @@ async function extPaint() {
       '<span class="' + (c.error ? 'exterr' : 'muted') + '" style="font-size:12px;display:block">' + (c.error ? esc(c.error) : c.lastOk ? 'Updated ' + ago(c.lastOk) + ' · ' + c.events + ' event' + (c.events === 1 ? '' : 's') : 'Not updated yet') + '</span></span>' +
       '<span class="extacts"><label class="row" style="gap:6px;font-size:13px;align-items:center"><input type="checkbox" data-change="extShow" data-id="' + c.id + '"' + (c.enabled ? ' checked' : '') + '>Show</label>' +
       (c.error && /password/i.test(c.error) ? '<button class="btn sm" data-act="extPw" data-id="' + c.id + '">Update password</button>' : '') +
-      '<button class="btn sm" data-act="extSync" data-id="' + c.id + '">Update now</button><button class="ibtn del" data-act="extDel" data-id="' + c.id + '" aria-label="Remove ' + esc(c.name) + '">✕</button></span></div>').join('') + '</div>' : '') +
+      '<button class="btn sm" data-act="extSync" data-id="' + c.id + '">Update now</button><button class="ibtn del" data-act="extDel" data-id="' + c.id + '" aria-label="Remove ' + esc(c.name) + '">' + ic('close') + '</button></span></div>').join('') + '</div>' : '') +
     '<details class="extadd"' + (E.cals.length ? '' : ' open') + '><summary>' + (E.cals.length ? 'Connect another calendar' : 'Connect a calendar') + '</summary>' +
       '<form data-form="extFind" class="extform"><label class="f">Calendar server address<input name="url" required placeholder="https://calendar.example.com/" autocomplete="off"></label>' +
       '<p class="sub" style="font-size:12px;margin:-6px 0 0">The CalDAV address from your calendar provider, for example <code>https://cloud.example.com/remote.php/dav</code> for Nextcloud or <code>https://caldav.icloud.com</code> for iCloud. A single calendar’s own address works too.</p>' +
@@ -288,8 +288,8 @@ function tfaBox() {
 FORM.changePw = async (d, f) => { if (d.password !== d.password2) throw new Error('The new passwords don’t match.'); await api('POST', '/api/me/password', d); f.reset(); if (!S.me.hasPassword) { await loadMe(); toast('Password set.'); return viewAccount(); } toast('Password changed.'); };
 ACT.tfaStart = async () => {
   const r = await api('POST', '/api/me/totp/start');
-  $('#tfaBox').innerHTML = '<h2>Set up two-step sign-in</h2><ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:10px"><li>In your authenticator app, choose <b>add account</b> → <b>enter a setup key</b>, and enter this key (time-based):<div class="codes mono" style="grid-template-columns:1fr;margin-top:6px;word-break:break-all">' + r.secret.replace(/(.{4})/g, '$1 ').trim() + '</div><a href="' + esc(r.uri) + '" style="font-size:13px">Or open it in an authenticator app on this computer</a></li>' +
-    '<li>Enter the 6-digit code it shows:<form data-form="tfaConfirm" class="row" style="margin-top:6px"><label class="sr" for="tfacode">Code</label><input id="tfacode" name="code" inputmode="numeric" autocomplete="one-time-code" required style="width:140px;letter-spacing:.2em"><button class="btn primary" type="submit">Turn on</button><div class="err" style="flex-basis:100%"></div></form></li></ol>';
+  $('#tfaBox').innerHTML = '<h2>Set up two-step sign-in</h2><ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:10px"><li>In your authenticator app, choose <b>add account</b> → <b>enter a setup key</b>, and enter this key (time-based):<div class="codes mono" style="grid-template-columns:1fr;margin-top:8px;word-break:break-all">' + r.secret.replace(/(.{4})/g, '$1 ').trim() + '</div><a href="' + esc(r.uri) + '" style="font-size:13px">Or open it in an authenticator app on this computer</a></li>' +
+    '<li>Enter the 6-digit code it shows:<form data-form="tfaConfirm" class="row" style="margin-top:8px"><label class="sr" for="tfacode">Code</label><input id="tfacode" name="code" inputmode="numeric" autocomplete="one-time-code" required style="width:140px;letter-spacing:.2em"><button class="btn primary" type="submit">Turn on</button><div class="err" style="flex-basis:100%"></div></form></li></ol>';
 };
 FORM.tfaConfirm = async (d) => {
   const r = await api('POST', '/api/me/totp/confirm', d); S.me.totp = true; $('#tfaBox').innerHTML = tfaBox();
