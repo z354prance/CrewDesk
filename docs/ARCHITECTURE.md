@@ -15,7 +15,7 @@ server/modules.js      team modules a manager turns on per team (admin switch fo
 server/files.js        Files (a module): team, department, leadership and personal spaces, uploads, versions, recycle bin; bytes in data/files/<sha256>
 server/builds.js       Website builds (a team module an admin or the director turns on): builds, timeline, working hours, library, dashboard; zips via files.js
 server/status.js       Team status (a team module): statuses, the board, history (st_log), automatic Offline, pauses/resumes builds
-server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub, publish → notices + Work schedule calendar events, adherence, floating breaks
+server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub (an overnight shift is stored on its start day with end past 1440, up to 16h), publish → notices + Work schedule calendar events, adherence, floating breaks
 server/metrics.js      Agent metrics (a team module): the weekly report's By Agent CSV, a week at a time; Who's who, Undo, a year kept
 server/fun.js          Home break cards: daily trivia (department board, card holders only), the daily word puzzle, private badges
 server/fundata.js      Their built-in trivia questions and puzzle words, and which one goes with a day

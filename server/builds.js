@@ -592,14 +592,19 @@ module.exports = function setupBuilds(x) {
   // ---------- Team status (server/status.js): Away, Break, Lunch and Offline pause an agent's running builds; coming back resumes them ----------
   // Only builds the status change paused come back; a build the agent paused themselves stays paused.
   // An agent on extra teams has one status, so it pauses and resumes their builds on every team they're on.
-  function statusPause(userId, teamId, label) {
+  // at: a manager set them Offline from a past time (Nov 13): a build with nothing logged since then pauses from that time,
+  // any other at now. ids collects the pause events, so an Undo can take them out again.
+  function statusPause(userId, teamId, label, at, ids) {
     let n = 0;
     for (const tid of new Set([teamId, ...teamsOfUser(userId)])) if (MODS.isOn(tid, 'builds')) for (const b of q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=?").all(tid, userId)) {
-      const w = walk(events(b.id)); if (w.problem || !w.running) continue;
-      addEvent(b.id, 'pause', { by: userId, reason: 'status:' + String(label).slice(0, 40) }); touch(b.id); n++;
+      const list = events(b.id), w = walk(list); if (w.problem || !w.running) continue;
+      const last = list[list.length - 1], when = at && (!last || last.at <= at) ? at : now();
+      const id = addEvent(b.id, 'pause', { by: userId, reason: 'status:' + String(label).slice(0, 40), at: when }); touch(b.id); n++; if (ids) ids.push(id);
     }
     return n;
   }
+  // Undo of a manager's Set to Offline: those pause events go
+  const dropEvents = (ids) => { for (const id of ids || []) { const e = q('SELECT build_id FROM wb_events WHERE id=?').get(+id); if (e) { q('UPDATE wb_events SET removed=1 WHERE id=?').run(+id); touch(e.build_id); } } };
   function statusResume(userId, teamId) {
     let n = 0;
     for (const tid of new Set([teamId, ...teamsOfUser(userId)])) if (MODS.isOn(tid, 'builds')) for (const b of q("SELECT * FROM wb_builds WHERE team_id=? AND status='active' AND agent_id=?").all(tid, userId)) {
@@ -609,5 +614,5 @@ module.exports = function setupBuilds(x) {
     }
     return n;
   }
-  return { myTeams, searchBuilds, exportBuilds, importBuilds, statusPause, statusResume, _test: { walk, workMs, siteOf } };
+  return { myTeams, searchBuilds, exportBuilds, importBuilds, statusPause, statusResume, dropEvents, _test: { walk, workMs, siteOf } };
 };

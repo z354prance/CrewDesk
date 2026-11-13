@@ -34,7 +34,7 @@ module.exports = function setupSchedules(x) {
   const weekDays = (wk) => Array.from({ length: 7 }, (_, i) => { const d = parseDay(wk); d.setDate(d.getDate() + i); return dayOf(d); });
   const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return dayOf(d); };
   const at = (day, min) => { const d = parseDay(day); d.setHours(0, min, 0, 0); return d.getTime(); };
-  const hm = (m) => { const h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + (mm ? ':' + pad(mm) : '') + (h < 12 || h === 24 ? 'am' : 'pm'); };
+  const hm = (m) => { if (m > 1440) m -= 1440; const h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + (mm ? ':' + pad(mm) : '') + (h < 12 || h === 24 ? 'am' : 'pm'); };
   const hhmm = (m) => pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60);
 
   // ---------- time zones: a team plans in its own zone (shift times are clock times there); everyone else sees them in theirs ----------
@@ -47,6 +47,13 @@ module.exports = function setupSchedules(x) {
     let ms = guess - offAt(guess); ms = guess - offAt(ms); return ms; };
   const tzOf = (teamId) => { const r = q('SELECT tz FROM sc_settings WHERE team_id=?').get(teamId); return r && validZone(r.tz) ? r.tz : HOME_TZ; };
   const hmAt = (tz, ms) => hm(wallZ(tz, ms).min);
+  // the published row that's live at a moment: last night's overnight shift until it ends, otherwise today's.
+  // m: minutes past the row day's midnight (past 1440 in last night's shift)
+  function liveRow(teamId, uid, tz, t) {
+    const w = wallZ(tz, t), y = addDays(w.day, -1), ry = q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, y);
+    if (ry && ry.start != null && ry.end > 1440 && t < atZ(tz, y, ry.end)) return { r: ry, day: y, m: w.min + 1440 };
+    return { r: q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, w.day), day: w.day, m: w.min };
+  }
 
   // ---------- floating breaks and lunch: agents take them when they need to, within an allowance for each shift ----------
   const floatOf = (teamId) => { const r = q('SELECT floating, float_breaks, lunch_after, lunch_before FROM sc_settings WHERE team_id=?').get(teamId);
@@ -64,11 +71,11 @@ module.exports = function setupSchedules(x) {
   function breaksToday(teamId, uid, viewer) {
     if (!MODS.isOn(teamId, 'schedules') || !STATUS() || !STATUS().segments) return null;
     const F = floatOf(teamId); if (!F.on) return null;
-    const tz = tzOf(teamId), day = wallZ(tz, now()).day, r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day);
+    const tz = tzOf(teamId), L0 = liveRow(teamId, uid, tz, now()), day = L0.day, r = L0.r;   // last night's shift until it ends
     if (!r || r.start == null) return null;
-    const A = allowance(teamId, r.start, Math.min(r.end, 1440), F); if (!A.breaks && !A.lunch) return null;
+    const A = allowance(teamId, r.start, r.end, F); if (!A.breaks && !A.lunch) return null;
     const vz = viewer ? userTz(viewer) : tz, T = (min) => hmAt(vz, atZ(tz, day, min)), OT = offTypes(teamId);
-    const segs = STATUS().segments(teamId, uid, atZ(tz, day, r.start), atZ(tz, day, Math.min(r.end, 1440))).filter((g) => OT.has(g.type));
+    const segs = STATUS().segments(teamId, uid, atZ(tz, day, r.start), atZ(tz, day, r.end)).filter((g) => OT.has(g.type));
     const used = segs.filter((g) => OT.get(g.type) === 'break').length, lunches = segs.filter((g) => OT.get(g.type) === 'lunch');
     const w0 = A.lunch ? atZ(tz, day, A.from) : 0, w1 = A.lunch ? atZ(tz, day, A.to) : 0, outside = lunches.some((g) => g.from < w0 || g.to > w1);
     const bl = Math.max(0, A.breaks - used), ll = A.lunch && !lunches.length, parts = [bl ? plural(bl, 'break') : '', ll ? 'lunch' : ''].filter(Boolean);
@@ -113,10 +120,17 @@ module.exports = function setupSchedules(x) {
   const activities = (teamId) => q("SELECT id, name, color, base, sort FROM st_types WHERE team_id=? AND retired=0 AND (base IS NULL OR base<>'offline') ORDER BY sort, id").all(teamId);
   function cleanDay(teamId, b) {
     if (!b || b.off || b.start == null) return { start: null, end: null, blocks: [] };
-    const step = (v, n) => { const m = Math.round(+v); if (!(m >= 0 && m <= 1440) || m % 5) bad(n + ' has to be a time.'); return m; };
-    const start = step(b.start, 'The shift start'), end = step(b.end, 'The shift end'); if (end <= start) bad('The shift has to end after it starts.');
+    // overnight shifts (Nov 13): an end time at or before the start is the next morning, kept as minutes past 1440 on the day
+    // the shift starts (10pm–6am is 1320–1800). A shift is up to 16 hours once it runs past midnight.
+    const step = (v, n) => { const m = Math.round(+v); if (!(m >= 0 && m <= 2880) || m % 5) bad(n + ' has to be a time.'); return m; };
+    const start = step(b.start, 'The shift start'); let end = step(b.end, 'The shift end');
+    if (start >= 1440) bad('The shift has to start on its own day.');
+    if (end <= start && end <= 1440) end += 1440;
+    if (end <= start) bad('The shift has to end after it starts.');
+    if (end > 1440 && end - start > MAX_SHIFT) bad('A shift can be up to 16 hours.');
     const ok = new Set(activities(teamId).map((a) => a.id));
-    const blocks = (Array.isArray(b.blocks) ? b.blocks : []).map((k) => ({ type: +k.type, start: step(k.start, 'A block'), end: step(k.end, 'A block') }))
+    const nx = (m) => (end > 1440 && m < start ? m + 1440 : m);   // in an overnight shift, a block time before the start is the next morning
+    const blocks = (Array.isArray(b.blocks) ? b.blocks : []).map((k) => { const ks = nx(step(k.start, 'A block')); let ke = nx(step(k.end, 'A block')); if (ke <= ks && ke + 1440 <= end) ke += 1440; return { type: +k.type, start: ks, end: ke }; })
       .filter((k) => k.end > k.start).sort((p, r) => p.start - r.start);
     for (const k of blocks) {
       if (!ok.has(k.type)) bad('Choose what each block is for.');
@@ -126,6 +140,7 @@ module.exports = function setupSchedules(x) {
     if (blocks.length > 40) bad('That’s too many blocks for one day.');
     return { start, end, blocks };
   }
+  const MAX_SHIFT = 960;   // 16 hours, for a shift that runs past midnight
   const rowOut = (r) => (r ? { start: r.start, end: r.end, off: r.start == null, blocks: JSON.parse(r.blocks || '[]') } : null);
   const same = (a, b) => JSON.stringify(a ? [a.start, a.end, a.blocks] : null) === JSON.stringify(b ? [b.start, b.end, b.blocks] : null);
   const putRow = (teamId, uid, day, layer, d, by) => q('INSERT INTO sc_days(team_id,user_id,day,layer,start,end,blocks,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(team_id,user_id,day,layer) DO UPDATE SET start=excluded.start, end=excluded.end, blocks=excluded.blocks, updated_by=excluded.updated_by, updated_at=excluded.updated_at')
@@ -202,7 +217,9 @@ module.exports = function setupSchedules(x) {
     const off = {}; for (const g of ags) { if (!g.person_id) continue; for (const e of q('SELECT date, hours, cat, type FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ?').all(g.person_id, days[0], days[6])) ((off[g.id] = off[g.id] || {})[e.date] = off[g.id][e.date] || []).push(e); }
     const defaults = new Set(q('SELECT DISTINCT user_id FROM sc_defaults WHERE team_id=?').all(a.team.id).map((r) => r.user_id));
     const ex = extrasOf(a.team.id).concat(mgrElsewhere(a.team.id));   // cross-trained agents (and a manager planned on another team): read-only rows; time off is just "Off"
-    return { extras: ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName, mgr: !!g.mgr })), extraPub: extraPub(a.team.id, days, ex), extraOff: extraOff(days, ex), role: a.sh ? 'shadow' : a.role, shadow: a.sh ? { level: a.sh, drafts: a.drafts } : null, canPlan: a.plans, canPublish: a.publishes, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g), mgr: !!g.mgr })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
+    // overnight shifts from the Sunday before: their morning shows in Monday's coverage and overlap warnings
+    const pd = addDays(days[0], -1), prevNight = { draft: layerOf(a.team.id, 'draft', [pd], uids), pub: layerOf(a.team.id, 'pub', [pd], uids) };
+    return { prevNight, extras: ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName, mgr: !!g.mgr })), extraPub: extraPub(a.team.id, days, ex), extraOff: extraOff(days, ex), role: a.sh ? 'shadow' : a.role, shadow: a.sh ? { level: a.sh, drafts: a.drafts } : null, canPlan: a.plans, canPublish: a.publishes, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g), mgr: !!g.mgr })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
       breakLengths: lengths(a.team.id), floating: floatOf(a.team.id),
       teamView: teamViewOn, homeAdh: homeAdh(a.team.id), published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
   });
@@ -355,7 +372,7 @@ module.exports = function setupSchedules(x) {
         for (const r of q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day BETWEEN ? AND ? AND start IS NOT NULL").all(teamId, uid, days[0], days[6])) {
           // in the agent's own time zone: that's how their Calendar shows it, and phones get the zone with it
           const blocks = JSON.parse(r.blocks || '[]').filter((k) => !(F.on && OT.has(k.type))), s = wallZ(mine, atZ(tz, r.day, r.start)), e = wallZ(mine, atZ(tz, r.day, r.end) - 60e3);
-          const A = F.on ? allowance(teamId, r.start, Math.min(r.end, 1440), F) : null;   // floating: say what they get instead of when
+          const A = F.on ? allowance(teamId, r.start, r.end, F) : null;   // floating: say what they get instead of when
           const floatLine = A && (A.breaks || A.lunch) ? [A.breaks ? plural(A.breaks, 'break') : '', A.lunch ? 'lunch (between ' + hmAt(mine, atZ(tz, r.day, A.from)) + ' and ' + hmAt(mine, atZ(tz, r.day, A.to)) + ')' : ''].filter(Boolean).join(' and ') + ', when you need them' : '';
           const endMin = e.min + 1, over = e.day !== s.day && !(endMin < s.min && e.day === addDays(s.day, 1));
           const id = insertEvent(uid, { category_id: cat.id, title: 'Work shift', date: s.day, end_date: over ? e.day : null, start_time: hhmm(s.min), end_time: endMin >= 1440 ? '23:59' : hhmm(endMin), color: 'blue', repeat: 'none', interval: 1, weekdays: '[]', until: null, exceptions: '[]', alerts: '[]', tz: mine === HOME_TZ ? null : mine,
@@ -384,7 +401,7 @@ module.exports = function setupSchedules(x) {
   }
   // rows: [{ uid, start, end, blocks }] for one day. Returns the new blocks for each uid.
   function spreadDay(rows, o) {
-    const occ = new Array(300).fill(0), isOff = (k) => k.type === o.lunchT || k.type === o.breakT;
+    const occ = new Array(600).fill(0), isOff = (k) => k.type === o.lunchT || k.type === o.breakT;
     const mark = (s, e) => { for (let i = at5(s); i < at5(e); i++) occ[i]++; };
     const score = (s, e, ideal) => { let mx = 0, sum = 0; for (let i = at5(s); i < at5(e); i++) { mx = Math.max(mx, occ[i]); sum += occ[i]; } return mx * 1000 + sum * 10 + Math.abs(s - ideal) / STEP; };
     const plan = rows.map((r) => {
@@ -461,9 +478,11 @@ module.exports = function setupSchedules(x) {
     const lunch = new Set(q("SELECT id FROM st_types WHERE team_id=? AND base='lunch'").all(p.team_id).map((t) => t.id)), days = {}, F = floatOf(p.team_id);
     for (const r of q("SELECT day, start, end, blocks FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day BETWEEN ? AND ?").all(p.team_id, u.id, from, to)) {
       if (r.start == null) { days[r.day] = 0; continue; }
-      const off = F.on ? (allowance(p.team_id, r.start, Math.min(r.end, 1440), F).lunch ? lengths(p.team_id).lunch : 0)   // floating: the lunch they get
+      const off = F.on ? (allowance(p.team_id, r.start, r.end, F).lunch ? lengths(p.team_id).lunch : 0)   // floating: the lunch they get
         : JSON.parse(r.blocks || '[]').filter((k) => lunch.has(k.type)).reduce((n, k) => n + (k.end - k.start), 0);
-      days[r.day] = Math.max(0, Math.round((Math.min(r.end, 1440) - r.start - off) / 60 * 100) / 100);
+      // all on the day it starts (overnight too), at its real length (a night when the clocks change is an hour longer or shorter)
+      const tz = tzOf(p.team_id), len = Math.round((atZ(tz, r.day, r.end) - atZ(tz, r.day, r.start)) / 60e3);
+      days[r.day] = Math.max(0, Math.round((len - off) / 60 * 100) / 100);
     }
     return { days };
   });
@@ -474,22 +493,29 @@ module.exports = function setupSchedules(x) {
   // pieces of two shifts, it's a list of [start, end].
   function shift(teamId, uid, day) {
     if (!MODS.isOn(teamId, 'schedules')) return undefined;
-    const tz = tzOf(teamId);
-    if (tz === HOME_TZ) { const r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day);
-      if (!r) return undefined; return r.start == null ? null : [r.start, Math.min(r.end, 1440)]; }
+    const tz = tzOf(teamId);   // pieces of the day before's overnight shift and the day's own, in CrewDesk's zone
     const rows = q("SELECT day, start, end FROM sc_days WHERE team_id=? AND user_id=? AND day BETWEEN ? AND ? AND layer='pub'").all(teamId, uid, addDays(day, -1), addDays(day, 1));
     const d0 = atZ(HOME_TZ, day, 0), d1 = atZ(HOME_TZ, day, 1440), spans = [];
-    for (const r of rows) { if (r.start == null) continue; const s = Math.max(d0, atZ(tz, r.day, r.start)), e = Math.min(d1, atZ(tz, r.day, Math.min(r.end, 1440)));
+    for (const r of rows) { if (r.start == null) continue; const s = Math.max(d0, atZ(tz, r.day, r.start)), e = Math.min(d1, atZ(tz, r.day, r.end));
       if (e > s) spans.push([Math.round((s - d0) / 60e3), Math.round((e - d0) / 60e3)]); }
     if (!spans.length) return rows.some((r) => r.day === day) ? null : undefined;
     spans.sort((a, b) => a[0] - b[0]); return spans.length === 1 ? spans[0] : spans;
+  }
+  // when their latest published shift ended (ms), if it has: today's, or last night's or yesterday's. For Set to Offline's
+  // starting time. null when nothing's ended.
+  function lastEnd(teamId, uid) {
+    if (!MODS.isOn(teamId, 'schedules')) return null;
+    const tz = tzOf(teamId), t = now(), day = wallZ(tz, t).day;
+    for (const d of [day, addDays(day, -1)]) { const r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, d);
+      if (r && r.start != null) { const e = atZ(tz, d, r.end); if (e <= t) return e; } }
+    return null;
   }
   // what someone is scheduled for right now: { name, color, until } or { off: true } or null
   // times in the label are in the viewer's own time zone
   function nowFor(teamId, uid, viewer) {
     if (!MODS.isOn(teamId, 'schedules')) return null;
-    const tz = tzOf(teamId), vz = viewer ? userTz(viewer) : tz, w = wallZ(tz, now()), day = w.day, m = w.min, T = (min) => hmAt(vz, atZ(tz, day, min));
-    const r = q("SELECT * FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day); if (!r) return null;
+    const tz = tzOf(teamId), vz = viewer ? userTz(viewer) : tz, L0 = liveRow(teamId, uid, tz, now()), day = L0.day, m = L0.m, r = L0.r, T = (min) => hmAt(vz, atZ(tz, day, min));
+    if (!r) return null;
     if (r.start == null || m < r.start || m >= r.end) return { off: true, label: r.start == null ? 'Day off' : m < r.start ? 'Starts ' + T(r.start) : 'Shift over' };
     const F = floatOf(teamId), OT = F.on ? offTypes(teamId) : null;   // floating: planned Break and Lunch blocks aren't used
     const k = JSON.parse(r.blocks || '[]').find((b) => b.start <= m && m < b.end && !(OT && OT.has(b.type))); if (!k) return { label: 'On shift until ' + T(r.end) };
@@ -515,13 +541,18 @@ module.exports = function setupSchedules(x) {
           for (const sg of segs) { const o = Math.max(0, Math.min(e, sg.to) - Math.max(s, sg.from)); if (sg.type === k.type) onPlan += o; else if (F.on && OT.has(sg.type)) credit[OT.get(sg.type)] += o; }
         }
         if (F.on) {   // breaks and lunch taken within the allowance count as on plan
-          const A = allowance(a.team.id, r.start, Math.min(r.end, 1440), F), cap = (n, lim) => (lim ? n * lim * 60e3 : Infinity);
+          const A = allowance(a.team.id, r.start, r.end, F), cap = (n, lim) => (lim ? n * lim * 60e3 : Infinity);
           onPlan += Math.min(credit.break, A.breaks ? cap(A.breaks, L.break) : 0) + Math.min(credit.lunch, A.lunch ? cap(1, L.lunch) : 0);
         }
       }
-      for (const sg of STATUS().segments(a.team.id, g.id, at(days[0], 0), Math.min(at(days[days.length - 1], 1440), end))) if (T.has(sg.type)) act[sg.type] = (act[sg.type] || 0) + (sg.to - sg.from);
+      // actual time: the period's days, plus the last day's overnight shift into the next morning, less the morning end of an
+      // overnight shift from the day before the period (that one counts on its own day)
+      const pv = q("SELECT day, end FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day=? AND start IS NOT NULL AND end>1440").get(a.team.id, g.id, addDays(days[0], -1));
+      const lv = q("SELECT day, end FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND day=? AND start IS NOT NULL AND end>1440").get(a.team.id, g.id, days[days.length - 1]);
+      const lo = pv ? Math.max(at(days[0], 0), at(pv.day, pv.end)) : at(days[0], 0), hi = Math.min(lv ? at(lv.day, lv.end) : at(days[days.length - 1], 1440), end);
+      for (const sg of STATUS().segments(a.team.id, g.id, lo, hi)) if (T.has(sg.type)) act[sg.type] = (act[sg.type] || 0) + (sg.to - sg.from);
       const by = types.map((t) => ({ id: t.id, scheduled: sched[t.id] || 0, actual: act[t.id] || 0 })).filter((x) => x.scheduled || x.actual);
-      const over = STATUS().overMs ? STATUS().overMs(a.team.id, g.id, at(days[0], 0), Math.min(at(days[days.length - 1], 1440), end)) : 0;   // Break and Lunch past their limits
+      const over = STATUS().overMs && hi > lo ? STATUS().overMs(a.team.id, g.id, lo, hi) : 0;   // Break and Lunch past their limits
       onPlan = Math.min(onPlan, planned);
       return { id: g.id, name: g.name, planned, onPlan, pct: planned ? Math.round(onPlan / planned * 100) : null, by, overMs: over };
     });
@@ -537,11 +568,11 @@ module.exports = function setupSchedules(x) {
     const out = [], t = now();
     for (const tm of teams(user).filter((x) => x.role === 'manager' || x.role === 'director' || x.id === sht)) {
       if (!MODS.isOn(tm.id, 'status')) continue;
-      const tz = tzOf(tm.id), day = wallZ(tz, t).day;
+      const tz = tzOf(tm.id);
       for (const g of agentsOf(tm.id)) {
-        const r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(tm.id, g.id, day);
+        const L0 = liveRow(tm.id, g.id, tz, t), r = L0.r, day = L0.day;   // last night's overnight shift until it ends
         if (!r || r.start == null) continue;
-        const s = atZ(tz, day, r.start), e = atZ(tz, day, Math.min(r.end, 1440));
+        const s = atZ(tz, day, r.start), e = atZ(tz, day, r.end);
         if (t < s + LATE_MS || t >= e) continue;
         if (g.person_id && q("SELECT 1 FROM entries WHERE person_id=? AND deleted=0 AND date=?").get(g.person_id, day)) continue;   // time off is already logged for the day
         const c = STATUS().current(g.id); if (c && c.base !== 'offline') continue;
@@ -552,9 +583,9 @@ module.exports = function setupSchedules(x) {
       }
       for (const g of extrasOf(tm.id)) {   // cross-trained agents: by their home team's published shift and their one status
         if (!MODS.isOn(g.home, 'schedules') || !MODS.isOn(g.home, 'status')) continue;
-        const htz = tzOf(g.home), hday = wallZ(htz, t).day, r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(g.home, g.id, hday);
+        const htz = tzOf(g.home), L0 = liveRow(g.home, g.id, htz, t), hday = L0.day, r = L0.r;
         if (!r || r.start == null) continue;
-        const s = atZ(htz, hday, r.start), e = atZ(htz, hday, Math.min(r.end, 1440));
+        const s = atZ(htz, hday, r.start), e = atZ(htz, hday, r.end);
         if (t < s + LATE_MS || t >= e || q('SELECT 1 FROM entries WHERE person_id=? AND deleted=0 AND date=?').get(g.person_id, hday)) continue;
         const c = STATUS().current(g.id); if (c && c.base !== 'offline') continue;
         const off = (q("SELECT id FROM st_types WHERE team_id=? AND base='offline'").get(g.home) || {}).id;
@@ -610,5 +641,5 @@ module.exports = function setupSchedules(x) {
     try { for (const r of q("SELECT DISTINCT d.team_id, w.week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.user_id=? AND d.layer='pub' AND d.day>=?").all(uid, addDays(dayOf(new Date(now())), -7))) calendarSync(r.team_id, uid, weekDays(r.week)); }
     catch (e) { console.error('schedule resync', e); }
   }
-  return { teams, shift, nowFor, breaksToday, resync, exportSchedules, importSchedules, _test: { cleanDay, mondayOf, atZ, wallZ, spreadDay, allowance } };
+  return { teams, shift, nowFor, lastEnd, breaksToday, resync, exportSchedules, importSchedules, _test: { cleanDay, mondayOf, atZ, wallZ, spreadDay, allowance } };
 };

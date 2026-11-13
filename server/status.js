@@ -32,9 +32,13 @@ module.exports = function setupStatus(x) {
   if (!q('PRAGMA table_info(st_types)').all().some((c) => c.name === 'pauses')) db.exec('ALTER TABLE st_types ADD COLUMN pauses INTEGER NOT NULL DEFAULT 0');
   const pausesBuilds = (t) => !!t && (t.base ? PAUSES.has(t.base) : !!t.pauses);
   // a reminder to the agent to change their status, in their browser tab (decided Nov 13: agents only, visual only): after
-  // st_types.remind_min minutes on it (60 to start; 0 = never). Available and Offline never remind; Break and Lunch use the
+  // st_types.remind_min minutes on it (30 to start, since Nov 13; 0 = never). Available and Offline never remind; Break and Lunch use the
   // team's Break and Lunch limits instead.
   if (!q('PRAGMA table_info(st_types)').all().some((c) => c.name === 'remind_min')) db.exec('ALTER TABLE st_types ADD COLUMN remind_min INTEGER NOT NULL DEFAULT 60');
+  // 30 minutes to start (it was 60 for half a day, Nov 13): the column's own default can't change, so every insert gives it, and
+  // statuses still at the old 60 move to 30 once (nobody had changed them yet)
+  const REMIND0 = 30;
+  if (!q("SELECT 1 FROM app_settings WHERE key='status_remind30'").get()) { q('UPDATE st_types SET remind_min=? WHERE remind_min=60').run(REMIND0); q("INSERT INTO app_settings(key,value) VALUES('status_remind30','1')").run(); }
   const NO_REMIND = new Set(['available', 'offline', 'break', 'lunch']);   // the ones without their own "Remind after"
   const IDLE = +process.env.STATUS_IDLE_MS || 10 * 60e3, KEEP_DAYS = 400;   // STATUS_IDLE_MS is for tests
   const HEX = /^#[0-9a-f]{6}$/i;
@@ -62,7 +66,7 @@ module.exports = function setupStatus(x) {
   // ---------- statuses ----------
   function types(teamId) {
     const have = new Set(q('SELECT base FROM st_types WHERE team_id=? AND base IS NOT NULL').all(teamId).map((r) => r.base));
-    BASE.forEach(([b, n, c], i) => { if (!have.has(b)) q('INSERT INTO st_types(team_id,name,color,base,sort,created_at) VALUES(?,?,?,?,?,?)').run(teamId, n, c, b, i - 100, now()); });
+    BASE.forEach(([b, n, c], i) => { if (!have.has(b)) q('INSERT INTO st_types(team_id,name,color,base,sort,remind_min,created_at) VALUES(?,?,?,?,?,?,?)').run(teamId, n, c, b, i - 100, REMIND0, now()); });
     return q('SELECT * FROM st_types WHERE team_id=? ORDER BY sort, id').all(teamId);
   }
   const typeOut = (t) => ({ id: t.id, name: t.name, color: t.color, base: t.base || null, retired: !!t.retired, pauses: pausesBuilds(t), remind: NO_REMIND.has(t.base) ? null : t.remind_min });
@@ -133,7 +137,8 @@ module.exports = function setupStatus(x) {
     const lim = c.base === 'break' ? limits(teamId).break : c.base === 'lunch' ? limits(teamId).lunch : 0;   // minutes; the pill counts down from it
     // when the tab reminds them to change status (minutes on it; none for Available and Offline, or when set to 0)
     const rem = c.base === 'break' || c.base === 'lunch' ? lim : NO_REMIND.has(c.base) ? 0 : (q('SELECT remind_min FROM st_types WHERE id=?').get(c.type_id) || {}).remind_min || 0;
-    return { on: true, team: teamId, now: now(), current: { id: c.type_id, name: c.name, color: c.color, base: c.base, since: c.since, ...(lim ? { limit: lim } : {}), ...(rem ? { remind: rem } : {}) }, types: types(teamId).filter((t) => !t.retired).map(typeOut), builds: !!BUILDS() && MODS.isOn(teamId, 'builds'),
+    const fz = c.base === 'offline' ? forcedNow(user.id) : null;   // their manager set them Offline (from that time)
+    return { on: true, team: teamId, now: now(), current: { id: c.type_id, name: c.name, color: c.color, base: c.base, since: c.since, ...(lim ? { limit: lim } : {}), ...(rem ? { remind: rem } : {}), ...(fz ? { forcedAt: fz.at } : {}) }, types: types(teamId).filter((t) => !t.retired).map(typeOut), builds: !!BUILDS() && MODS.isOn(teamId, 'builds'),
       breaks: SCHED() && SCHED().breaksToday ? SCHED().breaksToday(teamId, user.id, user) : null };   // floating breaks: what's left today
   };
   route('GET', '/api/status/me', ({ user }) => meOut(user));
@@ -150,6 +155,7 @@ module.exports = function setupStatus(x) {
     const a = need(user, params.id), ts = types(a.team.id), byId = new Map(ts.map((t) => [t.id, t]));
     // a status from someone's home team shows as this team's status of the same kind (built-in) or name (one the manager added)
     const same = (s, t) => s.id === t.id || (s.base ? s.base === t.base : !t.base && s.name.trim().toLowerCase() === t.name.trim().toLowerCase());
+    const canForce = a.role === 'manager' || a.sh === 'write';
     const people = boardOf(a.team.id).map((p) => {
       // an agent on this team as an extra team keeps their home team's status, schedule, limits and breaks
       const home = p.home, extra = home !== a.team.id;
@@ -160,11 +166,14 @@ module.exports = function setupStatus(x) {
       const sc = SCHED() && (a.role !== 'agent' || a.sh || p.id === user.id) ? SCHED().nowFor(home, p.id, user) : null;
       // floating breaks: how many breaks and whether lunch is taken today, to the same people as `scheduled`
       const br = SCHED() && SCHED().breaksToday && (a.role !== 'agent' || a.sh || p.id === user.id) ? SCHED().breaksToday(home, p.id, user) : null;
-      return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off, scheduled: sc, breaks: br,
+      // the manager (or a read-write shadow) can set someone on this as their home team to Offline, from a time they pick
+      const force = canForce && !extra && !off && p.id !== user.id ? { shiftEnd: SCHED() && SCHED().lastEnd ? SCHED().lastEnd(home, p.id) : null } : null;
+      return { id: p.id, name: p.name, status: t ? typeOut(t) : typeOut(ts.find((x) => x.base === 'offline')), since: c ? c.since : null, me: p.id === user.id, off, scheduled: sc, breaks: br, ...(force ? { force } : {}),
+        ...(off && c && forcedNow(p.id) && (a.role !== 'agent' || a.sh) ? { forcedAt: c.since } : {}),
         ...(extra ? { home: p.homeName, limits: limits(home) } : {}) };
     }).sort((x, y) => (x.off - y.off) || x.name.localeCompare(y.name));
     const counts = ts.filter((t) => !t.retired).map((t) => ({ ...typeOut(t), count: people.filter((p) => same(p.status, t)).length }));
-    return { team: a.team, role: a.role, shadow: a.sh, people, counts, canHistory: a.role !== 'agent' || !!a.sh, dept: deptBreaks(a.team.id), limits: limits(a.team.id), now: now() };
+    return { team: a.team, role: a.role, shadow: a.sh, canForce, people, counts, canHistory: a.role !== 'agent' || !!a.sh, dept: deptBreaks(a.team.id), limits: limits(a.team.id), now: now() };
   });
   // how long Break and Lunch should last (minutes; 0 = no limit): the board marks anyone who's over
   const limits = (teamId) => { const s = q('SELECT break_limit b, lunch_limit l FROM st_settings WHERE team_id=?').get(teamId); return { break: s ? s.b : 15, lunch: s ? s.l : 30 }; };
@@ -210,7 +219,8 @@ module.exports = function setupStatus(x) {
       days = []; for (let d = new Date(from); d.getTime() < to && days.length < 62; d.setDate(d.getDate() + 1)) {
         const a0 = d.getTime(), e = new Date(d); e.setDate(e.getDate() + 1); const m = totals('team_id=? AND user_id=?', [a.team.id, pid], a0, Math.min(e.getTime(), to));
         const by = ts.map((t) => ({ id: t.id, ms: m.get(pid + ':' + t.id) || 0 })).filter((x) => x.ms && ts.find((t) => t.id === x.id).base !== 'offline');
-        days.push({ day: a0, date: dayStr(d), by, notes: dayNotes(a.team.id, pid, dayStr(d), user) });
+        const forced = q('SELECT f.at, u.name FROM st_forced f LEFT JOIN users u ON u.id=f.by_id WHERE f.team_id=? AND f.user_id=? AND f.undone=0 AND f.at>=? AND f.at<? ORDER BY f.at').all(a.team.id, pid, a0, e.getTime()).map((r) => ({ at: r.at, by: r.name || 'Their manager' }));
+        days.push({ day: a0, date: dayStr(d), by, notes: dayNotes(a.team.id, pid, dayStr(d), user), forced });
       }
     }
     // how many notes each person has on days in this period, so a manager knows whose days to open
@@ -269,7 +279,7 @@ module.exports = function setupStatus(x) {
     // a new status goes just above Offline (the manager can move it anywhere after)
     const list = types(a.team.id).filter((t) => !t.retired), at = list.findIndex((t) => t.base === 'offline');
     const id = tx(() => {
-      const id = q('INSERT INTO st_types(team_id,name,color,sort,created_at) VALUES(?,?,?,?,?)').run(a.team.id, cleanName(a.team.id, body && body.name), cleanColor(body && body.color, '#2F5BEA'), 0, now()).lastInsertRowid;
+      const id = q('INSERT INTO st_types(team_id,name,color,sort,remind_min,created_at) VALUES(?,?,?,?,?,?)').run(a.team.id, cleanName(a.team.id, body && body.name), cleanColor(body && body.color, '#2F5BEA'), 0, REMIND0, now()).lastInsertRowid;
       const order = list.map((t) => t.id); order.splice(at < 0 ? order.length : at, 0, id);
       order.forEach((tid, i) => q('UPDATE st_types SET sort=? WHERE id=?').run(i, tid));
       return id;
@@ -344,6 +354,61 @@ module.exports = function setupStatus(x) {
   for (const [col, def] of [['break_min', 15], ['lunch_min', 30]]) if (!q('PRAGMA table_info(mgr_presence)').all().some((c) => c.name === col)) db.exec('ALTER TABLE mgr_presence ADD COLUMN ' + col + ' INTEGER NOT NULL DEFAULT ' + def);
   const MGR = { available: ['Available', '#16A34A'], away: ['Away', '#D97706'], break: ['Break', '#0891B2'], lunch: ['Lunch', '#7C3AED'], meeting: ['Meeting', '#DB2777'], offline: ['Offline', '#64748B'] };
   const mins = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
+  // ---------- a manager sets an agent to Offline, from the time they actually went (Nov 13) ----------
+  // For agents who forget to change status. The time is between the start of their current status and now, so it never
+  // overwrites a status the agent picked; from then on they're Offline: history, Scheduled vs actual and Website builds
+  // (paused from then) follow. Undo puts it all back while they haven't changed status since. Who: the team's manager and a
+  // shadow with Read-write on Today, for agents on it as their home team; never directors or admins. The audit log names
+  // nobody.
+  db.exec(`CREATE TABLE IF NOT EXISTS st_forced(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, team_id INTEGER NOT NULL,
+    by_id INTEGER, at INTEGER NOT NULL, created_at INTEGER NOT NULL, log_id INTEGER, prev_log_id INTEGER, prev_type INTEGER, prev_since INTEGER, prev_auto INTEGER,
+    build_events TEXT NOT NULL DEFAULT '[]', undone INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS st_forced_user ON st_forced(user_id, at);`);
+  // their Offline right now is one a manager set: that row
+  const forcedNow = (userId) => { const l = q('SELECT id FROM st_log WHERE user_id=? AND to_at IS NULL').get(userId); return l ? q('SELECT * FROM st_forced WHERE log_id=? AND undone=0').get(l.id) || null : null; };
+  route('POST', '/api/teams/:id/status/people/:uid/offline', ({ user, params, body }) => {   // { at } (ms; now when left out)
+    const a = need(user, params.id); if (a.role !== 'manager' && a.sh !== 'write') throw new HttpError(403, 'Only the team’s manager sets someone to Offline.');
+    const tu = q('SELECT * FROM users WHERE id=? AND disabled=0').get(+params.uid);
+    if (!tu || tu.role !== 'agent' || teamOf(tu) !== a.team.id) bad('Choose an agent on this team.');
+    if (tu.id === user.id) bad('Change your own status from the top of the sidebar.');
+    const c = curOf(tu.id); if (!c || c.team_id !== a.team.id) bad('They don’t have a status right now.');
+    if (c.base === 'offline') bad('They’re already Offline.');
+    const t = now(), at = body && body.at != null ? Math.floor(+body.at / 60e3) * 60e3 : t;
+    if (!Number.isFinite(at) || at > t) bad('Pick a time that’s already happened.');
+    if (at < Math.floor(c.since / 60e3) * 60e3) bad('Pick a time after they went on ' + c.name + '.');
+    const when = Math.max(at, c.since), off = baseType(a.team.id, 'offline'), prevT = q('SELECT * FROM st_types WHERE id=?').get(c.type_id);
+    let fid = null;
+    tx(() => {
+      const open = q('SELECT id FROM st_log WHERE user_id=? AND to_at IS NULL').get(tu.id);
+      q('UPDATE st_log SET to_at=? WHERE user_id=? AND to_at IS NULL').run(when, tu.id);
+      const lid = q('INSERT INTO st_log(user_id,team_id,type_id,from_at) VALUES(?,?,?,?)').run(tu.id, a.team.id, off.id, when).lastInsertRowid;
+      q('UPDATE st_current SET type_id=?, since=?, auto=1 WHERE user_id=?').run(off.id, when, tu.id);
+      const ids = []; const B = BUILDS(); if (B && !pausesBuilds(prevT)) B.statusPause(tu.id, a.team.id, off.name, when, ids);   // a status that already paused builds left them paused
+      fid = q('INSERT INTO st_forced(user_id,team_id,by_id,at,created_at,log_id,prev_log_id,prev_type,prev_since,prev_auto,build_events) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+        .run(tu.id, a.team.id, user.id, when, t, lid, open ? open.id : null, c.type_id, c.since, c.auto, JSON.stringify(ids)).lastInsertRowid;
+    });
+    audit(user.id, 'status.set_offline', { team: a.team.id });   // no names
+    if (a.sh) SH.did(user, a.team.id, 'today', { link: '#/today' });
+    live(a.team.id);
+    return { ok: true, id: fid, at: when };
+  });
+  route('POST', '/api/teams/:id/status/forced/:fid/undo', ({ user, params }) => {
+    const a = need(user, params.id); if (a.role !== 'manager' && a.sh !== 'write') throw new HttpError(403, 'Only the team’s manager sets someone to Offline.');
+    const f = q('SELECT * FROM st_forced WHERE id=? AND team_id=? AND undone=0').get(+params.fid, a.team.id); if (!f) bad('That’s already been undone.');
+    const open = q('SELECT id FROM st_log WHERE user_id=? AND to_at IS NULL').get(f.user_id);
+    if (!open || open.id !== f.log_id) bad('They’ve changed their status since, so this can’t be undone.');
+    tx(() => {
+      q('DELETE FROM st_log WHERE id=?').run(f.log_id);
+      if (f.prev_log_id) q('UPDATE st_log SET to_at=NULL WHERE id=?').run(f.prev_log_id);
+      q('UPDATE st_current SET type_id=?, since=?, auto=? WHERE user_id=?').run(f.prev_type, f.prev_since, f.prev_auto, f.user_id);
+      const B = BUILDS(); if (B && B.dropEvents) B.dropEvents(JSON.parse(f.build_events || '[]'));
+      q('UPDATE st_forced SET undone=1 WHERE id=?').run(f.id);
+    });
+    audit(user.id, 'status.set_offline_undone', { team: a.team.id });
+    live(a.team.id);
+    return { ok: true };
+  });
+
   const mgrRow = (id) => q('SELECT * FROM mgr_presence WHERE user_id=?').get(id);
   function mgrOffline(user) { if (user && user.role === 'manager' && q("UPDATE mgr_presence SET state='offline', since=? WHERE user_id=? AND state<>'offline'").run(now(), user.id).changes) liveUser(user.id); }
   const mgrSweep = () => { for (const r of q("SELECT user_id FROM mgr_presence WHERE state<>'offline' AND last_seen<?").all(now() - IDLE)) liveUser(r.user_id);
@@ -432,7 +497,7 @@ module.exports = function setupStatus(x) {
     for (const x of data.types) {
       if (!x || typeof x.name !== 'string') continue;
       const m = x.base ? cur.find((c) => c.base === x.base) : cur.find((c) => !c.base && c.name.toLowerCase() === x.name.trim().toLowerCase());
-      map.set(x.key, m ? m.id : q('INSERT INTO st_types(team_id,name,color,sort,retired,pauses,remind_min,created_at) VALUES(?,?,?,?,?,?,?,?)').run(t.id, x.name.trim().slice(0, 30), HEX.test(x.color) ? x.color : '#2F5BEA', sort++, x.retired ? 1 : 0, !x.base && x.pauses && x.key !== data.buildType ? 1 : 0, Number.isInteger(x.remind) && x.remind >= 0 && x.remind <= 480 ? x.remind : 60, now()).lastInsertRowid);   // an existing status keeps its own setting
+      map.set(x.key, m ? m.id : q('INSERT INTO st_types(team_id,name,color,sort,retired,pauses,remind_min,created_at) VALUES(?,?,?,?,?,?,?,?)').run(t.id, x.name.trim().slice(0, 30), HEX.test(x.color) ? x.color : '#2F5BEA', sort++, x.retired ? 1 : 0, !x.base && x.pauses && x.key !== data.buildType ? 1 : 0, Number.isInteger(x.remind) && x.remind >= 0 && x.remind <= 480 ? x.remind : REMIND0, now()).lastInsertRowid);   // an existing status keeps its own setting
     }
     for (const r of plan) { const ty = map.get(r.type); if (ty) q('INSERT INTO st_log(user_id,team_id,type_id,from_at,to_at) VALUES(?,?,?,?,?)').run(r.u, t.id, ty, +r.from, +r.to); }
     if (data.buildType && map.get(data.buildType) && !q('SELECT 1 FROM st_settings WHERE team_id=?').get(t.id)) q('INSERT INTO st_settings(team_id,build_type,break_limit,lunch_limit,set_by,set_at) VALUES(?,?,15,30,?,?)').run(t.id, map.get(data.buildType), user.id, now());

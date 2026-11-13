@@ -11,7 +11,9 @@ const dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d
 const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return dayOf(d); };
 const mondayOf = (s) => { const d = s ? parseDay(s) : new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return dayOf(d); };
 const nice = (s) => { const d = parseDay(s); return WD[(d.getDay() + 6) % 7] + ', ' + MON[d.getMonth()] + ' ' + d.getDate(); };
-const hm = (m) => { const h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + (mm ? ':' + pad(mm) : '') + (h < 12 || h === 24 ? 'am' : 'pm'); };
+const hm = (m) => { if (m > 1440) m -= 1440; const h = Math.floor(m / 60), mm = m % 60; return (h % 12 || 12) + (mm ? ':' + pad(mm) : '') + (h < 12 || h === 24 ? 'am' : 'pm'); };
+// a shift's end: "+1" when it's the next morning (overnight shifts keep minutes past 1440 on the day they start)
+const hmE = (m) => hm(m) + (m > 1440 ? ' +1' : '');
 const toT = (m) => pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60), fromT = (v) => { const [h, m] = String(v || '').split(':').map(Number); return h * 60 + (m || 0); };
 const dur = (ms) => { const m = Math.round((ms || 0) / 60e3); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : ''); };
 const dot = (c) => '<span class="stdot" style="--st:' + esc(c) + '" aria-hidden="true"></span>';
@@ -72,6 +74,14 @@ ACT.scFillMenu = () => { const m = $('#scFill'); m.hidden = !m.hidden; };
 document.addEventListener('click', (e) => { const m = $('#scFill'); if (m && !m.hidden && !e.target.closest('.flmenu')) m.hidden = true; });
 
 // ---------- the week grid ----------
+// in the draft: "Runs into Tue's shift" on an overnight shift whose morning overlaps the next day's shift, and on that next day
+function runsInto(uid, day) {
+  const d = SC.d, D = d.draft[uid] || {}, i = d.days.indexOf(day), prev = i > 0 ? D[d.days[i - 1]] : (((d.prevNight || {}).draft || {})[uid] || {})[addDays(day, -1)];
+  const x = D[day], nx = D[d.days[i + 1]], hit = (a, b) => a && !a.off && a.end > 1440 && b && !b.off && b.start < a.end - 1440;
+  if (hit(x, nx)) return 'Runs into ' + WD[i + 1] + '’s shift';
+  if (hit(prev, x)) return 'Overlaps last night’s shift';
+  return '';
+}
 function paintGrid() {
   const d = SC.d, E = d.role === 'manager' || !!d.canPlan, td = today(), F = d.floating || { on: false };
   const cell = (g, day) => {
@@ -80,13 +90,14 @@ function paintGrid() {
     const planned = off.filter((e) => e.cat === 'planned'), absent = off.filter((e) => e.cat === 'absent');
     const over = x && !x.off && planned.reduce((n, e) => n + e.hours, 0) >= 4;
     const tags = planned.map((e) => '<span class="sctag pto" title="' + esc(e.type) + '">' + esc(e.type) + ' ' + e.hours + 'h</span>').join('') + absent.map((e) => '<span class="sctag abs" title="' + esc(e.type) + '">Absent ' + e.hours + 'h</span>').join('');
-    const inner = !x ? (E ? '<span class="scadd">+</span>' : '<span class="muted">–</span>') : x.off ? '<span class="scoff">Off</span>' : '<b>' + hm(x.start) + '–' + hm(x.end) + '</b>' + miniBar(x);
-    return '<td class="' + (day === td ? 'sctoday' : '') + '"><button class="sccell' + (SC.picking && SC.sel.has(g.id + '|' + day) ? ' picked' : '') + (x && !x.off ? ' on' : '') + (changed ? ' changed' : '') + (over ? ' warn' : '') + '"' + (E ? ' data-act="' + (SC.picking ? 'scPick' : 'scEdit') + '" data-u="' + g.id + '" data-day="' + day + '"' + (SC.picking ? ' aria-pressed="' + SC.sel.has(g.id + '|' + day) + '"' : '') : ' disabled') + ' aria-label="' + esc(g.name) + ', ' + nice(day) + '"' + (x && !x.off && g.tz && g.tz !== d.tz ? ' title="For ' + esc(g.name) + ': ' + localRange(g.tz, day, x) + '"' : '') + '>' + inner + tags + (over ? '<span class="sctag warn">Scheduled over time off</span>' : '') + (changed ? '<span class="scchg" title="Not published yet"></span>' : '') + '</button></td>';
+    const inner = !x ? (E ? '<span class="scadd">+</span>' : '<span class="muted">–</span>') : x.off ? '<span class="scoff">Off</span>' : '<b>' + hm(x.start) + '–' + hmE(x.end) + '</b>' + miniBar(x);
+    const clash = runsInto(g.id, day);   // an overnight shift that runs into the next day's shift (or last night's into this one)
+    return '<td class="' + (day === td ? 'sctoday' : '') + '"><button class="sccell' + (SC.picking && SC.sel.has(g.id + '|' + day) ? ' picked' : '') + (x && !x.off ? ' on' : '') + (changed ? ' changed' : '') + (over ? ' warn' : '') + '"' + (E ? ' data-act="' + (SC.picking ? 'scPick' : 'scEdit') + '" data-u="' + g.id + '" data-day="' + day + '"' + (SC.picking ? ' aria-pressed="' + SC.sel.has(g.id + '|' + day) + '"' : '') : ' disabled') + ' aria-label="' + esc(g.name) + ', ' + nice(day) + '"' + (x && !x.off && g.tz && g.tz !== d.tz ? ' title="For ' + esc(g.name) + ': ' + localRange(g.tz, day, x) + '"' : '') + '>' + inner + tags + (over ? '<span class="sctag warn">Scheduled over time off</span>' : '') + (clash ? '<span class="sctag warn">' + esc(clash) + '</span>' : '') + (changed ? '<span class="scchg" title="Not published yet"></span>' : '') + '</button></td>';
   };
   const T = d.templates || [], n = SC.sel.size;
   const tools = !E || !d.agents.length ? '' : SC.picking
     ? '<div class="scpickbar"><b>' + (n ? n + ' day' + (n === 1 ? '' : 's') + ' picked' : 'Click days to pick them') + '</b>' +
-      (n ? '<label class="row" style="gap:6px;align-items:center">Put in<select id="scPickT"><option value="">a template…</option>' + T.map((t) => '<option value="' + t.id + '">' + esc(t.name) + ' (' + hm(t.start) + '–' + hm(t.end) + ')</option>').join('') + '</select></label><button class="btn sm" data-act="scPickApply">Apply</button><button class="btn sm" data-act="scPickOff">Day off</button><button class="btn sm" data-act="scPickClear">Clear</button>' : '') +
+      (n ? '<label class="row" style="gap:6px;align-items:center">Put in<select id="scPickT"><option value="">a template…</option>' + T.map((t) => '<option value="' + t.id + '">' + esc(t.name) + ' (' + hm(t.start) + '–' + hmE(t.end) + ')</option>').join('') + '</select></label><button class="btn sm" data-act="scPickApply">Apply</button><button class="btn sm" data-act="scPickOff">Day off</button><button class="btn sm" data-act="scPickClear">Clear</button>' : '') +
       '<span style="margin-left:auto" class="row"><button class="linkbtn" data-act="scPickAll">Pick all weekdays</button><button class="btn sm primary" data-act="scPickDone">Done</button></span></div>'
     : '<div class="scgridtools"><button class="btn sm" data-act="scPickStart">' + ic('checkc') + ' Pick several days</button><button class="btn sm" data-act="scTemplates">' + ic('list') + ' Shift templates' + (T.length ? ' (' + T.length + ')' : '') + '</button>' +
       (F.on ? '' : '<button class="btn sm" data-act="scSpread">' + ic('hourglass') + ' Spread breaks</button>') + (d.role !== 'manager' ? '</div>' :   // the schedule's settings: the manager's, not a shadow's
@@ -109,7 +120,7 @@ function extraRows(d, td) {
   return '<section class="card scgridcard"><div class="cardhead"><h2>Also on this team</h2><span class="muted" style="font-size:12px">Planned on another team · read-only</span></div><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
     xs.map((g) => '<tr' + (g.mgr ? ' class="scmgr"' : '') + '><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + mgrTag(g) + '</span></span><span class="sctzn">Planned ' + (g.mgr ? 'on ' : 'by ') + esc(g.home) + '</span></th>' + d.days.map((day) => {
       const x = ((d.extraPub || {})[g.id] || {})[day], off = ((d.extraOff || {})[g.id] || {})[day];
-      return '<td class="' + (day === td ? 'sctoday' : '') + '"><div class="sccell ro' + (x && !x.off ? ' on' : '') + '">' + (!x ? '<span class="muted">–</span>' : x.off ? '<span class="scoff">Off</span>' : '<b>' + hm(x.start) + '–' + hm(x.end) + '</b>') + (off ? '<span class="sctag abs">Off</span>' : '') + '</div></td>';
+      return '<td class="' + (day === td ? 'sctoday' : '') + '"><div class="sccell ro' + (x && !x.off ? ' on' : '') + '">' + (!x ? '<span class="muted">–</span>' : x.off ? '<span class="scoff">Off</span>' : '<b>' + hm(x.start) + '–' + hmE(x.end) + '</b>') + (off ? '<span class="sctag abs">Off</span>' : '') + '</div></td>';
     }).join('') + '</tr>').join('') + '</tbody></table></div></section>';
 }
 // ---------- floating breaks and lunch (team-wide): agents take them when they need to ----------
@@ -174,7 +185,7 @@ ACT.scPickClear = () => pickApply({ clear: true }, 'Cleared');
 ACT.scTemplates = () => {
   const T = SC.d.templates || [];
   modal('<h2>Shift templates</h2><p class="sub" style="font-size:13px;margin:-4px 0 12px">Named shifts, with their blocks, to put in with one click: in a day’s window, or on several days with <b>Pick several days</b>. To make one, plan a day, then click <b>Save as template</b> in its window.</p>' +
-    (T.length ? '<div class="sctpls">' + T.map((t) => '<div class="sctpl"><div><b>' + esc(t.name) + '</b><span class="muted"> ' + hm(t.start) + '–' + hm(t.end) + '</span>' + miniBar(t) + '</div><button class="btn sm danger" data-act="scTplDel" data-id="' + t.id + '">Remove</button></div>').join('') + '</div>' : '<p class="empty">No templates yet.</p>') +
+    (T.length ? '<div class="sctpls">' + T.map((t) => '<div class="sctpl"><div><b>' + esc(t.name) + '</b><span class="muted"> ' + hm(t.start) + '–' + hmE(t.end) + '</span>' + miniBar(t) + '</div><button class="btn sm danger" data-act="scTplDel" data-id="' + t.id + '">Remove</button></div>').join('') + '</div>' : '<p class="empty">No templates yet.</p>') +
     '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
 };
 ACT.scTplDel = async (el) => { const t = SC.d.templates.find((x) => x.id === +el.dataset.id); try { const r = await api('DELETE', base() + '/templates/' + el.dataset.id); SC.d.templates = r.templates; ACT.scTemplates(); paintGrid(); toast('Template removed.', { label: 'Undo', fn: async () => { const x = await api('POST', base() + '/templates', { name: t.name, start: t.start, end: t.end, blocks: t.blocks }); SC.d.templates = x.templates; paintGrid(); toast('Put back.'); } }); } catch (e) { toast(e.message); } };
@@ -240,7 +251,7 @@ function paintEditor() {
     (off.length ? '<div class="banner info" style="margin-bottom:12px">Already in CrewDesk: ' + off.map((e) => (e.cat === 'planned' ? 'Pre-planned ' : 'Absent ') + esc(e.type) + ' ' + e.hours + 'h').join(', ') + '.</div>' : '') +
     '<div class="row scshift"><label class="f">Shift starts<input type="time" step="300" id="scS" value="' + (E.start == null ? '' : toT(E.start)) + '"' + (E.off ? ' disabled' : '') + '></label><label class="f">Ends<input type="time" step="300" id="scE" value="' + (E.end == null ? '' : toT(E.end % 1440)) + '"' + (E.off ? ' disabled' : '') + '></label>' +
       '<label class="scoffcb"><input type="checkbox" id="scOff"' + (E.off ? ' checked' : '') + ' data-change="scOff"> Day off</label>' +
-      ((SC.d.templates || []).length && !E.off ? '<label class="f sctplpick">Template<select data-change="scUseTpl"><option value="">Use a template…</option>' + SC.d.templates.map((t) => '<option value="' + t.id + '">' + esc(t.name) + ' (' + hm(t.start) + '–' + hm(t.end) + ')</option>').join('') + '</select></label>' : '') +
+      ((SC.d.templates || []).length && !E.off ? '<label class="f sctplpick">Template<select data-change="scUseTpl"><option value="">Use a template…</option>' + SC.d.templates.map((t) => '<option value="' + t.id + '">' + esc(t.name) + ' (' + hm(t.start) + '–' + hmE(t.end) + ')</option>').join('') + '</select></label>' : '') +
       '</div><p class="sub sclocal" id="scLocal"></p>' +
     (E.off ? '' : '<div id="scPlan"></div>') +
     '<details class="sccopy"><summary>Copy this day to other days</summary><div class="checklist">' + others.map((x) => '<label><input type="checkbox" name="scTo" value="' + x + '"> ' + nice(x) + '</label>').join('') + '</div></details>' +
@@ -250,9 +261,10 @@ function paintEditor() {
 }
 // the shift's times only take effect once a full time is in, and never repaint the boxes being typed in
 function shiftChanged() {
-  const E = SC.ed, s = fromT($('#scS').value), e = fromT($('#scE').value) || 1440;
+  const E = SC.ed, s = fromT($('#scS').value); let e = fromT($('#scE').value) || 1440;
   if (!$('#scS').value || !$('#scE').value) return;
-  if (e <= s) { $('#scErr').textContent = 'The shift has to end after it starts.'; return; }
+  if (e <= s) e += 1440;   // ends at or before it starts: the next morning (an overnight shift)
+  if (e - s > 960 && e > 1440) { $('#scErr').textContent = 'A shift can be up to 16 hours.'; return; }
   $('#scErr').textContent = '';
   E.start = s; E.end = e; dirty(); paintBlocks();
 }
@@ -261,7 +273,8 @@ const sorted = () => SC.ed.blocks.sort((a, b) => a.start - b.start);
 const fits = (k) => ({ start: Math.max(k.start, SC.ed.start), end: Math.min(k.end, SC.ed.end) });
 function paintLocal() {
   const E = SC.ed, el = $('#scLocal'); if (!el) return;
-  el.textContent = !E.off && E.start != null && E.g.tz && E.g.tz !== SC.d.tz ? 'For ' + E.g.name + ' that’s ' + localRange(E.g.tz, E.day, E) + '.' : '';
+  el.textContent = (!E.off && E.end > 1440 ? 'Overnight: ends ' + hm(E.end) + ' on ' + nice(addDays(E.day, 1)) + '. All its hours count on ' + nice(E.day) + '. ' : '') +
+    (!E.off && E.start != null && E.g.tz && E.g.tz !== SC.d.tz ? 'For ' + E.g.name + ' that’s ' + localRange(E.g.tz, E.day, E) + '.' : '');
 }
 function paintBlocks() {
   paintLocal();
@@ -328,7 +341,7 @@ function openBlock(i, at) {
   w.innerHTML = '<div class="scpop" role="dialog" aria-label="' + (edit ? 'Change this block' : 'Add a block') + '"><h3>' + (edit ? 'Change this block' : 'Add a block') + '</h3>' +
     '<label class="f">What they’re on<select id="scPT">' + SC.d.types.filter((t) => t.id === k.type || !(SC.d.floating && SC.d.floating.on && isOffType(t.id))).map((t) => '<option value="' + t.id + '"' + (t.id === k.type ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select></label>' +
     '<div class="row scptimes"><label class="f">Starts<input type="time" step="300" id="scPS" value="' + toT(k.start) + '"></label><label class="f">Ends<input type="time" step="300" id="scPE" value="' + toT(k.end % 1440) + '"></label></div>' +
-    '<p class="sub" style="font-size:13px;margin:0">Shift: ' + hm(E.start) + '–' + hm(E.end) + '. Anything already in this time is replaced.</p><div class="err" id="scPErr"></div>' +
+    '<p class="sub" style="font-size:13px;margin:0">Shift: ' + hm(E.start) + '–' + hmE(E.end) + '. Anything already in this time is replaced.</p><div class="err" id="scPErr"></div>' +
     '<div class="acts" style="justify-content:space-between">' + (edit ? '<button type="button" class="btn sm danger" data-act="scPopDel" data-i="' + i + '">Remove</button>' : '<span></span>') + '<span class="row" style="gap:8px"><button type="button" class="btn sm" data-act="scPopClose">Cancel</button><button type="button" class="btn sm primary" data-act="scPopSave"' + (edit ? ' data-i="' + i + '"' : '') + '>' + (edit ? 'Save' : 'Add') + '</button></span></div></div>';
   $('#modalBody').appendChild(w); $('#scPT').focus();
   w.addEventListener('click', (e) => { if (e.target === w) closeBlock(); });
@@ -344,9 +357,10 @@ ACT.scPopDel = (el) => { SC.ed.blocks.splice(+el.dataset.i, 1); closeBlock(); di
 ACT.scPopSave = (el) => {
   const E = SC.ed, sv = $('#scPS').value, ev = $('#scPE').value, err = $('#scPErr');
   if (!sv || !ev) { err.textContent = 'Fill in when it starts and ends.'; return; }
-  const s = fromT(sv), e = fromT(ev) || 1440;
+  // in an overnight shift, a time before the shift's start is the next morning
+  const nx = (m) => (E.end > 1440 && m < E.start ? m + 1440 : m), s = nx(fromT(sv)); let e = nx(fromT(ev)) || 1440; if (E.end > 1440 && e <= s) e += 1440;
   if (e <= s) { err.textContent = 'It has to end after it starts.'; return; }
-  if (s < E.start || e > E.end) { err.textContent = 'Keep it inside the shift (' + hm(E.start) + '–' + hm(E.end) + '), or change the shift first.'; return; }
+  if (s < E.start || e > E.end) { err.textContent = 'Keep it inside the shift (' + hm(E.start) + '–' + hmE(E.end) + '), or change the shift first.'; return; }
   place({ type: +$('#scPT').value, start: s, end: e }, el && el.dataset.i != null ? +el.dataset.i : undefined);
   closeBlock(); dirty(); paintBlocks();
 };
@@ -393,8 +407,11 @@ document.addEventListener('modalclosed', () => { SC.ed = null; });
 
 // ---------- coverage: how many are on each activity, hour by hour ----------
 function paintCoverage() {
-  const d = SC.d, day = d.days[SC.cov], L = SC.covLayer === 'pub' ? d.pub : d.draft, rows = d.agents.filter((g) => !g.mgr).map((g) => (L[g.id] || {})[day]).filter((x) => x && !x.off);   // coverage counts agents only
-  const from = rows.length ? Math.floor(Math.min(...rows.map((x) => x.start)) / 60) : 8, to = rows.length ? Math.ceil(Math.max(...rows.map((x) => x.end)) / 60) : 17;
+  const d = SC.d, day = d.days[SC.cov], L = SC.covLayer === 'pub' ? d.pub : d.draft, P = SC.cov ? L : ((d.prevNight || {})[SC.covLayer === 'pub' ? 'pub' : 'draft'] || {}), pd = addDays(day, -1);
+  // coverage counts agents only: the day's shifts until midnight, and the morning of last night's overnight shifts
+  const back = (x) => ({ start: Math.max(0, x.start - 1440), end: x.end - 1440, blocks: x.blocks.map((k) => ({ ...k, start: Math.max(0, k.start - 1440), end: k.end - 1440 })).filter((k) => k.end > 0) });
+  const rows = d.agents.filter((g) => !g.mgr).flatMap((g) => { const x = (L[g.id] || {})[day], y = (P[g.id] || {})[pd]; return [x && !x.off ? x : null, y && !y.off && y.end > 1440 ? back(y) : null]; }).filter(Boolean);
+  const from = rows.length ? Math.floor(Math.min(...rows.map((x) => x.start)) / 60) : 8, to = rows.length ? Math.min(24, Math.ceil(Math.max(...rows.map((x) => x.end)) / 60)) : 17;
   const hours = []; for (let h = from; h < to; h++) hours.push(h);
   const at = (h, t) => rows.filter((x) => x.blocks.some((k) => k.type === t.id && k.start < (h + 1) * 60 && k.end > h * 60)).length;
   const onShift = (h) => rows.filter((x) => x.start < (h + 1) * 60 && x.end > h * 60).length, max = Math.max(1, ...hours.map(onShift));
@@ -455,13 +472,13 @@ function paintMine(ts) {
 
 // the whole team's published week, read-only, for agents when the manager allows it. Days are the team's; times are mine.
 function teamWeek(d, tz, mz, td, F) {
-  const W = d.whole, T = (day, m) => hmIn(tz, mz, day, Math.min(m, 1440));
+  const W = d.whole, T = (day, m) => hmIn(tz, mz, day, m);
   const cell = (g, day) => {
     const x = (W.pub[g.id] || {})[day], off = (W.timeoff[g.id] || {})[day] || [];
     const y = x && !x.off && F ? { ...x, blocks: x.blocks.filter((k) => !isOffType(k.type)) } : x;
     const tip = y && !y.off ? y.blocks.map((k) => typeOf(k.type).name + ' ' + T(day, k.start) + '–' + T(day, k.end)).join('\n') : '';
     const tags = off.map((e) => e.planned ? '<span class="sctag pto">' + esc(e.type) + ' ' + e.hours + 'h</span>' : '<span class="sctag abs">Off</span>').join('');
-    return '<td class="' + (day === td ? 'sctoday' : '') + '"><div class="sccell ro' + (y && !y.off ? ' on' : '') + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + (!y ? '<span class="muted">–</span>' : y.off ? '<span class="scoff">Off</span>' : '<b>' + T(day, y.start) + '–' + T(day, y.end) + '</b>' + miniBar(y)) + tags + '</div></td>';
+    return '<td class="' + (day === td ? 'sctoday' : '') + '"><div class="sccell ro' + (y && !y.off ? ' on' : '') + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + (!y ? '<span class="muted">–</span>' : y.off ? '<span class="scoff">Off</span>' : '<b>' + T(day, y.start) + '–' + T(day, y.end) + (y.end > 1440 ? ' +1' : '') + '</b>' + miniBar(y)) + tags + '</div></td>';
   };
   const used = d.types.filter((t) => !(F && isOffType(t.id)) && W.agents.some((g) => Object.values(W.pub[g.id] || {}).some((x) => x && !x.off && x.blocks.some((k) => k.type === t.id))));
   return (W.agents.length ? '<section class="card scgridcard"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
@@ -508,10 +525,13 @@ async function viewToday(tid, wall, tab) {
     schedOn ? api('GET', '/api/schedules/late').catch(() => ({ late: [] })) : { late: [] }]);
   const tz = (sc && sc.tz) || myTz(), mz = myTz(), nowMs = st.now || Date.now(), w = wallZ(tz, nowMs), day = w.day, m = w.min;
   const T = new Map(((sc && sc.types) || []).map((t) => [t.id, t])), lateIds = new Set(late.late.filter((x) => x.team === team.id).map((x) => x.userId));
+  // someone's live shift: last night's overnight shift until it ends (mm = minutes past that day's midnight), else today's
+  const yd = addDays(day, -1), liveOf = (pid) => { const P = (sc.pub[pid] || (sc.extraPub || {})[pid] || {}), y = P[yd] || (((sc.prevNight || {}).pub || {})[pid] || {})[yd];
+    return y && !y.off && y.end > 1440 && m + 1440 < y.end ? { x: y, mm: m + 1440 } : { x: P[day], mm: m }; };
   const rows = st.people.map((p) => {
-    const x = sc && (sc.pub[p.id] || (sc.extraPub || {})[p.id] || {})[day], blk = x && !x.off && x.start <= m && m < x.end ? (x.blocks.find((k) => k.start <= m && m < k.end) || { type: null }) : null;
+    const L0 = sc ? liveOf(p.id) : { x: null, mm: m }, x = L0.x, mm = L0.mm, blk = x && !x.off && x.start <= mm && mm < x.end ? (x.blocks.find((k) => k.start <= mm && mm < k.end) || { type: null }) : null;
     const off = sc && ((sc.timeoff[p.id] || (sc.extraOff || {})[p.id] || {})[day] || []);   // a cross-trained agent's time off is just "Off"
-    return { p, x, blk, off: off || [], late: lateIds.has(p.id), brk: breakInfo2(p, st) };
+    return { p, x, night: mm !== m, blk, off: off || [], late: lateIds.has(p.id), brk: breakInfo2(p, st) };
   });
   const live = (t) => rows.filter((r) => r.p.status.id === t).length, plan = (t) => rows.filter((r) => r.blk && r.blk.type === t).length;
   const typeIds = [...new Set(rows.flatMap((r) => [r.blk && r.blk.type, r.p.status.base === 'offline' ? null : r.p.status.id]).filter(Boolean))];
@@ -523,13 +543,13 @@ async function viewToday(tid, wall, tab) {
   const cov = typeIds.map((id) => { const p = plan(id), l = live(id), short = sc ? p - l : 0;
     return '<div class="tdcov' + (short > 0 ? ' short' : '') + '"><span class="tdcovn">' + dot(colorOf(id)) + esc(nameOf(id)) + '</span><span class="tdcovbar"><i style="--st:' + esc(colorOf(id)) + ';width:' + Math.min(100, (l / Math.max(1, p, l)) * 100) + '%"></i>' + (sc ? '<em style="left:' + Math.min(100, (p / Math.max(1, p, l)) * 100) + '%"></em>' : '') + '</span><span class="tdcovv"><b>' + l + '</b>' + (sc ? ' of ' + p + ' planned' + (short > 0 ? ' · <b class="scbad">' + short + ' short</b>' : '') : ' on it') + '</span></div>'; }).join('');
   // planned people on shift, hour by hour (in the team's time zone, labeled in yours)
-  const shifts = sc ? rows.map((r) => r.x).filter((x) => x && !x.off) : [], h0 = shifts.length ? Math.floor(Math.min(...shifts.map((x) => x.start)) / 60) : 8, h1 = shifts.length ? Math.ceil(Math.max(...shifts.map((x) => x.end)) / 60) : 17;
+  const shifts = sc ? rows.filter((r) => !r.night).map((r) => r.x).filter((x) => x && !x.off) : [], h0 = shifts.length ? Math.floor(Math.min(...shifts.map((x) => x.start)) / 60) : 8, h1 = shifts.length ? Math.ceil(Math.max(...shifts.map((x) => x.end)) / 60) : 17;
   const hrs = []; for (let h = h0; h < h1; h++) hrs.push(h); const per = (h) => shifts.filter((x) => x.start < (h + 1) * 60 && x.end > h * 60).length, mx = Math.max(1, ...hrs.map(per));
   const strip = sc && shifts.length ? '<div class="tdhours">' + hrs.map((h) => '<div class="tdh' + (Math.floor(m / 60) === h ? ' now' : h * 60 + 60 <= m ? ' past' : '') + '"><i style="height:' + (per(h) / mx * 100) + '%"></i><b>' + per(h) + '</b><span>' + hmIn(tz, mz, day, h * 60).replace(':00', '') + '</span></div>').join('') + '</div>' : '';
-  const shiftTxt = (x) => (!x ? (sc ? '<span class="muted">Not scheduled</span>' : '') : x.off ? '<span class="muted">Day off</span>' : hmIn(tz, mz, day, x.start) + '–' + hmIn(tz, mz, day, x.end));
+  const shiftTxt = (x, night) => (night ? hmIn(tz, mz, yd, x.start) + ' last night – ' + hmIn(tz, mz, yd, x.end) : (!x ? (sc ? '<span class="muted">Not scheduled</span>' : '') : x.off ? '<span class="muted">Day off</span>' : hmIn(tz, mz, day, x.start) + '–' + hmIn(tz, mz, day, x.end) + (x.end > 1440 ? ' +1' : '')));
   const person = (r) => '<tr class="' + (r.late ? 'tdlate' : r.brk && r.brk.over > 0 ? 'tdover' : '') + '"><td><span class="scname"><span class="avring" style="--st:' + esc((r.p.status && r.p.status.color) || 'var(--line)') + '">' + window.CD.av(r.p.name, 'sm', r.p.id) + '</span><span>' + esc(r.p.name) + (r.p.home ? ' <span class="muted" style="font-size:12px">· ' + esc(r.p.home) + '</span>' : '') + '</span></span></td>' +
-    '<td>' + dot(r.p.status.color) + esc(r.p.status.name) + (r.brk ? ' <span class="' + (r.brk.over > 0 ? 'stover' : 'muted') + '">' + r.brk.m + ' min' + (r.brk.over > 0 ? ', ' + r.brk.over + ' over' + (r.brk.lim ? ' the ' + r.brk.lim + ' min limit' : '') : r.brk.lim ? ' of ' + r.brk.lim : '') + '</span>' : r.p.since && !r.p.off && r.p.status.base !== 'offline' ? ' <span class="muted">since ' + hm(wallZ(mz, r.p.since).min) + '</span>' : '') + (r.late ? ' <span class="pill warn">Not started</span>' : '') + (r.p.breaks ? '<br><span class="' + (r.p.breaks.outside || r.p.breaks.used > r.p.breaks.breaks ? 'stover' : 'muted') + '" style="font-size:12px">' + esc(r.p.breaks.label) + '</span>' : '') + '</td>' +
-    (sc ? '<td>' + (r.blk ? (r.blk.type ? dot(colorOf(r.blk.type)) + esc(nameOf(r.blk.type)) : 'On shift') : '<span class="muted">–</span>') + (r.blk && r.blk.type && r.blk.type !== r.p.status.id && !r.p.off ? ' <span class="tddiff">differs</span>' : '') + '</td><td class="num">' + shiftTxt(r.x) + '</td>' : '') +
+    '<td>' + dot(r.p.status.color) + esc(r.p.status.name) + (r.brk ? ' <span class="' + (r.brk.over > 0 ? 'stover' : 'muted') + '">' + r.brk.m + ' min' + (r.brk.over > 0 ? ', ' + r.brk.over + ' over' + (r.brk.lim ? ' the ' + r.brk.lim + ' min limit' : '') : r.brk.lim ? ' of ' + r.brk.lim : '') + '</span>' : r.p.since && !r.p.off && r.p.status.base !== 'offline' ? ' <span class="muted">since ' + hm(wallZ(mz, r.p.since).min) + '</span>' : '') + (r.late ? ' <span class="pill warn">Not started</span>' : '') + (r.p.forcedAt ? '<br><span class="muted" style="font-size:12px">Set to Offline by a manager, from ' + timeOf(zd(r.p.forcedAt)) + '</span>' : '') + (r.p.force ? '<br>' + window.CDSTATUS.forceBtn(st, r.p) : '') + (r.p.breaks ? '<br><span class="' + (r.p.breaks.outside || r.p.breaks.used > r.p.breaks.breaks ? 'stover' : 'muted') + '" style="font-size:12px">' + esc(r.p.breaks.label) + '</span>' : '') + '</td>' +
+    (sc ? '<td>' + (r.blk ? (r.blk.type ? dot(colorOf(r.blk.type)) + esc(nameOf(r.blk.type)) : 'On shift') : '<span class="muted">–</span>') + (r.blk && r.blk.type && r.blk.type !== r.p.status.id && !r.p.off ? ' <span class="tddiff">differs</span>' : '') + '</td><td class="num">' + shiftTxt(r.x, r.night) + '</td>' : '') +
     '<td>' + r.off.map((e) => e.off ? '<span class="sctag abs">Off</span>' : '<span class="sctag ' + (e.cat === 'planned' ? 'pto' : 'abs') + '">' + esc(e.type) + ' ' + e.hours + 'h</span>').join(' ') + '</td></tr>';
   const order = rows.slice().sort((a, b) => (b.late - a.late) || ((b.brk && b.brk.over > 0) - (a.brk && a.brk.over > 0)) || (a.p.off - b.p.off) || a.p.name.localeCompare(b.p.name));
   // Cards (the live board: who's on what and for how long) or Table (plan vs actual); each person's choice is remembered
@@ -584,10 +604,15 @@ async function buildTeamParts() {
       for (const g of d.agents) off[g.id] = Object.fromEntries(Object.entries((d.timeoff || {})[g.id] || {}).map(([k, es]) => [k, es.map((e) => (e.cat === 'planned' ? { planned: true, type: e.type, hours: e.hours } : { off: true }))]));
       Object.assign(off, d.extraOff || {}); }
     // a team-zone clock time on `day` as minutes from the viewer's midnight today
-    const myDay = wallZ(mz, nowMs).day, vm = (min) => { const w = inZone(tz, mz, day, Math.min(min, 1440)); return Math.round((parseDay(w.day) - parseDay(myDay)) / 86400e3) * 1440 + w.min; };
-    const rows = ags.map((g) => { const x = (pub[g.id] || {})[day], o = ((off[g.id] || {})[day]) || []; return { g, x: x && !x.off && x.start != null ? x : null, dayOff: !!(x && x.off), o }; });
+    // a team-zone clock time on a day as minutes from the viewer's midnight today (an overnight shift runs past 1440)
+    const myDay = wallZ(mz, nowMs).day, vmOn = (dy, min) => Math.round((atZ(tz, dy, min) - atZ(mz, myDay, 0)) / 60e3);
+    const yd = addDays(day, -1), prevP = (d.prevNight || {}).pub || {}, nowT = wallZ(tz, nowMs).min;
+    const rows = ags.map((g) => { const P = pub[g.id] || {}, y = P[yd] || (prevP[g.id] || {})[yd], o = ((off[g.id] || {})[day]) || [];
+      if (y && !y.off && y.end > 1440 && nowT + 1440 < y.end) return { g, x: y, xd: yd, dayOff: false, o };   // last night's shift, still on
+      const x = P[day]; return { g, x: x && !x.off && x.start != null ? x : null, xd: day, dayOff: !!(x && x.off), o }; });
+    let vmDay = day; const vm = (min) => vmOn(vmDay, min);
     const on = rows.filter((r) => r.x); if (!rows.length) continue;
-    const s0 = on.length ? Math.min(...on.map((r) => vm(r.x.start))) : 480, e0 = on.length ? Math.max(...on.map((r) => vm(r.x.end))) : 1020;
+    const s0 = on.length ? Math.min(...on.map((r) => vmOn(r.xd, r.x.start))) : 480, e0 = on.length ? Math.max(...on.map((r) => vmOn(r.xd, r.x.end))) : 1020;
     let lo = Math.floor(s0 / 60) * 60, hi = Math.ceil(e0 / 60) * 60; if (hi - lo < 480) hi = lo + 480;
     const X = (m) => ((Math.min(hi, Math.max(lo, m)) - lo) / (hi - lo)) * 100, n = wallZ(mz, nowMs).min, step = hi - lo > 720 ? 180 : 120;
     let ticks = ''; for (let m = lo; m <= hi; m += step) ticks += '<span style="left:' + X(m) + '%">' + hm(((m % 1440) + 1440) % 1440) + '</span>';
@@ -595,7 +620,7 @@ async function buildTeamParts() {
     const line = (r) => {
       const tags = r.o.map((e) => (e.planned ? '<span class="sctag pto">' + esc(e.type || 'Pre-planned') + ' ' + e.hours + 'h</span>' : '<span class="sctag abs">Off</span>')).join('');
       if (!r.x) return '<span class="tttrack">' + nowI + '</span><span class="ttwhen">' + (tags || (r.dayOff ? '<span class="scoff">Day off</span>' : '<span class="muted">Not scheduled</span>')) + '</span>';
-      const a = vm(r.x.start), b = vm(r.x.end), bl = r.x.blocks.filter((k) => !(F && ['break', 'lunch'].includes((types.get(k.type) || {}).base)));
+      vmDay = r.xd; const a = vm(r.x.start), b = vm(r.x.end), bl = r.x.blocks.filter((k) => !(F && ['break', 'lunch'].includes((types.get(k.type) || {}).base)));
       return '<span class="tttrack"><i class="ttshift" style="left:' + X(a) + '%;width:' + (X(b) - X(a)) + '%"></i>' + bl.map((k) => { const ty = types.get(k.type) || { name: '?', color: 'var(--faint)' }, ka = vm(k.start), kb = vm(k.end);
         return '<i class="ttblk" style="left:' + X(ka) + '%;width:' + (X(kb) - X(ka)) + '%;--st:' + esc(ty.color) + '" title="' + esc(ty.name + ' ' + hm(((ka % 1440) + 1440) % 1440) + '–' + hm(((kb % 1440) + 1440) % 1440)) + '"></i>'; }).join('') + nowI + '</span>' +
         '<span class="ttwhen"><b>' + hm(((a % 1440) + 1440) % 1440) + '–' + hm(((b % 1440) + 1440) % 1440) + '</b>' + tags + '</span>';

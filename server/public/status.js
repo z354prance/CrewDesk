@@ -78,10 +78,12 @@ const leftTxt = (ms) => (ms >= 0 ? clock(ms) + ' left of ' : clock(ms) + ' over 
 const remindMs = () => { const c = S.me && ST.me && ST.me.on && ST.me.current; return c && c.remind && c.since ? Date.now() - (ST.skew || 0) - c.since - c.remind * 60e3 : null; };
 const remindDue = () => { const r = remindMs(); return r != null && r >= 0; };
 const REMIND_TXT = 'Time to change your status?';
+// the pill's small line when there's no countdown: the reminder, "By your manager, 5pm", or how long
+const pillLine = (c) => (remindDue() ? REMIND_TXT : c.forcedAt ? 'By your manager, ' + timeOf(zd(c.forcedAt)) : since(c.since));
 function tickPill() {
   document.querySelectorAll('.stpill').forEach((el) => {
     const mg = el.classList.contains('mgr'), ms = mg ? mgrLeft() : leftMs(), s = el.querySelector('.stleft');
-    if (ms == null) { if (mg || !s) return; const due = remindDue(); el.classList.toggle('over', due); s.textContent = due ? REMIND_TXT : since(ST.me.current.since); return; }
+    if (ms == null) { if (mg || !s) return; const due = remindDue(); el.classList.toggle('over', due); s.textContent = pillLine(ST.me.current); return; }
     el.classList.toggle('over', ms < 0); if (s) s.textContent = mg ? mgrLeftTxt(ms) : leftTxt(ms);
   });
 }
@@ -110,7 +112,7 @@ function pill() {
   const m = ST.me; if (!m || !m.on) return mgrPill();
   const ms = leftMs();
   return '<div class="stpill noprint' + ((ms != null ? ms < 0 : remindDue()) ? ' over' : '') + '" style="--st:' + esc(m.current.color) + '"><button type="button" class="stbtn" data-act="stMenu" aria-haspopup="true" title="Your status: ' + esc(m.current.name) + '" aria-label="Your status: ' + esc(m.current.name) + '. Change it">' +
-      '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + esc(m.current.name) + '</b><small><span class="stleft">' + (ms != null ? leftTxt(ms) : remindDue() ? REMIND_TXT : since(m.current.since)) + '</span></small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
+      '<span class="stlamp" aria-hidden="true"></span><span class="sttext"><b>' + esc(m.current.name) + '</b><small><span class="stleft">' + (ms != null ? leftTxt(ms) : pillLine(m.current)) + '</span></small></span><svg class="stcaret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>' +
     '<div class="stmenu" id="stMenu" hidden role="menu"><p class="stmhead">Set your status</p>' + (m.breaks ? '<p class="stmleft">' + ic('hourglass') + '<span><b>' + esc(m.breaks.left) + '</b> today' + (m.breaks.window && !m.breaks.lunchTaken ? '<br>Lunch between ' + esc(m.breaks.window) : '') + '</span></p>' : '') + m.types.map((t) => '<button type="button" role="menuitemradio" aria-checked="' + (t.id === m.current.id) + '" class="' + (t.id === m.current.id ? 'on' : '') + '" data-act="stSet" data-id="' + t.id + '">' + dot(t.color) + '<span>' + esc(t.name) + '</span>' + (t.id === m.current.id ? '<span class="stcheck" aria-hidden="true">' + ic('check') + '</span>' : t.pauses && m.builds ? '<small>pauses builds</small>' : '') + '</button>').join('') + '</div></div>';
 }
 const repaint = () => { document.querySelectorAll('.stpill').forEach((el) => { el.outerHTML = pill(); }); tabTitle(); };
@@ -156,7 +158,31 @@ const breakInfo = (p, d) => { const L = p.limits || d.limits, b = p.status.base,
 const board = (d, small) => {
   const counts = d.counts.filter((c) => c.count).map((c) => '<span class="stcount">' + dot(c.color) + '<b>' + c.count + '</b> ' + esc(c.name) + '</span>').join('');
   return '<div class="stcounts">' + (counts || '<span class="sub">Nobody has a status yet.</span>') + '</div>' +
-    (d.people.length ? '<div class="stgrid' + (small ? ' small' : '') + '">' + d.people.map((p) => '<div class="stperson' + (p.off ? ' off' : '') + (p.me ? ' me' : '') + ((breakInfo(p, d) || {}).over > 0 ? ' over' : '') + '" style="--st:' + esc(p.status.color) + '">' + window.CD.av(p.name, 'sm', p.id) + '<div><b>' + esc(p.name) + (p.me ? ' <span class="muted">(you)</span>' : '') + (p.home ? ' <span class="muted" style="font-weight:500">· ' + esc(p.home) + '</span>' : '') + '</b><span>' + dot(p.status.color) + esc(p.status.name) + (p.since && !p.off ? ' · ' + (breakInfo(p, d) ? (breakInfo(p, d).over > 0 ? '<b class="stover">' + breakInfo(p, d).m + ' min, ' + breakInfo(p, d).over + ' over</b>' : breakInfo(p, d).m + ' min' + (breakInfo(p, d).lim ? ' of ' + breakInfo(p, d).lim : '')) : since(p.since)) : '') + '</span>' + (p.scheduled ? '<span class="stsched' + (p.scheduled.name && p.scheduled.name !== p.status.name && !p.off ? ' diff' : '') + '">Scheduled: ' + esc(p.scheduled.label) + '</span>' : '') + (p.breaks ? '<span class="stsched' + (p.breaks.outside || p.breaks.used > p.breaks.breaks ? ' diff' : '') + '">' + (p.me ? esc(p.breaks.left) + ' today' : 'Today: ' + esc(p.breaks.label)) + '</span>' : '') + '</div></div>').join('') + '</div>' : emptyBlock('users', 'No agents on this team yet.'));
+    (d.people.length ? '<div class="stgrid' + (small ? ' small' : '') + '">' + d.people.map((p) => '<div class="stperson' + (p.off ? ' off' : '') + (p.me ? ' me' : '') + ((breakInfo(p, d) || {}).over > 0 ? ' over' : '') + '" style="--st:' + esc(p.status.color) + '">' + window.CD.av(p.name, 'sm', p.id) + '<div><b>' + esc(p.name) + (p.me ? ' <span class="muted">(you)</span>' : '') + (p.home ? ' <span class="muted" style="font-weight:500">· ' + esc(p.home) + '</span>' : '') + '</b><span>' + dot(p.status.color) + esc(p.status.name) + (p.since && !p.off ? ' · ' + (breakInfo(p, d) ? (breakInfo(p, d).over > 0 ? '<b class="stover">' + breakInfo(p, d).m + ' min, ' + breakInfo(p, d).over + ' over</b>' : breakInfo(p, d).m + ' min' + (breakInfo(p, d).lim ? ' of ' + breakInfo(p, d).lim : '')) : since(p.since)) : '') + '</span>' + (p.scheduled ? '<span class="stsched' + (p.scheduled.name && p.scheduled.name !== p.status.name && !p.off ? ' diff' : '') + '">Scheduled: ' + esc(p.scheduled.label) + '</span>' : '') + (p.breaks ? '<span class="stsched' + (p.breaks.outside || p.breaks.used > p.breaks.breaks ? ' diff' : '') + '">' + (p.me ? esc(p.breaks.left) + ' today' : 'Today: ' + esc(p.breaks.label)) + '</span>' : '') +
+    (p.forcedAt ? '<span class="stsched">Set to Offline by a manager, from ' + timeOf(zd(p.forcedAt)) + '</span>' : '') + (p.force ? forceBtn(d, p) : '') + '</div></div>').join('') + '</div>' : emptyBlock('users', 'No agents on this team yet.'));
+};
+// ---------- Set to Offline (the manager, or a read-write shadow): for an agent who forgot, from the time they actually went ----------
+const forceBtn = (d, p) => '<button type="button" class="linkbtn stforce" data-act="stForce" data-team="' + d.team.id + '" data-u="' + p.id + '" data-name="' + esc(p.name) + '" data-st="' + esc(p.status.name) + '" data-since="' + (p.since || 0) + '" data-end="' + (p.force.shiftEnd || 0) + '">' + ic('power') + ' Set to Offline…</button>';
+// a clock time ("17:30") in my time zone as the latest moment it happened
+function clockMs(v) {
+  const [h, m] = String(v).split(':').map(Number), z = zd(Date.now()); z.setHours(h, m || 0, 0, 0);
+  const back = (w) => { let r = w - zoneShift(w); r = w - zoneShift(r); return r; }; let r = back(z.getTime());
+  if (r > Date.now()) { z.setDate(z.getDate() - 1); r = back(z.getTime()); }
+  return r;
+}
+const hhmm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+ACT.stForce = async (el) => {
+  const D = el.dataset, sinceMs = +D.since, end = +D.end, t0 = Date.now(), first = D.name.split(' ')[0];
+  const def = end && end >= sinceMs && end <= t0 ? end : t0;   // their scheduled shift end, when it's after they went on this status
+  const v = await askText({ title: 'Set ' + first + ' to Offline', body: 'When did ' + first + ' actually go offline? Any time after they went on ' + D.st + ' at ' + timeOf(zd(sinceMs)) + '. Their history, schedule numbers and builds count them Offline from then.', type: 'time', value: hhmm(zd(def)), okLabel: 'Set to Offline' });
+  if (!v) return;
+  const at = clockMs(v), fl = Math.floor(sinceMs / 60e3) * 60e3;
+  if (at < fl) { toast(at + 864e5 > Date.now() && at + 864e5 >= fl ? 'Pick a time that’s already happened.' : 'Pick a time after they went on ' + D.st + ' at ' + timeOf(zd(sinceMs)) + '.'); return; }
+  try {
+    const r = await api('POST', '/api/teams/' + D.team + '/status/people/' + D.u + '/offline', { at });
+    toast(first + ' is Offline from ' + timeOf(zd(r.at)) + '.', { label: 'Undo', fn: async () => { try { await api('POST', '/api/teams/' + D.team + '/status/forced/' + r.id + '/undo'); toast('Put back.'); } catch (e) { toast(e.message); } window.CD.route(); } });
+    window.CD.route();
+  } catch (e) { toast(e.message); }
 };
 async function paintBoard() { const d = await api('GET', '/api/teams/' + ST.team + '/status'); const box = $('#stBody'); if (box) box.innerHTML = '<section class="card pad">' + board(d) + '</section>'; }
 async function paintHistory() {
@@ -181,7 +207,7 @@ async function paintHistory() {
     (d.mine ? '' : '<p class="sub" style="font-size:13px;padding:0 20px 14px">Offline isn’t counted. Click someone to see their days.</p>') + '</section>' + daysBox;
 }
 // notes on a day: why the day looks the way it does (the agent's own, or the manager's), under that day's bar
-const dayNotesHtml = (x, d) => (x.notes || []).map((n) => '<p class="stdnote">' + ic('notes') + '<span><b>' + (n.mine ? 'You' : esc(n.by)) + ':</b> ' + esc(n.text) + '</span>' + (n.mine ? '<button class="ibtn del" data-act="stNoteDel" data-id="' + n.id + '" data-date="' + x.date + '" aria-label="Remove this note">' + ic('close') + '</button>' : '') + '</p>').join('') +
+const dayNotesHtml = (x, d) => (x.forced || []).map((f) => '<p class="stdnote">' + ic('power') + '<span>Set to Offline from ' + timeOf(zd(f.at)) + ' by ' + esc(f.by) + '</span></p>').join('') + (x.notes || []).map((n) => '<p class="stdnote">' + ic('notes') + '<span><b>' + (n.mine ? 'You' : esc(n.by)) + ':</b> ' + esc(n.text) + '</span>' + (n.mine ? '<button class="ibtn del" data-act="stNoteDel" data-id="' + n.id + '" data-date="' + x.date + '" aria-label="Remove this note">' + ic('close') + '</button>' : '') + '</p>').join('') +
   (d.canNote ? '<button class="linkbtn stdadd" data-act="stNoteAdd" data-date="' + x.date + '">' + ((x.notes || []).length ? 'Add another note' : 'Add a note') + '</button>' : '');
 const dayNotesSet = (date, notes) => { const x = ST.hist && ST.hist.days && ST.hist.days.find((y) => y.date === date); if (!x) return; x.notes = notes; const box = $('#stdn' + date); if (box) box.innerHTML = dayNotesHtml(x, ST.hist); };
 ACT.stNoteAdd = (b) => {
@@ -364,5 +390,5 @@ document.addEventListener('mouseout', (e) => { const c = e.target.closest && e.t
 document.addEventListener('focusin', (e) => { const c = e.target.closest && e.target.closest('.stchip.dept'); if (c) whoFloat(c); });
 document.addEventListener('focusout', (e) => { if (e.target.closest && e.target.closest('.stchip.dept')) whoHide(); });
 document.addEventListener('scroll', whoHide, true); window.addEventListener('hashchange', whoHide);
-window.CDSTATUS = { live, viewStatus, pill, load, homeCard, homeRows, homeManagers, paintTab, boardHtml: (d) => board(d), me: () => ST.me, remindTitle, refresh: async () => { await load(); repaint(); } };
+window.CDSTATUS = { live, viewStatus, pill, load, homeCard, homeRows, homeManagers, paintTab, boardHtml: (d) => board(d), forceBtn, me: () => ST.me, remindTitle, refresh: async () => { await load(); repaint(); } };
 })();
