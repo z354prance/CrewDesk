@@ -132,9 +132,17 @@ test('team status', async (t) => {
     for (const n of ['Available', 'Offline', 'Break', 'Lunch']) assert.strictEqual((await W.tay.patch(base + '/types/' + by(n).id, { remind: 30 })).status, 400, n);
     assert.strictEqual((await W.tay.patch(base + '/types/' + by('Email').id, { remind: 30 })).status, 200);
     assert.strictEqual((await W.tay.get(base + '/settings')).json.types.find((x) => x.name === 'Email').remind, 30);
+    // a status the team added reminds only once switched on (off to start, Nov 13); Away and the built-in ones have no switch
+    assert.strictEqual(by('Email').remindOn, false, 'off to start'); assert.strictEqual(by('Away').remindOn, undefined);
+    assert.strictEqual((await pick(W.lani, 'Email')).current.remind, undefined, 'off: no reminder');
+    assert.strictEqual((await W.lani.patch(base + '/types/' + by('Email').id, { remindOn: true })).status, 403);
+    assert.strictEqual((await W.tay.patch(base + '/types/' + by('Away').id, { remindOn: false })).status, 400, 'Away has no switch');
+    assert.strictEqual((await W.tay.patch(base + '/types/' + by('Email').id, { remindOn: true })).status, 200);
+    assert.strictEqual((await W.tay.get(base + '/settings')).json.types.find((x) => x.name === 'Email').remindOn, true);
     // the agent's own status says when their tab reminds them
     assert.strictEqual((await pick(W.lani, 'Email')).current.remind, 30);
-    assert.strictEqual((await pick(W.lani, 'Builds')).current.remind, 30);
+    assert.strictEqual((await pick(W.lani, 'Builds')).current.remind, undefined, 'Builds is still off');
+    assert.strictEqual((await pick(W.lani, 'Away')).current.remind, 30, 'Away reminds by its minutes');
     assert.strictEqual((await pick(W.lani, 'Break')).current.remind, 20, 'Break: its limit (set to 20 above)');
     assert.strictEqual((await pick(W.lani, 'Lunch')).current.remind, undefined, 'Lunch with no limit never reminds');
     assert.strictEqual((await pick(W.lani, 'Available')).current.remind, undefined, 'Available never reminds');

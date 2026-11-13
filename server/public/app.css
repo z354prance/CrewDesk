@@ -1758,7 +1758,7 @@ a.mgfile:hover{border-color:var(--accent-line);background:var(--accent-soft)}
 .scfloated{margin:-2px 0 10px;font-size:13px}
 /* custom statuses that pause Website builds */
 .wbtypes.withpause .strow{grid-template-columns:38px minmax(0,1fr) auto auto auto auto auto auto}
-.stremind{display:flex;gap:6px;align-items:center;min-width:184px;font-size:13px;color:var(--muted);white-space:nowrap}.stremind input{width:72px;height:32px;padding:0 8px}
+.stremind{display:flex;gap:6px;align-items:center;min-width:236px;font-size:13px;color:var(--muted);white-space:nowrap}.stremind input{width:72px;height:32px;padding:0 8px}.stremind .stremon{display:inline-flex;gap:6px;align-items:center;color:var(--ink);font-weight:600}.stremind .stremon input{width:auto;height:auto}.stremind.off input[type=number]{opacity:.5}
 .stpause{display:flex;gap:6px;align-items:center;min-width:128px;font-size:13px;color:var(--muted);white-space:nowrap}
 .stpause input{margin:0}
 /* the team's published week, for agents when the manager allows it */
