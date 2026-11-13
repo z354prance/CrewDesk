@@ -355,7 +355,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null;   // team notes module: picture storage and cleanup
+let SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null, PTO = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -2002,6 +2002,7 @@ SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting,
 BUILDS = require('./builds.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
 STATUS = require('./status.js')({ SH, MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
 SCHED = require('./schedules.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
+PTO = require('./pto.js')({ db, q, now, route, bad, deny, audit, isDate, personAccess, teamLevel, MODS });   // PTO limits and the department time-off calendar
 METRICS = require('./metrics.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
 MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)
 CARDS = require('./cards.js')({ db, q, now, route, personTeams, bad, deny, HttpError, audit, tx, MSG: () => MSG, TNX, userTz });   // Cards (birthdays and other occasions)

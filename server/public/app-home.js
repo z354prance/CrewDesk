@@ -189,7 +189,8 @@ async function viewDashboard() {
       return on.length ? needJs('fun-data').then(() => needJs('fun')).then(() => window.CDFUN.homeData(on)).catch(() => null) : null; })(),
     cards: window.CDCARDS && !isAdmin() ? window.CDCARDS.homeData().catch(() => null) : null,
     bull: window.CDBULLETIN && !isAdmin() ? window.CDBULLETIN.homeData().catch(() => null) : null,   // announcements, polls, quick links, new-agent checklists   // Cards to sign, and a card that just opened for you
-    nt: S.me.role === 'manager' ? api('GET', '/api/manager/new-team').catch(() => null) : null,   // a manager who doesn't run a team yet can start one
+    nt: S.me.role === 'manager' ? api('GET', '/api/manager/new-team').catch(() => null) : null,
+    pto: isMgr() ? api('GET', '/api/pto/over').catch(() => null) : null,   // days over a team's or the department's time off limit   // a manager who doesn't run a team yet can start one
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
     adh: isMgr() && (S.nav.schedules || []).length ? Promise.all(S.nav.schedules.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/schedule/adherence?range=week&day=' + iso(addDays(mondayOf(t), -7))).then((r) => (r.onHome ? { id: x.id, name: x.name, pct: r.team.pct } : null)).catch(() => null))).then((xs) => xs.filter(Boolean)) : null,   // only teams whose manager put adherence on Home
     admin: isAdmin() ? api('GET', '/api/admin/overview').catch(() => null) : null,
@@ -259,6 +260,10 @@ async function viewDashboard() {
     R.files.followed.forEach((f) => arow(aic('folder'), '<b>' + f.count + ' new or changed file' + (f.count === 1 ? '' : 's') + '</b> in ' + esc(f.name), '<a class="btn sm" href="#/files/' + f.space + '/f/' + f.folder + '">Open</a>'));
   }
   (R.builds || []).forEach((x) => arow(aic(x.icon), x.text, x.acts));
+  // pre-planned time off over a limit (a heads-up: nothing was blocked)
+  if (R.pto) { R.pto.over.forEach((x) => arow(aic('calendar'), '<b>' + nice(parse(x.date)) + '</b>: time off is over the ' + (x.scope === 'team' ? 'team' : 'department') + ' limit<span class="aprep">' + (Math.round(x.used * 100) / 100) + ' hours planned; the limit is ' + x.cap + '</span>',
+      '<a class="btn sm" href="' + (x.scope === 'team' && (S.nav.schedules || []).some((y) => y.id === x.id) ? '#/schedule/' + x.id + '/' + x.date : '#/calendar') + '">' + (x.scope === 'team' ? 'Schedule' : 'Calendar') + '</a>', x.name));
+    if (R.pto.more) arow(aic('calendar'), 'And ' + R.pto.more + ' more days over a time off limit', '<a class="btn sm" href="#/calendar">Calendar</a>'); }
   (R.sh || []).forEach((x) => arow(aic(x.icon), x.text, x.acts, x.team));
   // Cards: a card waiting for your signature is a to-do (birthdays coming up are on the Celebrations card)
   if (R.cards && window.CDCARDS) R.cards.toSign.filter((x) => !x.mine).slice(0, 4).forEach((x) => arow(av(x.recipient.name, 'sm', x.recipient.id),

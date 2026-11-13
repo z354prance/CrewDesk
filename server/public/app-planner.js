@@ -190,8 +190,33 @@ const visible = (e) => !hiddenCats().includes(catOf(e).id);
 function catBar() {
   const h = hiddenCats();
   return '<div class="catbar noprint" role="group" aria-label="Show categories">' + PL.cats.map((c) => '<label class="catchip' + (h.includes(c.id) ? ' off' : '') + '" style="--ev:' + esc(c.color) + '"><input type="checkbox" data-change="catShow" value="' + c.id + '"' + (h.includes(c.id) ? '' : ' checked') + '><span class="dot"></span>' + esc(c.name) + '</label>').join('') +
+    (PL.pto && PL.pto.depts.length ? '<label class="catchip ptochip' + (ptoOn() ? '' : ' off') + '"><input type="checkbox" data-change="ptoShow"' + (ptoOn() ? ' checked' : '') + '>' + ic('calendar') + ' Department time off</label>' : '') +
     '<button class="btn sm" data-act="catManage">Categories…</button></div>';
 }
+// ---------- Department time off: who's on pre-planned time off across the department, by day (Nov 13) ----------
+const ptoOn = () => lsGet('at.ptoShow', '0') === '1';
+CHANGE.ptoShow = (el) => { lsSet('at.ptoShow', el.checked ? '1' : '0'); el.closest('.catchip').classList.toggle('off', !el.checked); renderCalGrid(); renderCalDay(); };
+// one entry per department with time off that day: { d, x: { hours, people }, cap, over }
+const ptoDay = (k) => (PL.pto && ptoOn() ? PL.pto.depts.map((d) => { const x = d.days[k]; if (!x) return null; const cap = d.people ? d.people * PL.pto.full : null; return { d, x, cap, over: cap != null && x.hours > cap }; }).filter(Boolean) : []);
+function ptoPanel(k) {
+  if (!PL.pto || !ptoOn()) return '';
+  return PL.pto.depts.map((d) => { const x = d.days[k], cap = d.people ? d.people * PL.pto.full : null, over = !!x && cap != null && x.hours > cap;
+    return '<div class="ptopanel' + (over ? ' over' : '') + '"><div class="between"><b>' + ic('calendar') + ' Time off in ' + esc(d.name) + '</b>' +
+      (d.canSet ? '<button class="linkbtn" data-act="ptoDeptLimit" data-id="' + d.id + '">Limit: ' + (d.people ? d.people + ' ' + (d.people === 1 ? 'person' : 'people') : 'none') + '</button>' : '<span class="muted">' + (d.people ? 'Limit: ' + d.people + ' ' + (d.people === 1 ? 'person' : 'people') : 'No limit') + '</span>') + '</div>' +
+      (x ? '<p class="muted" style="margin:4px 0">' + x.people.length + (x.people.length === 1 ? ' person, ' : ' people, ') + hrs(x.hours) + ' hours' + (cap != null ? (over ? ' · <b>over the limit (' + hrs(cap) + ' hours)</b>' : ' of ' + hrs(cap)) : '') + '</p>' +
+        '<div class="list">' + x.people.map((p) => '<div>' + esc(p.name) + ' <span class="muted">· ' + esc(p.team) + ' · ' + hrs(p.hours) + ' hrs</span></div>').join('') + '</div>' : '<p class="muted" style="margin:4px 0 0">Nobody has pre-planned time off.</p>') + '</div>';
+  }).join('');
+}
+ACT.ptoDeptLimit = async (b) => {
+  const d = PL.pto.depts.find((x) => x.id === +b.dataset.id); if (!d) return;
+  const was = d.people || 0;
+  const v = await askText({ title: 'Department time off limit', body: 'How many people across ' + d.name + ' can be on pre-planned time off the same day. A full day counts as 8 hours. It’s a heads-up, never a block: agents see it before they save, and managers see days over it. Use 0 for no limit.', type: 'number', value: String(was), okLabel: 'Save' });
+  if (v == null) return;
+  const save = (n) => api('PUT', '/api/pto/limits', { scope: 'dept', id: d.id, people: n });
+  try { const r = await save(+v); d.people = r.people; renderCalGrid(); renderCalDay();
+    toast(r.people ? d.name + ': ' + r.people + ' ' + (r.people === 1 ? 'person' : 'people') + ' a day.' : d.name + ': no time off limit.', { label: 'Undo', fn: async () => { const u = await save(was); d.people = u.people; renderCalGrid(); renderCalDay(); toast('Put back.'); } }); }
+  catch (e) { toast(e.message); }
+};
 CHANGE.catShow = (el) => {
   const h = hiddenCats().filter((x) => x !== +el.value); if (!el.checked) h.push(+el.value);
   lsSet(hiddenKey(), JSON.stringify(h)); el.closest('.catchip').classList.toggle('off', !el.checked); renderCalGrid(); renderCalDay();
@@ -236,6 +261,8 @@ async function viewCalendar() {
   if (!PL.month) { const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); }
   const [a, b] = calRange();
   PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories; PL.scopes = PL.data.scopes || [];
+  // Department time off (managers in a department and its director): read-only, switched on with its chip
+  PL.pto = isMgr() ? await api('GET', '/api/pto/dept?from=' + iso(a) + '&to=' + iso(b)).catch(() => null) : null;
   shell('calendar', '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.' + calZoneNote() + '</p></div>' +
     '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
     '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">' + ic('plus') + ' Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button><span class="flmenu"><button class="btn" data-act="flmToggle" aria-haspopup="true">' + ic('bell') + ' Alerts ' + ic('chevdown') + '</button>' + alertSettings() + '</span></div></header>' +
@@ -251,6 +278,7 @@ function dayItems(k) {
     abs: d.absences.filter((x) => x.date === k),
     evs: d.events.filter((x) => x.occurs === k && visible(x)),
     note: d.dayNotes.find((n) => n.date === k),
+    pto: ptoDay(k),
   };
 }
 function renderCalGrid() {
@@ -259,6 +287,7 @@ function renderCalGrid() {
     const d = addDays(s, i), k = iso(d), it = dayItems(k);
     const chips = it.hol.map((x) => '<div class="chip hol">' + esc(x.name) + '</div>')
       .concat(it.abs.map((x) => '<div class="chip ' + x.cat + '">' + esc(x.type) + ' ' + hrs(x.hours) + 'h</div>'))
+      .concat(it.pto.map((p) => '<div class="chip pto' + (p.over ? ' over' : '') + '">Time off · ' + p.x.people.length + ', ' + hrs(p.x.hours) + 'h</div>'))
       .concat(it.evs.map((e) => '<div class="chip"' + evStyle(e) + '>' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</div>'));
     h += '<button class="calcell' + (d.getMonth() !== PL.month.getMonth() ? ' other' : '') + (k === td ? ' today' : '') + (k === PL.sel ? ' sel' : '') + '" data-act="calPick" data-d="' + k + '" aria-label="' + nice(d) + (chips.length ? ', ' + chips.length + ' items' : '') + '">' +
       '<span class="n">' + d.getDate() + '</span>' + chips.slice(0, 3).join('') + (chips.length > 3 ? '<span class="more">+' + (chips.length - 3) + ' more</span>' : '') +
@@ -273,6 +302,7 @@ function renderCalDay() {
     (it.hol.length || it.abs.length ? '<div class="list" style="margin-bottom:8px">' + it.hol.map((x) => '<div><span class="pill">Holiday</span> ' + esc(x.name) + ' <span class="muted">· ' + hrs(x.hours) + ' hrs</span></div>').join('') +
       it.abs.map((x) => '<div><span class="pill ' + x.cat + '">' + (x.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</span> ' + esc(x.type) + ' <span class="muted">· ' + hrs(x.hours) + ' hrs' + (x.note ? ' · ' + esc(x.note) : '') + '</span></div>').join('') +
       (it.abs.length ? '<div style="font-size:13px"><a href="#/me">Change these on your Attendance page</a></div>' : '') + '</div>' : '') +
+    ptoPanel(k) +
     '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:8px 0">Events</h2>' +
     (it.evs.length ? it.evs.map((e) => '<button class="evrow"' + evStyle(e) + ' data-act="calEdit" data-id="' + e.id + '" data-o="' + e.occurs + '"><b>' + esc(e.title) + '</b><span class="muted">' + esc(catOf(e).name) + ' · ' +
       (e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + repeatText(e) + (e.alerts.length ? ' · ' + ic('bell') + ' ' + e.alerts.length : '') + '</span>' +

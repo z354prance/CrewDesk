@@ -2631,3 +2631,10 @@ select:not([multiple]):not([size]):disabled{opacity:.6}
 :root[data-theme=dark] .hchip{color:var(--hc,var(--brand2))}
 .mymxdet{margin-top:14px}.mxhchips{display:block;margin-top:6px}
 .mxmine{display:inline-flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-right:6px;white-space:nowrap}
+
+/* time off over a limit, under a day on the schedule grid */
+.scptotags{display:flex;flex-direction:column;gap:4px;margin-top:4px;align-items:center}.scptotags .sctag{font-weight:600;white-space:nowrap}
+.ptowarn{display:flex;gap:8px;align-items:flex-start;margin:0 0 6px;padding:8px 10px;border-radius:var(--r-sm);background:var(--warn-bg);color:var(--warn-fg);border:1px solid var(--warn-line)}.ptowarn svg{width:16px;height:16px;flex:none;margin-top:2px}
+.ptodays{grid-column:1/-1;display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--muted)}.ptodays:empty{display:none}.ptodays svg{width:16px;height:16px;flex:none;margin-top:2px}
+.chip.pto{--ev:var(--accent)}.chip.pto.over{--ev:var(--amber)}
+.ptopanel{padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);margin-bottom:12px;font-size:13px}.ptopanel.over{border-color:var(--warn-line);background:var(--warn-bg)}.ptopanel svg{width:14px;height:14px;vertical-align:-2px}.ptochip svg{width:14px;height:14px}

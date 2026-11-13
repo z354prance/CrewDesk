@@ -360,7 +360,7 @@ async function viewPerson(id) {
     (person.canEdit ? '<form class="card pad quick noprint" data-form="addEntry"><input type="hidden" name="pid" value="' + person.id + '"><div class="seg" role="group" aria-label="Category"><button type="button" class="' + (S.cat === 'absent' ? 'on absent' : '') + '" data-act="cat" data-v="absent">Absent</button><button type="button" class="' + (S.cat === 'planned' ? 'on planned' : '') + '" data-act="cat" data-v="planned">Pre-planned</button></div>' +
       '<label class="f">Hours<input name="hours" type="number" step="0.01" min="0.01" max="24" value="8" required></label><label class="f">Date<input name="date" type="date" value="' + iso(todayD()) + '" required></label>' +
       '<label class="f">Through (optional)<input name="through" type="date"></label>' +
-      '<label class="f">Type<select name="type">' + typeOpts + '</select></label><label class="f note">Note (optional)<input name="note" maxlength="200"></label><button class="btn primary" type="submit">Add entry</button><div class="err" style="grid-column:1/-1"></div><div class="whatif" id="whatif" aria-live="polite"></div></form>' : '') +
+      '<label class="f">Type<select name="type">' + typeOpts + '</select></label><label class="f note">Note (optional)<input name="note" maxlength="200"></label><button class="btn primary" type="submit">Add entry</button><div class="err" style="grid-column:1/-1"></div><div class="whatif" id="whatif" aria-live="polite"></div><div class="ptodays" id="ptoDays"></div></form>' : '') +
     '<section class="card pad"><div class="between" style="align-items:baseline;margin-bottom:8px"><h2>6-month trend</h2><span class="muted" style="font-size:12px">Absent at the end of each month</span></div>' + trendChart(trendPoints(person.settings, entries)) + outlook(person.settings, entries, own) + '</section>' +
     (isMgr() && !person.own ? extraTeamsCard(person) : '') +
     (isMgr() && !person.own && person.userId ? '<section class="card pad noprint" id="p1x1" hidden></section>' : '') +
@@ -372,7 +372,7 @@ async function viewPerson(id) {
       : '<section class="card pad"><div class="list">' + (hist.history.length ? hist.history.map((h) => '<div class="between" style="align-items:center"><div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<div class="muted" style="font-size:12px">' + when(h.at) + '</div></div>' +
         (h.action === 'entry.removed' && h.entry_deleted && person.canEdit ? '<button class="btn sm" data-act="restore" data-id="' + h.entry_id + '">Restore</button>' : '') + '</div>').join('') : '<div class="muted">No history yet.</div>') + '</div></section>'));
   S.person = { person, entries, c };
-  if (person.canEdit) { SHIFTS.key = ''; whatIf(); const f = entryForm(); if (f) loadShifts(f); }
+  if (person.canEdit) { SHIFTS.key = ''; whatIf(); const f = entryForm(); if (f) loadShifts(f); ptoInit(person.id, !!person.own); }
   if ($('#p1x1')) personOneOnes(person);
   if ($('#pOnb')) window.CDBULLETIN.personPaint(person);
   if ($('#pShadow')) window.CDSHADOW.personPaint(person);
@@ -440,6 +440,7 @@ async function loadShifts(f) {
   let days = {}; try { days = (await api('GET', '/api/people/' + d.pid + '/shifts?from=' + d.date + '&to=' + to)).days || {}; } catch {}
   if (SHIFTS.key !== key) return;
   SHIFTS.days = days;
+  await ptoLoad(d.pid, d.date, to);
   const h = f.querySelector('[name=hours]'); if (h && !f.dataset.ownHours) { if (f.dataset.baseHours == null) f.dataset.baseHours = h.value; h.value = days[d.date] > 0 ? String(days[d.date]) : f.dataset.baseHours; }
   whatIf();
 }
@@ -456,6 +457,31 @@ function entryDays(d, f) {
   }
   return out;
 }
+// ---------- time off limits (Nov 13): a heads-up before saving, never a block ----------
+// PTOD.days: the room left on a day under the tighter of the team's and the department's limits (only days with a limit)
+const PTOD = { pid: null, own: false, days: {}, limits: {}, got: new Set() };
+async function ptoLoad(pid, from, to) {
+  if (PTOD.pid !== +pid) { PTOD.pid = +pid; PTOD.days = {}; PTOD.got = new Set(); }
+  const key = from + '|' + to; if (PTOD.got.has(key)) return; PTOD.got.add(key);
+  try { const r = await api('GET', '/api/people/' + pid + '/pto-days?from=' + from + '&to=' + to); PTOD.limits = r.limits; Object.assign(PTOD.days, r.days); } catch {}
+}
+async function ptoInit(pid, own) {
+  const from = iso(todayD()), to = iso(addDays(todayD(), 60)); PTOD.own = own;
+  await ptoLoad(pid, from, to); const box = $('#ptoDays'); if (!box || PTOD.pid !== +pid) return;
+  const ks = Object.keys(PTOD.days).filter((k) => k >= from && k <= to).sort(), full = ks.filter((k) => PTOD.days[k].left <= 0), near = ks.filter((k) => PTOD.days[k].left > 0 && PTOD.days[k].left < 8);
+  const day = (k) => nice(parse(k));   // "Mon, Nov 2"
+  box.innerHTML = full.length || near.length ? ic('calendar') + '<span><b>Time off in the next 60 days:</b> ' + (full.length ? 'full on ' + full.slice(0, 8).map(day).join(', ') + (full.length > 8 ? ' and ' + (full.length - 8) + ' more' : '') : '') +
+    (near.length ? (full.length ? '; ' : '') + 'nearly full on ' + near.slice(0, 6).map((k) => day(k) + ' (' + hrs(PTOD.days[k].left) + ' hrs left)').join(', ') : '') + '. You can still log time off on those days.</span>' : '';
+}
+// the heads-up for the days this entry would add
+function ptoNote(list) {
+  if (S.cat !== 'planned' || !(PTOD.limits.team || PTOD.limits.dept)) return '';
+  const hit = list.filter((x) => PTOD.days[x.date] && PTOD.days[x.date].left - x.hours < 0); if (!hit.length) return '';
+  const where = (w) => (w === 'team' ? (PTOD.own ? 'on your team' : 'on the team') : (PTOD.own ? 'in your department' : 'in the department')), who = PTOD.own ? 'your manager' : 'the team’s manager';
+  if (hit.length === 1) { const r = PTOD.days[hit[0].date], dn = nice(parse(hit[0].date));
+    return '<p class="ptowarn">' + ic('alert') + '<span><b>' + dn + (r.left <= 0 ? ' is already full for time off ' + where(r.which) : ' only has ' + hrs(r.left) + ' hours left for time off ' + where(r.which)) + '.</b> You can still log it, and ' + who + ' will see it.</span></p>'; }
+  return '<p class="ptowarn">' + ic('alert') + '<span><b>' + hit.length + ' of these days are already full for time off</b> (' + hit.slice(0, 5).map((x) => nice(parse(x.date))).join(', ') + (hit.length > 5 ? '…' : '') + '). You can still log them, and ' + who + ' will see it.</span></p>';
+}
 function whatIf() {
   const f = entryForm(), box = $('#whatif'); if (!f || !box || !S.person) return;
   const d = formData(f), h = +d.hours, key = S.showTrue ? 'tv' : 'rv';
@@ -466,7 +492,8 @@ function whatIf() {
   const before = S.person.c[key], after = calc(S.person.person.settings, S.person.entries.concat(extra))[key];
   const counted = days.filter((x) => x >= iso(S.person.c.start) && (x <= iso(todayD()) || S.person.c.s.includeFuture)).length;
   const sched = !range && sd[d.date] === 0 ? '<b>The schedule has ' + nice(parse(d.date)) + ' as a day off.</b> · ' : !range && sd[d.date] > 0 && !f.dataset.ownHours ? 'Hours from the published schedule (lunch not counted) · ' : '';
-  box.innerHTML = sched + (range && days.length ? '<b>' + days.length + ' workdays</b> (' + hrs(total) + ' hrs, ' + (fromSched ? 'hours and days off from the schedule' : 'weekends and holidays skipped') + ') · ' : range ? '<b>No workdays in that range.</b> · ' : '') +
+  const pn = ptoNote(list);
+  box.innerHTML = pn + sched + (range && days.length ? '<b>' + days.length + ' workdays</b> (' + hrs(total) + ' hrs, ' + (fromSched ? 'hours and days off from the schedule' : 'weekends and holidays skipped') + ') · ' : range ? '<b>No workdays in that range.</b> · ' : '') +
     (counted ? 'Absent would go from <span class="badge lv' + lv(before) + '">' + pct(before) + '</span> to <span class="badge lv' + lv(after) + '">' + pct(after) + '</span>' + (band(after) > band(before) ? ' <b style="color:var(--red)">· moves into ' + BAND[band(after)] + '</b>' : '') : 'This date is outside the current window, so it won’t change the %.');
 }
 document.addEventListener('input', (e) => {

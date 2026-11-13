@@ -50,6 +50,8 @@ async function viewSchedule(tid, week, tab) {
   SC.week = mondayOf(week || SC.week || today()); SC.tab = ['week', 'coverage', 'adherence'].includes(tab) && (team.role !== 'agent' || shadowing) ? tab : 'week';
   SC.d = await api('GET', base() + '?week=' + SC.week);
   if (SC.d.role === 'agent') return paintMine(ts);
+  // time off against the team's and the department's limits (a heads-up on each day; leads only)
+  SC.pto = SC.d.role !== 'agent' ? await api('GET', '/api/teams/' + team.id + '/pto?from=' + SC.d.days[0] + '&to=' + SC.d.days[6]).catch(() => null) : null;
   const d = SC.d, M = d.role === 'manager', E = M || !!d.canPlan, last = addDays(SC.week, 6), href = (w, t) => '#/schedule/' + team.id + '/' + w + (t && t !== 'week' ? '/' + t : '');
   const range = MON[parseDay(SC.week).getMonth()] + ' ' + parseDay(SC.week).getDate() + ' – ' + (parseDay(last).getMonth() !== parseDay(SC.week).getMonth() ? MON[parseDay(last).getMonth()] + ' ' : '') + parseDay(last).getDate();
   const state = d.published ? (d.dirty ? '<span class="pill warn">Changes not published</span>' : '<span class="pill ok">Published</span>') : '<span class="pill">Draft</span>';
@@ -73,6 +75,25 @@ CHANGE.scTeam = (el) => { location.hash = '#/schedule/' + el.value + '/' + SC.we
 ACT.scFillMenu = () => { const m = $('#scFill'); m.hidden = !m.hidden; };
 document.addEventListener('click', (e) => { const m = $('#scFill'); if (m && !m.hidden && !e.target.closest('.flmenu')) m.hidden = true; });
 
+// ---------- time off against the limits: a tag on a day over the team's or the department's limit ----------
+function ptoTag(day) {
+  const P = SC.pto; if (!P) return '';
+  const tc = P.team.people && P.team.counts ? P.team.people * P.full : null, dc = P.dept && P.dept.people ? P.dept.people * P.full : null;
+  const tu = P.team.days[day] || 0, du = P.dept ? P.dept.days[day] || 0 : 0, out = [];
+  if (tc != null && tu > tc) out.push('<span class="sctag warn" title="' + hrsT(tu) + ' hours of pre-planned time off on the team; the limit is ' + hrsT(tc) + '">Time off over team limit</span>');
+  if (dc != null && du > dc) out.push('<span class="sctag warn" title="' + hrsT(du) + ' hours of pre-planned time off in ' + esc(P.dept.name) + '; the limit is ' + hrsT(dc) + '">Over department limit</span>');
+  return out.length ? '<div class="scptotags">' + out.join('') + '</div>' : '';
+}
+const hrsT = (h) => String(Math.round(h * 100) / 100);
+ACT.scPtoLimit = async () => {
+  const P = SC.pto; if (!P) return;
+  const was = P.team.people || 0, team = SC.team;
+  const v = await askText({ title: 'Time off limit', body: 'How many agents on this team can be on pre-planned time off the same day. A full day counts as 8 hours, so 2 people is 16 hours (two half days use one person’s worth). It’s a heads-up, never a block: agents see it before they save, and you see days over it here and under Needs your attention. Use 0 for no limit.', type: 'number', value: String(was), okLabel: 'Save' });
+  if (v == null) return;
+  const save = (n) => api('PUT', '/api/pto/limits', { scope: 'team', id: team, people: n });
+  try { const r = await save(+v); toast(r.people ? 'Time off limit: ' + r.people + ' ' + (r.people === 1 ? 'person' : 'people') + ' a day.' : 'No time off limit.', { label: 'Undo', fn: async () => { await save(was); toast('Put back.'); window.CD.route(); } }); window.CD.route(); }
+  catch (e) { toast(e.message); }
+};
 // ---------- the week grid ----------
 // in the draft: "Runs into Tue's shift" on an overnight shift whose morning overlaps the next day's shift, and on that next day
 function runsInto(uid, day) {
@@ -103,10 +124,11 @@ function paintGrid() {
       (F.on ? '' : '<button class="btn sm" data-act="scSpread">' + ic('hourglass') + ' Spread breaks</button>') + (d.role !== 'manager' ? '</div>' :   // the schedule's settings: the manager's, not a shadow's
       '<button class="btn sm" data-act="scFloat">' + ic('hourglass') + ' Breaks and lunch: ' + (F.on ? 'floating' : 'planned') + '</button>' +
       '<button class="btn sm" data-act="scTeamView" aria-pressed="' + !!d.teamView + '">' + ic('eye') + ' Agents see: ' + (d.teamView ? 'the whole team' : 'their own shifts') + '</button>' +
+      '<button class="btn sm" data-act="scPtoLimit">' + ic('calendar') + ' Time off limit: ' + (SC.pto && SC.pto.team.people ? SC.pto.team.people + ' ' + (SC.pto.team.people === 1 ? 'person' : 'people') : 'none') + '</button>' +
       '<button class="btn sm" data-act="scHomeAdh" aria-pressed="' + !!d.homeAdh + '" title="Add a Schedule adherence card to your Home: how closely the team kept to the schedule last week, and who’s late or over a limit now">' + ic('linechart') + ' Adherence on Home: ' + (d.homeAdh ? 'on' : 'off') + '</button></div>');
   const floatNote = (F.on ? '<p class="scfloat">' + ic('hourglass') + '<span><b>Floating breaks and lunch:</b> ' + floatRule(F, d.breakLengths) + '</span></p>' : '') +
     (d.teamView ? '<p class="scfloat">' + ic('eye') + '<span><b>The team can see the schedule:</b> agents see everyone’s published week, not your draft. Pre-planned time off shows its type and hours, other time off just says Off, and notes are never shown.</span></p>' : '');
-  $('#scBody').innerHTML = tools + floatNote + (d.agents.length ? '<section class="card scgridcard' + (SC.picking ? ' picking' : '') + '"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + '</th>').join('') + '</tr></thead><tbody>' +
+  $('#scBody').innerHTML = tools + floatNote + (d.agents.length ? '<section class="card scgridcard' + (SC.picking ? ' picking' : '') + '"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + ptoTag(day) + '</th>').join('') + '</tr></thead><tbody>' +
     d.agents.map((g) => '<tr' + (g.mgr ? ' class="scmgr"' : '') + '><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + mgrTag(g) + '</span></span>' + (g.tz && g.tz !== d.tz ? '<span class="sctzn" title="' + esc(g.name) + ' sees their shifts in ' + esc(tzName(g.tz)) + '">' + esc(String(g.tz).split('/').pop().replace(/_/g, ' ')) + ' time' + '</span>' : '') + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button><button class="linkbtn scdef" data-act="scCopyWeek" data-u="' + g.id + '">Copy week to…</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
     extraRows(d, td) +
     '<p class="sub" style="font-size:13px">' + (E ? 'Click a day to plan it. ' : '') + 'Time off already in CrewDesk shows on each day. ' + (d.published ? 'A dot means a change that isn’t published yet.' : 'Nothing here is seen by agents until it’s published.') + '</p>'

@@ -60,6 +60,10 @@ anything structural; this file is the short list of rules.
   (read-only). An agent can have a thread with each manager whose team they're on (home team and extra teams, `myAgents()` marks the extra ones `cross`); one manager never reads another's
   thread, the agent reads them all in one line (`/api/oneones/mine`), and the director gets the nested overview (`/api/director/oneones`, no contents). Only the thread's manager writes (entries and follow-ups). Admins never see 1x1s. 1x1 contents, follow-ups included, never go into the
   audit log (log the action only, with no names or text).
+- **Attendance across teams:** a team's attendance stays with its manager and the director, except that managers in a
+  department (and its director) see the department's **pre-planned** time off (name, team, hours) in the Calendar's
+  **Department time off** layer (`/api/pto/dept`, `server/pto.js`). Never other categories, notes or reasons; never agents
+  or admins. Agents only ever see how much room is left on a day under the PTO limits (`/api/people/:id/pto-days`), no names.
 - **Planner data** (personal calendar, notes, connected calendars) is visible only to its owner.
 - **Planner time zones:** each event's clock times are in its own zone (`cal_events.tz`; null is the server's `TZ`, as before zones).
   `/api/cal` moves every event into the viewer's zone (`zoneView`/`viewOccurrences` in `server.js`; repeating events one occurrence at
