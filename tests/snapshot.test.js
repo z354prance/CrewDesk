@@ -19,6 +19,19 @@ test('the helper only opens public addresses', () => {
   for (const ip of ['8.8.8.8', '1.1.1.1', '172.32.0.1', '2606:4700::1111']) assert.ok(!H.privateIp(ip), ip);
 });
 
+test('website snapshots stay on while a team uses Website builds (Nov 13)', async (t) => {
+  const srv = await startServer({ CHROME_PATH: '/nonexistent', SNAPSHOT_PORT: String(await freePort()) }); t.after(() => srv.stop());
+  const W = await seed(srv.url), A = W.teams.A, snap = () => W.admin.get('/api/admin/snapshot').then((r) => r.json);
+  assert.strictEqual((await snap()).on, false, 'off while no team uses Website builds');
+  assert.strictEqual((await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'builds', on: true })).status, 200);
+  const s1 = await snap(); assert.strictEqual(s1.on, true, 'on by itself'); assert.strictEqual(s1.locked, true);
+  assert.match((await W.admin.put('/api/admin/snapshot', { on: false })).json.error, /stay on while a team uses Website builds/);
+  assert.strictEqual((await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'builds', on: false })).status, 200);
+  const s2 = await snap(); assert.strictEqual(s2.on, false, 'off again once no team uses it'); assert.strictEqual(s2.locked, undefined);
+  await W.admin.put('/api/admin/snapshot', { on: true }); assert.strictEqual((await snap()).on, true, 'the admin can still turn it on by hand');
+  assert.strictEqual((await W.admin.put('/api/admin/snapshot', { on: false })).status, 200, 'and off, with no builds');
+});
+
 test('website snapshots, run by CrewDesk', { skip: !haveChrome && 'Chromium isn’t installed here' }, async (t) => {
   const site = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<title>Finished site</title><body style="margin:0"><div style="height:2400px;background:#2F5BEA">Done</div></body>'); });
   await new Promise((r) => site.listen(0, '127.0.0.1', r));

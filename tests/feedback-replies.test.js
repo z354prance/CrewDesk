@@ -52,8 +52,6 @@ test('feedback replies: admin ↔ the person who sent it, and nobody else', asyn
   await W.admin.post(R, { text: 'One more question, actually.' });
   assert.strictEqual((await W.lani.post(R, { text: 'Sure' })).status, 200, 'an admin’s new reply opens it again');
 
-  // replies still work with the button off, so people can read them
-  await W.admin.patch('/api/admin/settings', { feedback: false });
   assert.strictEqual((await W.lani.get('/api/feedback/mine')).json.items[0].replies.length, 5);
 
   // the audit log has the action, never the text

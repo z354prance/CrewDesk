@@ -461,14 +461,13 @@ route('POST', '/api/signup', { auth: false }, async ({ body, req, res }) => {
   newSession(res, id, 'full', false);
   return { ok: true };
 });
-const feedbackOn = () => getSetting('feedback', '0') === '1';
+const feedbackOn = () => true;   // the Feedback button is always on (Nov 13: no switch)
 let FEEDBACK = null;   // set once server/feedback.js loads; publicUser asks it for unread replies   // the sidebar's Feedback button (server/feedback.js)
 route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), feedback: feedbackOn() }; });
 route('PATCH', '/api/admin/settings', ({ user, body }) => {
   requireAdmin(user);
   // logged only when it actually changes
   if (body.signup != null && signupOpen() !== !!body.signup) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
-  if (body.feedback != null && feedbackOn() !== !!body.feedback) { setSetting('feedback', body.feedback ? '1' : '0'); audit(user.id, 'settings.feedback', { detail: { on: !!body.feedback } }); }
   return { signup: signupOpen(), feedback: feedbackOn() };
 });
 // ---------- someone signed up who's probably already on a roster (a nickname, a first name only) ----------
@@ -1965,8 +1964,9 @@ route('DELETE', '/api/me/dav', ({ user }) => {
 });
 SH = require('./shadow.js')({ db, q, now, route, bad, deny, HttpError, audit, tx, teamLevel, MODS: { isOn: (t, m) => MODS.isOn(t, m) }, today, isDate });   // Manager shadow: agents helping with parts of the manager's job
 TNX = require('./teamnotes.js')({ SH, db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
-MODS = require('./modules.js')({ db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX });
-SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
+MODS = require('./modules.js')({ db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX, SIDE: () => SIDE });
+SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });
+SIDE.setSnapNeed(() => MODS.buildsInUse());   // the website snapshot helper runs while any team uses Website builds   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
 FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
 require('./devdemo.js')({ QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS, port: () => server.address().port });   // the dev environment (admins only)
 PICS = require('./teamdata.js')({ METRICS: () => METRICS, BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
@@ -1998,7 +1998,7 @@ route('GET', '/api/search', ({ user, url }) => {
 const HX = { FILES, SIDE, STARTED: Date.now() };   // the Health page (admins): disk, backups and their restore check, helpers, version
 HEALTH = require('./health.js')(Object.assign(HX, { db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
 OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES });   // copies of the backups on Nextcloud
-SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE });   // the website snapshot helper (Website builds)
+SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE, MODS });   // the website snapshot helper (Website builds)
 BUILDS = require('./builds.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
 STATUS = require('./status.js')({ SH, MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
 SCHED = require('./schedules.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)

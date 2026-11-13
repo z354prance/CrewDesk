@@ -53,8 +53,11 @@ module.exports = function setupSidecars(x) {
   const HELPER = path.join(__dirname, '..', 'helper', 'snapshot', 'server.js');
   const chromePath = () => process.env.CHROME_PATH || which(['/usr/bin/chromium-browser', '/usr/bin/chromium', '/usr/bin/google-chrome']);
   const snap = { port: +(process.env.SNAPSHOT_PORT || 8091), token: crypto.randomBytes(18).toString('hex') };
-  function snapshotSync() {   // match the admin's switch
-    const on = getSetting('snapshot_on', '0') === '1';
+  // on with the admin's switch, and always while a team uses Website builds (Nov 13: it can't be turned off then)
+  let snapNeed = () => false; const setSnapNeed = (fn) => { snapNeed = fn; };
+  const snapWanted = () => getSetting('snapshot_on', '0') === '1' || !!snapNeed();
+  function snapshotSync() {
+    const on = snapWanted();
     if (!on) return stop('snapshot');
     if (!chromePath() || !fs.existsSync(HELPER)) { procs.snapshot = { state: 'missing', msg: 'Chromium isn’t installed with this copy of CrewDesk. Use the CrewDesk Docker image, which includes it.' }; return; }
     if (procs.snapshot && procs.snapshot.child) return;
@@ -97,5 +100,6 @@ module.exports = function setupSidecars(x) {
 
   // start whatever's turned on, and keep matching the switches
   setTimeout(() => { try { snapshotSync(); avSync(); } catch (e) { console.error('helpers', e); } }, 500).unref();
-  return { snapshotSync, snapshotInfo, avSync, avInfo, stop };
+  setInterval(() => { try { snapshotSync(); } catch {} }, 60e3).unref();   // follows Website builds being turned on or off
+  return { snapshotSync, snapshotInfo, snapWanted, setSnapNeed, avSync, avInfo, stop };
 };

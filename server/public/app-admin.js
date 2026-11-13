@@ -5,7 +5,7 @@
 async function viewUsers() {
   let rest = null; try { rest = JSON.parse(lsGet('at.restored', 'null')); localStorage.removeItem('at.restored'); } catch {}
   const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]);
-  S.adminTeams = at; S.users = users.filter((u) => !u.demo); S.devOn = !!S.me.dev; S.signupOn = !!st.signup; S.feedbackOn = !!st.feedback;   // demo accounts are on the Dev page
+  S.adminTeams = at; S.users = users.filter((u) => !u.demo); S.devOn = !!S.me.dev; S.signupOn = !!st.signup;   // demo accounts are on the Dev page
   S.utab = S.utab || 'people'; S.filter = S.filter || 'all'; S.ustatus = S.ustatus || 'any'; S.uq = S.uq || '';
   const tab = (k, l) => '<button role="tab" class="' + (S.utab === k ? 'on' : '') + '" data-act="uTab" data-v="' + k + '" aria-selected="' + (S.utab === k) + '">' + l + '</button>';
   shell('users', '<header class="between"><div><h1>Users &amp; roles' + helpLink('admin-users') + '</h1><p class="sub">Accounts and what each person can do. Admins run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
@@ -71,8 +71,6 @@ function uGrouped(rows, row) {
 function usersSignin() {
   $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
-    '<section class="card pad between" style="align-items:center"><div><h2>Feedback button</h2><p class="sub" style="font-size:13px">' + (S.feedbackOn ? 'Everyone sees <b>Feedback</b> in the sidebar, next to <b>Dark mode</b>. What they send, screenshots included, shows on your Home in the <b>Feedback</b> card.' : 'Off. Turn it on while you’re working on CrewDesk to hear what’s broken or missing. What people send shows on your Home in the <b>Feedback</b> card.') + '</p></div>' +
-    '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="feedbackToggle"' + (S.feedbackOn ? ' checked' : '') + '>Show</label></section>' +
     '<section class="card pad between" style="align-items:center"><div><h2>Dev environment</h2><p class="sub" style="font-size:13px">' + (S.devOn ? 'On. <b>Dev</b> in the sidebar has a demo department with a director, two managers and six agents, all made up. Open any of them to see CrewDesk the way they do.' : 'A demo department with made-up people and data, so you can see what directors, managers and agents see without asking anyone to share their screen. It’s kept apart from your real teams, and you can only ever open the demo accounts.') + '</p></div>' +
     '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="devToggle"' + (S.devOn ? ' checked' : '') + '>On</label></section>' +
     '<section class="card pad" id="ssoAdmin"></section>';
@@ -180,8 +178,6 @@ async function modAdminPaint() {
     '<div class="lookrows" style="margin-top:12px">' + r.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + ' · ' + (x.teams === 1 ? '1 team uses it' : x.teams + ' teams use it') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="modAllow" data-mod="' + x.id + '"' + (x.allowed ? ' checked' : '') + ' aria-label="Offer ' + esc(x.name) + '"></label></div>').join('') + '</div>';
 }
 CHANGE.modAllow = async (el) => { await api('PUT', '/api/admin/modules', { module: el.dataset.mod, allowed: el.checked }); toast(el.checked ? 'Managers can turn it on for their teams.' : 'Turned off for every team. Nothing in it was deleted.'); if (S.selTeam && $('#teamGated')) paintTeamGated(S.selTeam); };
-async function feedbackSet(on) { await api('PATCH', '/api/admin/settings', { feedback: on }); S.me.feedback = on; route(); }
-CHANGE.feedbackToggle = async (el) => { const on = el.checked; await feedbackSet(on); toast(on ? 'Everyone now sees the Feedback button.' : 'The Feedback button is hidden. What was sent is kept.', { label: 'Undo', fn: () => feedbackSet(!on) }); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
 CHANGE.role = async (el) => { try { await api('PATCH', '/api/admin/users/' + el.dataset.id, { role: el.value }); toast(uname(el.dataset.id) + ' is now ' + (el.value === 'admin' ? 'an admin' : 'a ' + el.value) + '.'); } catch (e) { toast(e.message); } route(); };
@@ -460,8 +456,8 @@ async function filesScanPaint() {
 async function snapPaint() {
   const box = $('#snapAdmin'); if (!box) return; const r = await api('GET', '/api/admin/snapshot');
   const st = !r.on ? 'Off.' : r.ok ? ic('checkc') + ' On and ready.' : r.state === 'missing' ? ic('alert') + ' ' + esc(r.msg) : ic('hourglass') + ' ' + esc(r.msg || 'Starting…');
-  box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Website snapshots</h2><p class="sub" style="font-size:13px">Website builds uses this to take a picture of each finished website. It comes with CrewDesk and runs next to it while this is on. It only opens public websites, and its browser only runs while it’s taking a picture (about 300 to 500 MB of memory each).</p><p style="font-size:13px;margin:6px 0 0">' + st + '</p></div>' +
-    '<label class="lookcb"><input type="checkbox" data-change="snapOn"' + (r.on ? ' checked' : '') + ' aria-label="Website snapshots"></label></div>' +
+  box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Website snapshots</h2><p class="sub" style="font-size:13px">Website builds uses this to take a picture of each finished website. It comes with CrewDesk and runs next to it while this is on. It only opens public websites, and its browser only runs while it’s taking a picture (about 300 to 500 MB of memory each).' + (r.locked ? ' <b>It stays on while a team uses Website builds.</b>' : ' It turns on by itself when a team turns on Website builds.') + '</p><p style="font-size:13px;margin:6px 0 0">' + st + '</p></div>' +
+    '<label class="lookcb"><input type="checkbox" data-change="snapOn"' + (r.on ? ' checked' : '') + (r.locked ? ' disabled' : '') + ' aria-label="Website snapshots"></label></div>' +
     (r.on && r.ok ? '<form data-form="snapTest" class="row" style="margin-top:16px;gap:8px;flex-wrap:wrap"><input name="url" placeholder="https://example.com" style="flex:1;min-width:220px" required><button class="btn">Take a test picture</button></form><div id="snapOut"></div>' : '');
   clearTimeout(S.snapT); if (r.on && !r.ok && r.state !== 'missing') S.snapT = setTimeout(() => { if ($('#snapAdmin')) snapPaint(); }, 2000);
 }

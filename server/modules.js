@@ -40,6 +40,9 @@ module.exports = function setupModules(x) {
   const stays = (teamId, id) => { const by = neededBy(teamId, id); return MODULES.find((m) => m.id === id).name + ' stays on while ' + MODULES.find((m) => m.id === by).name + ' is on' + (by === 'builds' ? ': it keeps the builds’ zips.' : ': it uses it.'); };
   const allowed = (id) => getSetting('module.' + id, '1') === '1';   // the admin's switch for everyone
   const isOn = (teamId, id) => allowed(id) && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, id);
+  // any team uses Website builds: the website snapshot helper is on and stays on (Nov 13)
+  const buildsInUse = () => allowed('builds') && !!q("SELECT 1 FROM team_modules WHERE module='builds'").get();
+  const changed = () => { try { const S = x.SIDE && x.SIDE(); if (S) S.snapshotSync(); } catch {} };   // after a module is turned on or off
 
   // ---------- switches ----------
   // a team's manager or its director turns modules on; never admins, never managers it's shared with
@@ -74,6 +77,7 @@ module.exports = function setupModules(x) {
       else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, id);
       audit(user.id, on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: id } });
     }
+    changed();
     return { modules: listFor(t.id, user) };
   });
   // admins: which modules exist and whether teams may use them (how many teams use each, nothing more)
@@ -82,6 +86,7 @@ module.exports = function setupModules(x) {
     requireAdmin(user); const id = body && body.module; if (!KNOWN.has(id)) bad('That module doesn’t exist.');
     setSetting('module.' + id, body.allowed ? '1' : '0');
     audit(user.id, 'settings.module', { detail: { module: id, allowed: !!body.allowed } });
+    changed();
     return { ok: true };
   });
 
@@ -100,6 +105,7 @@ module.exports = function setupModules(x) {
     if (body.on) turnOn(t.id, m.id, user.id);   // Website builds brings Files with it, Schedules brings Team status
     else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, m.id);
     audit(user.id, body.on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: m.id } });
+    changed();
     return { ok: true };
   });
 
@@ -259,5 +265,5 @@ module.exports = function setupModules(x) {
     return res;
   }
   const searchShared = (user, like, take) => snTeams(user).flatMap((t) => q("SELECT id, title, body, created_at FROM snotes WHERE team_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY created_at DESC LIMIT ?").all(t.id, like, like, take).map((n) => ({ team: t.id, id: n.id, where: t.name, title: n.title, text: n.body, at: n.created_at })));
-  return { MODULES, isOn, allowed, turnOn, snTeams, exportShared, importShared, searchShared };
+  return { MODULES, isOn, allowed, turnOn, buildsInUse, snTeams, exportShared, importShared, searchShared };
 };

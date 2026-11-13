@@ -3,11 +3,12 @@
 // full-page picture of a public website and gets a WebP back (a JPEG from an older helper). Website builds uses this when a build is completed.
 // It ships inside CrewDesk's Docker image; an admin turns it on under Storage & backups › Website snapshots.
 module.exports = function setupSnapshot(x) {
-  const { route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE } = x;
+  const { route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE, MODS } = x;
+  const locked = () => !!(MODS && MODS.buildsInUse && MODS.buildsInUse());   // a team uses Website builds
   // the helper CrewDesk runs itself (server/sidecars.js); SNAPSHOT_URL / SNAPSHOT_TOKEN point at another one instead
   const cfg = () => {
     if (process.env.SNAPSHOT_URL) return { url: process.env.SNAPSHOT_URL.replace(/\/+$/, ''), token: process.env.SNAPSHOT_TOKEN || '', external: true };
-    if (getSetting('snapshot_on', '0') !== '1') return null;
+    if (!SIDE.snapWanted()) return null;
     const i = SIDE.snapshotInfo(); return { url: i.url, token: i.token, state: i.state, msg: i.msg };
   };
   // a full-page picture of a public website: { image (Buffer), mime (image/webp, or image/jpeg), height, title, finalUrl, ms }
@@ -27,15 +28,16 @@ module.exports = function setupSnapshot(x) {
     return { image, mime, height: +h('x-page-height') || null, fullHeight: +h('x-full-height') || null, title: decodeURIComponent(h('x-title')), finalUrl: decodeURI(h('x-final-url')) || u.href, ms: +h('x-took-ms') || null };
   }
   async function health() {
-    const on = getSetting('snapshot_on', '0') === '1', i = SIDE.snapshotInfo();
+    const on = SIDE.snapWanted(), i = SIDE.snapshotInfo(), lk = locked() ? { locked: true } : {};   // locked: a team uses Website builds, so it stays on
     if (!on && !process.env.SNAPSHOT_URL) return { on: false, installed: i.installed };
-    const c = cfg(); if (!c) return { on, installed: i.installed, state: i.state, msg: i.msg, ok: false };
-    try { const r = await fetch(c.url + '/health', { signal: AbortSignal.timeout(5e3) }); const j = await r.json(); return { on: true, installed: i.installed || !!c.external, state: r.ok ? 'ready' : i.state, ok: !!(r.ok && j.ok && j.chrome), running: !!j.running }; }
-    catch (e) { return { on: true, installed: i.installed, state: i.state, ok: false, msg: i.msg || (i.state === 'starting' ? 'It’s starting.' : 'It isn’t answering (' + (e.cause && e.cause.code || e.name) + ').') }; }
+    const c = cfg(); if (!c) return { on, installed: i.installed, state: i.state, msg: i.msg, ok: false, ...lk };
+    try { const r = await fetch(c.url + '/health', { signal: AbortSignal.timeout(5e3) }); const j = await r.json(); return { on: true, installed: i.installed || !!c.external, state: r.ok ? 'ready' : i.state, ok: !!(r.ok && j.ok && j.chrome), running: !!j.running, ...lk }; }
+    catch (e) { return { on: true, installed: i.installed, state: i.state, ok: false, msg: i.msg || (i.state === 'starting' ? 'It’s starting.' : 'It isn’t answering (' + (e.cause && e.cause.code || e.name) + ').'), ...lk }; }
   }
   route('GET', '/api/admin/snapshot', async ({ user }) => { requireAdmin(user); return health(); });
   route('PUT', '/api/admin/snapshot', async ({ user, body }) => {
     requireAdmin(user); const on = !!(body && body.on);
+    if (!on && locked()) bad('Website snapshots stay on while a team uses Website builds.');
     setSetting('snapshot_on', on ? '1' : '0'); SIDE.snapshotSync();
     audit(user.id, 'settings.snapshot', { detail: { on } });
     for (let i = 0; i < 30 && on && SIDE.snapshotInfo().state === 'starting'; i++) await new Promise((r) => setTimeout(r, 100));   // give it a moment to start

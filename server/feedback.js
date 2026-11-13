@@ -22,7 +22,7 @@ module.exports = function feedback({ db, q, now, route, bad, HttpError, audit, g
     if (!cols.includes('admin_seen')) db.exec('ALTER TABLE feedback ADD COLUMN admin_seen INTEGER'); }
 
   const TEXT_MAX = 4000, SHOT_MAX = 3 * 1024 * 1024, UNDO_MS = 10 * 60e3;
-  const isOn = () => getSetting('feedback', '0') === '1';
+  const isOn = () => true;   // always on since Nov 13 (there's no switch any more)
   const shotMime = (b) => (b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG' ? 'image/png' : b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF ? 'image/jpeg' : null);
   const sweep = () => { const t = now() - UNDO_MS; q('DELETE FROM feedback_replies WHERE feedback_id IN (SELECT id FROM feedback WHERE deleted_at IS NOT NULL AND deleted_at<?)').run(t); q('DELETE FROM feedback WHERE deleted_at IS NOT NULL AND deleted_at<?').run(t); };
   const repliesOf = (id) => q('SELECT r.id, r.text, r.created_at AS at, r.admin, u.name, r.user_id AS userId FROM feedback_replies r LEFT JOIN users u ON u.id=r.user_id WHERE r.feedback_id=? ORDER BY r.created_at, r.id').all(id)

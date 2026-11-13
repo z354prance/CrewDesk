@@ -7,19 +7,16 @@ const { startServer, seed, Client } = require('./helpers');
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';   // a 1x1 PNG
 const SECRET = 'The schedule grid jumps when I scroll';
 
-test('feedback: off until an admin turns it on, sent by anyone, read only by admins', async (t) => {
+test('feedback: always on (Nov 13), sent by anyone, read only by admins', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url);
 
-  // off by default: no button, nothing can be sent
-  assert.strictEqual((await W.lani.get('/api/me')).json.user.feedback, false);
-  assert.strictEqual((await W.lani.post('/api/feedback', { text: 'hello' })).status, 403);
-  assert.strictEqual((await W.admin.get('/api/admin/settings')).json.feedback, false);
-
-  // only admins switch it
-  for (const who of ['lani', 'tay', 'dina']) assert.strictEqual((await W[who].patch('/api/admin/settings', { feedback: true })).status, 403, who);
-  assert.strictEqual((await W.admin.patch('/api/admin/settings', { feedback: true })).json.feedback, true);
+  // always on: everyone has the button; there's no switch
   for (const who of ['lani', 'tay', 'dina', 'admin']) assert.strictEqual((await W[who].get('/api/me')).json.user.feedback, true, who + ' sees the button');
+  assert.strictEqual((await W.admin.get('/api/admin/settings')).json.feedback, true);
+  await W.admin.patch('/api/admin/settings', { feedback: false });
+  assert.strictEqual((await W.lani.get('/api/me')).json.user.feedback, true, 'it can’t be turned off');
+  for (const who of ['lani', 'tay', 'dina']) assert.strictEqual((await W[who].patch('/api/admin/settings', { signup: false })).status, 403, who);
   assert.strictEqual((await W.admin.get('/api/admin/settings')).json.signup, true, 'self sign-up untouched');
 
   // sending: a description is needed; screenshots are checked by their bytes
@@ -66,10 +63,6 @@ test('feedback: off until an admin turns it on, sent by anyone, read only by adm
   assert.ok((await W.admin.get('/api/admin/feedback')).json.items.some((x) => x.id === id), 'Undo brings it back');
   assert.strictEqual((await W.admin.patch('/api/admin/feedback/999999', { done: true })).status, 404);
 
-  // turning it off hides the button and keeps what was sent
-  await W.admin.patch('/api/admin/settings', { feedback: false });
-  assert.strictEqual((await W.lani.get('/api/me')).json.user.feedback, false);
-  assert.strictEqual((await W.lani.post('/api/feedback', { text: 'again' })).status, 403);
   F = (await W.admin.get('/api/admin/feedback')).json;
-  assert.strictEqual(F.on, false); assert.strictEqual(F.items.length, 2);
+  assert.strictEqual(F.on, true); assert.strictEqual(F.items.length, 2);
 });
