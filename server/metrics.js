@@ -6,7 +6,8 @@
 // warned about and kept under the day it starts. (The report's Standards tab was imported too until Nov 11; that was
 // removed. Its rows stay in mx_std, unused, until the year's limit prunes them.)
 // Who: the team's manager and managers it's fully shared with ("full cover") see and import; the department's director reads
-// every team's (and the department view). Never agents, other managers, partial shares or admins. `metrics.*` audit entries
+// every team's (and the department view). Never agents, other managers, partial shares or admins; the one exception is My
+// metrics (team module "mymetrics"): each agent sees their own row only, never anyone else's or the report average. `metrics.*` audit entries
 // hold no names or numbers and are hidden from the admin's log. A year of weeks is kept (pruned nightly).
 module.exports = function setupMetrics(x) {
   const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS } = x;
@@ -233,6 +234,29 @@ module.exports = function setupMetrics(x) {
         rows: rows.filter((r) => r.personId).map((r) => { const p = prevRows && prevRows.find((y) => y.key === r.key); return { personId: r.personId, name: names.get(r.personId) || 'Former agent', data: r.data, prev: p ? pick(p.data) : null, trend: trendOf(r.key) }; })
           .sort((a, b) => a.name.localeCompare(b.name)) };
     }
+    return out;
+  });
+
+  // ---------- My metrics: an agent's own row (team module "mymetrics", which needs Agent metrics) ----------
+  // Only their own numbers, on the teams they're on that have it turned on. Never another agent's row, names or the report
+  // average. Shadows keep their manager's view at /metrics; this is the agent's own.
+  const mineTeams = (user) => (user && user.role === 'agent' && user.person_id
+    ? q('SELECT t.id, t.name FROM team_people tp JOIN teams t ON t.id=tp.team_id WHERE tp.person_id=? ORDER BY t.name COLLATE NOCASE').all(user.person_id).filter((t) => MODS.isOn(t.id, 'mymetrics') && MODS.isOn(t.id, 'metrics'))
+    : []);
+  route('GET', '/api/me/metrics', ({ user, url }) => {
+    const ts = mineTeams(user), pid = user.person_id, key = 'p' + pid;
+    if (url.searchParams.get('list')) return { teams: ts };
+    const team = ts.find((t) => t.id === +url.searchParams.get('team')) || ts[0];
+    if (!team) return { teams: [], team: null, weeks: [], week: null, me: null };
+    const has = new Set(q('SELECT week FROM mx_rows WHERE team_id=? AND rkey=?').all(team.id, key).map((r) => r.week));
+    const weeks = weeksOf(team.id).filter((w) => has.has(w.week)), want = url.searchParams.get('week'), w = weeks.find((x) => x.week === want) || weeks[0];
+    const out = { teams: ts, team, weeks, week: w ? w.week : null, to: w ? w.to : null, me: null };
+    if (!w) return out;
+    const mine = (week) => { const r = q('SELECT data FROM mx_rows WHERE team_id=? AND week=? AND rkey=?').get(team.id, week, key); return r ? JSON.parse(r.data) : null; };
+    const pick = (d) => ({ tpd: d.tasks_per_agent_per_day, med: d.median_minutes_to_complete });
+    const prev = mine(addDays(w.week, -7));
+    out.me = { data: mine(w.week), prev: prev ? pick(prev) : null,
+      trend: weeksOf(team.id).filter((x) => x.week <= w.week).slice(0, TREND).reverse().map((x) => { const d = mine(x.week); return { week: x.week, ...(d ? pick(d) : { tpd: null, med: null }) }; }) };
     return out;
   });
 

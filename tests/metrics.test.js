@@ -110,6 +110,28 @@ test('agent metrics', async (t) => {
     assert.strictEqual(d[0].role, 'director');
   });
 
+  await t.test('My metrics: each agent sees only their own row, when the team turns it on', async () => {
+    const mine = async (c, qs = '') => (await c.get('/api/me/metrics' + qs)).json;
+    assert.deepStrictEqual((await mine(W.lani)).teams, [], 'off to start');
+    assert.strictEqual((await mine(W.lani)).me, null);
+    assert.strictEqual((await W.lani.put('/api/teams/' + A + '/modules', { mymetrics: true })).status, 403, 'agents can’t turn it on');
+    assert.strictEqual((await W.tay.put('/api/teams/' + A + '/modules', { mymetrics: true })).status, 200);
+    const l = await mine(W.lani);
+    assert.deepStrictEqual(l.teams.map((x) => x.id), [A]);
+    assert.strictEqual(l.me.data.tasks_completed, 71, 'Lani’s own row'); assert.ok(l.me.trend.length >= 1);
+    const txt = JSON.stringify(l);
+    assert.ok(!txt.includes('Jake') && !txt.includes('"avg"') && !txt.includes('agents'), 'no other names, no report average');
+    assert.strictEqual((await mine(W.jake)).me.data.tasks_completed, (await W.tay.get(base)).json.agents.rows.find((r) => r.name === 'Jake P').data.tasks_completed, 'Jake sees his');
+    assert.deepStrictEqual((await mine(W.lani, '?list=1')).teams.map((x) => x.id), [A]);
+    assert.strictEqual((await W.lani.get(base)).status, 403, 'still not the team’s page');
+    for (const c of [W.olive, W.tay, W.dina, W.admin]) assert.deepStrictEqual((await mine(c)).teams, [], 'only agents on the team');
+    assert.strictEqual((await mine(W.lani, '?team=' + B)).team.id, A, 'can’t ask for another team');
+    // it needs Agent metrics: on together, and Agent metrics stays on while it is
+    assert.strictEqual((await W.tay.put('/api/teams/' + A + '/modules', { metrics: false })).status, 400);
+    await W.tay.put('/api/teams/' + A + '/modules', { mymetrics: false });
+    assert.deepStrictEqual((await mine(W.lani)).teams, [], 'gone when it’s turned off');
+  });
+
   await t.test('backups carry it; the admin’s log never shows it', async () => {
     const f = await W.tay.get('/api/teams/' + A + '/backup?parts=builds'); assert.strictEqual(f.status, 200);
     assert.ok(f.json.metrics && f.json.metrics.weeks.length === 2 && f.json.metrics.rows.some((r) => r.username === 'lani'));

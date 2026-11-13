@@ -381,7 +381,7 @@ let richT = null; const richSoon = () => { clearTimeout(richT); richT = setTimeo
 new MutationObserver((list) => { if (list.some((m) => m.type === 'attributes' || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches('.rich,.rbody') || n.querySelector('.rich,.rbody'))))) richSoon(); })
   .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-cb'] });
 // a small icon chip in the area's accent next to each page title, so each area is easy to recognize
-const TITLE_ICON = { leadnotes: 'leadnotes', bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'floppy', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', metrics: 'linechart', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
+const TITLE_ICON = { leadnotes: 'leadnotes', bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'floppy', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', metrics: 'linechart', mymetrics: 'linechart', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
 function titleChip(active) {
   const pg = $('#main .page'); if (pg && S.lastPaintHash !== location.hash) { pg.classList.add('enter'); S.lastPaintHash = location.hash; }   // fade in only when the page changes
   const h = $('#main .page>header h1') || $('#main .page>h1'), n = TITLE_ICON[active];
@@ -436,6 +436,7 @@ function searchActs() {
   if ((N.schedules || []).length) L.push(go(S.me.role === 'agent' ? 'My schedule' : 'Schedule', '#/schedule', 'shifts week publish', 'schedules'));
   if ((N.builds || []).length) L.push(go('Website builds', '#/builds', 'sites', 'builds'));
   if ((N.metrics || []).length) L.push(go('Agent metrics', '#/metrics', 'by agent report tasks median csv import', 'linechart'));
+  if ((N.mymx || []).length) L.push(go('My metrics', '#/my-metrics', 'my numbers tasks per day median channels agent metrics', 'linechart'));
   if (isAdmin()) L.push(go('Users & roles', '#/admin/users', 'accounts', 'users'), go('Teams & access', '#/admin/teams', 'modules departments', 'teams'), go('Health', '#/admin/health', '', 'health'), go('Activity', '#/admin/activity', 'log audit', 'activity'));
   return L;
 }

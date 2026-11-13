@@ -2629,3 +2629,4 @@ select:not([multiple]):not([size]):disabled{opacity:.6}
 /* the title tile wears its sidebar icon's color (set in titleChip) */
 .hchip{background:color-mix(in srgb,var(--hc,var(--accent)) 16%,var(--panel));color:var(--hc,var(--accent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hc,var(--accent)) 26%,transparent)}
 :root[data-theme=dark] .hchip{color:var(--hc,var(--brand2))}
+.mymxdet{margin-top:14px}.mxhchips{display:block;margin-top:6px}

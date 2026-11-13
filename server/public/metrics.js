@@ -214,5 +214,44 @@ function homeCard(teams) {
   return { html: '<section class="card pad dash dmx"><div class="between"><h2>Agent metrics</h2><a href="#/metrics' + (dir && have.length > 1 ? '/dept' : '') + '" class="dashlink">Open</a></div><p class="sub mxhwk">The week of ' + esc(niceY(wk.week)) + '</p>' + body + '</section>' };
 }
 
-window.CDMETRICS = { viewMetrics, homeCard };
+// ---------- My metrics: an agent's own numbers (team module "mymetrics"). Only their own row: no names, no report average ----------
+const MY = { team: null };
+async function viewMine(tid, week) {
+  const head = '<h1>My metrics' + helpLink('mymetrics') + '</h1>';
+  const d = await api('GET', '/api/me/metrics?' + (tid ? 'team=' + tid + '&' : '') + (week ? 'week=' + week : ''));
+  if (!d.team) return shell('mymetrics', head + '<div class="card pad emptyc"><span class="emptyart">' + ic('linechart') + '</span><p class="sub">Your team doesn’t share Agent metrics with agents. Your manager can turn on <b>My metrics</b> under Modules.</p></div>');
+  MY.team = d.team.id;
+  const ws = d.weeks, i = ws.findIndex((w) => w.week === d.week), base = '#/my-metrics/' + d.team.id + '/';
+  const nav = (j) => (j >= 0 && j < ws.length ? 'href="' + base + ws[j].week + '"' : 'aria-disabled="true" tabindex="-1"');
+  const picker = d.teams.length > 1 ? '<select data-change="myTeam" aria-label="Team" style="height:40px">' + d.teams.map((t) => '<option value="' + t.id + '"' + (t.id === d.team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '';
+  const top = '<header class="between"><div>' + head + '<p class="sub">Your week from the company’s report' + (d.teams.length > 1 ? ', for <b>' + esc(d.team.name) + '</b>' : '') + '. Only you and your manager see these numbers.</p></div><div class="row">' + picker + '</div></header>';
+  if (!ws.length || !d.me || !d.me.data) return shell('mymetrics', top + '<div class="card pad emptyc"><span class="emptyart">' + ic('linechart') + '</span><p class="sub">No weeks with your numbers yet. Your manager imports them from the report each week.</p></div>');
+  const weekBar = '<div class="mxweek"><a class="btn sm" ' + nav(i + 1) + ' aria-label="The week before">‹</a>' +
+    '<select data-change="myWeek" aria-label="Week" style="height:32px">' + ws.map((w) => '<option value="' + w.week + '"' + (w.week === d.week ? ' selected' : '') + '>' + esc(wkLabel(w.week, w.to)) + '</option>').join('') + '</select>' +
+    '<a class="btn sm" ' + nav(i - 1) + ' aria-label="The week after">›</a></div>';
+  const x = d.me.data, p = d.me.prev, T = d.me.trend;
+  const st = (l, v, sub) => '<div class="stat"><span class="l">' + l + '</span><span class="v">' + v + '</span><span class="s">' + sub + '</span></div>';
+  shell('mymetrics', top + weekBar +
+    '<section class="stats" style="--n:4">' +
+      st('Tasks per day', fmtN(x.tasks_per_agent_per_day, 1), p ? 'From last week ' + (delta(x.tasks_per_agent_per_day, p.tpd, '') || 'no change') : 'Your average this week') +
+      st('Median time to complete', mins(x.median_minutes_to_complete), 'Half your tasks finish faster' + (p ? ' ' + delta(x.median_minutes_to_complete, p.med, ' min', 0) : '')) +
+      st('Average time to complete', mins(x.avg_minutes_to_complete), 'Pulled up by a few long tasks') +
+      st('Tasks', fmtN(x.tasks_completed), 'Completed this week') + '</section>' +
+    '<div class="mxgrid"><section class="card"><div class="cardhead"><h2>Channels</h2><span class="muted" style="font-size:12px">Where your tasks came from</span></div><div class="mxpad">' + chBar(x) + '<div class="mymxdet">' + detail(x) + '</div></div></section>' +
+      '<section class="card"><div class="cardhead"><h2>Trend</h2><span class="muted" style="font-size:12px">Your last ' + T.length + ' week' + (T.length === 1 ? '' : 's') + '</span></div><div class="mxpad mxcharts">' +
+      chart('Tasks per day', T.map((q) => ({ week: q.week, v: q.tpd })), (v) => fmtN(v, 1)) + chart('Median time to complete', T.map((q) => ({ week: q.week, v: q.med })), mins) + '</div></section></div>' +
+    '<p class="sub mxfoot">' + ic('lock') + ' Only you and your manager see your numbers. The arrows are the change from the week before.</p>');
+}
+CHANGE.myTeam = (el) => { location.hash = '#/my-metrics/' + el.value; };
+CHANGE.myWeek = (el) => { location.hash = '#/my-metrics/' + MY.team + '/' + el.value; };
+// Home: your latest week in a few numbers
+function homeMine(d) {
+  const x = d && d.me && d.me.data, p = d && d.me && d.me.prev;
+  if (!x) return { html: '<section class="card pad dash dmx"><div class="between"><h2>My metrics</h2><a href="#/my-metrics" class="dashlink">Open</a></div><p class="aclear">' + ic('linechart') + ' No weeks with your numbers yet.</p></section>', empty: true };
+  return { html: '<section class="card pad dash dmx"><div class="between"><h2>My metrics</h2><a href="#/my-metrics" class="dashlink">Open</a></div><p class="sub mxhwk">The week of ' + esc(niceY(d.week)) + '</p>' +
+    '<a class="mxhb" href="#/my-metrics"><span class="mxbig"><b>' + fmtN(x.tasks_per_agent_per_day, 1) + '</b> tasks per day ' + (p ? delta(x.tasks_per_agent_per_day, p.tpd, '') : '') + '</span>' +
+    '<span class="sub">Median time ' + mins(x.median_minutes_to_complete) + ' · ' + fmtN(x.tasks_completed) + ' tasks</span><span class="mxhchips">' + chips(x) + '</span></a></section>' };
+}
+
+window.CDMETRICS = { viewMetrics, homeCard, viewMine, homeMine };
 })();

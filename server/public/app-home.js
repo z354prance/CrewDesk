@@ -180,6 +180,7 @@ async function viewDashboard() {
     status: window.CDSTATUS ? window.CDSTATUS.homeCard().catch(() => '') : null,
     stl: window.CDSTATUS && window.CDSTATUS.homeRows && isMgr() ? window.CDSTATUS.homeRows().catch(() => []) : null,
     sched: window.CDSCHED ? window.CDSCHED.homeRows().catch(() => []) : null,
+    mymx: S.me.role === 'agent' && (S.nav.mymx || []).length ? needJs('metrics').then(() => api('GET', '/api/me/metrics')).then((d) => window.CDMETRICS.homeMine(d)).catch(() => null) : null,   // My metrics: your latest week
     mx: isMgr() && (S.nav.metrics || []).length ? needJs('metrics').then(() => api('GET', '/api/metrics')).then((r) => window.CDMETRICS.homeCard(r.teams)).catch(() => null) : null,   // Agent metrics: last week in a few numbers
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
     mgrs: window.CDSTATUS && window.CDSTATUS.homeManagers ? window.CDSTATUS.homeManagers().catch(() => '') : null,   // managers who share their status
@@ -441,7 +442,7 @@ async function viewDashboard() {
   const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention }, R.shc && { k: 'shadow', label: 'Shadow tasks', html: R.shc }, ...(R.bull ? window.CDBULLETIN.homeTiles(R.bull) : []), R.cards && window.CDCARDS && { k: 'celebrate', label: 'Celebrations', html: window.CDCARDS.homeCelebrate(R.cards), empty: !(R.cards.soon || []).length },
     ...sections.filter((x) => x.k === 'managers'), catchup && { k: 'catchup', label: 'Catch up', html: catchup }, R.tt && { k: 'teamtoday', label: 'Team today', html: R.tt },
     R.status && { k: 'status', label: isDir() && (S.nav.status || []).length > 1 ? 'Department right now' : 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, R.mgrs && { k: 'mgrs', label: 'Managers', html: R.mgrs },
-    R.timers && { k: 'timers', label: 'Timers', html: (timersSet(R.timers), timersCard()) }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard, empty: !adhRows.length && !R.adh.some((y) => y.pct != null) }, R.mx && { k: 'metrics', label: 'Agent metrics', html: R.mx.html, empty: !!R.mx.empty }, ...sections.filter((x) => x.k !== 'managers'),
+    R.timers && { k: 'timers', label: 'Timers', html: (timersSet(R.timers), timersCard()) }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard, empty: !adhRows.length && !R.adh.some((y) => y.pct != null) }, R.mx && { k: 'metrics', label: 'Agent metrics', html: R.mx.html, empty: !!R.mx.empty }, R.mymx && { k: 'mymetrics', label: 'My metrics', html: R.mymx.html, empty: !!R.mymx.empty }, ...sections.filter((x) => x.k !== 'managers'),
     weekAhead && { k: 'weekahead', label: 'Week ahead', html: card('Week ahead', link('#/calendar', 'Open calendar'), weekAhead, 'dwk') }, upnext && { k: 'upnext', label: 'Up next', html: upnext },
     ...(R.fun && window.CDFUN ? window.CDFUN.homeTiles(R.fun) : FUN_KEYS.map((k) => ({ k, label: FUN_LABEL[k], empty: true })))].filter((x) => x && (x.html || x.empty) && cardAllowed(x.k, S.me.role));
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero tod-' + (nowZ().getHours() < 12 ? 'am' : nowZ().getHours() < 17 ? 'pm' : 'eve') + '"><div class="dhead"><div><h1>' + hello + ', <span class="dfirst">' + esc(first) + '</span></h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' +
@@ -522,6 +523,7 @@ const HOME_CARDS = {
   timers: ['agent manager director admin', 'planner', 'Your own countdown timers, with an alarm', 'hourglass'],
   adherence: ['manager director', 'team', 'Last week’s schedule adherence, and who’s late or over a limit now', 'schedules'],
   metrics: ['manager director', 'team', 'The latest week from Agent metrics: tasks per day, times, and the biggest changes', 'linechart'],
+  mymetrics: ['agent', 'you', 'Your latest week from Agent metrics: tasks per day, times and channels. Only you and your manager see it', 'linechart'],
   managers: ['director', 'team', 'Every team in your department at a glance', 'building'],
   coverage: ['manager', 'team', 'Your team today: who’s in, who’s close to a line, today’s notes and who’s back', 'users'],
   teamcards: ['manager director', 'team', 'Who’s out, who’s close to a line, and shout-outs', 'teams'],
@@ -583,7 +585,7 @@ function homePlan(tiles, L, role) {
   return { shown: list.filter((x) => homeOn(L, x.k) && !x.empty), gallery: mine.map((x) => ({ k: x.k, label: x.label, group: HOME_CARDS[x.k][1], blurb: HOME_CARDS[x.k][2], icon: HOME_CARDS[x.k][3], on: homeOn(L, x.k) })) };
 }
 // a tiny drawing of each kind of card for Add a card
-const GAL_KIND = { month: 'grid', puzzle: 'grid', trivia: 'steps', adherence: 'bars', metrics: 'bars', myatt: 'ring', teamtoday: 'lanes', status: 'dots', timeoff: 'grid', weekahead: 'week', managers: 'boxes', teamcards: 'boxes', adteams: 'boxes', week: 'bars', coverage: 'bars', adstorage: 'bars', setup: 'steps' };
+const GAL_KIND = { mymetrics: 'bars', month: 'grid', puzzle: 'grid', trivia: 'steps', adherence: 'bars', metrics: 'bars', myatt: 'ring', teamtoday: 'lanes', status: 'dots', timeoff: 'grid', weekahead: 'week', managers: 'boxes', teamcards: 'boxes', adteams: 'boxes', week: 'bars', coverage: 'bars', adstorage: 'bars', setup: 'steps' };
 function galPrev(k) {
   const kind = GAL_KIND[k] || 'list', r = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
   const body = kind === 'ring' ? '<i class="gpring"></i><span class="gpl">' + r(2, () => '<i></i>') + '</span>'
