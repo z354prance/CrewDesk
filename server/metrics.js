@@ -222,7 +222,9 @@ module.exports = function setupMetrics(x) {
   route('GET', '/api/teams/:id/metrics', ({ user, params, url }) => {
     const { team, role, canImport } = need(user, params.id, false), weeks = weeksOf(team.id);
     const want = url.searchParams.get('week'), w = weeks.find((x) => x.week === want) || weeks[0];
-    const out = { team: { id: team.id, name: team.name }, role, canImport, weeks, week: w ? w.week : null, to: w ? w.to : null, agents: null };
+    // My metrics, switched here by the team's manager or director (its switch lives inside Agent metrics)
+    const out = { team: { id: team.id, name: team.name }, role, canImport, weeks, week: w ? w.week : null, to: w ? w.to : null, agents: null,
+      mine: MODS.isOn(team.id, 'mymetrics'), canMine: (role === 'manager' || role === 'director') && MODS.allowed('mymetrics') };
     if (!w) return out;
     const back = weeks.filter((x) => x.week <= w.week).slice(0, TREND).reverse();   // oldest first, ending with this week
     {

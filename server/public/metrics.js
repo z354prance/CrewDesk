@@ -73,8 +73,8 @@ async function viewMetrics(tid, week) {
     '<a class="btn sm" ' + nav(i - 1) + ' aria-label="The week after">›</a><span class="mxgap"></span>' +
     (d.canImport ? '<button class="linkbtn danger" data-act="mxRemove">Remove this week</button>' : '') + '</div>';
   const picker = ts.length > 1 ? '<select data-change="mxTeam" aria-label="Team" style="height:40px">' + (director ? '<option value="dept">All teams</option>' : '') + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '';
-  shell('metrics', '<header class="between"><div><h1>Agent metrics' + helpLink('metrics') + '</h1><p class="sub">' + (d.role === 'director' ? 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>. You can read everything here.' : d.role === 'shadow' ? 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>. You see it because you’re shadowing your manager; your teammates don’t.' : 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>, one week at a time. Only you' + (d.role === 'share' ? ', the team’s manager' : '') + ' and your director see it.') + '</p></div>' +
-    '<div class="row">' + picker + (d.canImport ? '<button class="btn primary" data-act="mxImport" title="Import one week at a time, Sunday to Saturday: the report doesn’t split longer ranges into weeks">Import</button><span class="muted mximpnote">One week at a time, Sunday to Saturday</span>' : '') + '</div></header>' +
+  shell('metrics', '<header class="between"><div><h1>Agent metrics' + helpLink('metrics') + '</h1><p class="sub">' + (d.role === 'director' ? 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>. You can read everything here.' : d.role === 'shadow' ? 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>. You see it because you’re shadowing your manager; your teammates don’t.' : 'Each agent’s week from the company’s report, for <b>' + esc(team.name) + '</b>, one week at a time. Only you' + (d.role === 'share' ? ', the team’s manager' : '') + ' and your director see it' + (d.mine ? '; each agent sees just their own numbers' : '') + '.') + '</p></div>' +
+    '<div class="row">' + picker + (d.canMine ? '<label class="tgl mxmine" title="Each agent sees only their own numbers, never anyone else’s or the report average"><input type="checkbox" role="switch" data-change="mxMine"' + (d.mine ? ' checked' : '') + '>Agents see their own numbers</label>' : '') + (d.canImport ? '<button class="btn primary" data-act="mxImport" title="Import one week at a time, Sunday to Saturday: the report doesn’t split longer ranges into weeks">Import</button><span class="muted mximpnote">One week at a time, Sunday to Saturday</span>' : '') + '</div></header>' +
     (ws.length ? weekBar + '<div id="mxBody"></div>'
       : '<div class="card pad emptyc"><span class="emptyart">' + ic('linechart') + '</span><p class="sub">No weeks yet.' + (d.canImport ? ' Click <b>Import</b> and pick this week’s By Agent file from the report.' : ' The team’s manager imports them.') + '</p></div>'));
   if (ws.length) paint();
@@ -141,6 +141,13 @@ function viewDept(ts) {
 }
 ACT.mxGo = (el) => { location.hash = '#/metrics/' + el.dataset.id; };
 CHANGE.mxTeam = (el) => { if (el.value === 'dept') { MX.team = null; location.hash = '#/metrics/dept'; } else location.hash = '#/metrics/' + el.value; };
+// My metrics' switch, inside Agent metrics: the team's manager or director lets each agent see their own row
+CHANGE.mxMine = async (el) => {
+  const on = el.checked, set = (v) => api('PUT', '/api/teams/' + MX.team + '/modules', { mymetrics: v });
+  try { await set(on); } catch (e) { el.checked = !on; return toast(e.message); }
+  if (MX.d) MX.d.mine = on; viewMetrics(MX.team, MX.d && MX.d.week);
+  toast(on ? 'Your agents can see their own numbers now, under My metrics. Never anyone else’s.' : 'Agents can’t see their numbers any more.', { label: 'Undo', fn: async () => { try { await set(!on); if (MX.d) MX.d.mine = !on; viewMetrics(MX.team, MX.d && MX.d.week); } catch (e) { toast(e.message); } } });
+};
 CHANGE.mxWeek = (el) => { location.hash = '#/metrics/' + MX.team + '/' + el.value; };
 ACT.mxRemove = async () => {
   const d = MX.d, w = d.weeks.find((x) => x.week === d.week); if (!w) return;

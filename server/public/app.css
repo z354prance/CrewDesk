@@ -2630,3 +2630,4 @@ select:not([multiple]):not([size]):disabled{opacity:.6}
 .hchip{background:color-mix(in srgb,var(--hc,var(--accent)) 16%,var(--panel));color:var(--hc,var(--accent));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hc,var(--accent)) 26%,transparent)}
 :root[data-theme=dark] .hchip{color:var(--hc,var(--brand2))}
 .mymxdet{margin-top:14px}.mxhchips{display:block;margin-top:6px}
+.mxmine{display:inline-flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin-right:6px;white-space:nowrap}

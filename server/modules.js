@@ -28,13 +28,14 @@ module.exports = function setupModules(x) {
     // only for the teams that need it: an admin or the team's director turns it on; the manager runs it once it's on
     { id: 'status', name: 'Team status', about: 'Everyone on the team picks a status (Available, Away, Break, Lunch, Offline, plus your own like Builds or Email) and sees each other’s. Time in each status is kept for the manager.' },
     { id: 'schedules', name: 'Schedules', about: 'Plan each agent’s week: shifts with blocks for what they’re on, published when it’s ready. Uses Team status’s activities.' },
-    { id: 'metrics', name: 'Agent metrics', about: 'Import the weekly By Agent report from V2 Customer Service Standards and Outputs: each agent’s tasks and times, week by week. For you and your director; agents don’t see it unless you turn on My metrics.' },
-    // agents see their own row of Agent metrics, never anyone else's or the team's average (Nov 13)
-    { id: 'mymetrics', name: 'My metrics', about: 'Lets each agent see their own Agent metrics numbers, week by week: tasks per day, times and channels. Never anyone else’s, and not the team’s average.' },
+    { id: 'metrics', name: 'Agent metrics', about: 'Import the weekly By Agent report from V2 Customer Service Standards and Outputs: each agent’s tasks and times, week by week. For you and your director. On its page you can let each agent see their own numbers, never anyone else’s.' },
+    // agents see their own row of Agent metrics, never anyone else's or the team's average (Nov 13). Its switch lives inside
+    // Agent metrics (on that page, for the team's manager or director), not in the Modules list; Agent metrics off turns it off.
+    { id: 'mymetrics', inside: 'metrics', name: 'My metrics', about: 'Lets each agent see their own Agent metrics numbers, week by week: tasks per day, times and channels. Never anyone else’s, and not the team’s average.' },
     { id: 'builds', name: 'Website builds', about: 'Track the websites the team builds: timed builds, a library of finished ones, and a dashboard.', gate: true }];
   const KNOWN = new Set(MODULES.map((m) => m.id));
   // Website builds keeps its zips in the team's Files, so a team with builds on has Files on too, and Files stays on while builds is
-  const NEEDS = { builds: 'files', schedules: 'status', mymetrics: 'metrics' };
+  const NEEDS = { builds: 'files', schedules: 'status' };
   const turnOn = (teamId, id, userId) => { q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, id, userId, now()); if (NEEDS[id]) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, NEEDS[id], userId, now()); };
   const neededBy = (teamId, id) => Object.keys(NEEDS).find((k) => NEEDS[k] === id && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, k));
   q("INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) SELECT team_id,'files',on_by,on_at FROM team_modules WHERE module='builds'").run();
@@ -56,7 +57,7 @@ module.exports = function setupModules(x) {
   const inDeptTeam = (teamId) => !!(q('SELECT department_id d FROM teams WHERE id=?').get(teamId) || {}).d;
   // the switches a team has; a director-only one is shown to its manager locked
   const listFor = (teamId, user) => { const dir = user && teamLevel(user, teamId) === 'director';
-    return MODULES.filter((m) => allowed(m.id) && (!m.dept || inDeptTeam(teamId))).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id), ...(m.dept ? { director: true, locked: !dir } : m.gate ? { gate: true, locked: !dir } : neededBy(teamId, m.id) ? { needed: MODULES.find((x) => x.id === neededBy(teamId, m.id)).name, locked: true } : {}) })); };
+    return MODULES.filter((m) => !m.inside && allowed(m.id) && (!m.dept || inDeptTeam(teamId))).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id), ...(m.dept ? { director: true, locked: !dir } : m.gate ? { gate: true, locked: !dir } : neededBy(teamId, m.id) ? { needed: MODULES.find((x) => x.id === neededBy(teamId, m.id)).name, locked: true } : {}) })); };
   // every team this person runs (manager) or oversees (director), with its modules: the sidebar's Modules page
   route('GET', '/api/modules/teams', ({ user }) => {
     if (!['manager', 'director'].includes(user.role)) return { teams: [] };
@@ -75,15 +76,17 @@ module.exports = function setupModules(x) {
       }
       if (MODULES.find((m) => m.id === id).gate && teamLevel(user, t.id) !== 'director') throw new HttpError(403, 'Your director or an admin turns ' + MODULES.find((m) => m.id === id).name + ' on or off for a team.');
       if (!on && neededBy(t.id, id)) bad(stays(t.id, id));
+      const host = MODULES.find((m) => m.id === id).inside;   // a switch inside another module (My metrics inside Agent metrics)
+      if (on && host && !isOn(t.id, host)) bad('Turn on ' + MODULES.find((m) => m.id === host).name + ' first.');
       if (on) turnOn(t.id, id, user.id);
-      else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, id);
+      else { q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, id); for (const m of MODULES.filter((x) => x.inside === id)) q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, m.id); }
       audit(user.id, on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: id } });
     }
     changed();
     return { modules: listFor(t.id, user) };
   });
   // admins: which modules exist and whether teams may use them (how many teams use each, nothing more)
-  route('GET', '/api/admin/modules', ({ user }) => { requireAdmin(user); return { modules: MODULES.map((m) => ({ id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), teams: q('SELECT COUNT(*) c FROM team_modules WHERE module=?').get(m.id).c })) }; });
+  route('GET', '/api/admin/modules', ({ user }) => { requireAdmin(user); return { modules: MODULES.filter((m) => !m.inside).map((m) => ({ id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), teams: q('SELECT COUNT(*) c FROM team_modules WHERE module=?').get(m.id).c })) }; });
   route('PUT', '/api/admin/modules', ({ user, body }) => {   // { module, allowed } (route parameters are numbers only)
     requireAdmin(user); const id = body && body.module; if (!KNOWN.has(id)) bad('That module doesn’t exist.');
     setSetting('module.' + id, body.allowed ? '1' : '0');
@@ -94,7 +97,7 @@ module.exports = function setupModules(x) {
 
   // admins, in Teams & access: every team module for one team (not Department files, which is the director's), switched on and off
   // there as well as by the team's manager or director. Never what's in them.
-  const ADMIN_MODS = MODULES.filter((m) => !m.dept);
+  const ADMIN_MODS = MODULES.filter((m) => !m.dept && !m.inside);
   route('GET', '/api/admin/teams/:id/modules', ({ user, params }) => {
     requireAdmin(user); const t = q('SELECT id FROM teams WHERE id=?').get(+params.id); if (!t) deny();
     return { modules: ADMIN_MODS.map((m) => { const by = neededBy(t.id, m.id); return { id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), gate: !!m.gate, on: !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(t.id, m.id), ...(by ? { locked: true, needed: MODULES.find((x) => x.id === by).name } : {}) }; }) };
@@ -105,7 +108,7 @@ module.exports = function setupModules(x) {
     if (body.on && !allowed(m.id)) bad('That module is turned off for everyone. Turn it on under Team modules for everyone, at the bottom of Teams & access, first.');
     if (!body.on && neededBy(t.id, m.id)) bad(stays(t.id, m.id));
     if (body.on) turnOn(t.id, m.id, user.id);   // Website builds brings Files with it, Schedules brings Team status
-    else q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, m.id);
+    else { q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, m.id); for (const x of MODULES.filter((y) => y.inside === m.id)) q('DELETE FROM team_modules WHERE team_id=? AND module=?').run(t.id, x.id); }   // and the switches inside it
     audit(user.id, body.on ? 'team.module_on' : 'team.module_off', { team: t.id, detail: { module: m.id } });
     changed();
     return { ok: true };

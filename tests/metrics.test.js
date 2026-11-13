@@ -115,7 +115,12 @@ test('agent metrics', async (t) => {
     assert.deepStrictEqual((await mine(W.lani)).teams, [], 'off to start');
     assert.strictEqual((await mine(W.lani)).me, null);
     assert.strictEqual((await W.lani.put('/api/teams/' + A + '/modules', { mymetrics: true })).status, 403, 'agents can’t turn it on');
+    const page = (await W.tay.get(base)).json; assert.deepStrictEqual([page.mine, page.canMine], [false, true], 'the switch is on the Agent metrics page');
+    assert.ok(!(await W.tay.get('/api/teams/' + A + '/modules')).json.modules.some((m) => m.id === 'mymetrics'), 'not in the Modules list');
+    assert.ok(!(await W.admin.get('/api/admin/modules')).json.modules.some((m) => m.id === 'mymetrics'), 'nor the admin’s');
+    assert.strictEqual((await W.dina.get(base)).json.canMine, true, 'the director can switch it too');
     assert.strictEqual((await W.tay.put('/api/teams/' + A + '/modules', { mymetrics: true })).status, 200);
+    assert.strictEqual((await W.tay.get(base)).json.mine, true);
     const l = await mine(W.lani);
     assert.deepStrictEqual(l.teams.map((x) => x.id), [A]);
     assert.strictEqual(l.me.data.tasks_completed, 71, 'Lani’s own row'); assert.ok(l.me.trend.length >= 1);
@@ -126,10 +131,15 @@ test('agent metrics', async (t) => {
     assert.strictEqual((await W.lani.get(base)).status, 403, 'still not the team’s page');
     for (const c of [W.olive, W.tay, W.dina, W.admin]) assert.deepStrictEqual((await mine(c)).teams, [], 'only agents on the team');
     assert.strictEqual((await mine(W.lani, '?team=' + B)).team.id, A, 'can’t ask for another team');
-    // it needs Agent metrics: on together, and Agent metrics stays on while it is
-    assert.strictEqual((await W.tay.put('/api/teams/' + A + '/modules', { metrics: false })).status, 400);
     await W.tay.put('/api/teams/' + A + '/modules', { mymetrics: false });
     assert.deepStrictEqual((await mine(W.lani)).teams, [], 'gone when it’s turned off');
+    // it lives inside Agent metrics: needs it on, and goes off with it
+    await W.tay.put('/api/teams/' + A + '/modules', { mymetrics: true });
+    assert.strictEqual((await W.tay.put('/api/teams/' + A + '/modules', { metrics: false })).status, 200);
+    assert.deepStrictEqual((await mine(W.lani)).teams, [], 'Agent metrics off turns it off');
+    assert.match((await W.tay.put('/api/teams/' + A + '/modules', { mymetrics: true })).json.error, /Turn on Agent metrics first/);
+    await W.tay.put('/api/teams/' + A + '/modules', { metrics: true });
+    assert.deepStrictEqual((await mine(W.lani)).teams, [], 'and stays off when Agent metrics comes back');
   });
 
   await t.test('backups carry it; the admin’s log never shows it', async () => {
