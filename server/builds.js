@@ -603,6 +603,19 @@ module.exports = function setupBuilds(x) {
     }
     return n;
   }
+  // a manager set them Offline for a stretch that's over (from `at` to `until`, Nov 13): a build of theirs that was running at
+  // `at` and has nothing logged in the stretch pauses at `at` and resumes at `until`; one that was touched in it is left alone
+  // (skipped). dry: count only. ids collects the new events for Undo.
+  function offlineSpan(userId, teamId, at, until, ids, dry) {
+    const out = { paused: 0, skipped: 0 };
+    for (const tid of new Set([teamId, ...teamsOfUser(userId)])) if (MODS.isOn(tid, 'builds')) for (const b of q('SELECT * FROM wb_builds WHERE team_id=? AND agent_id=?').all(tid, userId)) {
+      const list = events(b.id), w = walk(list.filter((e) => e.at <= at)); if (w.problem || !w.running || w.agent !== userId) continue;
+      if (list.some((e) => e.at > at && e.at < until)) { out.skipped++; continue; }
+      out.paused++; if (dry) continue;
+      const a = addEvent(b.id, 'pause', { by: userId, reason: 'status:Offline', at }), r = addEvent(b.id, 'resume', { by: userId, reason: 'status', at: until }); touch(b.id); if (ids) ids.push(a, r);
+    }
+    return out;
+  }
   // Undo of a manager's Set to Offline: those pause events go
   const dropEvents = (ids) => { for (const id of ids || []) { const e = q('SELECT build_id FROM wb_events WHERE id=?').get(+id); if (e) { q('UPDATE wb_events SET removed=1 WHERE id=?').run(+id); touch(e.build_id); } } };
   function statusResume(userId, teamId) {
@@ -614,5 +627,5 @@ module.exports = function setupBuilds(x) {
     }
     return n;
   }
-  return { myTeams, searchBuilds, exportBuilds, importBuilds, statusPause, statusResume, dropEvents, _test: { walk, workMs, siteOf } };
+  return { myTeams, searchBuilds, exportBuilds, importBuilds, statusPause, statusResume, dropEvents, offlineSpan, _test: { walk, workMs, siteOf } };
 };

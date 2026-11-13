@@ -510,6 +510,20 @@ module.exports = function setupSchedules(x) {
       if (r && r.start != null) { const e = atZ(tz, d, r.end); if (e <= t) return e; } }
     return null;
   }
+  // for Set to Offline on an earlier day: when that day's published shift ended (ms, or null), and when their next published
+  // shift after a moment starts (ms, or null)
+  function endOn(teamId, uid, day) {
+    if (!MODS.isOn(teamId, 'schedules')) return null;
+    const r = q("SELECT start, end FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='pub'").get(teamId, uid, day);
+    return r && r.start != null ? atZ(tzOf(teamId), day, r.end) : null;
+  }
+  function nextStart(teamId, uid, after) {
+    if (!MODS.isOn(teamId, 'schedules')) return null;
+    const tz = tzOf(teamId), d0 = wallZ(tz, after).day;
+    for (const r of q("SELECT day, start FROM sc_days WHERE team_id=? AND user_id=? AND layer='pub' AND start IS NOT NULL AND day BETWEEN ? AND ? ORDER BY day").all(teamId, uid, addDays(d0, -1), addDays(d0, 8))) {
+      const s = atZ(tz, r.day, r.start); if (s > after) return s; }
+    return null;
+  }
   // what someone is scheduled for right now: { name, color, until } or { off: true } or null
   // times in the label are in the viewer's own time zone
   function nowFor(teamId, uid, viewer) {
@@ -641,5 +655,5 @@ module.exports = function setupSchedules(x) {
     try { for (const r of q("SELECT DISTINCT d.team_id, w.week FROM sc_days d JOIN sc_weeks w ON w.team_id=d.team_id AND d.day BETWEEN w.week AND date(w.week, '+6 days') WHERE d.user_id=? AND d.layer='pub' AND d.day>=?").all(uid, addDays(dayOf(new Date(now())), -7))) calendarSync(r.team_id, uid, weekDays(r.week)); }
     catch (e) { console.error('schedule resync', e); }
   }
-  return { teams, shift, nowFor, lastEnd, breaksToday, resync, exportSchedules, importSchedules, _test: { cleanDay, mondayOf, atZ, wallZ, spreadDay, allowance } };
+  return { teams, shift, nowFor, lastEnd, endOn, nextStart, breaksToday, resync, exportSchedules, importSchedules, _test: { cleanDay, mondayOf, atZ, wallZ, spreadDay, allowance } };
 };

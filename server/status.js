@@ -219,14 +219,17 @@ module.exports = function setupStatus(x) {
       days = []; for (let d = new Date(from); d.getTime() < to && days.length < 62; d.setDate(d.getDate() + 1)) {
         const a0 = d.getTime(), e = new Date(d); e.setDate(e.getDate() + 1); const m = totals('team_id=? AND user_id=?', [a.team.id, pid], a0, Math.min(e.getTime(), to));
         const by = ts.map((t) => ({ id: t.id, ms: m.get(pid + ':' + t.id) || 0 })).filter((x) => x.ms && ts.find((t) => t.id === x.id).base !== 'offline');
-        const forced = q('SELECT f.at, u.name FROM st_forced f LEFT JOIN users u ON u.id=f.by_id WHERE f.team_id=? AND f.user_id=? AND f.undone=0 AND f.at>=? AND f.at<? ORDER BY f.at').all(a.team.id, pid, a0, e.getTime()).map((r) => ({ at: r.at, by: r.name || 'Their manager' }));
+        const forced = q('SELECT f.at, f.until_at, u.name FROM st_forced f LEFT JOIN users u ON u.id=f.by_id WHERE f.team_id=? AND f.user_id=? AND f.undone=0 AND f.at>=? AND f.at<? ORDER BY f.at').all(a.team.id, pid, a0, e.getTime()).map((r) => ({ at: r.at, until: r.until_at || null, by: r.name || 'Their manager' }));
         days.push({ day: a0, date: dayStr(d), by, notes: dayNotes(a.team.id, pid, dayStr(d), user), forced });
       }
     }
     // how many notes each person has on days in this period, so a manager knows whose days to open
     const f0 = dayStr(new Date(from)), t0 = dayStr(new Date(to - 1)), nn = new Map(q('SELECT user_id, COUNT(*) c FROM st_day_notes WHERE team_id=? AND deleted_at IS NULL AND day BETWEEN ? AND ? GROUP BY user_id').all(a.team.id, f0, t0).map((r) => [r.user_id, r.c]));
     for (const p of people) p.notes = nn.get(p.id) || 0;
-    return { range, from, to, back, types: ts, people: people.filter((p) => p.by.length || !p.left || p.notes), days, person: pid || null, mine, canNote: a.role === 'manager' || (a.role === 'agent' && pid === user.id && teamOf(user) === a.team.id) };
+    // Set to Offline on an earlier day: the manager (or a read-write shadow), for an agent on this as their home team
+    const pu = pid && !mine ? q('SELECT * FROM users WHERE id=? AND disabled=0').get(pid) : null;
+    const canForce = !!(pu && (a.role === 'manager' || a.sh === 'write') && pu.role === 'agent' && teamOf(pu) === a.team.id && pu.id !== user.id);
+    return { range, from, to, back, types: ts, people: people.filter((p) => p.by.length || !p.left || p.notes), days, person: pid || null, mine, canForce, forceOldest: now() - PAST_DAYS * 864e5, canNote: a.role === 'manager' || (a.role === 'agent' && pid === user.id && teamOf(user) === a.team.id) };
   });
 
   // ---------- notes on a day: why a day's statuses look the way they do ----------
@@ -364,13 +367,52 @@ module.exports = function setupStatus(x) {
     by_id INTEGER, at INTEGER NOT NULL, created_at INTEGER NOT NULL, log_id INTEGER, prev_log_id INTEGER, prev_type INTEGER, prev_since INTEGER, prev_auto INTEGER,
     build_events TEXT NOT NULL DEFAULT '[]', undone INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS st_forced_user ON st_forced(user_id, at);`);
-  // their Offline right now is one a manager set: that row
-  const forcedNow = (userId) => { const l = q('SELECT id FROM st_log WHERE user_id=? AND to_at IS NULL').get(userId); return l ? q('SELECT * FROM st_forced WHERE log_id=? AND undone=0').get(l.id) || null : null; };
-  route('POST', '/api/teams/:id/status/people/:uid/offline', ({ user, params, body }) => {   // { at } (ms; now when left out)
-    const a = need(user, params.id); if (a.role !== 'manager' && a.sh !== 'write') throw new HttpError(403, 'Only the team’s manager sets someone to Offline.');
-    const tu = q('SELECT * FROM users WHERE id=? AND disabled=0').get(+params.uid);
+  // for an earlier day (a stretch that's over, Nov 13): until_at, the rows as they were (snapshot) and the rows put in (inserted),
+  // and the open row right after, so Undo knows nothing changed since
+  for (const [col, def] of [['until_at', 'INTEGER'], ['snapshot', 'TEXT'], ['inserted', 'TEXT'], ['after_open', 'INTEGER'], ['after_from', 'INTEGER']]) if (!q('PRAGMA table_info(st_forced)').all().some((c) => c.name === col)) db.exec('ALTER TABLE st_forced ADD COLUMN ' + col + ' ' + def);
+  const PAST_DAYS = 7;
+  // who a manager (or a read-write shadow) can set to Offline: an agent on this as their home team, never themselves
+  function forceTarget(user, teamId, uid) {
+    const a = need(user, teamId); if (a.role !== 'manager' && a.sh !== 'write') throw new HttpError(403, 'Only the team’s manager sets someone to Offline.');
+    const tu = q('SELECT * FROM users WHERE id=? AND disabled=0').get(+uid);
     if (!tu || tu.role !== 'agent' || teamOf(tu) !== a.team.id) bad('Choose an agent on this team.');
     if (tu.id === user.id) bad('Change your own status from the top of the sidebar.');
+    return { a, tu };
+  }
+  // an earlier stretch: when the Offline time stops by default. Their next published shift start with Schedules on, otherwise
+  // their first status change after `at`; now if they're still on it.
+  function untilFor(teamId, uid, at) {
+    const S = SCHED(), ns = S && S.nextStart ? S.nextStart(teamId, uid, at) : null;
+    if (ns && ns <= now()) return { until: ns, why: 'shift' };
+    const nx = q('SELECT from_at FROM st_log WHERE user_id=? AND from_at>? ORDER BY from_at LIMIT 1').get(uid, at);
+    return nx ? { until: nx.from_at, why: 'change' } : { until: now(), why: 'now' };
+  }
+  const logRows = (uid, at, until) => q('SELECT * FROM st_log WHERE user_id=? AND from_at<? AND COALESCE(to_at, ?)>? ORDER BY from_at, id').all(uid, until, now(), at);
+  const minute = (v) => Math.floor(+v / 60e3) * 60e3;
+  // the starting times for an earlier day (?day=YYYY-MM-DD), or what a stretch would replace (?at=&until=)
+  route('GET', '/api/teams/:id/status/people/:uid/offline-plan', ({ user, params, url }) => {
+    const { a, tu } = forceTarget(user, params.id, params.uid), sp = url.searchParams, t = now(), oldest = t - PAST_DAYS * 864e5;
+    let at = sp.get('at') ? minute(sp.get('at')) : null;
+    if (at == null) {
+      const day = String(sp.get('day') || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) bad('Choose a day.');
+      const [y, m, d] = day.split('-').map(Number), d0 = new Date(y, m - 1, d).getTime(), d1 = new Date(y, m - 1, d + 1).getTime();
+      const S = SCHED(), end = S && S.endOn ? S.endOn(a.team.id, tu.id, day) : null;
+      // no shift that day: the start of the last status (not Offline) they picked that day, else 5pm
+      const last = q("SELECT l.from_at FROM st_log l JOIN st_types t ON t.id=l.type_id WHERE l.user_id=? AND l.from_at>=? AND l.from_at<? AND (t.base IS NULL OR t.base<>'offline') ORDER BY l.from_at DESC LIMIT 1").get(tu.id, d0, d1);
+      at = minute(end || (last ? last.from_at : new Date(y, m - 1, d, 17).getTime()));
+    }
+    const u = sp.get('until') ? { until: minute(sp.get('until')), why: 'picked' } : untilFor(a.team.id, tu.id, at), until = Math.min(u.until, t);
+    const names = new Map(q('SELECT id, name, base FROM st_types WHERE team_id=?').all(a.team.id).map((x) => [x.id, x]));
+    const replaced = at < until ? logRows(tu.id, at, until).filter((r) => (names.get(r.type_id) || {}).base !== 'offline')
+      .map((r) => ({ name: (names.get(r.type_id) || { name: 'Another status' }).name, from: Math.max(r.from_at, at), to: Math.min(r.to_at || t, until) })) : [];
+    const B = BUILDS(), builds = B && B.offlineSpan && at < until ? B.offlineSpan(tu.id, a.team.id, at, until, null, true) : { paused: 0, skipped: 0 };
+    return { at, until, why: u.why, oldest, replaced, builds, name: tu.name };
+  });
+  // their Offline right now is one a manager set: that row
+  const forcedNow = (userId) => { const l = q('SELECT id FROM st_log WHERE user_id=? AND to_at IS NULL').get(userId); return l ? q('SELECT * FROM st_forced WHERE log_id=? AND undone=0').get(l.id) || null : null; };
+  route('POST', '/api/teams/:id/status/people/:uid/offline', ({ user, params, body }) => {   // { at } (ms; now when left out), and { until } for a stretch that's over
+    const { a, tu } = forceTarget(user, params.id, params.uid);
+    if (body && body.until != null) return offlinePast(user, a, tu, body);
     const c = curOf(tu.id); if (!c || c.team_id !== a.team.id) bad('They don’t have a status right now.');
     if (c.base === 'offline') bad('They’re already Offline.');
     const t = now(), at = body && body.at != null ? Math.floor(+body.at / 60e3) * 60e3 : t;
@@ -392,9 +434,56 @@ module.exports = function setupStatus(x) {
     live(a.team.id);
     return { ok: true, id: fid, at: when };
   });
+  // an earlier stretch: everything from `at` to `until` becomes Offline (anything else they were on in it is cut around it)
+  function offlinePast(user, a, tu, body) {
+    // until 'now': they're still on it, so they stay Offline from `at` (like Set to Offline on Today, reaching further back)
+    const t = now(), open = body.until === 'now', at = minute(body.at), until = open ? t : minute(body.until);
+    if (!Number.isFinite(at) || !Number.isFinite(until)) bad('Pick when they went offline and when it stops.');
+    if (until > t) bad('Pick a stop time that’s already happened.');
+    if (until <= at) bad('The stop time has to be after they went offline.');
+    if (at < t - PAST_DAYS * 864e5) bad('You can fix the last ' + PAST_DAYS + ' days.');
+    const rows = logRows(tu.id, at, until); if (!rows.length) bad('They didn’t have a status then.');
+    if (rows.some((r) => r.team_id !== a.team.id)) bad('Part of that time was on another team.');
+    if (rows.every((r) => r.type_id === baseType(a.team.id, 'offline').id)) bad('They were already Offline then.');
+    const off = baseType(a.team.id, 'offline'), cur = q('SELECT * FROM st_current WHERE user_id=?').get(tu.id);
+    let fid = null;
+    tx(() => {
+      const ins = [], put = (type, from, to) => { const id = q('INSERT INTO st_log(user_id,team_id,type_id,from_at,to_at) VALUES(?,?,?,?,?)').run(tu.id, a.team.id, type, from, to).lastInsertRowid; ins.push(id); return id; };
+      for (const r of rows) {
+        const head = r.from_at < at, tail = !open && (r.to_at == null || r.to_at > until);
+        if (head && tail) { q('UPDATE st_log SET to_at=? WHERE id=?').run(at, r.id); put(r.type_id, until, r.to_at); }
+        else if (head) q('UPDATE st_log SET to_at=? WHERE id=?').run(at, r.id);
+        else if (tail) q('UPDATE st_log SET from_at=? WHERE id=?').run(until, r.id);
+        else q('DELETE FROM st_log WHERE id=?').run(r.id);
+      }
+      const offId = put(off.id, at, open ? null : until), ids = [], B = BUILDS();
+      const o = q('SELECT * FROM st_log WHERE user_id=? AND to_at IS NULL').get(tu.id);
+      if (open) { q('UPDATE st_current SET type_id=?, since=?, auto=1 WHERE user_id=?').run(off.id, at, tu.id); if (B && B.statusPause) B.statusPause(tu.id, a.team.id, off.name, at, ids); }
+      else { if (o && cur && o.from_at !== cur.since) q('UPDATE st_current SET since=? WHERE user_id=?').run(o.from_at, tu.id); if (B && B.offlineSpan) B.offlineSpan(tu.id, a.team.id, at, until, ids); }
+      fid = q('INSERT INTO st_forced(user_id,team_id,by_id,at,created_at,log_id,until_at,snapshot,inserted,after_open,after_from,prev_type,prev_since,prev_auto,build_events) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(tu.id, a.team.id, user.id, at, t, open ? offId : null, open ? null : until, JSON.stringify(rows), JSON.stringify(ins), o ? o.id : null, o ? o.from_at : null, cur ? cur.type_id : null, cur ? cur.since : null, cur ? cur.auto : null, JSON.stringify(ids)).lastInsertRowid;
+    });
+    audit(user.id, 'status.set_offline', { team: a.team.id });   // no names
+    if (a.sh) SH.did(user, a.team.id, 'today', { link: '#/today' });
+    live(a.team.id);
+    return { ok: true, id: fid, at, until: open ? null : until };
+  }
   route('POST', '/api/teams/:id/status/forced/:fid/undo', ({ user, params }) => {
     const a = need(user, params.id); if (a.role !== 'manager' && a.sh !== 'write') throw new HttpError(403, 'Only the team’s manager sets someone to Offline.');
     const f = q('SELECT * FROM st_forced WHERE id=? AND team_id=? AND undone=0').get(+params.fid, a.team.id); if (!f) bad('That’s already been undone.');
+    if (f.snapshot) {   // an earlier stretch: the rows go back as they were, while the status they're on now is the one it left
+      const snap = JSON.parse(f.snapshot), open = q('SELECT * FROM st_log WHERE user_id=? AND to_at IS NULL').get(f.user_id);
+      if (snap.some((r) => r.to_at == null) && (!open || open.id !== f.after_open || open.from_at !== f.after_from)) bad('They’ve changed their status since, so this can’t be undone.');
+      tx(() => {
+        for (const id of JSON.parse(f.inserted || '[]')) q('DELETE FROM st_log WHERE id=?').run(id);
+        for (const r of snap) q('INSERT OR REPLACE INTO st_log(id,user_id,team_id,type_id,from_at,to_at) VALUES(?,?,?,?,?,?)').run(r.id, r.user_id, r.team_id, r.type_id, r.from_at, r.to_at);
+        if (snap.some((r) => r.to_at == null) && f.prev_since != null) q('UPDATE st_current SET type_id=COALESCE(?, type_id), since=?, auto=COALESCE(?, auto) WHERE user_id=?').run(f.prev_type, f.prev_since, f.prev_auto, f.user_id);
+        const B = BUILDS(); if (B && B.dropEvents) B.dropEvents(JSON.parse(f.build_events || '[]'));
+        q('UPDATE st_forced SET undone=1 WHERE id=?').run(f.id);
+      });
+      audit(user.id, 'status.set_offline_undone', { team: a.team.id }); live(a.team.id);
+      return { ok: true };
+    }
     const open = q('SELECT id FROM st_log WHERE user_id=? AND to_at IS NULL').get(f.user_id);
     if (!open || open.id !== f.log_id) bad('They’ve changed their status since, so this can’t be undone.');
     tx(() => {

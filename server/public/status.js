@@ -170,6 +170,52 @@ function clockMs(v) {
   if (r > Date.now()) { z.setDate(z.getDate() - 1); r = back(z.getTime()); }
   return r;
 }
+// a moment as "8am", with the day when it isn't the same day as `ref` ("8am Fri")
+const stamp = (ms, ref) => { const a = zd(ms), b = zd(ref); return timeOf(a) + (a.toDateString() === b.toDateString() ? '' : ' ' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][a.getDay()]); };
+// a datetime-local box: its value for a moment, and the moment for its value (both in my time zone)
+const dtVal = (ms) => { const z = zd(ms); return z.getFullYear() + '-' + String(z.getMonth() + 1).padStart(2, '0') + '-' + String(z.getDate()).padStart(2, '0') + 'T' + hhmm(z); };
+const dtMs = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(v || '')); if (!m) return null; const w = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime(); let r = w - zoneShift(w); r = w - zoneShift(r); return r; };
+// ---------- Set to Offline on an earlier day (History › someone's day by day): when they went, and when it stops ----------
+const PAST = { uid: null, now: false, plan: null };
+ACT.stPast = async (el) => {
+  const uid = ST.hist.person, base = '/api/teams/' + ST.team + '/status/people/' + uid;
+  let p; try { p = await api('GET', base + '/offline-plan?day=' + el.dataset.date); } catch (e) { toast(e.message); return; }
+  Object.assign(PAST, { uid, now: p.why === 'now', plan: p, base });
+  const first = p.name.split(' ')[0];
+  modal('<form id="stPastF" data-form="stPast"><h2>Set ' + esc(first) + ' to Offline</h2><p class="sub">For when ' + esc(first) + ' forgot to change status. Everything from when they went offline until the stop time becomes Offline. You can fix the last 7 days.</p>' +
+    '<div class="row"><label class="f">Went offline<input type="datetime-local" name="at" step="60" value="' + dtVal(p.at) + '" data-change="stPastTime"></label>' +
+    '<label class="f">Until<input type="datetime-local" name="until" step="60" value="' + dtVal(p.until) + '" data-change="stPastTime"></label></div>' +
+    '<p class="sub" id="stPastWhy" style="font-size:13px"></p><div class="banner info" id="stPastPv"></div><div class="err" id="stPastErr"></div>' +
+    '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Set to Offline</button></div></form>');
+  paintPast();
+};
+function paintPast() {
+  const p = PAST.plan, why = $('#stPastWhy'), pv = $('#stPastPv'); if (!why || !pv) return;
+  why.textContent = PAST.now ? 'They’re still on it, so they stay Offline from then.' : p.why === 'shift' ? 'Until starts at their next shift.' : p.why === 'change' ? 'Until starts at their next status change.' : '';
+  const list = p.replaced.map((r) => esc(r.name) + ' ' + timeOf(zd(r.from)) + '–' + stamp(r.to, r.from)).join(', ');
+  pv.innerHTML = (list ? 'Becomes Offline: <b>' + list + '</b>' + (PAST.now ? ', and from now on' : '') + '.' : 'They were already Offline then.') +
+    (p.builds.paused ? ' ' + p.builds.paused + ' running build' + (p.builds.paused === 1 ? ' stops' : 's stop') + ' counting for that time.' : '') +
+    (p.builds.skipped ? ' ' + p.builds.skipped + ' build' + (p.builds.skipped === 1 ? ' was' : 's were') + ' worked on in that time, so ' + (p.builds.skipped === 1 ? 'it’s' : 'they’re') + ' left as ' + (p.builds.skipped === 1 ? 'it was' : 'they were') + '.' : '');
+}
+CHANGE.stPastTime = async (el) => {
+  const f = $('#stPastF'), at = dtMs(f.at.value), until = dtMs(f.until.value); if (at == null || until == null) return;
+  if (el.name === 'until') PAST.now = false;
+  if (el.name === 'at' && PAST.plan.why !== 'picked') {   // a new start: the stop time follows it, unless the manager picked one
+    try { const p = await api('GET', PAST.base + '/offline-plan?at=' + at); PAST.plan = p; PAST.now = p.why === 'now'; f.until.value = dtVal(p.until); paintPast(); } catch (e) { $('#stPastErr').textContent = e.message; }
+    return;
+  }
+  try { const p = await api('GET', PAST.base + '/offline-plan?at=' + at + '&until=' + until); PAST.plan = { ...p, why: PAST.now ? 'now' : 'picked' }; $('#stPastErr').textContent = ''; paintPast(); } catch (e) { $('#stPastErr').textContent = e.message; }
+};
+FORM.stPast = async (fd) => {
+  const at = dtMs(fd.at), until = dtMs(fd.until), err = $('#stPastErr'), first = PAST.plan.name.split(' ')[0];
+  if (at == null || until == null) { err.textContent = 'Pick when they went offline and when it stops.'; return; }
+  try {
+    const r = await api('POST', PAST.base + '/offline', { at, until: PAST.now ? 'now' : until }), team = ST.team;
+    closeModal();
+    toast(first + ' is Offline ' + (r.until ? timeOf(zd(r.at)) + '–' + stamp(r.until, r.at) : 'from ' + timeOf(zd(r.at))) + '.', { label: 'Undo', fn: async () => { try { await api('POST', '/api/teams/' + team + '/status/forced/' + r.id + '/undo'); toast('Put back.'); } catch (e) { toast(e.message); } paintHistory(); } });
+    paintHistory();
+  } catch (e) { err.textContent = e.message; }
+};
 const hhmm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 ACT.stForce = async (el) => {
   const D = el.dataset, sinceMs = +D.since, end = +D.end, t0 = Date.now(), first = D.name.split(' ')[0];
@@ -207,7 +253,8 @@ async function paintHistory() {
     (d.mine ? '' : '<p class="sub" style="font-size:13px;padding:0 20px 14px">Offline isn’t counted. Click someone to see their days.</p>') + '</section>' + daysBox;
 }
 // notes on a day: why the day looks the way it does (the agent's own, or the manager's), under that day's bar
-const dayNotesHtml = (x, d) => (x.forced || []).map((f) => '<p class="stdnote">' + ic('power') + '<span>Set to Offline from ' + timeOf(zd(f.at)) + ' by ' + esc(f.by) + '</span></p>').join('') + (x.notes || []).map((n) => '<p class="stdnote">' + ic('notes') + '<span><b>' + (n.mine ? 'You' : esc(n.by)) + ':</b> ' + esc(n.text) + '</span>' + (n.mine ? '<button class="ibtn del" data-act="stNoteDel" data-id="' + n.id + '" data-date="' + x.date + '" aria-label="Remove this note">' + ic('close') + '</button>' : '') + '</p>').join('') +
+const dayNotesHtml = (x, d) => (x.forced || []).map((f) => '<p class="stdnote">' + ic('power') + '<span>Set to Offline ' + (f.until ? timeOf(zd(f.at)) + '–' + stamp(f.until, f.at) : 'from ' + timeOf(zd(f.at))) + ' by ' + esc(f.by) + '</span></p>').join('') +
+  (d.canForce && x.day + 864e5 > d.forceOldest ? '<button class="linkbtn stdadd stforce" data-act="stPast" data-date="' + x.date + '">' + ic('power') + ' Set to Offline…</button>' : '') + (x.notes || []).map((n) => '<p class="stdnote">' + ic('notes') + '<span><b>' + (n.mine ? 'You' : esc(n.by)) + ':</b> ' + esc(n.text) + '</span>' + (n.mine ? '<button class="ibtn del" data-act="stNoteDel" data-id="' + n.id + '" data-date="' + x.date + '" aria-label="Remove this note">' + ic('close') + '</button>' : '') + '</p>').join('') +
   (d.canNote ? '<button class="linkbtn stdadd" data-act="stNoteAdd" data-date="' + x.date + '">' + ((x.notes || []).length ? 'Add another note' : 'Add a note') + '</button>' : '');
 const dayNotesSet = (date, notes) => { const x = ST.hist && ST.hist.days && ST.hist.days.find((y) => y.date === date); if (!x) return; x.notes = notes; const box = $('#stdn' + date); if (box) box.innerHTML = dayNotesHtml(x, ST.hist); };
 ACT.stNoteAdd = (b) => {
