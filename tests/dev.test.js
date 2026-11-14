@@ -31,6 +31,7 @@ test('dev environment', async (t) => {
     A2 = await adminAgain();
     assert.strictEqual((await A2.post('/api/admin/dev/open/' + W.ids.tay)).status, 403, 'never a real account');
     assert.strictEqual((await A2.post('/api/admin/dev/open/' + mgr.id)).status, 200);
+    assert.ok(!(await (await adminAgain()).get('/api/admin/audit')).json.history.some((h) => /^dev\./.test(h.action)), 'opening a demo account isn’t written to the activity log');
     const me = (await A2.get('/api/me')).json.user; assert.strictEqual(me.username, 'demo.morgan'); assert.strictEqual(me.devAs, true);
     // the manager's own world: their team, notes, 1x1s and schedule, all made up
     const teams = (await A2.get('/api/teams')).json.teams; assert.deepStrictEqual(teams.map((x) => x.name), ['Demo Team North']);

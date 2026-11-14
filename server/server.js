@@ -355,7 +355,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null, PTO = null, OUTAGE = null;   // team notes module: picture storage and cleanup
+let NB = null, SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null, PTO = null, OUTAGE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -395,6 +395,7 @@ function nightly() {
   // compact only when there's real space to win back (a whole rewrite of the database otherwise); the backup itself is always compact
   const pg = (k) => db.prepare('PRAGMA ' + k).get()[k], free = pg('freelist_count'), pages = pg('page_count');
   if (SH) { try { SH.nightly(); } catch (e) { console.error('shadow nightly failed', e); } }
+  if (NB) { try { const n = NB.prune(); if (n) console.log('Notes: removed ' + n + ' from recycle bins after ' + NB.KEEP + ' days'); } catch (e) { console.error('notes recycle bin trim failed', e); } }
   if (OUTAGE) { try { const n = OUTAGE.prune(); if (n) console.log('Outage board: removed ' + n + ' old items'); } catch (e) { console.error('outage board trim failed', e); } }
   if (METRICS) { try { const n = METRICS.prune(); if (n) console.log('Agent metrics: removed ' + n + ' weeks older than a year'); } catch (e) { console.error('agent metrics trim failed', e); } }
   if (FILES) { try { const r = FILES.nightly(); if (r.bin || r.versions || r.blobs) console.log('Files: removed ' + r.bin + ' from recycle bins, ' + r.versions + ' old versions'); } catch (e) { console.error('files cleanup failed', e); } }
@@ -1336,7 +1337,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1932,7 +1933,7 @@ route('GET', '/api/notes', ({ user, url }) => {
   const s = (url.searchParams.get('q') || '').trim().slice(0, 100);
   const like = '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
   return { notes: (s ? q("SELECT * FROM notes WHERE user_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY " + NF.ORDER).all(user.id, like, like)
-    : q('SELECT * FROM notes WHERE user_id=? ORDER BY ' + NF.ORDER).all(user.id)) };
+    : q('SELECT * FROM notes WHERE user_id=? ORDER BY ' + NF.ORDER).all(user.id)), bin: NB.count({ kind: 'p', user_id: user.id }) };
 });
 route('POST', '/api/notes', ({ user, body }) => {
   if (q('SELECT COUNT(*) c FROM notes WHERE user_id=?').get(user.id).c >= 5000) bad('You have reached the limit of 5,000 notes.');
@@ -1947,7 +1948,9 @@ route('PATCH', '/api/notes/:id', ({ user, params, body }) => {
   return { note: q('SELECT * FROM notes WHERE id=?').get(old.id) };
 });
 route('DELETE', '/api/notes/:id', ({ user, params }) => {
-  const n = ownNote(user, params.id); q('DELETE FROM notes WHERE id=? AND user_id=?').run(n.id, user.id); return { ok: true };
+  const n = ownNote(user, params.id);
+  let bin = 0; tx(() => { bin = NB.keep({ kind: 'p', user_id: user.id }, n, user.id); q('DELETE FROM notes WHERE id=? AND user_id=?').run(n.id, user.id); });   // into the recycle bin for 30 days
+  return { ok: true, bin: Number(bin) };
 });
 
 // ---------- calendar apps (CalDAV) ----------
@@ -1965,7 +1968,8 @@ route('DELETE', '/api/me/dav', ({ user }) => {
 });
 SH = require('./shadow.js')({ db, q, now, route, bad, deny, HttpError, audit, tx, teamLevel, MODS: { isOn: (t, m) => MODS.isOn(t, m) }, today, isDate });   // Manager shadow: agents helping with parts of the manager's job
 TNX = require('./teamnotes.js')({ SH, db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today });
-MODS = require('./modules.js')({ db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX, SIDE: () => SIDE });
+NB = require('./notebin.js')({ db, q, now, route, bad, deny, tx });
+MODS = require('./modules.js')({ NB: () => NB,  db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX, SIDE: () => SIDE });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });
 SIDE.setSnapNeed(() => MODS.buildsInUse());   // the website snapshot helper runs while any team uses Website builds   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
 FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });

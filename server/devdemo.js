@@ -9,7 +9,7 @@
 //    signed into any other way, and an admin can never open a real account.
 //  - The demo data is made through CrewDesk's own API, as the demo people, so it's what the app would really hold.
 module.exports = function setupDev(x) {
-  const { QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS } = x;
+  const { QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS } = x;
   const devOn = () => getSetting('dev_on') === '1';
   const demoDept = () => q('SELECT * FROM departments WHERE demo=1 ORDER BY id LIMIT 1').get() || null;
   const demoUsers = () => q("SELECT u.id, u.name, u.username, u.role, t.name AS team FROM users u LEFT JOIN people p ON p.id=u.person_id LEFT JOIN teams t ON t.id=p.team_id WHERE u.demo=1 ORDER BY CASE u.role WHEN 'director' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, u.name").all()
@@ -183,7 +183,6 @@ module.exports = function setupDev(x) {
     const t = crypto.randomBytes(32).toString('base64url');
     q('INSERT INTO sessions(token_hash,user_id,stage,remember,created,last_seen,expires,back_to) VALUES(?,?,?,?,?,?,?,?)').run(sha256(t), u.id, 'full', 0, now(), now(), now() + SESSION_IDLE_MS, user.id);
     q('DELETE FROM sessions WHERE token_hash=?').run(sess.s.token_hash); setCookie(res, t, SESSION_IDLE_MS);
-    audit(user.id, 'dev.opened', { detail: { as: u.username } });
     return { ok: true };
   });
   route('POST', '/api/dev/back', ({ sess, res }) => {

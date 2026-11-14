@@ -510,9 +510,9 @@ ACT.evDelete = async () => {
 // --- notes ---
 async function viewNotes() {
   flushDayNote();
-  [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => r.notes), api('GET', '/api/notes/folders').then((r) => r.folders)]);
+  [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => { PL.bin = r.bin || 0; return r.notes; }), api('GET', '/api/notes/folders').then((r) => r.folders)]);
   if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null;
-  shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you.</p></div><button class="btn" data-act="nfOpen" data-kind="me">Import</button></header>' +
+  shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you.</p></div><div class="row"><button class="btn" data-act="nfOpen" data-kind="me">Import</button>' + nbinBtn('/api/notes', PL.bin) + '</div></header>' +
     '<div class="notesgrid withfp' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card fpane" id="nfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">' + ic('plus') + ' New</button></div><div id="nselbar"></div><div id="nitems"></div></section>' +
     '<section class="card neditor" id="neditor"></section></div>');
   let tm; $('#nq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { PL.nq = e.target.value.trim(); PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; renderNoteList(); }, 250); });
@@ -743,11 +743,29 @@ ACT.notePin = async () => { flushNote(); await saveNote({ pinned: !PL.cur.pinned
 ACT.notePreview = () => { if ($('#nBody')) PL.cur.body = $('#nBody').value; flushNote(); PL.preview = !PL.preview; renderEditor(); };
 ACT.noteDelete = async () => {
   clearTimeout(PL.saveTimer); PL.saveTimer = null; if ($('#nBody')) PL.cur.body = $('#nBody').value;
-  const was = { title: PL.cur.title, body: PL.cur.body, date: PL.cur.date, pinned: PL.cur.pinned, folderId: PL.cur.folder_id };
-  await api('DELETE', '/api/notes/' + PL.cur.id); PL.notes = PL.notes.filter((n) => n.id !== PL.cur.id); PL.cur = null;
+  const r = await api('DELETE', '/api/notes/' + PL.cur.id); PL.notes = PL.notes.filter((n) => n.id !== PL.cur.id); PL.cur = null;
+  if (r.bin) { PL.bin = (PL.bin || 0) + 1; nbinPaint(PL.bin); }
   $('#notesGrid').classList.remove('editing'); renderNoteList(); renderEditor();
-  toast('Note deleted.', { label: 'Undo', fn: async () => { const r = await api('POST', '/api/notes', was); PL.notes.unshift(r.note); PL.cur = r.note; renderNoteList(); renderEditor(); toast('Note put back.'); } });
+  toast('Note moved to the recycle bin.', r.bin ? { label: 'Undo', fn: async () => { const b = await api('POST', '/api/notes/bin/' + r.bin + '/restore'); PL.cur = null; await viewNotes(); PL.cur = PL.notes.find((n) => n.id === b.id) || null; renderNoteList(); renderEditor(); toast('Note put back.'); } } : null);
 };
+// ---------- the notes recycle bin (Personal notes, and a team's Shared notes): deleted notes wait here 30 days, then they're removed for good ----------
+const nbinBtn = (base, n) => '<button class="btn" id="nbinBtn" data-act="nbin" data-base="' + esc(base) + '">' + ic('archive') + ' Recycle bin' + (n ? ' <span class="sub">' + n + '</span>' : '') + '</button>';
+const nbinPaint = (n) => { const b = $('#nbinBtn'); if (b) b.innerHTML = ic('archive') + ' Recycle bin' + (n ? ' <span class="sub">' + n + '</span>' : ''); };
+const nbinRefresh = async (base) => { if (base === '/api/notes') { const keep = PL.cur && PL.cur.id; await viewNotes(); if (keep) { PL.cur = PL.notes.find((n) => n.id === keep) || null; renderNoteList(); renderEditor(); } } else await snReload(); };
+async function nbinOpen(base) {
+  let d; try { d = await api('GET', base + '/bin'); } catch (e) { return toast(e.message); }
+  const can = d.canEmpty !== false;   // a team's writers put notes back; only the manager deletes for good
+  modal('<h2>Recycle bin</h2><p class="sub" style="font-size:13px;margin-top:-4px">Deleted notes wait here ' + d.days + ' days, then they’re removed for good.' + (can ? '' : ' Your manager can delete them for good.') + '</p>' +
+    (d.items.length ? '<div class="nbin">' + d.items.map((it) => '<div class="nbinrow"><div class="nbinwho"><b>' + esc(it.title || 'Untitled note') + '</b>' + (it.snippet ? '<p class="sub nbinsn">' + esc(it.snippet) + '</p>' : '') +
+      '<p class="sub">Deleted ' + when(it.deletedAt) + (it.by ? ' by ' + esc(it.by) : '') + ' · gone ' + monDay(zd(it.purgeAt)) + '</p></div><div class="nbinacts"><button class="btn sm" data-act="nbinRestore" data-base="' + esc(base) + '" data-id="' + it.id + '">Restore</button>' +
+      (can ? '<button class="btn sm danger" data-act="nbinForget" data-base="' + esc(base) + '" data-id="' + it.id + '">Delete for good</button>' : '') + '</div></div>').join('') + '</div>'
+      : emptyBlock('archive', 'The recycle bin is empty.')) +
+    '<div class="row" style="justify-content:space-between;margin-top:16px;gap:8px">' + (can && d.items.length ? '<button class="btn danger" data-act="nbinEmpty" data-base="' + esc(base) + '">Empty the recycle bin</button>' : '<span></span>') + '<button class="btn" data-act="closeModal">Done</button></div>');
+}
+ACT.nbin = (b) => nbinOpen(b.dataset.base);
+ACT.nbinRestore = async (b) => { try { await api('POST', b.dataset.base + '/bin/' + b.dataset.id + '/restore'); } catch (e) { return toast(e.message); } toast('Note put back.'); await nbinRefresh(b.dataset.base); nbinOpen(b.dataset.base); };
+ACT.nbinForget = async (b) => { if (!(await ask('Delete this note for good? This can’t be undone.', 'Delete for good', true))) return; try { await api('DELETE', b.dataset.base + '/bin/' + b.dataset.id); } catch (e) { return toast(e.message); } await nbinRefresh(b.dataset.base); nbinOpen(b.dataset.base); };
+ACT.nbinEmpty = async (b) => { if (!(await ask('Delete everything in the recycle bin for good? This can’t be undone.', 'Empty the recycle bin', true))) return; try { await api('DELETE', b.dataset.base + '/bin'); } catch (e) { return toast(e.message); } toast('Recycle bin emptied.'); await nbinRefresh(b.dataset.base); nbinOpen(b.dataset.base); };
 CHANGE.mdTask = (el) => {   // tick a checklist item in preview
   const lines = PL.cur.body.split('\n'), i = +el.dataset.line;
   lines[i] = lines[i].replace(/\[( |x|X)\]/, el.checked ? '[x]' : '[ ]'); PL.cur.body = lines.join('\n');

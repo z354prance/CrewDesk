@@ -68,7 +68,7 @@ async function viewSharedNotes(tid, nid) {
   const W = SN.d.canWrite;
   shell('snotes', '<header class="between"><div><h1>Shared notes' + helpLink(W ? 'shared-notes-write' : 'shared-notes-read') + '</h1><p class="sub">Saved notes for <b>' + esc(team.name) + '</b>, kept by month and in folders. ' + (W ? 'Everyone on the team can read them.' : 'Your manager keeps them for the team.') + '</p></div>' +
     '<div class="row">' + (ts.length > 1 ? '<select data-change="snTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
-      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button><button class="btn primary" data-act="snNew">' + ic('plus') + ' New note</button>' : '') + '</div></header>' +
+      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button>' + nbinBtn('/api/teams/' + team.id + '/shared-notes', SN.d.bin) + '<button class="btn primary" data-act="snNew">' + ic('plus') + ' New note</button>' : '') + '</div></header>' +
     '<div class="notesgrid withfp' + (SN.cur ? ' editing' : '') + '" id="snGrid"><section class="card fpane" id="snfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="snq" type="search" placeholder="Search shared notes" aria-label="Search shared notes" value="' + esc(SN.q) + '"></div>' +
       '<div id="snselbar"></div><div id="snItems"></div></section>' +
     '<section class="card neditor" id="snEditor"></section></div>');
@@ -156,9 +156,12 @@ ACT.snNew = async () => {
   $('#snGrid').classList.add('editing'); snList(); snEditor(); const t = $('#snTitle'); if (t) t.focus();
 };
 ACT.snDelete = async () => {
-  const n = SN.d.notes.find((x) => x.id === SN.cur); if (!n || !(await ask('Delete “' + noteTitle(n) + '” for the whole team? This can’t be undone.', 'Delete', true))) return;
+  const n = SN.d.notes.find((x) => x.id === SN.cur); if (!n) return;
   clearTimeout(SN.timer); SN.timer = null;
-  await api('DELETE', '/api/teams/' + SN.team + '/shared-notes/' + n.id); SN.d.notes = SN.d.notes.filter((x) => x !== n); SN.cur = null; $('#snGrid').classList.remove('editing'); snList(); snEditor(); toast('Note deleted.');
+  const team = SN.team, r = await api('DELETE', '/api/teams/' + team + '/shared-notes/' + n.id); SN.d.notes = SN.d.notes.filter((x) => x !== n); SN.cur = null; $('#snGrid').classList.remove('editing');
+  if (r.bin) { SN.d.bin = (SN.d.bin || 0) + 1; nbinPaint(SN.d.bin); }
+  snList(); snEditor();
+  toast('Note moved to the recycle bin.', r.bin ? { label: 'Undo', fn: async () => { const b = await api('POST', '/api/teams/' + team + '/shared-notes/bin/' + r.bin + '/restore'); SN.d = await api('GET', '/api/teams/' + team + '/shared-notes'); SN.cur = b.id; snList(); snEditor(); nbinPaint(SN.d.bin); toast('Note put back.'); } } : null);
 };
 const snReload = async () => { SN.d = await api('GET', '/api/teams/' + SN.team + '/shared-notes'); if (SN.cur && !SN.d.notes.some((n) => n.id === SN.cur)) SN.cur = null; snList(); snEditor(); };
 // the manager chooses which agents can write

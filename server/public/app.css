@@ -2688,3 +2688,6 @@ select:not([multiple]):not([size]):disabled{opacity:.6}
 .obtile .obtitle{flex-wrap:nowrap}.obtile .obtitle h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.obtile .pill{align-self:flex-start}
 .obclamp{margin:0;font-size:13px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.obtile .obmeta{margin:auto 0 0;font-size:12px}
 .obmfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:24px;padding-top:16px;border-top:1px solid var(--line2)}.obmfoot .obacts{margin:0}.obmfoot .obtools{opacity:1}
+.nbin{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:var(--r-md);margin-top:12px;max-height:50vh;overflow-y:auto}
+.nbinrow{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 14px;border-top:1px solid var(--line2)}.nbinrow:first-child{border-top:0}
+.nbinwho{min-width:0;flex:1}.nbinwho p{margin:2px 0 0;font-size:13px}.nbinwho .nbinsn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nbinacts{display:flex;gap:6px;flex:none}

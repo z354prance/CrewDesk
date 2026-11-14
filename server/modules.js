@@ -8,6 +8,7 @@
 // with ("notes and attendance" reads, "full cover" writes). Writers: the manager plus agents they choose.
 module.exports = function setupModules(x) {
   const { db, q, now, route, personTeams, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin } = x;
+  const NB = x.NB;   // the notes recycle bin (notebin.js), reached when used
   db.exec(`
   CREATE TABLE IF NOT EXISTS team_modules(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, module TEXT NOT NULL,
     on_by INTEGER, on_at INTEGER NOT NULL, PRIMARY KEY(team_id, module));
@@ -156,7 +157,7 @@ module.exports = function setupModules(x) {
     const names = new Map(uids.length ? q(`SELECT id, name FROM users WHERE id IN (${uids.map(() => '?').join(',')})`).all(...uids).map((u) => [u.id, u.name]) : []);
     const out = { team: { id: t.id, name: t.name }, canWrite: a.write, canManage: a.manage,
       folders: FK.list(t.id), arranged: notes.some((n) => n.pos != null),
-      notes: notes.map((n) => noteOut(n, names)) };
+      notes: notes.map((n) => noteOut(n, names)), bin: a.write ? NB().count({ kind: 's', team_id: t.id }) : 0 };
     if (a.manage) {
       out.agents = q("SELECT u.id, u.name FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.disabled=0 AND u.role='agent' WHERE tp.team_id=? ORDER BY u.name").all(t.id);
       out.writers = q('SELECT user_id FROM snote_writers WHERE team_id=?').all(t.id).map((r) => r.user_id);
@@ -179,9 +180,22 @@ module.exports = function setupModules(x) {
   });
   route('DELETE', '/api/teams/:id/shared-notes/:nid', ({ user, params }) => {
     const a = need(user, params.id, 'write'), t = a.team;
-    if (!q('DELETE FROM snotes WHERE id=? AND team_id=?').run(+params.nid, t.id).changes) deny();
+    const n = q('SELECT * FROM snotes WHERE id=? AND team_id=?').get(+params.nid, t.id); if (!n) deny();
+    let bin = 0; tx(() => { bin = NB().keep({ kind: 's', team_id: t.id }, n, user.id); q('DELETE FROM snotes WHERE id=?').run(n.id); });   // into the team's recycle bin for 30 days
     audit(user.id, 'snotes.deleted', { team: t.id });
-    return { ok: true };
+    return { ok: true, bin: Number(bin) };
+  });
+  // the team's recycle bin: writers see it and put notes back; the manager deletes for good
+  route('GET', '/api/teams/:id/shared-notes/bin', ({ user, params }) => { const a = need(user, params.id, 'write'); return { ...NB().list({ kind: 's', team_id: a.team.id }), canEmpty: a.manage }; });
+  route('POST', '/api/teams/:id/shared-notes/bin/:bid/restore', ({ user, params }) => {
+    const a = need(user, params.id, 'write'), r = NB().restore({ kind: 's', team_id: a.team.id }, params.bid);
+    audit(user.id, 'snotes.restored', { team: a.team.id }); return r;
+  });
+  route('DELETE', '/api/teams/:id/shared-notes/bin/:bid', ({ user, params }) => {
+    const a = need(user, params.id, 'manage'); NB().forget({ kind: 's', team_id: a.team.id }, params.bid); audit(user.id, 'snotes.purged', { team: a.team.id }); return { ok: true };
+  });
+  route('DELETE', '/api/teams/:id/shared-notes/bin', ({ user, params }) => {
+    const a = need(user, params.id, 'manage'); const removed = NB().empty({ kind: 's', team_id: a.team.id }); audit(user.id, 'snotes.purged', { team: a.team.id, detail: { count: removed } }); return { ok: true, removed };
   });
   // folders: writers make, rename, nest and delete them; deleting one moves its notes and folders up a level
   route('POST', '/api/teams/:id/shared-notes/folders', ({ user, params, body }) => {
