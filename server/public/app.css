@@ -2641,11 +2641,13 @@ select:not([multiple]):not([size]):disabled{opacity:.6}
 
 /* ---------- Outage board ---------- */
 .pill.info{background:var(--info-bg);color:var(--info-fg)}
-.nbadge.out{background:var(--bad-fg);color:var(--bad-bg)}
-.obgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;align-items:start}
-.obsvc{display:flex;flex-direction:column;gap:8px;border-left:4px solid var(--ok-line)}
-.obsvc.st-down{border-left-color:var(--bad-fg)}.obsvc.st-degraded{border-left-color:var(--warn-fg)}.obsvc.st-maintenance{border-left-color:var(--info-fg)}
-.obhead{display:flex;align-items:center;gap:8px}.obhead h2{margin:0;font-size:16px}
+.obgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.obsvc{display:flex;flex-direction:column;gap:12px;border-top:4px solid var(--ok-line);height:380px;overflow:hidden}
+.obtitle{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.obtitle h2{margin:0;font-size:18px}
+.obbody{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.obfoot{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.obsvc.st-down{border-top-color:var(--bad-fg)}.obsvc.st-degraded{border-top-color:var(--warn-fg)}.obsvc.st-maintenance{border-top-color:var(--info-fg)}
+.obhead{display:flex;align-items:center;gap:8px}
 .obico{display:inline-flex;width:32px;height:32px;border-radius:var(--r-sm);background:var(--neu-bg);color:var(--neu-fg);align-items:center;justify-content:center;flex:none}.obico svg{width:18px;height:18px}
 .obsvc.st-down .obico{background:var(--bad-bg);color:var(--bad-fg)}.obsvc.st-degraded .obico{background:var(--warn-bg);color:var(--warn-fg)}.obsvc.st-maintenance .obico{background:var(--info-bg);color:var(--info-fg)}
 .obtools{display:flex;gap:4px}

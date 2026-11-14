@@ -4,7 +4,7 @@
 // Loaded when first needed (needJs('outage')). The server (server/outage.js) decides who sees and does what.
 (() => {
 const { ACT, CHANGE, FORM, $, modal, closeModal, toast, api, esc, shell, S, helpLink, route, iso } = window.CD;
-const OB = { d: null, timer: null, sig: '' };
+const OB = { d: null, timer: null, sig: '', tab: 'now' };
 const STATE = { up: ['Up', 'ok'], degraded: ['Degraded', 'warn'], down: ['Down', 'bad'], maintenance: ['Maintenance', 'info'] };
 const pill = (s) => '<span class="pill ' + STATE[s][1] + '">' + STATE[s][0] + '</span>';
 const REPORT = { open: 'Sent', seen: 'Seen by the team', outage: 'Turned into an outage', dismissed: 'Reviewed: no outage' };
@@ -36,9 +36,19 @@ async function view(deptId) {
   const banner = !d.services.length ? '' : out.length ? '<p class="banner obbanner ' + worst + '" style="margin:0">' + ic('alert') + '<span><b>' + out.length + ' of ' + d.services.length + ' service' + (d.services.length === 1 ? '' : 's') + '</b> ' + (worst === 'info' ? 'in maintenance.' : 'need' + (out.length === 1 ? 's' : '') + ' attention.') + '</span></p>' : '<p class="banner obbanner ok" style="margin:0">' + ic('checkc') + '<span>All services are up.</span></p>';
   const list = d.services.length ? '<div class="obgrid">' + d.services.map((s, i) => svcHtml(s, i, d)).join('') + '</div>' :
     '<div class="card pad">' + emptyBlock('alert', d.run ? 'No services yet. Add the ones your department relies on, like Hosting, Email or Phone, and mark them down when they’re out.' : 'No services are being tracked yet. When your leads add some, you’ll see which are up here.') + '</div>';
-  shell('outage', '<header class="between"><div><h1>Outage board' + helpLink('outage-board') + '</h1><p class="sub">What’s up and what’s out for <b>' + esc(d.dept.name) + '</b>.' + (d.run ? ' You can mark services down and back up.' : '') + '</p></div>' + actions + '</header>' + tabs + banner + list +
-    reportsHtml(d) + historyHtml(d));
+  const waiting = d.run ? (d.reportsOpen || []).length : 0, hasRep = d.reports && (d.run || (d.myReports || []).length);
+  const tabIds = ['now'].concat(hasRep ? ['reports'] : [], ['history']);
+  if (!tabIds.includes(OB.tab)) OB.tab = 'now';
+  const names = { now: 'Board', reports: 'Reports', history: 'History' };
+  const sub = '<div class="tabs noprint" role="tablist">' + tabIds.map((t) => '<button type="button" role="tab" data-act="obTab" data-tab="' + t + '"' + (OB.tab === t ? ' class="on" aria-selected="true"' : '') + '>' + names[t] + (t === 'reports' && waiting ? ' <span class="nbadge">' + waiting + '</span>' : '') + '</button>').join('') + '</div>';
+  const pane = OB.tab === 'reports' ? reportsHtml(d) : OB.tab === 'history' ? historyHtml(d) : banner + list;
+  shell('outage', '<header class="between"><div><h1>Outage board' + helpLink('outage-board') + '</h1><p class="sub">What’s up and what’s out for <b>' + esc(d.dept.name) + '</b>.' + (d.run ? ' You can mark services down and back up.' : '') + '</p></div>' + actions + '</header>' + tabs + sub + pane);
 }
+ACT.obTab = (b) => { OB.tab = b.dataset.tab; route(); };
+ACT.obTimeline = (b) => {
+  const s = OB.d && OB.d.services.find((x) => x.id === +b.dataset.id); if (!s || !s.incident) return;
+  modal('<h2>' + esc(s.name) + ' ' + pill(s.state) + '</h2><p class="sub" style="margin-top:-4px">Timeline · ' + s.incident.updates.length + ' updates</p>' + tl(s.incident.updates, null) + '<div class="acts"><button type="button" class="btn" data-act="closeModal">Close</button></div>');
+};
 function svcHtml(s, i, d) {
   const inc = s.incident, live = inc && !inc.planned, cls = live ? ' st-' + s.state : '';
   const todo = inc ? (inc.todo || s.instructions) : '';
@@ -46,14 +56,14 @@ function svcHtml(s, i, d) {
   if (live) body = '<p class="obwhat">' + nl(inc.what) + '</p>' + (todo ? '<div class="obdo"><b>What to do</b><p>' + nl(todo) + '</p></div>' : '') +
     '<p class="muted obmeta">' + (s.state === 'maintenance' ? 'Started ' + whenTxt(inc.startsAt) + (inc.endsAt ? ' · ends ' + whenTxt(inc.endsAt) : '') : 'Since ' + whenTxt(inc.startsAt)) + (inc.by ? ' · set by ' + esc(inc.by) : '') + (inc.fromReport ? ' · from a report' : '') + '</p>';
   else if (inc) body = '<div class="obplan">' + ic('hourglass') + '<span><b>Planned maintenance:</b> ' + esc(span(inc.startsAt, inc.endsAt)) + '<br>' + nl(inc.what) + (todo ? '<br><span class="muted">What to do: ' + esc(todo) + '</span>' : '') + '</span></div>';
-  const ups = inc && inc.updates && inc.updates.length > 1 ? tl(inc.updates, 'Timeline · ' + inc.updates.length + ' updates') : '';
+  const ups = inc && inc.updates && inc.updates.length > 1 ? '<button type="button" class="linkbtn sm" data-act="obTimeline" data-id="' + s.id + '">Timeline · ' + inc.updates.length + ' updates</button>' : '';
   const tools = !d.run ? '' : '<span class="obtools noprint"><button class="ibtn" data-act="obMove" data-id="' + s.id + '" data-dir="-1" title="Move up" aria-label="Move ' + esc(s.name) + ' up"' + (i === 0 ? ' disabled' : '') + '>' + ic('arrowup') + '</button><button class="ibtn" data-act="obMove" data-id="' + s.id + '" data-dir="1" title="Move down" aria-label="Move ' + esc(s.name) + ' down"' + (i === d.services.length - 1 ? ' disabled' : '') + '>' + ic('arrowdown') + '</button><button class="ibtn" data-act="obSvcEdit" data-id="' + s.id + '" title="Edit ' + esc(s.name) + '" aria-label="Edit ' + esc(s.name) + '">' + ic('pencil') + '</button></span>';
   const acts = !d.run ? '' : '<div class="obacts noprint">' + (live ? '<button class="btn sm primary" data-act="obSet" data-id="' + s.id + '" data-state="up">' + ic('checkc') + ' Mark ' + (s.state === 'maintenance' ? 'done' : 'Up') + '</button><button class="btn sm" data-act="obUpd" data-id="' + s.id + '">Post an update</button>' + (s.state === 'maintenance' ? '' : '<button class="btn sm" data-act="obSet" data-id="' + s.id + '">Change status</button>')
     : inc ? '<button class="btn sm" data-act="obSet" data-id="' + s.id + '" data-state="up">Cancel the maintenance</button>' : '<button class="btn sm" data-act="obSet" data-id="' + s.id + '">Set status…</button>') + '</div>';
-  return '<article class="card pad obsvc' + cls + '" data-svc="' + s.id + '"><div class="obhead">' + svcIcon(s.icon) + '<h2>' + esc(s.name) + '</h2>' + (live ? pill(s.state) : '<span class="pill ok">Up</span>') + '<span class="cdgrow"></span>' + tools + '</div>' + body + ups + acts + '</article>';
+  return '<article class="card pad obsvc' + cls + '" data-svc="' + s.id + '"><div class="obhead">' + svcIcon(s.icon) + '<span class="cdgrow"></span>' + tools + '</div><div class="obtitle"><h2>' + esc(s.name) + '</h2>' + (live ? pill(s.state) : '<span class="pill ok">Up</span>') + '</div><div class="obbody">' + (body || '<p class="muted obwhat">All clear.</p>') + '</div><div class="obfoot">' + ups + acts + '</div></article>';
 }
-const tl = (ups, label) => '<details class="obtl"><summary>' + esc(label) + '</summary><ol>' + ups.map((u) => '<li><span class="obtlt">' + esc(whenTxt(u.at)) + '</span><span class="obtlb"><b>' + (u.kind === 'resolve' && u.by == null ? 'Ended on schedule' : KIND[u.kind] || 'Update') + '</b>' + (u.state && u.kind !== 'resolve' && u.kind !== 'cancel' ? ' ' + pill(u.state) : '') +
-  (u.what && !(u.kind === 'resolve' && u.by == null) ? '<br>' + nl(u.what) : '') + (u.todo ? '<br><span class="muted">What to do: ' + esc(u.todo) + '</span>' : '') + (u.by ? '<br><span class="muted">' + esc(u.by) + '</span>' : '') + '</span></li>').join('') + '</ol></details>';
+const tl = (ups, label) => (label ? '<details class="obtl"><summary>' + esc(label) + '</summary>' : '<div class="obtl">') + '<ol>' + ups.map((u) => '<li><span class="obtlt">' + esc(whenTxt(u.at)) + '</span><span class="obtlb"><b>' + (u.kind === 'resolve' && u.by == null ? 'Ended on schedule' : KIND[u.kind] || 'Update') + '</b>' + (u.state && u.kind !== 'resolve' && u.kind !== 'cancel' ? ' ' + pill(u.state) : '') +
+  (u.what && !(u.kind === 'resolve' && u.by == null) ? '<br>' + nl(u.what) : '') + (u.todo ? '<br><span class="muted">What to do: ' + esc(u.todo) + '</span>' : '') + (u.by ? '<br><span class="muted">' + esc(u.by) + '</span>' : '') + '</span></li>').join('') + '</ol>' + (label ? '</details>' : '</div>');
 
 function historyHtml(d) {
   const rows = d.history.map((h) => '<div class="obhist"><div class="obhrow">' + svcIcon(h.icon) + '<b>' + esc(h.name) + '</b> ' + (h.cancelled ? '<span class="pill">Cancelled</span>' : pill(h.state)) + '<span class="cdgrow"></span><span class="muted">' + (h.cancelled ? esc(whenTxt(h.resolvedAt)) : esc(h.planned ? span(h.startsAt, h.endsAt || h.resolvedAt) : whenTxt(h.startsAt) + ' · ' + dur(h.minutes))) + '</span>' +
