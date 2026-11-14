@@ -7,6 +7,7 @@
 // ever the exporter's own threads, and are restored as the restorer's own threads.
 module.exports = function setupTeamData(x) {
   const MODS = x.MODS;   // team modules (server/modules.js): shared notes ride along with the team notes
+  const OUTAGE = x.OUTAGE;   // the outage board's services ride along with a department backup
   const { q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN } = x;
   const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
   const fileDate = () => new Date().toLocaleDateString('en-CA');
@@ -254,7 +255,7 @@ module.exports = function setupTeamData(x) {
     const teams = q('SELECT * FROM teams WHERE department_id=? ORDER BY name').all(d.id).map((t) => { const o = exportTeam(user, t, want, pics); delete o.crewdesk; delete o.version; delete o.exported; delete o.by; delete o.parts; return o; });
     const notesOf = (table) => (want.has('notes') ? q(`SELECT date, html, created_at, updated_at FROM ${table} WHERE department_id=? AND html<>'' ORDER BY date`).all(d.id).map((n) => ({ ...n, html: pack(n.html, pics) })) : undefined);
     const deptNotes = notesOf('dept_notes'), leadNotes = notesOf('lead_notes');   // the department's meeting notes, and the leaders' own
-    download(res, 'crewdesk-department-' + slug(d.name, d.id), { crewdesk: 'department-export', version: 1, exported: new Date().toISOString(), department: { name: d.name }, by: { name: user.name, username: user.username }, parts: [...want], teams, deptNotes, leadNotes, pictures: pics });
+    download(res, 'crewdesk-department-' + slug(d.name, d.id), { crewdesk: 'department-export', version: 1, exported: new Date().toISOString(), department: { name: d.name }, by: { name: user.name, username: user.username }, parts: [...want], teams, deptNotes, leadNotes, outage: want.has('notes') ? OUTAGE().exportDept(d.id) || undefined : undefined, pictures: pics });
   });
   // teams are matched by name. A team that isn't in the department yet is created there (with its manager, when that
   // account is a manager here), unless a team with that name already exists outside the department.
@@ -308,6 +309,7 @@ module.exports = function setupTeamData(x) {
       } });
       audit(user.id, S.log, { detail: { department: d.id, added: out[S.k].add } });
     }
+    if (data.outage) out.outage = OUTAGE().importDept(user, d.id, data.outage, dry);   // the outage board's services (and its switch, if this department has none yet)
     return out;
   });
   return { pack, unpack, key, fileKey };   // personal backups (server.js) use the same picture packing

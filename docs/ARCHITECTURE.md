@@ -24,6 +24,7 @@ server/feedback.js     the Feedback button (an admin turns it on): description +
 server/devdemo.js      the dev environment (admins): a made-up demo department, opened from Dev as its director, managers or agents
 server/messages.js     Messages (always on, no module switch): chats, members, pins, 30-day sweep, server-sent event stream (/api/messages/stream)
 server/shadow.js       Manager shadow: per-agent module levels set by the team's manager, drafts the manager publishes, labels, Shadow activity
+server/outage.js       Outage board (a department module, switch in `ob_dept`, not `team_modules`): services, incidents, updates, reports, Outage team, 7/14/30-day history
 server/cards.js        Cards (always on): birthday and other cards, signatures (note + picture/GIF or sticker), birthdays; hidden from the recipient until the day
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags
@@ -117,6 +118,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `fun_trivia`, `fun_puzzle`, `fun_badges` | Home break cards: each person’s daily trivia answer and puzzle guesses, and the badges they’ve earned (kept once earned; only the person ever sees them) |
 | `shadow`, `shadow_mod`, `shadow_drafts`, `shadow_marks`, `shadow_log` | Manager shadow: who shadows on which (home) team until when; each module's level (`read`/`write`) and `drafts`; drafts waiting for the manager (`kind` tnote/dnote/bulletin/schedule, soft `removed_at`); what a shadow wrote (`kind` tnote/dnote/bl/entry/oo + row id), for the label; the manager's activity list (no text) |
 | `oneone_grants`, `practice_1x1` | an agent letting a shadow into their 1x1 thread until `ends_at` (or `stopped_at`); a shadow's practice 1x1s, `submitted_at` for the manager's feedback |
+| `ob_dept`, `ob_crew`, `ob_crew_teams`, `ob_services`, `ob_incidents`, `ob_updates`, `ob_reports` | Outage board: a department's switch, Report-an-issue toggle and `keep_days`; the Outage team (hand-picked people and whole teams); services (soft `removed_at`, `sort`, icon); incidents (outage or maintenance, one open per service, planned `starts_at`/`ends_at`, auto-ended by `sweep()`); the update timeline; reports from agents (grouped by service, seen/dismissed/made an outage) |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
 | `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |
 

@@ -188,6 +188,7 @@ async function viewDashboard() {
     fun: (() => { const L = homeLayout(), on = FUN_KEYS.filter((k) => homeOn(L, k) && cardAllowed(k, S.me.role));   // the break cards: their script loads only when one is on Home
       return on.length ? needJs('fun-data').then(() => needJs('fun')).then(() => window.CDFUN.homeData(on)).catch(() => null) : null; })(),
     cards: window.CDCARDS && !isAdmin() ? window.CDCARDS.homeData().catch(() => null) : null,
+    outage: !isAdmin() && (S.nav.outage || []).length ? api('GET', '/api/outage').then((r) => { S.nav.outage = r.boards; paintBadges(); return r.boards.some((b) => b.active.length || b.planned.length) ? needJs('outage').then(() => window.CDOUTAGE.homeCard(r)) : null; }).catch(() => null) : null,   // Outage board: the card is only there while something is out
     bull: window.CDBULLETIN && !isAdmin() ? window.CDBULLETIN.homeData().catch(() => null) : null,   // announcements, polls, quick links, new-agent checklists   // Cards to sign, and a card that just opened for you
     nt: S.me.role === 'manager' ? api('GET', '/api/manager/new-team').catch(() => null) : null,
     pto: isMgr() ? api('GET', '/api/pto/over').catch(() => null) : null,   // days over a team's or the department's time off limit   // a manager who doesn't run a team yet can start one
@@ -444,7 +445,7 @@ async function viewDashboard() {
   if (U.oneone) cuRows.push('<a class="arow curow" href="#/catchup">' + aic('oneones') + '<span class="atext"><b>' + U.oneone + ' new in your 1x1s</b></span></a>');
   (R.sched || []).filter((x) => x.icon === 'schedules').slice(0, 2).forEach((x) => cuRows.push('<div class="arow">' + aic(x.icon) + '<span class="atext">' + x.text + '</span></div>'));
   const catchup = isAdmin() ? '' : card('Catch up', link('#/catchup', 'See all'), cuRows.length ? cuRows.join('') : '<p class="aclear">' + ic('checkc') + ' You’re all caught up.</p>', 'dattn');
-  const tiles = [setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention }, R.shc && { k: 'shadow', label: 'Shadow tasks', html: R.shc }, ...(R.bull ? window.CDBULLETIN.homeTiles(R.bull) : []), R.cards && window.CDCARDS && { k: 'celebrate', label: 'Celebrations', html: window.CDCARDS.homeCelebrate(R.cards), empty: !(R.cards.soon || []).length },
+  const tiles = [R.outage && !R.outage.empty && { k: 'outage', label: 'Outage board', html: R.outage.html, top: true }, setup && { k: 'setup', label: 'Getting set up', html: setup }, rem && { k: 'reminders', label: 'Team reminders', html: rem }, { k: 'attention', label: 'Needs your attention', html: attention }, R.shc && { k: 'shadow', label: 'Shadow tasks', html: R.shc }, ...(R.bull ? window.CDBULLETIN.homeTiles(R.bull) : []), R.cards && window.CDCARDS && { k: 'celebrate', label: 'Celebrations', html: window.CDCARDS.homeCelebrate(R.cards), empty: !(R.cards.soon || []).length },
     ...sections.filter((x) => x.k === 'managers'), catchup && { k: 'catchup', label: 'Catch up', html: catchup }, R.tt && { k: 'teamtoday', label: 'Team today', html: R.tt },
     R.status && { k: 'status', label: isDir() && (S.nav.status || []).length > 1 ? 'Department right now' : 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, R.mgrs && { k: 'mgrs', label: 'Managers', html: R.mgrs },
     R.timers && { k: 'timers', label: 'Timers', html: (timersSet(R.timers), timersCard()) }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard, empty: !adhRows.length && !R.adh.some((y) => y.pct != null) }, R.mx && { k: 'metrics', label: 'Agent metrics', html: R.mx.html, empty: !!R.mx.empty }, R.mymx && { k: 'mymetrics', label: 'My metrics', html: R.mymx.html, empty: !!R.mymx.empty }, ...sections.filter((x) => x.k !== 'managers'),
@@ -513,6 +514,7 @@ ACT.fbDel = async (b) => { const id = +b.dataset.id; closeModal(); await api('DE
 // ---------- Home layout: each person's own arrangement, kept on their account ----------
 // Every card Home can show: who may have it, its group in Add a card, and a short line about it.
 const HOME_CARDS = {
+  outage: ['agent manager director', 'team', 'Shows at the top of Home only while a service in your department is degraded, down or in maintenance: what’s happening and what to do', 'alert'],
   attention: ['agent manager director admin', 'you', 'Late starts, notes and 1x1s waiting, and other to-dos', 'alert'],
   shadow: ['agent', 'you', 'When you’re shadowing your manager: what you’ve been given, your drafts and their feedback', 'learn'],
   celebrate: ['manager director', 'team', 'Birthdays and work anniversaries coming up in the next 3 weeks, with Start a card', 'gift'],
@@ -560,7 +562,7 @@ const FUN_KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', '
 const FUN_LABEL = { word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', puzzle: 'Daily puzzle', badges: 'Badges', month: 'This month' };
 const cardAllowed = (k, role) => !!HOME_CARDS[k] && HOME_CARDS[k][0].split(' ').includes(role);
 const HOME_OFF = new Set(['weekahead', 'upnext', 'catchup', 'timers', 'word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'badges', 'month']);   // in Add a card, not on Home until someone adds it
-const HOME_FULL = new Set(['setup', 'reminders', 'managers', 'coverage', 'teamcards', 'teamtoday']);   // full width unless someone makes them half
+const HOME_FULL = new Set(['outage', 'setup', 'reminders', 'managers', 'coverage', 'teamcards', 'teamtoday']);   // full width unless someone makes them half
 const HOME_OLD = { team: ['coverage', 'teamcards', 'timeoff'], me: ['myatt', 'timehol', 'myshout', 'pins'], admin: ['accounts', 'adteams', 'adstorage', 'adactivity'] };   // cards that used to be one
 const HOME_GONE = { links: 'bulletin' };   // cards folded into another: their place in the order passes on; hiding, sizes and folds don't
 function homeLayout() {
@@ -586,8 +588,8 @@ const homeOn = (L, k) => !L.hidden.includes(k) && (!HOME_OFF.has(k) || L.added.i
 // what's on Home, in order, and what Add a card offers: pure, so the tests can check each role's cards
 function homePlan(tiles, L, role) {
   const mine = tiles.filter((x) => cardAllowed(x.k, role)), pos = (k) => { const i = L.order.indexOf(k); return i < 0 ? 1000 + mine.findIndex((x) => x.k === k) : i; };
-  const list = mine.slice().sort((a, b) => pos(a.k) - pos(b.k));
-  return { shown: list.filter((x) => homeOn(L, x.k) && !x.empty), gallery: mine.map((x) => ({ k: x.k, label: x.label, group: HOME_CARDS[x.k][1], blurb: HOME_CARDS[x.k][2], icon: HOME_CARDS[x.k][3], on: homeOn(L, x.k) })) };
+  const list = mine.slice().sort((a, b) => (b.top ? 1 : 0) - (a.top ? 1 : 0) || pos(a.k) - pos(b.k));   // a card with `top` (the Outage board while something is out) goes first and can't be hidden
+  return { shown: list.filter((x) => (x.top || homeOn(L, x.k)) && !x.empty), gallery: mine.map((x) => ({ k: x.k, label: x.label, group: HOME_CARDS[x.k][1], blurb: HOME_CARDS[x.k][2], icon: HOME_CARDS[x.k][3], on: homeOn(L, x.k) })) };
 }
 // a tiny drawing of each kind of card for Add a card
 const GAL_KIND = { mymetrics: 'bars', month: 'grid', puzzle: 'grid', trivia: 'steps', adherence: 'bars', metrics: 'bars', myatt: 'ring', teamtoday: 'lanes', status: 'dots', timeoff: 'grid', weekahead: 'week', managers: 'boxes', teamcards: 'boxes', adteams: 'boxes', week: 'bars', coverage: 'bars', adstorage: 'bars', setup: 'steps' };
@@ -610,7 +612,7 @@ function homeTiles(tiles) {
   const grid = '<div class="dtiles" style="--hr:' + HOME_ROW + 'px">' + P.shown.map((x) => { const [w, h] = homeSize(L, x.k, x.wide);
     return '<div class="dtile w' + w + ' h' + h + '" data-tile="' + x.k + '" data-w="' + w + '" data-h="' + h + '">' +
       (E ? '<div class="dtbar"><span class="dtgrip" aria-hidden="true">' + ic('menu') + '</span><b>' + esc(x.label) + '</b><span class="dtsize muted">' + homeSizeLabel(w, h) + '</span>' +
-        '<button class="ibtn dtx" data-act="tileHide" data-k="' + x.k + '" title="Remove from Home" aria-label="Remove ' + esc(x.label) + ' from Home">' + ic('close') + '</button></div>' +
+        (x.top ? '' : '<button class="ibtn dtx" data-act="tileHide" data-k="' + x.k + '" title="Remove from Home" aria-label="Remove ' + esc(x.label) + ' from Home">' + ic('close') + '</button>') + '</div>' +
         '<span class="dtrsz" data-resize="1" title="Drag to resize" aria-hidden="true"></span>' : '') +
       x.html + '</div>'; }).join('') + (P.shown.length ? '' : '<div class="dtile w2 h2"><div class="card pad emptyc"><span class="emptyart">' + ic('modules') + '</span><p class="sub">Your Home has no cards. Use <b>Edit layout</b> › <b>Add a card</b> to put some back.</p></div></div>') + '</div>';
   if (!E) return grid;

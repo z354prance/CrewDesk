@@ -381,7 +381,7 @@ let richT = null; const richSoon = () => { clearTimeout(richT); richT = setTimeo
 new MutationObserver((list) => { if (list.some((m) => m.type === 'attributes' || [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches('.rich,.rbody') || n.querySelector('.rich,.rbody'))))) richSoon(); })
   .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-cb'] });
 // a small icon chip in the area's accent next to each page title, so each area is easy to recognize
-const TITLE_ICON = { leadnotes: 'leadnotes', bulletin: 'megaphone', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'floppy', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', metrics: 'linechart', mymetrics: 'linechart', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
+const TITLE_ICON = { leadnotes: 'leadnotes', bulletin: 'megaphone', outage: 'alert', cards: 'gift', catchup: 'inbox', attendance: 'attendance', me: 'attendance', today: 'activity', teamnotes: 'teamnotes', oneones: 'oneones', calendar: 'calendar', notes: 'notes', files: 'floppy', status: 'status', schedules: 'schedules', schedule: 'schedules', builds: 'builds', metrics: 'linechart', mymetrics: 'linechart', snotes: 'snotes', director: 'teams', account: 'users', users: 'users', teams: 'teams', holidays: 'holidays', storage: 'storage', health: 'health', activity: 'activity', search: 'search' };
 function titleChip(active) {
   const pg = $('#main .page'); if (pg && S.lastPaintHash !== location.hash) { pg.classList.add('enter'); S.lastPaintHash = location.hash; }   // fade in only when the page changes
   const h = $('#main .page>header h1') || $('#main .page>h1'), n = TITLE_ICON[active];
@@ -436,6 +436,7 @@ function searchActs() {
   if ((N.schedules || []).length) L.push(go(S.me.role === 'agent' ? 'My schedule' : 'Schedule', '#/schedule', 'shifts week publish', 'schedules'));
   if ((N.builds || []).length) L.push(go('Website builds', '#/builds', 'sites', 'builds'));
   if ((N.metrics || []).length) L.push(go('Agent metrics', '#/metrics', 'by agent report tasks median csv import', 'linechart'));
+  if ((N.outage || []).length) L.push(go('Outage board', '#/outage', 'outage status services down up maintenance hosting email phone report issue', 'alert'));
   if ((N.mymx || []).length) L.push(go('My metrics', '#/my-metrics', 'my numbers tasks per day median channels agent metrics', 'linechart'));
   if (isAdmin()) L.push(go('Users & roles', '#/admin/users', 'accounts', 'users'), go('Teams & access', '#/admin/teams', 'modules departments', 'teams'), go('Health', '#/admin/health', '', 'health'), go('Activity', '#/admin/activity', 'log audit', 'activity'));
   return L;
@@ -486,7 +487,7 @@ document.addEventListener('keydown', (e) => {
   }
   keyG = e.key === 'g' && !e.shiftKey ? Date.now() : 0;
 });
-const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', leadNotes: 'leadnotes', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link' };
+const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', leadNotes: 'leadnotes', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link', outage: 'alert' };
 const mark = (text, term) => { const t = esc(text || ''), q = esc(term); if (!q) return t; const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + q.length) + '</mark>' + t.slice(i + q.length); };
 async function viewSearch(term) {
   S.searchQ = term;
@@ -496,6 +497,7 @@ async function viewSearch(term) {
     if (g.kind === 'files') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + (x.kind === 'folder' ? 'Folder in ' : 'In ') + esc(x.where.replace(/ \/ [^/]*$/, '') || x.where) + '</span>';
     if (g.kind === 'builds') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + esc(x.type) + ' · ' + (x.status === 'done' ? 'Completed' : 'In progress') + ' · ' + esc(x.where) + '</span>' + (x.snippet ? '<span class="srsnip">' + mark(x.snippet, term) + '</span>' : '');
     if (g.kind === 'messages') return '<b>' + esc(x.where) + ' · ' + esc(x.by) + '</b><span class="srsnip">' + mark(x.snippet, term) + '</span><span class="sub">' + when(x.at) + '</span>';
+    if (g.kind === 'outage') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + (x.state === 'up' ? 'Up' : x.state === 'down' ? 'Down' : x.state === 'degraded' ? 'Degraded' : 'In maintenance') + ' · ' + esc(x.where) + '</span>';
     if (g.kind === 'links') return '<b>' + mark(x.title, term) + '</b><span class="sub">' + esc(x.url.replace(/^https?:\/\//, '')) + ' · ' + esc(x.where) + '</span>';
     if (g.kind === 'events') return '<b>' + mark(x.title, term) + '</b><span class="sub">' + nice(parse(x.date)) + '</span>';
     const title = g.kind === 'shared' || g.kind === 'notes' ? '<b>' + mark(x.title || 'Untitled', term) + '</b>' : '<b>' + esc(x.where) + ' · ' + nice(parse(x.date)) + '</b>';
@@ -519,6 +521,7 @@ ACT.srGo = (b) => {
   else if (g.kind === 'shared') location.hash = '#/shared-notes/' + x.team + '/n/' + x.id;
   else if (g.kind === 'notes') { PL.cur = { id: x.id }; PL.nq = ''; location.hash = '#/notes'; }
   else if (g.kind === 'builds') location.hash = '#/builds/' + x.team + '/' + (x.status === 'done' ? 'done' : 'active') + '/b/' + x.id;
+  else if (g.kind === 'outage') location.hash = '#/outage/' + x.dept;
   else if (g.kind === 'links') window.open(x.url, '_blank', 'noopener');
   else if (g.kind === 'events') { const d = parse(x.date); PL.month = new Date(d.getFullYear(), d.getMonth(), 1); PL.sel = x.date; location.hash = '#/calendar'; }
   else if (g.kind === 'files') { if (x.space === 'shared') { location.hash = '#/files/shared'; return; } if (x.kind === 'file') window.CDFILES.openAfter = x.id; location.hash = '#/files/' + x.space + (x.kind === 'folder' ? '/f/' + x.id : x.folder ? '/f/' + x.folder : ''); }

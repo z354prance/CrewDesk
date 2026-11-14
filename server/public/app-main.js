@@ -36,11 +36,20 @@ CHANGE.teamModule = async (el) => {
 
 // the Choose modules page (reached from Getting set up and the search box; Team overview › Actions › Modules does one team): every team this person runs or oversees, with its switches
 async function viewModules() {
-  const r = await api('GET', '/api/modules/teams');
+  const r = await api('GET', '/api/modules/teams'), ob = await api('GET', '/api/outage/modules').catch(() => ({ departments: [] })), deps = ob.allowed === false ? [] : ob.departments;   // department-level modules (the Outage board)
   shell('modules', '<header><h1>Choose modules' + helpLink('team-modules') + '</h1><p class="sub">Extra features your team' + (r.teams.length > 1 ? 's' : '') + ' can use. Turn on only what a team needs; people on that team see it in the sidebar under Modules. Turning one off hides it and keeps everything in it.</p></header>' +
-    (!r.teams.length ? '<div class="card pad"><p class="sub">You don’t run a team yet, so there’s nothing to turn on.</p></div>'
-      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:12px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => modRow(x, t.id, t.name)).join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('')));
+    (!r.teams.length && !deps.length ? '<div class="card pad"><p class="sub">You don’t run a team yet, so there’s nothing to turn on.</p></div>'
+      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:12px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => modRow(x, t.id, t.name)).join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('') +
+        deps.map((d) => '<section class="card pad"><h2 style="margin-bottom:4px">' + esc(d.name) + ' <span class="muted" style="font-size:13px;font-weight:400">whole department</span></h2><p class="sub" style="font-size:13px;margin:0 0 12px">Modules that work for everyone in the department at once.</p><div class="lookrows">' + obModCard(d) + '</div></section>').join('')));
 }
+// the Outage board's card on Choose modules: its switch, and once it's on, Report an issue, how long history is kept and the Outage team (the same rows are in the board's Settings)
+const OB_CREW = (c) => { const t = c.teams.map((x) => x.name), n = c.users.length; return !t.length && !n ? 'Just you and your managers for now.' : t.join(', ') + (t.length && n ? ' and ' : '') + (n ? n + (n === 1 ? ' person' : ' people') : ''); };
+function obSettingsRows(x) {
+  return '<div class="lookrow"><div><b>Report an issue</b><p class="sub">Lets anyone in the department flag a problem. You and the Outage team see who reported, and can turn a report into an outage.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="obReports" data-dept="' + x.id + '"' + (x.reports ? ' checked' : '') + ' aria-label="Report an issue"></label></div>' +
+    '<div class="lookrow"><div><b>History</b><p class="sub">How long finished outages stay on the board.</p></div><select data-change="obKeep" data-dept="' + x.id + '" aria-label="How long to keep history">' + [7, 14, 30].map((n) => '<option value="' + n + '"' + (x.keepDays === n ? ' selected' : '') + '>' + n + ' days</option>').join('') + '</select></div>' +
+    '<div class="lookrow"><div><b>Outage team</b><p class="sub">' + esc(OB_CREW(x.crew)) + (x.crew.teams.length || x.crew.users.length ? '.' : '') + ' They can add services and set states along with you.</p></div><button class="btn" data-act="obCrew" data-dept="' + x.id + '">Choose…</button></div>';
+}
+const obModCard = (d) => '<div class="lookrow"><div><b>Outage board</b><p class="sub">A status board of the services your department relies on, like Hosting, Email and Phone. You and the Outage team mark one Degraded, Down or in Maintenance with what’s happening and what to do; everyone in the department sees it, and a card shows on Home while something is out.' + (d.on ? ' <a href="#/outage/' + d.id + '">Open the board</a>' : '') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="obModule" data-dept="' + d.id + '"' + (d.on ? ' checked' : '') + ' aria-label="Outage board for ' + esc(d.name) + '"></label></div>' + (d.on ? obSettingsRows(d) : '');
 // ---------- shared notes (team module): saved notes for the team, by month and in folders ----------
 const SN = { team: null, d: null, cur: null, view: 'all', q: '', preview: true, timer: null };
 const snMonth = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
@@ -327,7 +336,7 @@ const GUIDE = () => window.CREWDESK_GUIDE || { areas: [], topics: [], news: [] }
 const helpLink = (id) => '<a class="helpq noprint" href="#/guide/' + id + '" title="Help with this page" aria-label="Help with this page">?</a>';
 const gMd = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((#\/guide\/[a-z0-9-]+)\)/g, '<a href="$2">$1</a>');
 function guideFits(x, role) {
-  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length), 'module:builds': !!(S.nav.builds && S.nav.builds.length), 'module:metrics': !!(S.nav.metrics && S.nav.metrics.length), 'module:mymetrics': !!(S.nav.mymx && S.nav.mymx.length), 'module:status': !!(S.nav.status && S.nav.status.length), 'module:schedules': !!(S.nav.schedules && S.nav.schedules.length), 'module:messages': !!S.nav.msg, feedback: !!S.me.feedback };
+  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length), 'module:builds': !!(S.nav.builds && S.nav.builds.length), 'module:metrics': !!(S.nav.metrics && S.nav.metrics.length), 'module:mymetrics': !!(S.nav.mymx && S.nav.mymx.length), 'module:status': !!(S.nav.status && S.nav.status.length), 'module:schedules': !!(S.nav.schedules && S.nav.schedules.length), 'module:messages': !!S.nav.msg, 'module:outage': !!(S.nav.outage && S.nav.outage.length), feedback: !!S.me.feedback };
   return x.roles.includes(role) && (x.needs || []).every((n) => have[n]);
 }
 const guideRole = () => (S.guideAs && isMgr() ? 'agent' : S.me.role);
@@ -394,6 +403,7 @@ async function route() {
     else if ((r = m(/^#\/messages(?:\/(\d+))?$/))) await window.CDMSG.viewMessages(r[1]);
     else if ((r = m(/^#\/cards(?:\/(\d+))?$/)) && !isAdmin()) await window.CDCARDS.view(r[1]);
     else if ((r = m(/^#\/bulletin(?:\/(polls|links))?$/)) && !isAdmin() && window.CDBULLETIN) await window.CDBULLETIN.view(r[1] || 'news');
+    else if ((r = m(/^#\/outage(?:\/(\d+))?$/)) && !isAdmin()) { await needJs('outage'); await window.CDOUTAGE.view(r[1]); }   // Outage board (department module)
     else if ((r = m(/^#\/metrics(?:\/(\d+|dept))?(?:\/(\d{4}-\d{2}-\d{2}))?$/))) { await needJs('metrics'); await window.CDMETRICS.viewMetrics(r[1], r[2]); }
     else if ((r = m(/^#\/my-metrics(?:\/(\d+))?(?:\/(\d{4}-\d{2}-\d{2}))?$/))) { await needJs('metrics'); await window.CDMETRICS.viewMine(r[1], r[2]); }   // an agent's own numbers
     else if ((r = m(/^#\/builds(?:\/(\d+))?(?:\/(active|done|dash|settings))?(?:\/b\/(\d+))?$/))) await window.CDBUILDS.viewBuilds(r[1], r[2], r[3]);
@@ -428,6 +438,7 @@ async function boot() {
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use
+lazyHandlers('outage', { ACT: ['obSet', 'obUpd', 'obSvcAdd', 'obSvcEdit', 'obSvcDel', 'obMove', 'obReport', 'obRepHandle', 'obRepOutage', 'obSettings', 'obCrew', 'obReopen'], CHANGE: ['obModule', 'obReports', 'obKeep', 'obState'] });   // the Outage board: loaded when first used
 lazyHandlers('noteimport', { ACT: ['niGo', 'niGuess', 'niPasted', 'niPeek', 'niReopen', 'ooImport', 'snImport', 'tnImport', 'nfOpen', 'nfGo'], CHANGE: ['niDate', 'niFile', 'niOn', 'nfFiles', 'nfOn'] });   // importing notes: loaded when first used
 window.CD = Object.freeze({ av, smallestPicture, ACT, CHANGE, FORM, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays, shell, ask, S, loadNav, when, helpLink, md });
 boot();

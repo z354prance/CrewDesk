@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const pub = path.join(__dirname, '..', 'server', 'public');
 const box = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(pub, 'guide.js'), 'utf8'), box);
-const G = box.window.CREWDESK_GUIDE, ROLES = ['agent', 'manager', 'director', 'admin'], NEEDS = ['dept', 'sso', 'signup', 'module:sharednotes', 'module:builds', 'module:status', 'module:schedules', 'module:metrics', 'module:mymetrics', 'module:messages', 'feedback'];
+const G = box.window.CREWDESK_GUIDE, ROLES = ['agent', 'manager', 'director', 'admin'], NEEDS = ['dept', 'sso', 'signup', 'module:sharednotes', 'module:builds', 'module:status', 'module:schedules', 'module:metrics', 'module:mymetrics', 'module:messages', 'module:outage', 'feedback'];
 const ids = new Set(G.topics.map((t) => t.id));
 
 test('every topic is well formed', () => {

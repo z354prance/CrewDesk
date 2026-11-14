@@ -2638,3 +2638,39 @@ select:not([multiple]):not([size]):disabled{opacity:.6}
 .ptodays{grid-column:1/-1;display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--muted)}.ptodays:empty{display:none}.ptodays svg{width:16px;height:16px;flex:none;margin-top:2px}
 .chip.pto{--ev:var(--accent)}.chip.pto.over{--ev:var(--amber)}
 .ptopanel{padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);margin-bottom:12px;font-size:13px}.ptopanel.over{border-color:var(--warn-line);background:var(--warn-bg)}.ptopanel svg{width:14px;height:14px;vertical-align:-2px}.ptochip svg{width:14px;height:14px}
+
+/* ---------- Outage board ---------- */
+.pill.info{background:var(--info-bg);color:var(--info-fg)}
+.nbadge.out{background:var(--bad-fg);color:var(--bad-bg)}
+.obgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;align-items:start}
+.obsvc{display:flex;flex-direction:column;gap:8px;border-left:4px solid var(--ok-line)}
+.obsvc.st-down{border-left-color:var(--bad-fg)}.obsvc.st-degraded{border-left-color:var(--warn-fg)}.obsvc.st-maintenance{border-left-color:var(--info-fg)}
+.obhead{display:flex;align-items:center;gap:8px}.obhead h2{margin:0;font-size:16px}
+.obico{display:inline-flex;width:32px;height:32px;border-radius:var(--r-sm);background:var(--neu-bg);color:var(--neu-fg);align-items:center;justify-content:center;flex:none}.obico svg{width:18px;height:18px}
+.obsvc.st-down .obico{background:var(--bad-bg);color:var(--bad-fg)}.obsvc.st-degraded .obico{background:var(--warn-bg);color:var(--warn-fg)}.obsvc.st-maintenance .obico{background:var(--info-bg);color:var(--info-fg)}
+.obtools{display:flex;gap:4px}
+.obwhat{margin:0;font-size:14px}
+.obdo{padding:8px 12px;border-radius:var(--r-sm);background:var(--neu-bg);font-size:14px}.obdo b{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}.obdo p{margin:0}
+.obmeta{margin:0;font-size:12px}
+.obplan{display:flex;gap:8px;align-items:flex-start;padding:8px 12px;border-radius:var(--r-sm);background:var(--info-bg);color:var(--info-fg);font-size:13px}.obplan svg{width:16px;height:16px;flex:none;margin-top:2px}
+.obacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.obtl{font-size:13px}.obtl summary{cursor:pointer;color:var(--muted);font-weight:600}.obtl ol{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.obtl li{display:flex;gap:12px}.obtlt{flex:none;width:120px;color:var(--muted)}.obtlb{flex:1;min-width:0}
+.obpicks{display:flex;gap:8px;flex-wrap:wrap}
+.obpick{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--input);border-radius:var(--r-md);cursor:pointer;font-size:14px;font-weight:600;color:var(--ink)}
+.obpick input{margin:0}.obpick:has(input:checked){border-color:var(--ink);box-shadow:0 1px 2px rgba(15,23,42,.08)}
+.obwhenbox{display:flex;flex-direction:column;gap:12px}.obwhenbox[hidden],[data-for][hidden]{display:none}
+.obicons{display:flex;gap:8px;flex-wrap:wrap}
+.obicon{cursor:pointer}.obicon input{position:absolute;opacity:0;pointer-events:none}.obicon span{display:inline-flex;width:40px;height:40px;border-radius:var(--r-md);border:1px solid var(--input);align-items:center;justify-content:center;color:var(--muted)}
+.obicon span svg{width:20px;height:20px}.obicon input:checked+span{border-color:var(--ink);color:var(--ink);background:var(--neu-bg)}.obicon input:focus-visible+span{outline:2px solid var(--ring);outline-offset:2px}
+.obchk{display:flex;gap:8px;align-items:center;padding:4px 0;font-size:14px;font-weight:400;color:var(--ink)}.obchk[hidden]{display:none}
+.obpeople{max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:var(--r-sm);padding:4px 12px;margin-top:8px}
+.obhist{padding:12px 0;border-top:1px solid var(--line2)}.obhist:first-of-type{border-top:0}
+.obhrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.obrep{padding:12px 0;border-top:1px solid var(--line2)}.obrepi{margin:8px 0 0;font-size:14px}
+.outcard .obrow{align-items:flex-start;text-decoration:none;color:inherit}.outcard .aprep{display:block}
+.outcard .obrow.st-down .aic{color:var(--bad-fg)}.outcard .obrow.st-degraded .aic{color:var(--warn-fg)}.outcard .obrow.st-maintenance .aic{color:var(--info-fg)}
+.obhomeh{display:inline-flex;align-items:center;gap:8px}.obhomeh svg{width:18px;height:18px}
+@media (max-width:760px){.obtl li{flex-direction:column;gap:2px}.obtlt{width:auto}}
+.obbanner{display:flex;align-items:center;gap:8px}
+.linkbtn.sm{font-size:13px;font-weight:500}

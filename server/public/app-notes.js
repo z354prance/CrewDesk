@@ -476,6 +476,7 @@ async function loadNav() {
     S.nav.schedules = (await api('GET', '/api/schedules').catch(() => ({ teams: [] }))).teams;   // Schedules
     S.nav.metrics = isMgr() || shMod('metrics') ? (await api('GET', '/api/metrics').catch(() => ({ teams: [] }))).teams : [];   // Agent metrics: managers and directors only
     S.nav.mymx = S.me.role === 'agent' ? (await api('GET', '/api/me/metrics?list=1').catch(() => ({ teams: [] }))).teams : [];   // My metrics: an agent's own numbers, where their team turned it on
+    S.nav.outage = isAdmin() ? [] : (await api('GET', '/api/outage').catch(() => ({ boards: [] }))).boards;   // Outage board: the departments where it's on for me, what's out, and reports waiting
     S.nav.msg = window.CDMSG ? await window.CDMSG.load() : false;
     S.nav.cards = window.CDCARDS && !isAdmin() ? await window.CDCARDS.load() : false;
     S.nav.bulletin = window.CDBULLETIN && !isAdmin() ? await window.CDBULLETIN.load() : false;   // Bulletin: announcements, polls, quick links   // Cards: for everyone but admins   // Messages: on for my department, and the unread count
@@ -496,6 +497,7 @@ function paintBadges() {
   const cb = $('#bCards'); if (cb) { cb.textContent = S.nav.cardsN || ''; cb.hidden = !S.nav.cardsN; }   // cards to sign, and a card that just opened for you
   const ln = $('#bLead'), lu = (S.nav.leads || []).reduce((n, x) => n + x.unread.count, 0), lm = (S.nav.leads || []).some((x) => x.unread.mention);
   if (ln) { ln.textContent = lu ? (lm ? '@ ' : '') + lu : ''; ln.hidden = !lu; }   // Leadership notes: unread meetings
+  const ob = $('#bOut'); if (ob) { const n = outageCount(); ob.textContent = n || ''; ob.hidden = !n; ob.title = n ? 'Something is out, or a report is waiting' : ''; }   // Outage board: services down or degraded, and reports waiting for the people who run it
   const bb = $('#bBull'); if (bb) { bb.textContent = S.nav.bullN || ''; bb.hidden = !S.nav.bullN; }   // Bulletin: unread announcements, polls to answer
   const nc = $('#navCatch'); if (nc && !nc.classList.contains('on')) nc.hidden = !cuShow();
   const ma = $('#bMsgAt'); if (ma) { ma.textContent = '@' + (u.msgAt > 1 ? u.msgAt : ''); ma.hidden = !u.msgAt; }   // Messages: you're @mentioned
@@ -531,6 +533,17 @@ async function syncSession(force) {
   } catch {} finally { syncing = false; }
 }
 setInterval(() => { if (S.me && !S.me.mustChange) syncSession(); }, 5 * 60e3);
+// Outage board: a minute is too long to wait to hear a service is down, so check on its own (only where it's on for me)
+const outageCount = () => (S.nav.outage || []).reduce((n, b) => n + b.active.filter((a) => a.state !== 'maintenance').length + (b.role !== 'viewer' ? b.reports : 0), 0);
+const outageSigOf = (bs) => JSON.stringify((bs || []).map((b) => [b.dept, b.active.map((a) => [a.id, a.state]), b.planned.map((a) => a.id), b.reports]));
+async function outagePoll() {
+  if (!S.me || S.me.mustChange || !(S.nav.outage || []).length || document.hidden) return;
+  try {
+    const before = outageSigOf(S.nav.outage), r = await api('GET', '/api/outage'); S.nav.outage = r.boards; paintBadges();
+    if (before !== outageSigOf(r.boards) && $('#modal').hidden && !S.homeEdit && (location.hash === '#/home' || location.hash === '')) route();   // Home shows the card the moment something changes; the Outage board page watches itself
+  } catch {}
+}
+setInterval(outagePoll, 45e3);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncSession(); });
 const navNotesLinks = (a) => { const inner =
   (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team overview', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'Attendance', 'me', 'attendance') + (shMod('attendance') ? a('#/attendance', 'Team overview', 'attendance', 'teams') : '') : '') +
@@ -541,7 +554,7 @@ const navNotesLinks = (a) => { const inner =
   (S.nav.leads && S.nav.leads.length ? a('#/lead-notes', 'Leadership notes <span class="nbadge" id="bLead" hidden></span>', 'leadnotes', 'leadnotes') : '') +
   (S.nav.bulletin ? a('#/bulletin', 'Bulletin <span class="nbadge" id="bBull" hidden></span>', 'bulletin', 'megaphone') : '') +
   (S.nav.cards ? a('#/cards', 'Cards <span class="nbadge" id="bCards" hidden></span>', 'cards', 'gift') : '');
-  const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'floppy') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +  (S.nav.status && S.nav.status.some((t) => t.role === 'agent') ? a('#/status', 'Team status', 'status', 'status') : '')   /* leads: Team status lives in Today */ + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') + (S.nav.metrics && S.nav.metrics.length ? a('#/metrics', 'Agent metrics', 'metrics', 'linechart') : '') + (S.nav.mymx && S.nav.mymx.length ? a('#/my-metrics', 'My metrics', 'mymetrics', 'linechart') : '');   // Choose modules isn't here: it's under Team overview › Actions, Getting set up and the search box
+  const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'floppy') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +  (S.nav.status && S.nav.status.some((t) => t.role === 'agent') ? a('#/status', 'Team status', 'status', 'status') : '')   /* leads: Team status lives in Today */ + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') + (S.nav.outage && S.nav.outage.length ? a('#/outage', 'Outage board <span class="nbadge out" id="bOut" hidden></span>', 'outage', 'alert') : '') + (S.nav.metrics && S.nav.metrics.length ? a('#/metrics', 'Agent metrics', 'metrics', 'linechart') : '') + (S.nav.mymx && S.nav.mymx.length ? a('#/my-metrics', 'My metrics', 'mymetrics', 'linechart') : '');   // Choose modules isn't here: it's under Team overview › Actions, Getting set up and the search box
   return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Modules</p>' + mods + '</div>' : ''); };
 
 // ---------- team notes page ----------

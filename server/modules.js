@@ -32,6 +32,8 @@ module.exports = function setupModules(x) {
     // agents see their own row of Agent metrics, never anyone else's or the team's average (Nov 13). Its switch lives inside
     // Agent metrics (on that page, for the team's manager or director), not in the Modules list; Agent metrics off turns it off.
     { id: 'mymetrics', inside: 'metrics', name: 'My metrics', about: 'Lets each agent see their own Agent metrics numbers, week by week: tasks per day, times and channels. Never anyone else’s, and not the team’s average.' },
+    // a department module (its own switch lives in server/outage.js and on Choose modules): never in a team's list, but an admin can turn it off for everyone
+    { id: 'outage', name: 'Outage board', deptMod: true, about: 'A status board of the services your department tracks (Hosting, Email, Phone...). Leads and the Outage team mark a service Degraded, Down or in Maintenance with a reason and instructions; everyone in the department sees it, and a card on Home shows while something is out.' },
     { id: 'builds', name: 'Website builds', about: 'Track the websites the team builds: timed builds, a library of finished ones, and a dashboard.', gate: true }];
   const KNOWN = new Set(MODULES.map((m) => m.id));
   // Website builds keeps its zips in the team's Files, so a team with builds on has Files on too, and Files stays on while builds is
@@ -57,7 +59,7 @@ module.exports = function setupModules(x) {
   const inDeptTeam = (teamId) => !!(q('SELECT department_id d FROM teams WHERE id=?').get(teamId) || {}).d;
   // the switches a team has; a director-only one is shown to its manager locked
   const listFor = (teamId, user) => { const dir = user && teamLevel(user, teamId) === 'director';
-    return MODULES.filter((m) => !m.inside && allowed(m.id) && (!m.dept || inDeptTeam(teamId))).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id), ...(m.dept ? { director: true, locked: !dir } : m.gate ? { gate: true, locked: !dir } : neededBy(teamId, m.id) ? { needed: MODULES.find((x) => x.id === neededBy(teamId, m.id)).name, locked: true } : {}) })); };
+    return MODULES.filter((m) => !m.inside && !m.deptMod && allowed(m.id) && (!m.dept || inDeptTeam(teamId))).map((m) => ({ id: m.id, name: m.name, about: m.about, on: isOn(teamId, m.id), ...(m.dept ? { director: true, locked: !dir } : m.gate ? { gate: true, locked: !dir } : neededBy(teamId, m.id) ? { needed: MODULES.find((x) => x.id === neededBy(teamId, m.id)).name, locked: true } : {}) })); };
   // every team this person runs (manager) or oversees (director), with its modules: the sidebar's Modules page
   route('GET', '/api/modules/teams', ({ user }) => {
     if (!['manager', 'director'].includes(user.role)) return { teams: [] };
@@ -68,7 +70,7 @@ module.exports = function setupModules(x) {
   route('PUT', '/api/teams/:id/modules', ({ user, params, body }) => {
     const t = teamFor(user, params.id);
     for (const [id, on] of Object.entries(body || {})) {
-      if (!KNOWN.has(id)) bad('That module doesn’t exist.');
+      if (!KNOWN.has(id) || MODULES.find((m) => m.id === id).deptMod) bad('That module doesn’t exist.');
       if (!allowed(id)) bad('An admin has turned that module off for everyone.');
       if (MODULES.find((m) => m.id === id).dept) {   // one team at a time, by the department's director
         if (!inDeptTeam(t.id)) bad('This team isn’t in a department.');
@@ -86,7 +88,7 @@ module.exports = function setupModules(x) {
     return { modules: listFor(t.id, user) };
   });
   // admins: which modules exist and whether teams may use them (how many teams use each, nothing more)
-  route('GET', '/api/admin/modules', ({ user }) => { requireAdmin(user); return { modules: MODULES.filter((m) => !m.inside).map((m) => ({ id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), teams: q('SELECT COUNT(*) c FROM team_modules WHERE module=?').get(m.id).c })) }; });
+  route('GET', '/api/admin/modules', ({ user }) => { requireAdmin(user); return { modules: MODULES.filter((m) => !m.inside).map((m) => ({ id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), teams: m.deptMod ? ((q('SELECT COUNT(*) c FROM ob_dept WHERE on_flag=1').get() || {}).c || 0) : q('SELECT COUNT(*) c FROM team_modules WHERE module=?').get(m.id).c, ...(m.deptMod ? { departments: true } : {}) })) }; });
   route('PUT', '/api/admin/modules', ({ user, body }) => {   // { module, allowed } (route parameters are numbers only)
     requireAdmin(user); const id = body && body.module; if (!KNOWN.has(id)) bad('That module doesn’t exist.');
     setSetting('module.' + id, body.allowed ? '1' : '0');
@@ -97,7 +99,7 @@ module.exports = function setupModules(x) {
 
   // admins, in Teams & access: every team module for one team (not Department files, which is the director's), switched on and off
   // there as well as by the team's manager or director. Never what's in them.
-  const ADMIN_MODS = MODULES.filter((m) => !m.dept && !m.inside);
+  const ADMIN_MODS = MODULES.filter((m) => !m.dept && !m.inside && !m.deptMod);
   route('GET', '/api/admin/teams/:id/modules', ({ user, params }) => {
     requireAdmin(user); const t = q('SELECT id FROM teams WHERE id=?').get(+params.id); if (!t) deny();
     return { modules: ADMIN_MODS.map((m) => { const by = neededBy(t.id, m.id); return { id: m.id, name: m.name, about: m.about, allowed: allowed(m.id), gate: !!m.gate, on: !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(t.id, m.id), ...(by ? { locked: true, needed: MODULES.find((x) => x.id === by).name } : {}) }; }) };
