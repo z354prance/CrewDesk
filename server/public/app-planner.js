@@ -578,8 +578,15 @@ FORM.fpEdit = async (d) => {
 ACT.fpDel = async (b) => {
   const A = FPA[b.dataset.k], f = A.folders.find((x) => x.id === +b.dataset.id); if (!f) return;
   const up = f.parent ? '“' + fpPath(A.folders, f.parent) + '”' : 'No folder';
-  if (!(await ask('Delete the folder “' + f.name + '”? Its notes and folders move up to ' + up + '. Nothing is deleted with it.', 'Delete folder', true))) return;
-  await A.api('DELETE', A.base + '/folders/' + f.id); closeModal(); if (A.view === 'f' + f.id) A.setView(f.parent ? 'f' + f.parent : 'all'); await A.reload(); toast('Folder deleted. Its notes moved up to ' + up + '.');
+  let r; try { r = await A.api('DELETE', A.base + '/folders/' + f.id); } catch (e) { return toast(e.message); }
+  closeModal(); if (A.view === 'f' + f.id) A.setView(f.parent ? 'f' + f.parent : 'all'); await A.reload();
+  if (!r.bin) return toast('Folder deleted.');
+  const mine = A.base === '/api/notes'; if (mine) PL.bin = (PL.bin || 0) + 1; else if (typeof SN !== 'undefined' && SN.d) SN.d.bin = (SN.d.bin || 0) + 1; nbinPaint(mine ? PL.bin : SN.d.bin);
+  toast('Folder moved to the recycle bin. Its notes moved up to ' + up + '.', { label: 'Undo', fn: async () => {
+    try { await A.api('POST', A.base + '/bin/' + r.bin + '/restore'); } catch (e) { return toast(e.message); }
+    if (mine) PL.bin = Math.max(0, (PL.bin || 1) - 1); else if (SN.d) SN.d.bin = Math.max(0, (SN.d.bin || 1) - 1);
+    nbinPaint(mine ? PL.bin : SN.d.bin); await A.reload();
+  } });
 };
 // moving notes: by dragging, or Move to… after selecting; Undo puts each one back where it was
 async function fpMoveNotes(A, ids, fid) {
@@ -755,16 +762,16 @@ const nbinRefresh = async (base) => { if (base === '/api/notes') { const keep = 
 async function nbinOpen(base) {
   let d; try { d = await api('GET', base + '/bin'); } catch (e) { return toast(e.message); }
   const can = d.canEmpty !== false;   // a team's writers put notes back; only the manager deletes for good
-  modal('<h2>Recycle bin</h2><p class="sub" style="font-size:13px;margin-top:-4px">Deleted notes wait here ' + d.days + ' days, then they’re removed for good.' + (can ? '' : ' Your manager can delete them for good.') + '</p>' +
-    (d.items.length ? '<div class="nbin">' + d.items.map((it) => '<div class="nbinrow"><div class="nbinwho"><b>' + esc(it.title || 'Untitled note') + '</b>' + (it.snippet ? '<p class="sub nbinsn">' + esc(it.snippet) + '</p>' : '') +
+  modal('<h2>Recycle bin</h2><p class="sub" style="font-size:13px;margin-top:-4px">Deleted notes and folders wait here ' + d.days + ' days, then they’re removed for good.' + (can ? '' : ' Your manager can delete them for good.') + '</p>' +
+    (d.items.length ? '<div class="nbin">' + d.items.map((it) => '<div class="nbinrow"><div class="nbinwho"><b>' + (it.folder ? ic('folder') + ' ' : '') + esc(it.title || 'Untitled note') + '</b>' + (it.snippet || it.folder ? '<p class="sub nbinsn">' + (it.folder ? 'Folder' + (it.snippet ? ' · ' : '') : '') + esc(it.snippet) + '</p>' : '') +
       '<p class="sub">Deleted ' + when(it.deletedAt) + (it.by ? ' by ' + esc(it.by) : '') + ' · gone ' + monDay(zd(it.purgeAt)) + '</p></div><div class="nbinacts"><button class="btn sm" data-act="nbinRestore" data-base="' + esc(base) + '" data-id="' + it.id + '">Restore</button>' +
       (can ? '<button class="btn sm danger" data-act="nbinForget" data-base="' + esc(base) + '" data-id="' + it.id + '">Delete for good</button>' : '') + '</div></div>').join('') + '</div>'
       : emptyBlock('archive', 'The recycle bin is empty.')) +
     '<div class="row" style="justify-content:space-between;margin-top:16px;gap:8px">' + (can && d.items.length ? '<button class="btn danger" data-act="nbinEmpty" data-base="' + esc(base) + '">Empty the recycle bin</button>' : '<span></span>') + '<button class="btn" data-act="closeModal">Done</button></div>');
 }
 ACT.nbin = (b) => nbinOpen(b.dataset.base);
-ACT.nbinRestore = async (b) => { try { await api('POST', b.dataset.base + '/bin/' + b.dataset.id + '/restore'); } catch (e) { return toast(e.message); } toast('Note put back.'); await nbinRefresh(b.dataset.base); nbinOpen(b.dataset.base); };
-ACT.nbinForget = async (b) => { if (!(await ask('Delete this note for good? This can’t be undone.', 'Delete for good', true))) return; try { await api('DELETE', b.dataset.base + '/bin/' + b.dataset.id); } catch (e) { return toast(e.message); } await nbinRefresh(b.dataset.base); nbinOpen(b.dataset.base); };
+ACT.nbinRestore = async (b) => { let r; try { r = await api('POST', b.dataset.base + '/bin/' + b.dataset.id + '/restore'); } catch (e) { return toast(e.message); } toast(r.folder ? 'Folder put back' + (r.notes || r.folders ? ' with ' + [r.notes ? r.notes + (r.notes === 1 ? ' note' : ' notes') : '', r.folders ? r.folders + (r.folders === 1 ? ' folder' : ' folders') : ''].filter(Boolean).join(' and ') : '') + '.' : 'Note put back.'); await nbinRefresh(b.dataset.base); nbinOpen(b.dataset.base); };
+ACT.nbinForget = async (b) => { if (!(await ask('Delete this for good? This can’t be undone.', 'Delete for good', true))) return; try { await api('DELETE', b.dataset.base + '/bin/' + b.dataset.id); } catch (e) { return toast(e.message); } await nbinRefresh(b.dataset.base); nbinOpen(b.dataset.base); };
 ACT.nbinEmpty = async (b) => { if (!(await ask('Delete everything in the recycle bin for good? This can’t be undone.', 'Empty the recycle bin', true))) return; try { await api('DELETE', b.dataset.base + '/bin'); } catch (e) { return toast(e.message); } toast('Recycle bin emptied.'); await nbinRefresh(b.dataset.base); nbinOpen(b.dataset.base); };
 CHANGE.mdTask = (el) => {   // tick a checklist item in preview
   const lines = PL.cur.body.split('\n'), i = +el.dataset.line;

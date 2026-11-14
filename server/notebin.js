@@ -11,6 +11,9 @@ module.exports = function setupNoteBin(x) {
     title TEXT NOT NULL DEFAULT '', snippet TEXT NOT NULL DEFAULT '', data TEXT NOT NULL, deleted_by INTEGER, deleted_at INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS note_bin_user ON note_bin(user_id, deleted_at);
   CREATE INDEX IF NOT EXISTS note_bin_team ON note_bin(team_id, deleted_at);`);
+  if (!q('PRAGMA table_info(note_bin)').all().some((c) => c.name === 'item')) db.exec('ALTER TABLE note_bin ADD COLUMN item TEXT NOT NULL DEFAULT \'n\'');   // 'n' a note, 'f' a folder
+  const kits = {};   // folderKit for each kind, set by the code that builds them: { p, s }
+  const setKit = (kind, kit) => { kits[kind] = kit; };
 
   // a scope is one person's bin ({ kind: 'p', user_id }) or one team's ({ kind: 's', team_id })
   const where = (sc) => (sc.kind === 'p' ? 'kind=\'p\' AND user_id=?' : 'kind=\'s\' AND team_id=?'), key = (sc) => (sc.kind === 'p' ? sc.user_id : sc.team_id);
@@ -18,24 +21,34 @@ module.exports = function setupNoteBin(x) {
   const blank = (n) => !String(n.title || '').trim() && !String(n.body || '').trim();
 
   // put a note in the bin (call it just before deleting the note). A note with nothing in it isn't worth keeping.
-  function keep(sc, note, by) {
-    if (blank(note)) return 0;
-    const id = q('INSERT INTO note_bin(kind,user_id,team_id,title,snippet,data,deleted_by,deleted_at) VALUES(?,?,?,?,?,?,?,?)').run(
-      sc.kind, sc.kind === 'p' ? sc.user_id : null, sc.kind === 's' ? sc.team_id : null, String(note.title || '').slice(0, 200), plain(note.body).slice(0, 140), JSON.stringify(note), by || null, now()).lastInsertRowid;
+  function keep(sc, note, by, item, title, snippet) {
+    if (!item && blank(note)) return 0;
+    const id = q('INSERT INTO note_bin(kind,item,user_id,team_id,title,snippet,data,deleted_by,deleted_at) VALUES(?,?,?,?,?,?,?,?,?)').run(
+      sc.kind, item || 'n', sc.kind === 'p' ? sc.user_id : null, sc.kind === 's' ? sc.team_id : null, title != null ? title : String(note.title || '').slice(0, 200), snippet != null ? snippet : plain(note.body).slice(0, 140), JSON.stringify(note), by || null, now()).lastInsertRowid;
     const extra = q('SELECT COUNT(*) c FROM note_bin WHERE ' + where(sc)).get(key(sc)).c - CAP;
     if (extra > 0) q('DELETE FROM note_bin WHERE id IN (SELECT id FROM note_bin WHERE ' + where(sc) + ' ORDER BY deleted_at, id LIMIT ?)').run(key(sc), extra);
     return id;
   }
+  // a deleted folder: its row, and the ids of the notes and folders that were in it
+  const keepFolder = (sc, snap, by) => {
+    const nn = snap.notes.length, nf = snap.kids.length;
+    return keep(sc, snap, by, 'f', String(snap.folder.name || '').slice(0, 200), [nn ? nn + (nn === 1 ? ' note' : ' notes') : '', nf ? nf + (nf === 1 ? ' folder' : ' folders') : ''].filter(Boolean).join(', '));
+  };
   const count = (sc) => q('SELECT COUNT(*) c FROM note_bin WHERE ' + where(sc)).get(key(sc)).c;
   function list(sc) {
     const rows = q('SELECT * FROM note_bin WHERE ' + where(sc) + ' ORDER BY deleted_at DESC, id DESC').all(key(sc));
     const ids = [...new Set(rows.map((r) => r.deleted_by).filter(Boolean))];
     const names = new Map(ids.length ? q(`SELECT id, name FROM users WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids).map((u) => [u.id, u.name]) : []);
-    return { days: KEEP, items: rows.map((r) => ({ id: r.id, title: r.title, snippet: r.snippet, deletedAt: r.deleted_at, purgeAt: r.deleted_at + KEEP * DAY, by: sc.kind === 's' ? names.get(r.deleted_by) || null : null })) };
+    return { days: KEEP, items: rows.map((r) => ({ id: r.id, folder: r.item === 'f', title: r.title, snippet: r.snippet, deletedAt: r.deleted_at, purgeAt: r.deleted_at + KEEP * DAY, by: sc.kind === 's' ? names.get(r.deleted_by) || null : null })) };
   }
   // put one back: into its own folder if that folder is still there, else at the top; it keeps its old id when that's free
   function restore(sc, id) {
     const r = q('SELECT * FROM note_bin WHERE id=? AND ' + where(sc)).get(+id, key(sc)); if (!r) deny();
+    if (r.item === 'f') {
+      const kit = kits[sc.kind]; if (!kit) deny();
+      const out = kit.revive(key(sc), JSON.parse(r.data)); q('DELETE FROM note_bin WHERE id=?').run(r.id);
+      return { id: out.id, title: out.name, folder: true, notes: out.notes, folders: out.folders };
+    }
     const table = sc.kind === 'p' ? 'notes' : 'snotes', folders = sc.kind === 'p' ? 'note_folders' : 'snote_folders', owner = sc.kind === 'p' ? 'user_id' : 'team_id';
     if (sc.kind === 'p' && q('SELECT COUNT(*) c FROM notes WHERE user_id=?').get(sc.user_id).c >= 5000) bad('You have reached the limit of 5,000 notes.');
     const d = JSON.parse(r.data), cols = new Set(q('PRAGMA table_info(' + table + ')').all().map((c) => c.name));
@@ -58,5 +71,5 @@ module.exports = function setupNoteBin(x) {
   route('DELETE', '/api/notes/bin/:id', ({ user, params }) => { forget(mine(user), params.id); return { ok: true }; });
   route('DELETE', '/api/notes/bin', ({ user }) => ({ ok: true, removed: empty(mine(user)) }));
 
-  return { keep, count, list, restore, forget, empty, prune, KEEP };
+  return { keep, keepFolder, setKit, count, list, restore, forget, empty, prune, KEEP };
 };

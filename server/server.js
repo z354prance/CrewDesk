@@ -1878,17 +1878,47 @@ function folderKit(table, ownerCol, notesTable, notesOwnerCol, withBy) {
     q('UPDATE ' + T + ' SET name=?, parent_id=? WHERE id=?').run(name, parent, f.id);
     if (b.target != null || b.atEnd) placeAmong(owner, f.id, parent, b.target != null ? +b.target : null, !!b.after);
   }
-  function remove(owner, id) {
+  // keepFn(snap) runs first with what the folder held, so a recycle bin can keep it; remove() returns { parent, bin }
+  function remove(owner, id, keepFn) {
     const f = get(owner, id); if (!f) deny();
+    let bin = 0;
     tx(() => {
-      for (const k of q('SELECT id, name FROM ' + T + ' WHERE parent_id=? AND ' + O + '=?').all(f.id, owner)) {   // its folders move up; a same name up there gets "(2)"
+      const kids = q('SELECT id, name FROM ' + T + ' WHERE parent_id=? AND ' + O + '=?').all(f.id, owner);
+      const notes = q('SELECT id FROM ' + notesTable + ' WHERE folder_id=? AND ' + notesOwnerCol + '=?').all(f.id, owner).map((r) => r.id);
+      if (keepFn && (kids.length || notes.length)) bin = keepFn({ folder: f, kids: kids.map((k) => ({ id: k.id, name: k.name })), notes }) || 0;
+      for (const k of kids) {   // its folders move up; a same name up there gets "(2)"
         let n = k.name; for (let i = 2; clash(owner, f.parent_id, n, k.id) && i < 99; i++) n = k.name.slice(0, 55) + ' (' + i + ')';
         q('UPDATE ' + T + ' SET parent_id=?, name=? WHERE id=?').run(f.parent_id, n, k.id);
       }
       q('UPDATE ' + notesTable + ' SET folder_id=? WHERE folder_id=? AND ' + notesOwnerCol + '=?').run(f.parent_id, f.id, owner);
       q('DELETE FROM ' + T + ' WHERE id=?').run(f.id);
     });
-    return f.parent_id || null;
+    return { parent: f.parent_id || null, bin: Number(bin) };
+  }
+  // put a binned folder back: under its old parent if that's still there (else at the top), then bring back only the notes
+  // and folders that are still where the delete left them (up in the old parent), so nothing someone moved since gets yanked
+  function revive(owner, snap, userId) {
+    const f = snap.folder;
+    if (q('SELECT COUNT(*) c FROM ' + T + ' WHERE ' + O + '=?').get(owner).c >= 300) bad('That’s the limit of 300 folders.');
+    const up = f.parent_id || null;
+    const parent = up && get(owner, up) && chain(owner, up).length < DEEP ? up : null;
+    let name = String(f.name || 'Folder').slice(0, 60); const base = name;
+    for (let i = 2; clash(owner, parent, name) && i < 99; i++) name = base.slice(0, 55) + ' (' + i + ')';
+    const cols = new Set(q('PRAGMA table_info(' + T + ')').all().map((c) => c.name)), d = { ...f, name, parent_id: parent, [O]: owner };
+    if (q('SELECT 1 FROM ' + T + ' WHERE id=?').get(d.id)) delete d.id;
+    const ks = Object.keys(d).filter((k) => cols.has(k));
+    let nid, moved = 0, kidsBack = 0;
+    tx(() => {
+      nid = Number(q('INSERT INTO ' + T + '(' + ks.join(',') + ') VALUES(' + ks.map(() => '?').join(',') + ')').run(...ks.map((k) => d[k])).lastInsertRowid);
+      for (const k of snap.kids || []) {
+        const row = get(owner, k.id);
+        if (!row || (row.parent_id || null) !== up || chain(owner, nid).length + 1 + below(owner, row.id) > DEEP) continue;
+        let n = String(k.name || row.name).slice(0, 60); for (let i = 2; clash(owner, nid, n, row.id) && i < 99; i++) n = k.name.slice(0, 55) + ' (' + i + ')';
+        q('UPDATE ' + T + ' SET parent_id=?, name=? WHERE id=?').run(nid, n, row.id); kidsBack++;
+      }
+      for (const id of snap.notes || []) moved += q('UPDATE ' + notesTable + ' SET folder_id=? WHERE id=? AND ' + notesOwnerCol + '=? AND COALESCE(folder_id,0)=?').run(nid, +id, owner, up || 0).changes;
+    });
+    return { id: nid, name, notes: moved, folders: kidsBack };
   }
   // several notes at once (drag and drop, Move to…): [{ id, folderId }]; "last edited" doesn't change
   function moveNotes(owner, moves) {
@@ -1916,14 +1946,15 @@ function folderKit(table, ownerCol, notesTable, notesOwnerCol, withBy) {
     tx(() => { order.forEach((id, i) => q('UPDATE ' + notesTable + ' SET pos=? WHERE id=?').run(i, id)); });   // "last edited" doesn't change
     return given.length;
   }
-  return { list, own, create, update, remove, moveNotes, pathOf, ensurePath, arrange, ORDER };
+  return { list, own, create, update, remove, revive, moveNotes, pathOf, ensurePath, arrange, ORDER };
 }
 const NF = folderKit('note_folders', 'user_id', 'notes', 'user_id', false);
+setImmediate(() => NB.setKit('p', NF));
 const myFolder = (user, fid) => NF.own(user.id, fid);
 route('GET', '/api/notes/folders', ({ user }) => ({ folders: NF.list(user.id) }));
 route('POST', '/api/notes/folders', ({ user, body }) => ({ id: NF.create(user.id, body && body.name, body && body.parent, user.id) }));
 route('PATCH', '/api/notes/folders/:id', ({ user, params, body }) => { NF.update(user.id, params.id, body || {}); return { ok: true }; });
-route('DELETE', '/api/notes/folders/:id', ({ user, params }) => ({ ok: true, parent: NF.remove(user.id, params.id) }));
+route('DELETE', '/api/notes/folders/:id', ({ user, params }) => { const r = NF.remove(user.id, params.id, (snap) => NB.keepFolder({ kind: 'p', user_id: user.id }, snap, user.id)); return { ok: true, parent: r.parent, bin: r.bin }; });
 route('POST', '/api/notes/move', ({ user, body }) => ({ moved: NF.moveNotes(user.id, body && body.moves) }));
 route('POST', '/api/notes/order', ({ user, body }) => ({ arranged: NF.arrange(user.id, body && body.ids) }));   // drag a note up or down the list
 // pictures in personal notes: kept like team notes' pictures (note_images, data/images), only ever shown to their owner

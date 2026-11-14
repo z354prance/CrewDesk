@@ -147,7 +147,7 @@ module.exports = function setupModules(x) {
   };
   if (!q('PRAGMA table_info(snotes)').all().some((c) => c.name === 'template')) db.exec('ALTER TABLE snotes ADD COLUMN template INTEGER NOT NULL DEFAULT 0');
   const noteOut = (n, names) => ({ id: n.id, title: n.title, body: n.body, folderId: n.folder_id, pinned: !!n.pinned, template: !!n.template, createdAt: n.created_at, updatedAt: n.updated_at, by: names.get(n.created_by) || null, editedBy: names.get(n.updated_by) || null });
-  const FK = x.folderKit('snote_folders', 'team_id', 'snotes', 'team_id', true);   // folders that nest (server.js)
+  const FK = x.folderKit('snote_folders', 'team_id', 'snotes', 'team_id', true); setImmediate(() => NB().setKit('s', FK));   // folders that nest (server.js)
   const folderOf = (teamId, fid) => FK.own(teamId, fid);
 
   route('GET', '/api/teams/:id/shared-notes', ({ user, params }) => {
@@ -206,7 +206,7 @@ module.exports = function setupModules(x) {
     const t = need(user, params.id, 'write').team; FK.update(t.id, params.fid, body || {}); return { ok: true };
   });
   route('DELETE', '/api/teams/:id/shared-notes/folders/:fid', ({ user, params }) => {
-    const t = need(user, params.id, 'write').team; return { ok: true, parent: FK.remove(t.id, params.fid) };
+    const t = need(user, params.id, 'write').team; const r = FK.remove(t.id, params.fid, (snap) => NB().keepFolder({ kind: 's', team_id: t.id }, snap, user.id)); return { ok: true, parent: r.parent, bin: r.bin };
   });
   // several notes into another folder at once (drag and drop, Move to…), with Undo on the page
   route('POST', '/api/teams/:id/shared-notes/move', ({ user, params, body }) => {
