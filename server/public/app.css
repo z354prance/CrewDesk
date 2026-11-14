@@ -582,7 +582,7 @@ body.fpdragging .fprow[data-fdrop]{box-shadow:inset 0 0 0 1px color-mix(in srgb,
 .nicb input,.nichk input{height:auto;width:auto;margin:0;flex:none}
 .nicb{margin:0;padding:3px 0;line-height:1.35}
 .devban{display:flex;align-items:center;gap:12px;margin:0 0 4px}.devban svg{width:18px;height:18px;flex:none}.devban span{flex:1}
-.devgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}.devacct{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.devgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.devacct{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .nprev img.nimg{display:block;max-width:100%;max-height:520px;height:auto;margin:8px 0;border-radius:var(--r-md);border:1px solid var(--line2)}
 .nfrow{grid-template-columns:28px minmax(0,1fr) auto}.nfrow .ntin{height:34px;width:100%}.nfmeta{font-size:12px;color:var(--muted)}
 .tnbpick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;font-size:13px}
@@ -1849,7 +1849,7 @@ a.curow:hover{box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 10%,transpar
 .page>header:not(:has(>div,>.row,>button,>a.btn,>.flmenu)){flex-direction:column;align-items:flex-start;gap:0}
 .tnpicks{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
 /* Team status, right now: bigger cards that fill the row */
-.stgrid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}.stgrid.small{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.stgrid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.stgrid.small{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
 /* drop-down menus (Manage, Alerts) */
 .flmenu>.btn .ic{vertical-align:-.2em}
 .plalerts{min-width:300px;left:auto;right:0}
@@ -2641,11 +2641,11 @@ select:not([multiple]):not([size]):disabled{opacity:.6}
 
 /* ---------- Outage board ---------- */
 .pill.info{background:var(--info-bg);color:var(--info-fg)}
-.obgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
-.obsvc{display:flex;flex-direction:column;gap:12px;border-top:4px solid var(--ok-line);height:380px;overflow:hidden}
-.obtitle{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.obtitle h2{margin:0;font-size:18px}
+.obgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.obsvc{display:flex;flex-direction:column;gap:6px;padding:12px;border-top:4px solid var(--ok-line);height:152px;overflow:hidden}
+.obtitle{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.obtitle h2{margin:0;font-size:16px}
 .obbody{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
-.obfoot{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.obfoot{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.obfoot>.linkbtn{flex:1 0 100%;text-align:left}.obfoot .obacts{display:contents}.obfoot .btn{padding:0 10px}
 .obsvc.st-down{border-top-color:var(--bad-fg)}.obsvc.st-degraded{border-top-color:var(--warn-fg)}.obsvc.st-maintenance{border-top-color:var(--info-fg)}
 .obhead{display:flex;align-items:center;gap:8px}
 .obico{display:inline-flex;width:32px;height:32px;border-radius:var(--r-sm);background:var(--neu-bg);color:var(--neu-fg);align-items:center;justify-content:center;flex:none}.obico svg{width:18px;height:18px}
@@ -2676,3 +2676,15 @@ select:not([multiple]):not([size]):disabled{opacity:.6}
 @media (max-width:760px){.obtl li{flex-direction:column;gap:2px}.obtlt{width:auto}}
 .obbanner{display:flex;align-items:center;gap:8px}
 .linkbtn.sm{font-size:13px;font-weight:500}
+
+
+.obsvc{cursor:pointer}.obsvc:hover{border-color:var(--accent-line)}.obmore{flex:1 0 100%;font-size:13px;font-weight:600;color:var(--accent)}
+.obmodal{min-height:60vh;padding:32px}.obmodal h2{font-size:24px;margin:0}.obmodh{display:flex;align-items:center;gap:12px;margin-bottom:16px}.obmodh .obico{width:44px;height:44px}.obmodh .obico svg{width:24px;height:24px}
+.obsec{margin:0 0 16px}.obsec h3,.obmodal h4{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 6px}.obmodal h4{margin:16px 0 8px;display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink)}
+.obbig{margin:0;font-size:18px;line-height:1.5}.obbigdo{font-size:16px;padding:12px 16px}.obbigdo b{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.obhl{list-style:none;margin:0;padding:0 0 0 12px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:12px;font-size:14px}.obhl li{display:flex;gap:16px}
+.obmodal .obmeta{margin:0 0 24px}
+
+.obtile .obtitle{flex-wrap:nowrap}.obtile .obtitle h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.obtile .pill{align-self:flex-start}
+.obclamp{margin:0;font-size:13px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.obtile .obmeta{margin:auto 0 0;font-size:12px}
+.obmfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:24px;padding-top:16px;border-top:1px solid var(--line2)}.obmfoot .obacts{margin:0}.obmfoot .obtools{opacity:1}

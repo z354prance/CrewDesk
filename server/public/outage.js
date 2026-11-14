@@ -45,22 +45,39 @@ async function view(deptId) {
   shell('outage', '<header class="between"><div><h1>Outage board' + helpLink('outage-board') + '</h1><p class="sub">What’s up and what’s out for <b>' + esc(d.dept.name) + '</b>.' + (d.run ? ' You can mark services down and back up.' : '') + '</p></div>' + actions + '</header>' + tabs + sub + pane);
 }
 ACT.obTab = (b) => { OB.tab = b.dataset.tab; route(); };
-ACT.obTimeline = (b) => {
-  const s = OB.d && OB.d.services.find((x) => x.id === +b.dataset.id); if (!s || !s.incident) return;
-  modal('<h2>' + esc(s.name) + ' ' + pill(s.state) + '</h2><p class="sub" style="margin-top:-4px">Timeline · ' + s.incident.updates.length + ' updates</p>' + tl(s.incident.updates, null) + '<div class="acts"><button type="button" class="btn" data-act="closeModal">Close</button></div>');
-};
-function svcHtml(s, i, d) {
-  const inc = s.incident, live = inc && !inc.planned, cls = live ? ' st-' + s.state : '';
-  const todo = inc ? (inc.todo || s.instructions) : '';
-  let body = '';
-  if (live) body = '<p class="obwhat">' + nl(inc.what) + '</p>' + (todo ? '<div class="obdo"><b>What to do</b><p>' + nl(todo) + '</p></div>' : '') +
+ACT.obOpen = (b) => {
+  const d = OB.d, s = d && d.services.find((x) => x.id === +b.dataset.id); if (!s) return;
+  const inc = s.incident, live = inc && !inc.planned, todo = inc ? (inc.todo || s.instructions) : '';
+  const sec = (h, x) => '<section class="obsec"><h3>' + h + '</h3>' + x + '</section>';
+  let now = '';
+  if (live) now = sec('What’s happening', '<p class="obbig">' + nl(inc.what) + '</p>') + (todo ? sec('What to do', '<div class="obdo obbigdo"><p>' + nl(todo) + '</p></div>') : '') +
     '<p class="muted obmeta">' + (s.state === 'maintenance' ? 'Started ' + whenTxt(inc.startsAt) + (inc.endsAt ? ' · ends ' + whenTxt(inc.endsAt) : '') : 'Since ' + whenTxt(inc.startsAt)) + (inc.by ? ' · set by ' + esc(inc.by) : '') + (inc.fromReport ? ' · from a report' : '') + '</p>';
-  else if (inc) body = '<div class="obplan">' + ic('hourglass') + '<span><b>Planned maintenance:</b> ' + esc(span(inc.startsAt, inc.endsAt)) + '<br>' + nl(inc.what) + (todo ? '<br><span class="muted">What to do: ' + esc(todo) + '</span>' : '') + '</span></div>';
-  const ups = inc && inc.updates && inc.updates.length > 1 ? '<button type="button" class="linkbtn sm" data-act="obTimeline" data-id="' + s.id + '">Timeline · ' + inc.updates.length + ' updates</button>' : '';
-  const tools = !d.run ? '' : '<span class="obtools noprint"><button class="ibtn" data-act="obMove" data-id="' + s.id + '" data-dir="-1" title="Move up" aria-label="Move ' + esc(s.name) + ' up"' + (i === 0 ? ' disabled' : '') + '>' + ic('arrowup') + '</button><button class="ibtn" data-act="obMove" data-id="' + s.id + '" data-dir="1" title="Move down" aria-label="Move ' + esc(s.name) + ' down"' + (i === d.services.length - 1 ? ' disabled' : '') + '>' + ic('arrowdown') + '</button><button class="ibtn" data-act="obSvcEdit" data-id="' + s.id + '" title="Edit ' + esc(s.name) + '" aria-label="Edit ' + esc(s.name) + '">' + ic('pencil') + '</button></span>';
-  const acts = !d.run ? '' : '<div class="obacts noprint">' + (live ? '<button class="btn sm primary" data-act="obSet" data-id="' + s.id + '" data-state="up">' + ic('checkc') + ' Mark ' + (s.state === 'maintenance' ? 'done' : 'Up') + '</button><button class="btn sm" data-act="obUpd" data-id="' + s.id + '">Post an update</button>' + (s.state === 'maintenance' ? '' : '<button class="btn sm" data-act="obSet" data-id="' + s.id + '">Change status</button>')
+  else if (inc) now = sec('Planned maintenance', '<p class="obbig">' + esc(span(inc.startsAt, inc.endsAt)) + '<br>' + nl(inc.what) + '</p>' + (todo ? '<div class="obdo obbigdo"><b>What to do</b><p>' + nl(todo) + '</p></div>' : ''));
+  else now = '<p class="obbig muted">All clear. Nothing is out right now.</p>' + (s.instructions ? sec('If it goes down', '<div class="obdo obbigdo"><p>' + nl(s.instructions) + '</p></div>') : '');
+  const row = (u) => '<li><span class="obtlt">' + esc(whenTxt(u.at)) + '</span><span class="obtlb"><b>' + (u.kind === 'resolve' && u.by == null ? 'Ended on schedule' : KIND[u.kind] || 'Update') + '</b>' + (u.state && u.kind !== 'resolve' && u.kind !== 'cancel' ? ' ' + pill(u.state) : '') +
+    (u.what && !(u.kind === 'resolve' && u.by == null) ? '<br>' + nl(u.what) : '') + (u.todo ? '<br><span class="muted">What to do: ' + esc(u.todo) + '</span>' : '') + (u.by ? '<br><span class="muted">' + esc(u.by) + '</span>' : '') + '</span></li>';
+  const newest = (a) => a.slice().sort((x, y) => y.at - x.at);
+  const cur = inc && inc.updates && inc.updates.length ? '<h4>' + (live ? 'This outage' : 'Planned') + '</h4><ol class="obhl">' + newest(inc.updates).map(row).join('') + '</ol>' : '';
+  const past = d.history.filter((h) => h.service === s.id).map((h) => '<h4>' + (h.cancelled ? 'Cancelled' : pill(h.state)) + ' ' + esc(h.planned ? span(h.startsAt, h.endsAt || h.resolvedAt) : whenTxt(h.startsAt) + ' · ' + (h.cancelled ? 'cancelled' : dur(h.minutes))) + '</h4><ol class="obhl">' + newest(h.updates).map(row).join('') + '</ol>').join('');
+  modal('<div class="obmodh">' + svcIcon(s.icon) + '<h2>' + esc(s.name) + '</h2>' + (live ? pill(s.state) : '<span class="pill ok">Up</span>') + '</div>' + now +
+    sec('History, newest first', (cur + past) || '<p class="sub">Nothing has happened here in the last ' + d.keepDays + ' days.</p>') + '<div class="obmfoot">' + (d.run ? svcActs(s, d) + svcTools(s, d.services.indexOf(s), d) : '') + '<span class="cdgrow"></span><button type="button" class="btn" data-act="closeModal">Close</button></div>');
+  const box = $('#modal .modal'); box.style.maxWidth = '1100px'; box.classList.add('obmodal');
+};
+function svcTools(s, i, d) {
+  return !d.run ? '' : '<span class="obtools noprint"><button class="ibtn" data-act="obMove" data-id="' + s.id + '" data-dir="-1" title="Move up" aria-label="Move ' + esc(s.name) + ' up"' + (i === 0 ? ' disabled' : '') + '>' + ic('arrowup') + '</button><button class="ibtn" data-act="obMove" data-id="' + s.id + '" data-dir="1" title="Move down" aria-label="Move ' + esc(s.name) + ' down"' + (i === d.services.length - 1 ? ' disabled' : '') + '>' + ic('arrowdown') + '</button><button class="ibtn" data-act="obSvcEdit" data-id="' + s.id + '" title="Edit ' + esc(s.name) + '" aria-label="Edit ' + esc(s.name) + '">' + ic('pencil') + '</button></span>';
+}
+function svcActs(s, d) {
+  const inc = s.incident, live = inc && !inc.planned;
+  return !d.run ? '' : '<div class="obacts noprint">' + (live ? '<button class="btn sm primary" data-act="obSet" data-id="' + s.id + '" data-state="up">' + ic('checkc') + ' Mark ' + (s.state === 'maintenance' ? 'done' : 'Up') + '</button><button class="btn sm" data-act="obUpd" data-id="' + s.id + '">Post an update</button>' + (s.state === 'maintenance' ? '' : '<button class="btn sm" data-act="obSet" data-id="' + s.id + '">Change status</button>')
     : inc ? '<button class="btn sm" data-act="obSet" data-id="' + s.id + '" data-state="up">Cancel the maintenance</button>' : '<button class="btn sm" data-act="obSet" data-id="' + s.id + '">Set status…</button>') + '</div>';
-  return '<article class="card pad obsvc' + cls + '" data-svc="' + s.id + '"><div class="obhead">' + svcIcon(s.icon) + '<span class="cdgrow"></span>' + tools + '</div><div class="obtitle"><h2>' + esc(s.name) + '</h2>' + (live ? pill(s.state) : '<span class="pill ok">Up</span>') + '</div><div class="obbody">' + (body || '<p class="muted obwhat">All clear.</p>') + '</div><div class="obfoot">' + ups + acts + '</div></article>';
+}
+function svcHtml(s, i, d) {
+  const inc = s.incident, live = inc && !inc.planned, cls = live ? ' st-' + s.state : inc ? ' st-maintenance' : '';
+  const todo = inc ? (inc.todo || s.instructions) : '';
+  const msg = inc ? nl(inc.what) : 'All clear.';
+  const meta = live ? (s.state === 'maintenance' ? 'Until ' + (inc.endsAt ? whenTxt(inc.endsAt) : 'further notice') : 'Since ' + whenTxt(inc.startsAt)) : inc ? span(inc.startsAt, inc.endsAt) : '';
+  return '<article class="card obsvc obtile' + cls + '" data-act="obOpen" data-id="' + s.id + '" tabindex="0" title="Open ' + esc(s.name) + '"><div class="obtitle">' + svcIcon(s.icon) + '<h2>' + esc(s.name) + '</h2></div>' +
+    (live ? pill(s.state) : inc ? pill('maintenance') : '<span class="pill ok">Up</span>') + '<p class="obclamp' + (inc ? '' : ' muted') + '">' + msg + '</p>' + (meta ? '<p class="muted obmeta">' + esc(meta) + '</p>' : '') + '</article>';
 }
 const tl = (ups, label) => (label ? '<details class="obtl"><summary>' + esc(label) + '</summary>' : '<div class="obtl">') + '<ol>' + ups.map((u) => '<li><span class="obtlt">' + esc(whenTxt(u.at)) + '</span><span class="obtlb"><b>' + (u.kind === 'resolve' && u.by == null ? 'Ended on schedule' : KIND[u.kind] || 'Update') + '</b>' + (u.state && u.kind !== 'resolve' && u.kind !== 'cancel' ? ' ' + pill(u.state) : '') +
   (u.what && !(u.kind === 'resolve' && u.by == null) ? '<br>' + nl(u.what) : '') + (u.todo ? '<br><span class="muted">What to do: ' + esc(u.todo) + '</span>' : '') + (u.by ? '<br><span class="muted">' + esc(u.by) + '</span>' : '') + '</span></li>').join('') + '</ol>' + (label ? '</details>' : '</div>');
@@ -163,6 +180,7 @@ ACT.obSvcDel = async (b) => {
   done((s ? s.name : 'The service') + ' removed.', { label: 'Undo', fn: async () => { try { await api('POST', '/api/outage/services/' + id + '/restore'); await window.CD.loadNav(); route(); } catch (e) { toast(e.message); } } });
 };
 ACT.obMove = async (b) => {
+  closeModal();
   const ids = OB.d.services.map((s) => s.id), i = ids.indexOf(+b.dataset.id), j = i + +b.dataset.dir; if (i < 0 || j < 0 || j >= ids.length) return;
   [ids[i], ids[j]] = [ids[j], ids[i]];
   try { await api('POST', '/api/outage/' + OB.d.dept.id + '/order', { ids }); route(); } catch (e) { toast(e.message); }
