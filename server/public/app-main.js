@@ -21,9 +21,11 @@ const av = (nm, cls, uid) => { const ph = photoOf(nm, uid); return '<span class=
 // ---------- team modules: the Modules window on a team's dashboard (its manager or director) ----------
 ACT.teamModules = async (el) => {
   const tid = +el.dataset.team, r = await api('GET', '/api/teams/' + tid + '/modules');
+  const ob = r.department ? await api('GET', '/api/outage/modules').catch(() => ({ departments: [] })) : { departments: [] }, od = ob.allowed === false ? null : ob.departments.find((x) => x.id === r.department);   // the Outage board is the department's, so it's offered here too
   const m = modal('<h2>Modules</h2><p class="sub" style="font-size:13px;margin-top:-4px">Extra features for this team. Turn on only what your team uses. Turning one off hides it and keeps everything in it.</p>' +
     (r.modules.length ? '<div class="lookrows" style="margin-top:12px">' + r.modules.map((x) => modRow(x, tid, '')).join('') + '</div>'
       : '<p class="sub">An admin has turned off every module for now.</p>') +
+    (od ? '<h3 style="margin:20px 0 0;font-size:15px">Whole department <span class="muted" style="font-size:13px;font-weight:400">' + esc(od.name) + '</span></h3><div class="lookrows" data-obback="' + tid + '" style="margin-top:8px">' + obModCard(od, tid) + '</div>' : '') +
     '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Done</button></div>');
   return m;
 };
@@ -44,12 +46,12 @@ async function viewModules() {
 }
 // the Outage board's card on Choose modules: its switch, and once it's on, Report an issue, how long history is kept and the Outage team (the same rows are in the board's Settings)
 const OB_CREW = (c) => { const t = c.teams.map((x) => x.name), n = c.users.length; return !t.length && !n ? 'Just you and your managers for now.' : t.join(', ') + (t.length && n ? ' and ' : '') + (n ? n + (n === 1 ? ' person' : ' people') : ''); };
-function obSettingsRows(x) {
+function obSettingsRows(x, back) {
   return '<div class="lookrow"><div><b>Report an issue</b><p class="sub">Lets anyone in the department flag a problem. You and the Outage team see who reported, and can turn a report into an outage.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="obReports" data-dept="' + x.id + '"' + (x.reports ? ' checked' : '') + ' aria-label="Report an issue"></label></div>' +
     '<div class="lookrow"><div><b>History</b><p class="sub">How long finished outages stay on the board.</p></div><select data-change="obKeep" data-dept="' + x.id + '" aria-label="How long to keep history">' + [7, 14, 30].map((n) => '<option value="' + n + '"' + (x.keepDays === n ? ' selected' : '') + '>' + n + ' days</option>').join('') + '</select></div>' +
-    '<div class="lookrow"><div><b>Outage team</b><p class="sub">' + esc(OB_CREW(x.crew)) + (x.crew.teams.length || x.crew.users.length ? '.' : '') + ' They can add services and set states along with you.</p></div><button class="btn" data-act="obCrew" data-dept="' + x.id + '">Choose…</button></div>';
+    '<div class="lookrow"><div><b>Outage team</b><p class="sub">' + esc(OB_CREW(x.crew)) + (x.crew.teams.length || x.crew.users.length ? '.' : '') + ' They can add services and set states along with you.</p></div><button class="btn" data-act="obCrew" data-dept="' + x.id + '"' + (back ? ' data-back="' + back + '"' : '') + '>Choose…</button></div>';
 }
-const obModCard = (d) => '<div class="lookrow"><div><b>Outage board</b><p class="sub">A status board of the services your department relies on, like Hosting, Email and Phone. You and the Outage team mark one Degraded, Down or in Maintenance with what’s happening and what to do; everyone in the department sees it, and a card shows on Home while something is out.' + (d.on ? ' <a href="#/outage/' + d.id + '">Open the board</a>' : '') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="obModule" data-dept="' + d.id + '"' + (d.on ? ' checked' : '') + ' aria-label="Outage board for ' + esc(d.name) + '"></label></div>' + (d.on ? obSettingsRows(d) : '');
+const obModCard = (d, back) => '<div class="lookrow"><div><b>Outage board</b><p class="sub">A status board of the services your department relies on, like Hosting, Email and Phone. You and the Outage team mark one Degraded, Down or in Maintenance with what’s happening and what to do; everyone in the department sees it, and a card shows on Home while something is out.' + (d.on ? ' <a href="#/outage/' + d.id + '">Open the board</a>' : '') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="obModule" data-dept="' + d.id + '"' + (d.on ? ' checked' : '') + ' aria-label="Outage board for ' + esc(d.name) + '"></label></div>' + (d.on ? obSettingsRows(d, back) : '');
 // ---------- shared notes (team module): saved notes for the team, by month and in folders ----------
 const SN = { team: null, d: null, cur: null, view: 'all', q: '', preview: true, timer: null };
 const snMonth = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };

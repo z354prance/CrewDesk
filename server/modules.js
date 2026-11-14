@@ -66,7 +66,7 @@ module.exports = function setupModules(x) {
     const ts = q('SELECT id, name, owner_id FROM teams ORDER BY name COLLATE NOCASE').all().filter((t) => ['owner', 'director'].includes(teamLevel(user, t.id)));
     return { teams: ts.map((t) => ({ id: t.id, name: t.name, modules: listFor(t.id, user) })) };
   });
-  route('GET', '/api/teams/:id/modules', ({ user, params }) => ({ modules: listFor(teamFor(user, params.id).id, user) }));
+  route('GET', '/api/teams/:id/modules', ({ user, params }) => { const t = teamFor(user, params.id); return { modules: listFor(t.id, user), department: (q('SELECT department_id d FROM teams WHERE id=?').get(t.id) || {}).d || null }; });
   route('PUT', '/api/teams/:id/modules', ({ user, params, body }) => {
     const t = teamFor(user, params.id);
     for (const [id, on] of Object.entries(body || {})) {

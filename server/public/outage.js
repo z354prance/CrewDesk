@@ -214,14 +214,16 @@ ACT.obSettings = async () => {
   modal('<h2>Outage board settings</h2><p class="sub" style="margin-top:-4px">For ' + esc(x.name) + '. You can also change these under Choose modules.</p>' + obSettingsRows(x) + '<div class="row end" style="margin-top:12px"><button class="btn" data-act="closeModal">Done</button></div>');
 };
 const redo = async () => { await window.CD.loadNav(); route(); };
-CHANGE.obModule = async (el) => { try { await api('PUT', '/api/outage/' + el.dataset.dept + '/module', { on: el.checked }); toast(el.checked ? 'The outage board is on for the department.' : 'Turned off. Everything in it is kept.'); await redo(); } catch (e) { el.checked = !el.checked; toast(e.message); } };
-CHANGE.obReports = async (el) => { try { await api('PUT', '/api/outage/' + el.dataset.dept + '/settings', { reports: el.checked }); toast(el.checked ? 'People can report an issue.' : 'Report an issue is off.'); closeModal(); await redo(); } catch (e) { el.checked = !el.checked; toast(e.message); } };
-CHANGE.obKeep = async (el) => { try { await api('PUT', '/api/outage/' + el.dataset.dept + '/settings', { keepDays: +el.value }); toast('History is kept for ' + el.value + ' days.'); closeModal(); await redo(); } catch (e) { toast(e.message); route(); } };
+const back = (el) => { const bx = $('#modal .modal'); OB.top = bx ? bx.scrollTop : 0; const w = el && el.closest && el.closest('[data-obback]'); return w ? w.dataset.obback : (el && el.dataset && el.dataset.back) || ''; };   // changed from a team's Modules window: come back to it
+const after = async (tid) => { await redo(); if (tid) { await ACT.teamModules({ dataset: { team: tid } }); const bx = $('#modal .modal'); if (bx) bx.scrollTop = OB.top || 0; } };
+CHANGE.obModule = async (el) => { const tid = back(el); try { await api('PUT', '/api/outage/' + el.dataset.dept + '/module', { on: el.checked }); toast(el.checked ? 'The outage board is on for the department.' : 'Turned off. Everything in it is kept.'); closeModal(); await after(tid); } catch (e) { el.checked = !el.checked; toast(e.message); } };
+CHANGE.obReports = async (el) => { const tid = back(el); try { await api('PUT', '/api/outage/' + el.dataset.dept + '/settings', { reports: el.checked }); toast(el.checked ? 'People can report an issue.' : 'Report an issue is off.'); closeModal(); await after(tid); } catch (e) { el.checked = !el.checked; toast(e.message); } };
+CHANGE.obKeep = async (el) => { const tid = back(el); try { await api('PUT', '/api/outage/' + el.dataset.dept + '/settings', { keepDays: +el.value }); toast('History is kept for ' + el.value + ' days.'); closeModal(); await after(tid); } catch (e) { toast(e.message); route(); } };
 ACT.obCrew = async (b) => {
   const id = +b.dataset.dept; let d; try { d = await api('GET', '/api/outage/' + id); } catch (e) { return toast(e.message); }
   if (!d.lead) return;
   const on = new Set(d.crew.teams.map((t) => t.id));
-  modal('<h2>Outage team</h2><p class="sub" style="margin-top:-4px">People who can define services and set states, along with you and your managers. Choose whole teams, people, or both. Everyone else in the department just reads the board.</p><form data-form="obCrew" class="cdform" data-dept="' + id + '">' +
+  modal('<h2>Outage team</h2><p class="sub" style="margin-top:-4px">People who can define services and set states, along with you and your managers. Choose whole teams, people, or both. Everyone else in the department just reads the board.</p><form data-form="obCrew" class="cdform" data-dept="' + id + '" data-back="' + esc(b.dataset.back || '') + '">' +
     (d.teams.length ? '<div class="f"><span>Whole teams</span>' + d.teams.map((t) => '<label class="obchk"><input type="checkbox" name="t' + t.id + '"' + (on.has(t.id) ? ' checked' : '') + '> ' + esc(t.name) + '</label>').join('') + '</div>' : '') +
     '<div class="f"><span>People</span><input type="search" id="obPeopleQ" placeholder="Search people" aria-label="Search people" autocomplete="off"><div class="obpeople" id="obPeople">' + (d.people.length ? d.people.map((p) => '<label class="obchk" data-q="' + esc(p.name.toLowerCase()) + '"><input type="checkbox" name="u' + p.id + '"' + (p.on ? ' checked' : '') + '> ' + esc(p.name) + '</label>').join('') : '<p class="sub">No agents in this department yet.</p>') + '</div></div>' +
     '<div class="err"></div><div class="row end"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Save</button></div></form>');
@@ -230,7 +232,7 @@ document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'ob
   document.querySelectorAll('#obPeople .obchk').forEach((l) => { l.hidden = !!v && !l.dataset.q.includes(v); }); });
 FORM.obCrew = async (d, f) => {
   const users = Object.keys(d).filter((k) => /^u\d+$/.test(k) && d[k]).map((k) => +k.slice(1)), teams = Object.keys(d).filter((k) => /^t\d+$/.test(k) && d[k]).map((k) => +k.slice(1));
-  await api('PUT', '/api/outage/' + f.dataset.dept + '/crew', { users, teams }); closeModal(); toast('Outage team saved.'); await redo();
+  await api('PUT', '/api/outage/' + f.dataset.dept + '/crew', { users, teams }); closeModal(); toast('Outage team saved.'); await after(f.dataset.back);
 };
 
 // ---------- the Home card: only while something is out or about to be ----------

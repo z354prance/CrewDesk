@@ -43,6 +43,8 @@ test('the outage board', async (t) => {
     assert.strictEqual((await olive.get(base)).status, 403, 'another department’s people');
     assert.deepStrictEqual((await tay.get('/api/outage/modules')).json.departments.map((d) => [d.id, d.on]), [[D, false]]);
     assert.deepStrictEqual((await max.get('/api/outage/modules')).json.departments, [], 'a manager outside the department has nothing to switch');
+    assert.strictEqual((await tay.get('/api/teams/' + W.teams.A + '/modules')).json.department, D, 'the team’s Modules window knows its department, to offer the board there');
+    assert.strictEqual((await max.get('/api/teams/' + W.teams.B + '/modules')).json.department, null, 'a team outside a department has none');
   });
 
   await t.test('the director or a manager who owns a team in the department turns it on', async () => {
