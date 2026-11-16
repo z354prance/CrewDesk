@@ -227,8 +227,21 @@ CHANGE.tblOnly = (el) => { const ed = ED[el.dataset.ed], c = ed && ed.cell; if (
 // a plain tab-separated paste (cells copied from a spreadsheet as text) becomes a table
 const tsvTable = (text) => { const lines = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n'); if (lines.length < 2 || !lines.every((l) => l.includes('\t'))) return ''; const rows = lines.map((l) => l.split('\t')), w = Math.max(...rows.map((r) => r.length)); return tableHtml(rows.map((r) => [...r, ...Array(w - r.length).fill('')])) + '<p><br></p>'; };
 function restoreRange(id) {
-  const ed = ED[id]; ed.body.focus();
-  if (ed.range) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(ed.range); }
+  // focus() fires the editor's own focus handler, which would save wherever the browser drops the cursor (often the very
+  // start) over the spot we kept, so hold on to it first
+  const ed = ED[id], r = ed.range; ed.body.focus();
+  if (r) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); ed.range = r; }
+}
+// a link: wraps the selected words, or goes in at the cursor showing its address
+async function edLink(id) {
+  const keep = ED[id].range ? ED[id].range.cloneRange() : null;
+  const u = await askText({ title: 'Link address', body: 'Start it with https:// (or mailto: for an email address).', placeholder: 'https://', max: 500, okLabel: 'Add link' });
+  ED[id].range = keep; restoreRange(id);
+  if (!u) return;
+  if (!/^(https?:\/\/|mailto:)/i.test(u)) { toast('Links need to start with https://'); return; }
+  const s = window.getSelection();
+  if (s.rangeCount && !s.isCollapsed) document.execCommand('createLink', false, u);
+  else document.execCommand('insertHTML', false, '<a href="' + esc(u) + '">' + esc(u.replace(/^mailto:/i, '')) + '</a>&nbsp;');
 }
 function closeMenus(except) { document.querySelectorAll('.tpop').forEach((p) => { if (p !== except) p.hidden = true; }); }
 function openMenu(id, name) {
@@ -246,7 +259,7 @@ ACT.edCmd = async (b) => {
   restoreRange(id);
   if (cmd === 'h3') document.execCommand('formatBlock', false, document.queryCommandValue('formatBlock').toLowerCase() === 'h3' ? 'p' : 'h3');
   else if (cmd === 'blockquote') document.execCommand('formatBlock', false, 'blockquote');
-  else if (cmd === 'link') { const u = await askText({ title: 'Link address', body: 'Start it with https:// (or mailto: for an email address).', placeholder: 'https://', max: 500, okLabel: 'Add link' }); restoreRange(id); if (u && /^(https?:\/\/|mailto:)/i.test(u)) document.execCommand('createLink', false, u); else if (u) toast('Links need to start with https://'); }
+  else if (cmd === 'link') await edLink(id);
   else if (cmd === 'hiliteColor') { if (!document.execCommand('hiliteColor', false, b.dataset.v)) document.execCommand('backColor', false, b.dataset.v); }
   else document.execCommand(cmd, false, b.dataset.v || null);
   ED[id].body.dispatchEvent(new Event('input'));
@@ -374,7 +387,37 @@ ACT.cpMin = () => { saveDraft(); closeComposer(true); };
 ACT.cpCancel = () => { if (CP.dirty) saveDraft(); closeComposer(true); };
 ACT.cpDraft = () => { setEditorHtml('cpEd', CP.draft.html); CP.version = CP.draft.base ?? null; CP.dirty = true; saveDraft(); $('#cpWarn').hidden = true; };
 ACT.cpDraftDrop = () => { lsSet(draftKey(CP.date), ''); $('#cpWarn').hidden = true; };
-CHANGE.cpDate = async (el) => { if (!el.value) return; if (CP.dirty) saveDraft(); await openComposer(el.value); };
+// The date box sets the date of what's in the editor. Saved notes move to the new day (with Undo); new notes that aren't
+// saved yet carry over to it. If the new day already has notes, those open instead and nothing moves.
+CHANGE.cpDate = async (el) => {
+  const to = el.value, from = CP.date, sc = CP.scope; if (!to || !sc || to === from) return;
+  if (CP.version != null && sc.move) {
+    try {
+      const v = await sc.move(from, to, CP.version);
+      if (CP.scope !== sc || CP.date !== from) return;
+      const old = lsGet(draftKey(from), ''); CP.date = to; CP.version = v; if (old) { lsSet(draftKey(to), old); lsSet(draftKey(from), ''); }
+      if (CP.dirty) saveDraft();
+      const st = $('#cpState'); if (st) st.textContent = 'Editing the ' + niceY(to) + ' notes';
+      toast('Moved to ' + niceY(to) + '.', { label: 'Undo', fn: async () => {
+        try {
+          const back = await sc.move(to, from, CP.scope === sc && CP.date === to ? CP.version : undefined);
+          if (CP.scope === sc && CP.date === to) { const dk = lsGet(draftKey(to), ''); if (dk) { lsSet(draftKey(from), dk); lsSet(draftKey(to), ''); } CP.date = from; CP.version = back; const d = $('#cpDate'); if (d) d.value = from; const s2 = $('#cpState'); if (s2) s2.textContent = 'Editing the ' + niceY(from) + ' notes'; }
+          toast('Moved back to ' + niceY(from) + '.'); sc.after && sc.after(from);
+        } catch (e) { toast(e.message); }
+      } });
+      sc.after && sc.after(to);
+    } catch (e) {
+      if (e.taken) { if (CP.dirty) saveDraft(); await openComposer(to); }
+      else el.value = from;
+      toast(e.message);
+    }
+    return;
+  }
+  const carry = CP.dirty && ED.cpEd ? editorValue('cpEd') : '';
+  if (CP.dirty) saveDraft();
+  await openComposer(to);
+  if (carry && CP.version == null && CP.scope === sc && CP.date === to) { setEditorHtml('cpEd', carry); CP.dirty = true; if (saveDraft()) lsSet(draftKey(from), ''); }
+};
 ACT.cpYesterday = async () => {
   if (!CP.previous) return;
   if (editorValue('cpEd') && !(await ask('Replace what’s in the box with the layout from ' + niceY(CP.previous.date) + '?', 'Replace', false))) return;
@@ -592,6 +635,7 @@ async function viewTeamNotes(teamId, extra) {
   if (A.write) setComposerScope({ key: 'team' + team.id, tplBase: '/api/teams/' + team.id, upload: '/api/teams/' + team.id + '/images', title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
     load: (date) => api('GET', '/api/teams/' + team.id + '/notes/day?date=' + date),
     save: (date, html, version, force) => api('PUT', '/api/teams/' + team.id + '/notes/day', { date, html, version, force }),
+    move: (from, to, version) => api('POST', '/api/teams/' + team.id + '/notes/move', { from, to, version }).then((r) => r.note.version),
     after: () => route() });
   else dropComposer();
   markSeen('/api/teams/' + team.id + '/notes/seen', d.notes);
@@ -630,6 +674,7 @@ async function viewDeptNotes(deptId, extra, lead) {
   if (A.write) setComposerScope({ key: K + dept.id, upload: TN.base + '/images', title: lead ? 'Leadership notes' + (ds.length > 1 ? ', ' + dept.name : '') : dept.name + ' meeting notes', pill: lead ? 'Leadership notes' : 'Meeting notes', today, members: d.members,
     load: (date) => api('GET', TN.base + '/notes/day?date=' + date),
     save: (date, html, version, force) => api('PUT', TN.base + '/notes/day', { date, html, version, force }),
+    move: ((base) => (from, to, version) => api('POST', base + '/notes/move', { from, to, version }).then((r) => r.note.version))(TN.base),
     after: () => route() });
   else dropComposer();
   markSeen(TN.base + '/notes/seen', d.notes);
@@ -873,7 +918,8 @@ async function viewOneOnes(threadId) {
   if (t && (t.role === 'manager' || t.role === 'shadow')) {   // a shadow writes in a teammate's 1x1 while the teammate lets them
     setComposerScope({ key: 'oo' + t.id, upload: '/api/oneones/' + t.id + '/images', title: (t.role === 'shadow' ? '1x1: ' : '1x1 with ') + other.name, pill: '1x1 notes', today: th.today, members: [{ id: other.id, name: other.name, username: other.username }],
       load: (date) => api('GET', '/api/oneones/' + t.id + '/day?date=' + date),
-      save: (date, html, version, force) => api('PUT', '/api/oneones/' + t.id + '/day', { date, html, version, force }), after: () => route() });
+      save: (date, html, version, force) => api('PUT', '/api/oneones/' + t.id + '/day', { date, html, version, force }),
+      move: (from, to, version) => api('POST', '/api/oneones/' + t.id + '/move', { from, to, version }).then((r) => r.entry.version), after: () => route() });
   } else dropComposer();
   if (t) markSeen('/api/oneones/' + t.id + '/seen', th.entries);
 }

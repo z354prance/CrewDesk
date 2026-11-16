@@ -28,6 +28,27 @@ module.exports = function setupTeamNotes(x) {
   const pad = (n) => String(n).padStart(2, '0');
   const localDay = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
   const localToday = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };   // container runs on America/Chicago
+  // Changing the date of saved notes moves them (the same row, so reactions, mentions and "seen" go along). Refused when the
+  // other day already has notes, or someone saved these while they were open. Empty rows on the other day are cleared first.
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const dayName = (d) => { const [y, m, dd] = d.split('-').map(Number), x = new Date(Date.UTC(y, m - 1, dd)); return DOW[x.getUTCDay()] + ', ' + MON[m - 1] + ' ' + dd; };
+  function moveDay(table, col, scopeId, user, body) {
+    const from = body && body.from, to = body && body.to;
+    if (!isDate(from) || !isDate(to)) bad('Choose a date.');
+    if (from === to) bad('Pick a different date.');
+    const cur = q(`SELECT * FROM ${table} WHERE ${col}=? AND date=?`).get(scopeId, from);
+    if (!cur) throw new HttpError(404, 'Those notes aren’t there anymore. Close the editor and open them again.');
+    if (body.version != null && +body.version !== cur.version) throw new HttpError(409, (cur.updated_by ? nameOf(cur.updated_by) : 'Someone') + ' saved these notes while you had them open. Close the editor, open them again, then change the date.');
+    const there = q(`SELECT id, html FROM ${table} WHERE ${col}=? AND date=?`).get(scopeId, to);
+    if (there && String(there.html).trim()) throw new HttpError(409, 'There are already notes for ' + dayName(to) + '. Open that day to add to them, or remove them first.', { taken: true });
+    db.exec('BEGIN');
+    try {
+      if (there) q(`DELETE FROM ${table} WHERE id=?`).run(there.id);
+      q(`UPDATE ${table} SET date=?, version=version+1, updated_by=?, updated_at=? WHERE id=?`).run(to, user.id, now(), cur.id);
+      db.exec('COMMIT');
+    } catch (err) { db.exec('ROLLBACK'); throw err; }
+    return q(`SELECT * FROM ${table} WHERE id=?`).get(cur.id);
+  }
   // repeating reminders (repeat: '' once, 'weekdays', or 'w0'..'w6' for one day a week, Sunday first); no end date is 9999-12-31
   if (!q('PRAGMA table_info(team_reminders)').all().some((c) => c.name === 'repeat')) db.exec("ALTER TABLE team_reminders ADD COLUMN repeat TEXT NOT NULL DEFAULT ''");
   const NO_END = '9999-12-31', dowOf = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
@@ -290,6 +311,15 @@ module.exports = function setupTeamNotes(x) {
     } catch (err) { db.exec('ROLLBACK'); throw err; }
     audit(user.id, 'team.notes_imported', { team: t.id, detail: res });
     return res;
+  });
+  route('POST', '/api/teams/:id/notes/move', ({ user, params, body }) => {   // { from, to, version }
+    const a = need(user, params.id, 'write'), t = a.team;
+    if (a.shadowDrafts) bad('Your manager reviews what you write here, so ask them to change the date.');
+    const n = moveDay('team_notes', 'team_id', t.id, user, body);
+    q('INSERT INTO team_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(n.id, user.id, n.version, now());
+    audit(user.id, 'team.notes_moved', { team: t.id, detail: { from: body.from, to: body.to } });
+    if (a.shadow) SH.did(user, t.id, 'notes', { mark: ['tnote', n.id], link: '#/team-notes/' + t.id + '?d=' + n.date });
+    return { note: noteOut(n, user, a.manage) };
   });
   route('DELETE', '/api/teams/:id/notes/:nid', ({ user, params }) => {
     const a = need(user, params.id, 'manage'), n = q('SELECT * FROM team_notes WHERE id=? AND team_id=?').get(+params.nid, a.team.id) || deny();
@@ -668,6 +698,14 @@ module.exports = function setupTeamNotes(x) {
     if (t.manager_id !== user.id) { SH.mark('oo', id, user.id); SH.log(homeOf(t.agent_id), user.id, 'oneone', '#/oneones/' + t.id); }   // a shadow: labeled; the manager sees that it happened
     return { entry: entryOut(e, user) };
   });
+  route('POST', '/api/oneones/:id/move', ({ user, params, body }) => {   // { from, to, version }
+    const t = threadFor(user, params.id); if (!canWriteDay(user, t)) deny();
+    const e = moveDay('oneone_entries', 'thread_id', t.id, user, body);
+    q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(e.id, user.id, e.version, now());
+    audit(user.id, 'oneone.moved', { detail: { from: body.from, to: body.to } });   // no content, no names
+    if (t.manager_id !== user.id) { SH.mark('oo', e.id, user.id); SH.log(homeOf(t.agent_id), user.id, 'oneone', '#/oneones/' + t.id); }
+    return { entry: entryOut(e, user) };
+  });
   route('DELETE', '/api/oneones/:id/entries/:eid', ({ user, params }) => {
     const t = threadFor(user, params.id); if (!canWriteThread(user, t)) deny();
     const e = q('SELECT * FROM oneone_entries WHERE id=? AND thread_id=?').get(+params.eid, t.id) || deny();
@@ -981,6 +1019,15 @@ module.exports = function setupTeamNotes(x) {
     } catch (err) { db.exec('ROLLBACK'); throw err; }
     audit(user.id, `${T.log}_imported`, { detail: { department: d.id, ...res } });
     return res;
+  });
+  route('POST', `${T.api}/:id/notes/move`, ({ user, params, body }) => {   // { from, to, version }
+    const a = dneed(user, params.id, 'write'), d = a.dept;
+    if (a.shadowDrafts) bad('Your manager reviews what you write here, so ask them to change the date.');
+    const n = moveDay(T.notes, 'department_id', d.id, user, body);
+    q(`INSERT INTO ${T.seen}(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at`).run(n.id, user.id, n.version, now());
+    audit(user.id, `${T.log}_moved`, { detail: { department: d.id, from: body.from, to: body.to } });
+    if (a.shadow) SH.did(user, a.shadow, 'dnotes', { mark: ['dnote', n.id], link: '#/dept-notes/' + d.id });
+    return { note: noteOut(n, user, a.manage, T) };
   });
   route('DELETE', `${T.api}/:id/notes/:nid`, ({ user, params }) => {
     const a = dneed(user, params.id, 'manage'), n = q(`SELECT * FROM ${T.notes} WHERE id=? AND department_id=?`).get(+params.nid, a.dept.id) || deny();

@@ -100,7 +100,8 @@ test('set an agent to Offline', async (t) => {
     const me = (await W.lani.get('/api/status/me')).json.current; assert.strictEqual(me.name, 'Away', 'still on what she picked'); assert.strictEqual(me.forcedAt, undefined);
     const ev = () => { const d = db(); try { return d.prepare('SELECT kind, at, removed FROM wb_events WHERE build_id=? ORDER BY at, id').all(bid).map((x) => [x.kind, x.at, x.removed]); } finally { d.close(); } };
     assert.deepStrictEqual(ev(), [['start', H(19), 0], ['pause', H(18), 0], ['resume', H(2), 0]], 'the build stops counting for that stretch');
-    const f = (await W.tay.get(sb + '/history?range=week&person=' + W.ids.lani)).json.days.flatMap((x) => x.forced).find((x) => x.until);
+    // 18 hours back can be last week (on a Monday), so look at this week and the one before
+    const f = (await Promise.all([0, 1].map((b) => W.tay.get(sb + '/history?range=week&back=' + b + '&person=' + W.ids.lani)))).flatMap((r) => r.json.days.flatMap((x) => x.forced)).find((x) => x.until);
     assert.deepStrictEqual([f.at, f.until, f.by], [H(18), H(2), 'Tay Rivers'], 'a line on the day');
     // Undo: back as it was
     assert.strictEqual((await W.tay.post(sb + '/forced/' + r.json.id + '/undo')).status, 200);

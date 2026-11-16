@@ -173,6 +173,14 @@ async function checkPassword(pw, stored) {
   const got = await passwordKey(pw, Buffer.from(salt, 'base64'));
   return crypto.timingSafeEqual(want, got) && !!q('SELECT 1 FROM users WHERE pass_hash=? AND disabled=0').get(stored);
 }
+// Pasting a password often brings a space or line breaks along (a temporary password copied out of the app, an email or chat).
+// Try it as typed first, then with the spaces and line breaks around it removed. Spaces inside it still count.
+async function checkPasswordPasted(pw, stored) {
+  pw = String(pw || '');
+  if (await checkPassword(pw, stored)) return true;
+  const t = pw.trim();
+  return t !== pw && t !== '' && checkPassword(t, stored);
+}
 // A random, impossible-to-know hash still does the same work for unknown usernames.
 const DUMMY_HASH = 'scrypt$' + crypto.randomBytes(16).toString('base64') + '$' + crypto.randomBytes(64).toString('base64');
 function currentPasswordActor(user, sess) {
@@ -546,7 +554,7 @@ route('POST', '/api/login', { auth: false }, async ({ body, req, res }) => {
   if (rateFull(ipKey, 100, 15 * 60e3)) throw new HttpError(429, 'Too many wrong sign-ins from this network. Wait a few minutes and try again.');
   rateLimit('login:' + clientIp(req), 3000, 15 * 60e3);   // only a flood
   let u = q('SELECT * FROM users WHERE username=?').get(String(body.username || '').trim());
-  const ok = await checkPassword(body.password || '', u ? u.pass_hash : DUMMY_HASH);
+  const ok = await checkPasswordPasted(body.password, u ? u.pass_hash : DUMMY_HASH);
   if (u) u = q('SELECT * FROM users WHERE id=?').get(u.id);
   const fail = 'That username and password don’t match.';
   if (!u || !ok) rateHit(ipKey);
@@ -698,7 +706,7 @@ route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
 });
 route('POST', '/api/me/password', { allowMustChange: true }, async ({ user, body, sess, res }) => {
   const hasPw = String(user.pass_hash).startsWith('scrypt$');   // accounts made by single sign-on start without one
-  if (hasPw && !await checkPassword(body.current || '', user.pass_hash)) bad('Your current password is incorrect.');
+  if (hasPw && !await checkPasswordPasted(body.current, user.pass_hash)) bad('Your current password is incorrect.');
   const pp = pwProblem(body.password); if (pp) bad(pp);
   if (body.password === body.current) bad('Choose a password different from the current one.');
   const passHash = await hashPassword(body.password);

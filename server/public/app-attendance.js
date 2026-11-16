@@ -260,8 +260,10 @@ ACT.tmpPw = async (b) => {
 };
 function showTemp(name, username, temp, reset, note) {
   modal('<h2>' + (reset ? 'Temporary password' : 'Account ready') + '</h2><p>Give <b>' + esc(name) + '</b> these details privately. The temporary password works once; they choose their own ' + (reset ? 'when they sign in' : 'at first sign-in') + '.</p>' + (note ? '<p class="sub" style="font-size:13px">' + note + '</p>' : '') +
-    '<div class="codes" style="grid-template-columns:auto 1fr"><span class="muted">Username</span><b class="mono">' + esc(username) + '</b><span class="muted">Temporary password</span><b class="mono">' + esc(temp) + '</b></div><div class="acts"><button class="btn primary" data-act="closeModal">Done</button></div>');
+    '<div class="codes" style="grid-template-columns:auto 1fr auto;align-items:center"><span class="muted">Username</span><b class="mono">' + esc(username) + '</b><button type="button" class="btn sm" data-act="copyTemp" data-v="' + esc(username) + '">' + ic('copy') + ' Copy</button><span class="muted">Temporary password</span><b class="mono">' + esc(temp) + '</b><button type="button" class="btn sm" data-act="copyTemp" data-v="' + esc(temp) + '">' + ic('copy') + ' Copy</button></div><div class="acts"><button class="btn primary" data-act="closeModal">Done</button></div>');
 }
+// copies just the text, with no space or line break around it
+ACT.copyTemp = (b) => { const v = b.dataset.v || ''; Promise.resolve().then(() => navigator.clipboard.writeText(v)).then(() => toast('Copied.'), () => toast('Couldn’t copy. Select it and copy it instead.')); };
 
 // ---------- monthly report ----------
 async function viewReport(teamId, ym) {
