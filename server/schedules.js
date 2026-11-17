@@ -26,6 +26,12 @@ module.exports = function setupSchedules(x) {
   `);
   // floating breaks and lunch (team-wide): breaks per full shift, and lunch not in the first `lunch_after` or last `lunch_before` minutes of a shift
   for (const [col, def] of [['floating', 0], ['float_breaks', 2], ['lunch_after', 120], ['lunch_before', 120], ['team_view', 0], ['home_adh', 0]]) if (!q('PRAGMA table_info(sc_settings)').all().some((c) => c.name === col)) db.exec('ALTER TABLE sc_settings ADD COLUMN ' + col + ' INTEGER NOT NULL DEFAULT ' + def);
+  // auto repeat (Nov 16): a team's repeating week, filled into the next week each Saturday. sc_days.auto marks a day it filled
+  // (cleared when someone changes the day); repeat_last is the last week it filled, so each week is filled once.
+  db.exec(`CREATE TABLE IF NOT EXISTS sc_repeat(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    dow INTEGER NOT NULL, start INTEGER, end INTEGER, blocks TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(team_id, user_id, dow))`);
+  for (const [col, def] of [['repeat_on', 'INTEGER NOT NULL DEFAULT 0'], ['repeat_from', 'TEXT'], ['repeat_last', 'TEXT'], ['repeat_by', 'INTEGER']]) if (!q('PRAGMA table_info(sc_settings)').all().some((c) => c.name === col)) db.exec('ALTER TABLE sc_settings ADD COLUMN ' + col + ' ' + def);
+  if (!q('PRAGMA table_info(sc_days)').all().some((c) => c.name === 'auto')) db.exec('ALTER TABLE sc_days ADD COLUMN auto INTEGER NOT NULL DEFAULT 0');
   if (!q('PRAGMA table_info(cal_events)').all().some((c) => c.name === 'source')) db.exec('ALTER TABLE cal_events ADD COLUMN source TEXT');   // "schedule:<team>" for shifts Schedules puts in a Calendar
   const pad = (n) => String(n).padStart(2, '0'), dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -143,8 +149,8 @@ module.exports = function setupSchedules(x) {
   const MAX_SHIFT = 960;   // 16 hours, for a shift that runs past midnight
   const rowOut = (r) => (r ? { start: r.start, end: r.end, off: r.start == null, blocks: JSON.parse(r.blocks || '[]') } : null);
   const same = (a, b) => JSON.stringify(a ? [a.start, a.end, a.blocks] : null) === JSON.stringify(b ? [b.start, b.end, b.blocks] : null);
-  const putRow = (teamId, uid, day, layer, d, by) => q('INSERT INTO sc_days(team_id,user_id,day,layer,start,end,blocks,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(team_id,user_id,day,layer) DO UPDATE SET start=excluded.start, end=excluded.end, blocks=excluded.blocks, updated_by=excluded.updated_by, updated_at=excluded.updated_at')
-    .run(teamId, uid, day, layer, d.start, d.end, JSON.stringify(d.blocks), by, now());
+  const putRow = (teamId, uid, day, layer, d, by, auto) => q('INSERT INTO sc_days(team_id,user_id,day,layer,start,end,blocks,updated_by,updated_at,auto) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(team_id,user_id,day,layer) DO UPDATE SET start=excluded.start, end=excluded.end, blocks=excluded.blocks, updated_by=excluded.updated_by, updated_at=excluded.updated_at, auto=excluded.auto')
+    .run(teamId, uid, day, layer, d.start, d.end, JSON.stringify(d.blocks), by, now(), auto ? 1 : 0);
   const layerOf = (teamId, layer, days, uids) => { const out = {}; if (!uids.length) return out;
     for (const r of q(`SELECT * FROM sc_days WHERE team_id=? AND layer=? AND day BETWEEN ? AND ? AND user_id IN (${uids.map(() => '?').join(',')})`).all(teamId, layer, days[0], days[days.length - 1], ...uids)) (out[r.user_id] = out[r.user_id] || {})[r.day] = rowOut(r);
     return out; };
@@ -211,6 +217,7 @@ module.exports = function setupSchedules(x) {
       return { role: 'agent', team: a.team, week: wk, days, types, published, mine, tz, myTz: userTz(user), changed: n ? JSON.parse(n.days) : [], publishedAt: w ? w.published_at : null,
         floating: floatOf(a.team.id), breakLengths: lengths(a.team.id), breaks: breaksToday(a.team.id, user.id, user), whole: teamView(a.team.id) ? wholeTeam(a.team.id, days) : null };
     }
+    try { autoRepeat(a.team.id); } catch (e) { console.error('schedule auto repeat', e); }
     const ags = plannedOf(a.team.id), uids = ags.map((g) => g.id), draft = layerOf(a.team.id, 'draft', days, uids), pub = layerOf(a.team.id, 'pub', days, uids), teamViewOn = teamView(a.team.id);
     let dirty = false; for (const g of ags) for (const d of days) if (!same((draft[g.id] || {})[d], (pub[g.id] || {})[d])) dirty = true;
     // time off already in CrewDesk, on each agent's days
@@ -221,12 +228,22 @@ module.exports = function setupSchedules(x) {
     const pd = addDays(days[0], -1), prevNight = { draft: layerOf(a.team.id, 'draft', [pd], uids), pub: layerOf(a.team.id, 'pub', [pd], uids) };
     return { prevNight, extras: ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName, mgr: !!g.mgr })), extraPub: extraPub(a.team.id, days, ex), extraOff: extraOff(days, ex), role: a.sh ? 'shadow' : a.role, shadow: a.sh ? { level: a.sh, drafts: a.drafts } : null, canPlan: a.plans, canPublish: a.publishes, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g), mgr: !!g.mgr })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
       breakLengths: lengths(a.team.id), floating: floatOf(a.team.id),
+      repeat: repeatOut(a.team.id), auto: autoDays(a.team.id, days, uids),
       teamView: teamViewOn, homeAdh: homeAdh(a.team.id), published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
   });
   route('PUT', '/api/teams/:id/schedule/day', ({ user, params, body }) => {   // { userId, day, start, end, blocks, off } in the draft
     const a = need(user, params.id, 'plan', body && body.day), B = body || {};
     if (!isAgent(a.team.id, B.userId)) bad('Choose an agent on this team.'); if (!isDay(B.day)) bad('Choose a day.');
     const d = cleanDay(a.team.id, B);
+    // a day auto repeat filled: { repeat: true } changes the repeating week too (that weekday, from the next week it fills)
+    if (B.repeat) {
+      if (a.role !== 'manager') throw new HttpError(403, 'Only the team’s manager changes the repeating week.');
+      if (!repeatOf(a.team.id).on) bad('Auto repeat is off for this team.');
+      const dow = (parseDay(B.day).getDay() + 6) % 7;
+      if (B.clear) q('DELETE FROM sc_repeat WHERE team_id=? AND user_id=? AND dow=?').run(a.team.id, +B.userId, dow);
+      else q('INSERT INTO sc_repeat(team_id,user_id,dow,start,end,blocks) VALUES(?,?,?,?,?,?) ON CONFLICT(team_id,user_id,dow) DO UPDATE SET start=excluded.start, end=excluded.end, blocks=excluded.blocks').run(a.team.id, +B.userId, dow, d.start, d.end, JSON.stringify(d.blocks));
+      audit(user.id, 'schedule.repeat_day', { team: a.team.id });   // no shifts or names
+    }
     if (B.clear) q("DELETE FROM sc_days WHERE team_id=? AND user_id=? AND day=? AND layer='draft'").run(a.team.id, +B.userId, B.day);
     else putRow(a.team.id, +B.userId, B.day, 'draft', d, user.id);
     // and copy it to other days, when asked
@@ -356,6 +373,77 @@ module.exports = function setupSchedules(x) {
     audit(user.id, 'schedule.published', { team: a.team.id, detail: { week: wk, people: changes.size } });   // no shifts or names
     if (SH) { SH.settleSchedule(a.team.id, user.id); if (a.sh) SH.did(user, a.team.id, 'schedule_publish', { link: '#/schedule/' + a.team.id }); }
     return { ok: true, changed: changes.size };
+  });
+
+  // ---------- auto repeat: the team's repeating week, filled into next week each Saturday ----------
+  // Turning it on keeps the week on the grid (the draft) as the repeating week. From Saturday of each week (in the team's
+  // zone) the next week is filled from it and published: only days nobody has planned yet (no draft and nothing published),
+  // so anything the manager planned ahead stays. People with nothing in the repeating week are left alone. Each week is
+  // filled once (repeat_last), so a filled day that's cleared doesn't come back.
+  const repeatOf = (teamId) => { const r = q('SELECT repeat_on, repeat_from, repeat_last FROM sc_settings WHERE team_id=?').get(teamId); return r ? { on: !!r.repeat_on, from: r.repeat_from, last: r.repeat_last } : { on: false, from: null, last: null }; };
+  const teamToday = (teamId) => wallZ(tzOf(teamId), now()).day;
+  // the week it fills next, and the day it does that (the Saturday before it)
+  const nextFill = (teamId) => { const wk = addDays(mondayOf(teamToday(teamId)), 7), R = repeatOf(teamId), w = R.last && R.last >= wk ? addDays(R.last, 7) : wk; return { week: w, on: addDays(w, -2) }; };
+  function repeatOut(teamId) {
+    const R = repeatOf(teamId); if (!R.on) return { on: false };
+    const n = nextFill(teamId), people = q('SELECT COUNT(DISTINCT user_id) c FROM sc_repeat WHERE team_id=?').get(teamId).c;
+    return { on: true, from: R.from, last: R.last, next: n.week, fillsOn: n.on, people };
+  }
+  const autoDays = (teamId, days, uids) => { const out = {}; if (!uids.length) return out;
+    for (const r of q(`SELECT user_id, day FROM sc_days WHERE team_id=? AND layer='draft' AND auto=1 AND day BETWEEN ? AND ? AND user_id IN (${uids.map(() => '?').join(',')})`).all(teamId, days[0], days[6], ...uids)) (out[r.user_id] = out[r.user_id] || {})[r.day] = true;
+    return out; };
+  function autoRepeat(teamId) {
+    const R = repeatOf(teamId); if (!R.on || !MODS.isOn(teamId, 'schedules')) return 0;
+    // Saturday or Sunday: next week. On a weekday, only when the weekend was missed (the server was off): the rest of this week.
+    const td = teamToday(teamId), dow = (parseDay(td).getDay() + 6) % 7, wk = dow >= 5 ? addDays(mondayOf(td), 7) : mondayOf(td);
+    if (R.last && R.last >= wk) return 0;
+    const days = weekDays(wk).filter((d) => d >= td), ags = plannedOf(teamId), uids = ags.map((g) => g.id), ok = new Set(activities(teamId).map((t) => t.id));
+    const draft = layerOf(teamId, 'draft', days, uids), pub = layerOf(teamId, 'pub', days, uids), rows = new Map();
+    for (const r of q('SELECT * FROM sc_repeat WHERE team_id=?').all(teamId)) rows.set(r.user_id + ':' + r.dow, rowOut(r));
+    const filled = new Map(), w0 = q('SELECT published_at FROM sc_weeks WHERE team_id=? AND week=?').get(teamId, wk), first = !(w0 && w0.published_at);
+    const by = (q('SELECT repeat_by FROM sc_settings WHERE team_id=?').get(teamId) || {}).repeat_by || null;
+    tx(() => {
+      for (const g of ags) days.forEach((day) => {
+        const src = rows.get(g.id + ':' + (parseDay(day).getDay() + 6) % 7); if (!src || (draft[g.id] || {})[day] || (pub[g.id] || {})[day]) return;
+        const d = { start: src.start, end: src.end, blocks: src.blocks.filter((k) => ok.has(k.type)) };
+        putRow(teamId, g.id, day, 'draft', d, by, true); putRow(teamId, g.id, day, 'pub', d, by, true);
+        if (!filled.has(g.id)) filled.set(g.id, []); filled.get(g.id).push(day);
+      });
+      if (filled.size && first) q('INSERT INTO sc_weeks(team_id,week,published_at,published_by) VALUES(?,?,?,?) ON CONFLICT(team_id,week) DO UPDATE SET published_at=excluded.published_at, published_by=excluded.published_by').run(teamId, wk, now(), by);
+      for (const g of ags) {
+        const ch = filled.get(g.id); if (!ch || g.mgr) continue;
+        q('UPDATE sc_notices SET seen=1 WHERE user_id=? AND team_id=? AND week=?').run(g.id, teamId, wk);
+        q('INSERT INTO sc_notices(user_id,team_id,week,days,kind,at) VALUES(?,?,?,?,?,?)').run(g.id, teamId, wk, JSON.stringify(first ? [] : ch), first ? 'new' : 'changed', now());
+      }
+      q('UPDATE sc_settings SET repeat_last=? WHERE team_id=?').run(wk, teamId);
+    });
+    for (const uid of filled.keys()) calendarSync(teamId, uid, weekDays(wk));
+    audit(null, 'schedule.repeated', { team: teamId, detail: { week: wk, people: filled.size } });   // no shifts or names
+    return filled.size;
+  }
+  const autoRepeatAll = () => { for (const r of q("SELECT s.team_id FROM sc_settings s JOIN team_modules m ON m.team_id=s.team_id AND m.module='schedules' WHERE s.repeat_on=1").all()) try { autoRepeat(r.team_id); } catch (e) { console.error('schedule auto repeat', e); } };
+  setTimeout(autoRepeatAll, 5e3).unref(); setInterval(autoRepeatAll, 10 * 60e3).unref();
+  // { on, week }: on keeps that week's grid (the draft) as the repeating week; off stops it (filled weeks stay as they are).
+  // Turning it back on with the same week (Undo) picks up where it left off.
+  route('PUT', '/api/teams/:id/schedule/repeat', ({ user, params, body }) => {
+    const a = need(user, params.id, 'edit'), B = body || {}, on = !!B.on, t = a.team.id;
+    q('INSERT INTO sc_settings(team_id) VALUES(?) ON CONFLICT(team_id) DO NOTHING').run(t);
+    if (on && B.keep && q('SELECT 1 FROM sc_repeat WHERE team_id=?').get(t)) q('UPDATE sc_settings SET repeat_on=1, repeat_by=? WHERE team_id=?').run(user.id, t);
+    else if (on) {
+      const wk = mondayOf(B.week), days = weekDays(wk), ags = plannedOf(t), mine = layerOf(t, 'draft', days, ags.map((g) => g.id));
+      if (!Object.keys(mine).length) bad('Plan this week first, then repeat it.');
+      const R = repeatOf(t);
+      tx(() => {
+        q('DELETE FROM sc_repeat WHERE team_id=?').run(t);
+        for (const g of ags) days.forEach((day, i) => { const d = (mine[g.id] || {})[day]; if (d) q('INSERT INTO sc_repeat(team_id,user_id,dow,start,end,blocks) VALUES(?,?,?,?,?,?)').run(t, g.id, i, d.start, d.end, JSON.stringify(d.blocks)); });
+        // the week it repeats is already planned, so it never fills that week, this week, or one before them
+        const cur = mondayOf(teamToday(t)), last = [R.last, wk, cur].filter(Boolean).sort().pop();   // turning it on never fills this week
+        q('UPDATE sc_settings SET repeat_on=1, repeat_from=?, repeat_last=?, repeat_by=? WHERE team_id=?').run(wk, last, user.id, t);
+      });
+    } else q('UPDATE sc_settings SET repeat_on=0 WHERE team_id=?').run(t);
+    audit(user.id, 'schedule.repeat', { team: t, detail: { on } });
+    try { autoRepeat(t); } catch (e) { console.error('schedule auto repeat', e); }
+    return { repeat: repeatOut(t) };
   });
 
   // ---------- each agent's Calendar: published shifts in a "Work schedule" calendar ----------
@@ -630,6 +718,7 @@ module.exports = function setupSchedules(x) {
     const days = q('SELECT * FROM sc_days WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), day: r.day, layer: r.layer, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user);
     if (!days.length && !MODS.isOn(t.id, 'schedules')) return null;
     return { on: MODS.isOn(t.id, 'schedules'), tz: tzOf(t.id), floating: floatOf(t.id), teamView: teamView(t.id), days, weeks: q('SELECT week, published_at FROM sc_weeks WHERE team_id=?').all(t.id),
+      repeat: repeatOf(t.id), repeatWeek: q('SELECT * FROM sc_repeat WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), dow: r.dow, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user),
       defaults: q('SELECT * FROM sc_defaults WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), dow: r.dow, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user) };
   }
   function importSchedules(user, t, data, apply) {
@@ -646,6 +735,13 @@ module.exports = function setupSchedules(x) {
     if (!q('SELECT 1 FROM sc_settings WHERE team_id=?').get(t.id) && (validZone(data.tz) || data.floating || data.teamView)) {   // settings only when the team has none yet
       const F = data.floating || {}, n = (v, lo, hi, d) => { const m = Math.round(+v); return m >= lo && m <= hi ? m : d; };
       q('INSERT INTO sc_settings(team_id,tz,floating,float_breaks,lunch_after,lunch_before,team_view) VALUES(?,?,?,?,?,?,?)').run(t.id, validZone(data.tz) ? data.tz : null, F.on ? 1 : 0, n(F.breaks, 0, 3, 2), n(F.lunchAfter, 0, 240, 120), n(F.lunchBefore, 0, 240, 120), data.teamView ? 1 : 0);
+    }
+    // the repeating week, only when the team doesn't have one
+    if (Array.isArray(data.repeatWeek) && data.repeatWeek.length && !q('SELECT 1 FROM sc_repeat WHERE team_id=?').get(t.id)) {
+      for (const r of data.repeatWeek) { const u = r && uid(r.user); if (u && r.dow >= 0 && r.dow <= 6) q('INSERT OR IGNORE INTO sc_repeat(team_id,user_id,dow,start,end,blocks) VALUES(?,?,?,?,?,?)').run(t.id, u, +r.dow, r.start, r.end, JSON.stringify(blocks(r.blocks))); }
+      const R = data.repeat || {};
+      q('INSERT INTO sc_settings(team_id) VALUES(?) ON CONFLICT(team_id) DO NOTHING').run(t.id);
+      q('UPDATE sc_settings SET repeat_on=?, repeat_from=?, repeat_last=?, repeat_by=? WHERE team_id=?').run(R.on ? 1 : 0, isDay(R.from) ? R.from : null, isDay(R.last) ? R.last : null, user.id, t.id);
     }
     if (data.on && MODS.allowed('schedules')) MODS.turnOn(t.id, 'schedules', user.id);
     return res;
