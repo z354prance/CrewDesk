@@ -2791,3 +2791,63 @@ button.fnlk{cursor:pointer}button.fnlk:hover{border-color:var(--accent)}.fnlk.wi
 /* single sign-on: the first sign-in's "do you already have an account?" page, and the admin's list of who is linked */
 .ssochoice{display:flex;flex-direction:column;gap:12px}.ssochoice>b{font-size:15px}.ssochoice .sub{margin:-6px 0 0}
 .ssolinks{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}.ssolinks summary{cursor:pointer;font-weight:600;font-size:14px}.ssolinks .scroll{margin-top:8px}
+/* sympathy cards: two quiet covers */
+.cdcover.cv-lilies,.cdmini.cv-lilies{background:color-mix(in srgb,var(--c0) 10%,var(--panel2));color:color-mix(in srgb,var(--c0) 45%,var(--ink))}.cdmini.cv-lilies{padding:10px 52px}
+.cdcover.cv-dusk,.cdmini.cv-dusk{background:linear-gradient(180deg,var(--cddark) 0%,color-mix(in srgb,var(--accent) 38%,var(--nav)) 70%,color-mix(in srgb,var(--accent) 55%,var(--nav)) 100%);color:var(--accent-ink)}
+.cdart .cdhill{fill:color-mix(in srgb,var(--nav) 70%,var(--accent));opacity:.55}.cdart .cdhill.h1{opacity:.35}
+/* more card covers, stickers and opening effects (Nov 17) */
+.cdmini.cv-spring,.cdmini.cv-garden,.cdmini.cv-autumn,.cdmini.cv-pets,.cdmini.cv-coffeebreak,.cdmini.cv-winner,.cdmini.cv-music,.cdmini.cv-travel,.cdmini.cv-grad,.cdmini.cv-crew,.cdmini.cv-candlelight,.cdmini.cv-doves{padding:10px 52px}.cdmini.cv-galaxy{padding-right:52px}
+.cdstk{max-height:236px}
+.cdcover.cv-gingham,.cdmini.cv-gingham{background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--c3) 18%,transparent) 0 14px,transparent 14px 28px),repeating-linear-gradient(90deg,color-mix(in srgb,var(--c3) 18%,transparent) 0 14px,transparent 14px 28px),var(--panel);color:color-mix(in srgb,var(--c3) 60%,var(--ink))}
+.cdmini.cv-gingham b,.cdcover.cv-gingham .cdctext,.cdmini.cv-zigzag b,.cdcover.cv-zigzag .cdctext{background:color-mix(in srgb,var(--panel) 85%,transparent);border-radius:var(--r-md);padding:4px 10px}
+.cdcover.cv-zigzag,.cdmini.cv-zigzag{background:var(--panel2);color:var(--ink)}
+.cdcover.cv-geo,.cdmini.cv-geo{background:color-mix(in srgb,var(--gold) 12%,var(--panel));color:var(--ink)}
+.cdcover.cv-pastel,.cdmini.cv-pastel{background:linear-gradient(120deg,color-mix(in srgb,var(--c3) 22%,var(--panel)) 0%,color-mix(in srgb,var(--gold) 22%,var(--panel)) 35%,color-mix(in srgb,var(--c0) 20%,var(--panel)) 68%,color-mix(in srgb,var(--accent) 22%,var(--panel)) 100%);color:var(--ink)}
+.cdcover.cv-elegant,.cdmini.cv-elegant{background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 5px var(--panel),inset 0 0 0 6.5px var(--gold),inset 0 0 0 10px var(--panel),inset 0 0 0 11px color-mix(in srgb,var(--gold) 55%,var(--panel))}
+.cdcover.cv-ribbon,.cdmini.cv-ribbon{background:linear-gradient(135deg,transparent 0 9%,var(--gold) 9% 15%,transparent 15% 19%,color-mix(in srgb,var(--gold) 70%,var(--c2)) 19% 22%,transparent 22%),linear-gradient(135deg,transparent 78%,color-mix(in srgb,var(--gold) 70%,var(--c2)) 78% 81%,transparent 81% 85%,var(--gold) 85% 91%,transparent 91%),color-mix(in srgb,var(--c3) 14%,var(--panel));color:var(--ink)}
+.cdcover.cv-bokeh,.cdmini.cv-bokeh,.cdcover.cv-galaxy,.cdmini.cv-galaxy{background:var(--cddark);color:var(--accent-ink)}
+.cdcover.cv-galaxy,.cdmini.cv-galaxy{background:radial-gradient(ellipse at 30% 40%,color-mix(in srgb,var(--c3) 30%,var(--nav)) 0%,color-mix(in srgb,var(--accent) 16%,var(--nav)) 55%,var(--nav) 100%)}
+.cdart .cdbok{fill:var(--gold);opacity:.2}.cdart .cdbok.b1{fill:var(--accent-ink);opacity:.14}.cdart .cdbok.b2{fill:var(--c3);opacity:.2}
+.cdcover.cv-aurora,.cdmini.cv-aurora{background:linear-gradient(175deg,var(--nav) 0%,color-mix(in srgb,var(--c0) 55%,var(--nav)) 42%,color-mix(in srgb,var(--brand2) 45%,var(--nav)) 62%,color-mix(in srgb,var(--c3) 35%,var(--nav)) 82%,var(--nav) 100%);color:var(--accent-ink)}
+.cdcover.cv-mountains,.cdmini.cv-mountains,.cdcover.cv-clouds,.cdmini.cv-clouds{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 26%,var(--panel)) 0%,color-mix(in srgb,var(--accent) 8%,var(--panel)) 100%);color:var(--accent-deep)}
+.cdcover.cv-mountains .cdhill,.cdmini.cv-mountains .cdhill{fill:color-mix(in srgb,var(--accent) 55%,var(--nav));opacity:.8}.cdcover.cv-mountains .cdhill.h1,.cdmini.cv-mountains .cdhill.h1{opacity:.4}
+.cdcover.cv-beach,.cdmini.cv-beach{background:linear-gradient(180deg,color-mix(in srgb,var(--brand2) 30%,var(--panel)) 0%,color-mix(in srgb,var(--brand2) 12%,var(--panel)) 100%);color:var(--accent-deep)}
+.cdart .cdsea{fill:color-mix(in srgb,var(--brand2) 55%,var(--accent));opacity:.75}.cdart .cdsand{fill:color-mix(in srgb,var(--gold) 45%,var(--panel))}
+.cdcover.cv-sunrise,.cdmini.cv-sunrise{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 18%,var(--panel)) 0%,color-mix(in srgb,var(--c3) 22%,var(--panel)) 60%,color-mix(in srgb,var(--gold) 45%,var(--panel)) 100%);color:var(--ink)}
+.cdart .skw{fill:var(--panel)}.cdart .sko{stroke:color-mix(in srgb,var(--ink) 18%,var(--panel));stroke-width:1.5}
+.cdcover.cv-spring,.cdmini.cv-spring{background:color-mix(in srgb,var(--c3) 12%,var(--panel));color:color-mix(in srgb,var(--c3) 60%,var(--ink))}
+.cdcover.cv-garden,.cdmini.cv-garden{background:color-mix(in srgb,var(--c0) 14%,var(--panel));color:color-mix(in srgb,var(--c0) 55%,var(--ink))}
+.cdcover.cv-autumn,.cdmini.cv-autumn,.cdcover.cv-paws,.cdmini.cv-paws,.cdcover.cv-pets,.cdmini.cv-pets,.cdcover.cv-coffeebreak,.cdmini.cv-coffeebreak{background:color-mix(in srgb,var(--c2) 14%,var(--panel));color:color-mix(in srgb,var(--c2) 70%,var(--ink))}
+.cdcover.cv-winner,.cdmini.cv-winner{background:color-mix(in srgb,var(--gold) 18%,var(--panel));color:var(--ink)}
+.cdcover.cv-candlelight,.cdmini.cv-candlelight{background:radial-gradient(ellipse at 50% 60%,color-mix(in srgb,var(--gold) 26%,var(--nav)) 0%,color-mix(in srgb,var(--c2) 14%,var(--nav)) 60%,var(--nav) 100%);color:var(--accent-ink)}
+.cdcover.cv-doves,.cdmini.cv-doves{background:color-mix(in srgb,var(--accent) 7%,var(--panel2));color:var(--ink)}
+.cdconf .cfst{position:absolute;top:-44px;width:calc(30px * var(--s));animation:cdfall linear forwards}
+.cdconf .cfw{position:absolute;width:calc(150px * var(--s));opacity:0;animation:cdburst 1.5s ease-out forwards}.cdconf .cfw svg{fill:none!important;stroke-width:2.4;stroke-linecap:round}
+.cdconf span.cfw.cf0 svg{stroke:var(--accent)}.cdconf span.cfw.cf1 svg{stroke:var(--c3)}.cdconf span.cfw.cf2 svg{stroke:var(--gold)}.cdconf span.cfw.cf3 svg{stroke:var(--c0)}.cdconf span.cfw.cf4 svg{stroke:var(--brand2)}
+@keyframes cdburst{0%{transform:scale(.08);opacity:0}18%{opacity:1}70%{transform:scale(1);opacity:1}100%{transform:scale(1.18);opacity:0}}
+.cdconf .cfr{position:absolute;top:-120px;width:6px;border-radius:var(--r-xxs);animation:cdfall linear forwards}
+.cdconf .cfu{position:absolute;bottom:-70px;border-radius:50%;border:2px solid color-mix(in srgb,var(--accent) 55%,var(--panel));background:color-mix(in srgb,var(--accent) 10%,transparent);opacity:0;animation:cdheart ease-out forwards}
+.cdconf .cfl{position:absolute;top:-24px;width:15px;height:20px;border-radius:80% 0 80% 0;animation:cdpetal ease-in-out forwards}
+.cdconf .cl0{background:var(--c2)}.cdconf .cl1{background:var(--gold)}.cdconf .cl2{background:color-mix(in srgb,var(--c3) 70%,var(--c2))}
+.cdconf .cff{position:absolute;width:7px;height:7px;border-radius:50%;background:var(--gold);box-shadow:0 0 12px 3px color-mix(in srgb,var(--gold) 60%,transparent);opacity:0;animation:cdfly ease-in-out forwards}
+@keyframes cdfly{0%{transform:translate(0,0);opacity:0}25%{opacity:1}50%{transform:translate(var(--x),var(--y));opacity:.25}75%{opacity:1}100%{transform:translate(calc(var(--x) * -1),calc(var(--y) * 1.6));opacity:0}}
+.cdconf .cfg{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,color-mix(in srgb,var(--gold) 42%,transparent) 0%,transparent 62%);opacity:0;animation:cdglow 4.6s ease-in-out forwards}
+@keyframes cdglow{0%{opacity:0}40%{opacity:.9}100%{opacity:0}}
+/* stickers of white things (a dove, a candle, a lily) stay light in dark mode */
+.stk .skwh,.cdart .skwh{fill:var(--panel)}:root[data-theme=dark] .stk .skwh,:root[data-theme=dark] .cdart .skwh{fill:color-mix(in srgb,var(--ink) 88%,var(--panel))}
+.cdart .skg{fill:color-mix(in srgb,var(--panel) 82%,transparent)}:root[data-theme=dark] .cdart .skg{fill:color-mix(in srgb,var(--ink) 30%,transparent)}
+/* somber card covers, for a loss */
+.cdmini.cv-remembrance{padding:10px 52px}
+.cdcover.cv-rain,.cdmini.cv-rain{background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 30%,var(--panel)) 0%,color-mix(in srgb,var(--ink) 16%,var(--panel)) 100%);color:var(--ink)}
+.cdart .cdrain{fill:none;stroke:color-mix(in srgb,var(--panel) 70%,transparent);stroke-width:1.4;stroke-linecap:round}
+.cdcover.cv-mist,.cdmini.cv-mist{background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 8%,var(--panel)) 0%,color-mix(in srgb,var(--ink) 20%,var(--panel)) 100%);color:var(--ink)}
+.cdart .cdmist{fill:color-mix(in srgb,var(--ink) 34%,var(--panel));opacity:.35}.cdart .cdmist.m1{opacity:.5}.cdart .cdmist.m2{opacity:.7}
+.cdcover.cv-stillwater,.cdmini.cv-stillwater{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 10%,var(--nav)) 0%,color-mix(in srgb,var(--accent) 22%,var(--nav)) 62%,color-mix(in srgb,var(--accent) 12%,var(--nav)) 62%,var(--nav) 100%);color:var(--accent-ink)}
+.cdart .cdmoon{fill:color-mix(in srgb,var(--accent-ink) 88%,var(--gold))}.cdart .cdshore{fill:none;stroke:color-mix(in srgb,var(--accent-ink) 30%,transparent);stroke-width:1}.cdart .cdglint{fill:none;stroke:color-mix(in srgb,var(--accent-ink) 55%,transparent);stroke-width:1.6;stroke-linecap:round}
+.cdcover.cv-evening,.cdmini.cv-evening{background:linear-gradient(180deg,var(--nav) 0%,color-mix(in srgb,var(--c3) 16%,var(--nav)) 55%,color-mix(in srgb,var(--c2) 30%,var(--nav)) 100%);color:var(--accent-ink)}
+.cdcover.cv-slate,.cdmini.cv-slate{background:color-mix(in srgb,var(--ink) 78%,var(--nav));color:var(--accent-ink);box-shadow:inset 0 0 0 6px color-mix(in srgb,var(--ink) 78%,var(--nav)),inset 0 0 0 7px color-mix(in srgb,var(--accent-ink) 45%,transparent)}
+:root[data-theme=dark] .cdcover.cv-slate,:root[data-theme=dark] .cdmini.cv-slate{background:color-mix(in srgb,var(--ink) 16%,var(--nav));box-shadow:inset 0 0 0 6px color-mix(in srgb,var(--ink) 16%,var(--nav)),inset 0 0 0 7px color-mix(in srgb,var(--ink) 45%,transparent);color:var(--ink)}
+.cdcover.cv-linen,.cdmini.cv-linen{background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--ink) 5%,transparent) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,color-mix(in srgb,var(--ink) 5%,transparent) 0 1px,transparent 1px 4px),color-mix(in srgb,var(--ink) 7%,var(--panel));color:var(--ink);box-shadow:inset 0 0 0 7px transparent,inset 0 0 0 8px color-mix(in srgb,var(--ink) 30%,var(--panel))}
+.cdcover.cv-feathers,.cdmini.cv-feathers{background:color-mix(in srgb,var(--ink) 12%,var(--panel));color:var(--ink)}
+.cdcover.cv-remembrance,.cdmini.cv-remembrance{background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 62%,var(--nav)) 0%,color-mix(in srgb,var(--ink) 40%,var(--nav)) 100%);color:var(--accent-ink)}
+:root[data-theme=dark] .cdcover.cv-remembrance,:root[data-theme=dark] .cdmini.cv-remembrance{background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 8%,var(--nav)) 0%,color-mix(in srgb,var(--ink) 18%,var(--nav)) 100%)}

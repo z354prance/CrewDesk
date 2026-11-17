@@ -132,6 +132,10 @@ anything structural; this file is the short list of rules.
   team's Files under "Website builds / <site>" (that folder starts as managers only) and are downloaded through the build, which
   checks access. Snapshots are kept by SHA-256 through `FILES.saveBytes` and listed in `FILES.KEEP` so the nightly sweep keeps
   them. `builds.*` audit entries hold no sites and are hidden from the admin's log.
+- **Cards, sympathy** (Nov 17): the `sympathy` occasion is for a loss. Its title has no exclamation mark, its opening effect is `none`
+  unless one is picked, the start form picks a quiet cover and reminds the starter that the whole department will know, and the
+  server only accepts the `GENTLE` stickers on it. Every cover, sticker and effect name the server accepts must be drawn and named
+  in `public/cards.js` (a test checks). White things in stickers use `skwh` so they stay light in dark mode.
 - **Cards** (`server/cards.js`, front end `public/cards.js`; always on): a card for an agent is started by a manager of one of their teams or the
   director over them; a card for a manager by the director or another manager in the same department (Messages' circles); never for yourself,
   a director or by admins. The recipient's department signs (plus the starter). Before its `deliver_on` day (the recipient's own zone) a card is

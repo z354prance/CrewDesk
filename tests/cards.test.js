@@ -96,7 +96,7 @@ test('cards: managers in a department, and birthdays', async (t) => {
   // more occasions: a custom one needs a name and a title; the opening effect follows the occasion unless picked
   assert.equal((await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'custom', title: 'Congrats!', deliverOn: day(4) })).status, 400, 'a custom occasion needs a name');
   assert.equal((await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'custom', label: 'Promotion', deliverOn: day(4) })).status, 400, 'and a title');
-  assert.equal((await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'getwell', deliverOn: day(4), effect: 'fireworks' })).status, 400);
+  assert.equal((await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'getwell', deliverOn: day(4), effect: 'lasers' })).status, 400);
   const cu = (await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'custom', label: 'Promotion', title: 'Congrats on the promotion, Lani!', cover: 'night', deliverOn: day(4) })).json.id;
   const gw = (await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'getwell', cover: 'flowers', deliverOn: day(4) })).json.id;
   const cuc = (await s.tay.get('/api/cards/' + cu)).json; assert.equal(cuc.occLabel, 'Promotion'); assert.equal(cuc.effect, 'sparkles'); assert.equal(cuc.cover, 'night');
@@ -108,6 +108,30 @@ test('cards: managers in a department, and birthdays', async (t) => {
   assert.equal((await s.olive.put('/api/cards/' + gw + '/sign', { sticker: 'bandage' })).status, 200);
   assert.equal((await s.tay.patch('/api/cards/' + gw, { cover: 'kraft' })).status, 200, 'the new covers');
   assert.equal((await s.tay.patch('/api/cards/' + gw, { cover: 'glitter' })).status, 400);
+
+  // a sympathy card: no exclamation mark, no opening effect unless one is picked, quiet covers, and only the gentle stickers
+  const sy = (await s.tay.post('/api/cards', { recipientId: ids.lani, occasion: 'sympathy', cover: 'lilies', deliverOn: day(4) })).json.id;
+  const syc = (await s.tay.get('/api/cards/' + sy)).json;
+  assert.deepEqual([syc.occasion, syc.title, syc.effect, syc.cover], ['sympathy', 'Thinking of you, Lani', 'none', 'lilies']);
+  assert.equal((await s.tay.patch('/api/cards/' + sy, { cover: 'dusk' })).status, 200);
+  for (const k of ['cake', 'partyhat', 'popper', 'rocket', 'trophy']) assert.equal((await s.jake.put('/api/cards/' + sy + '/sign', { sticker: k })).status, 400, 'no ' + k + ' on a sympathy card');
+  for (const k of ['dove', 'candle', 'lily', 'heart']) assert.equal((await s.jake.put('/api/cards/' + sy + '/sign', { sticker: k, body: 'Thinking of you.' })).status, 200);
+  assert.equal((await s.olive.put('/api/cards/' + gw + '/sign', { sticker: 'dove' })).status, 200, 'the new stickers work on any card');
+  assert.equal((await s.lani.get('/api/cards/' + sy)).status, 404, 'hidden from them until it opens, like any card');
+  assert.deepEqual((await s.tay.get('/api/cards/people')).json.gentle.slice(0, 5), ['heart', 'flowers', 'lily', 'dove', 'candle']);
+
+  // every cover, sticker and effect the server accepts is drawn and named by the page, and there is a large variety
+  { const P = (await s.tay.get('/api/cards/people')).json, src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server', 'public', 'cards.js'), 'utf8');
+    const block = (from, to) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
+    const art = block('const STK = {', '\n};'), names = block('const STK_NAME = {', '};'), covers = block('const COVERS = {', '};'), fx = block('const EFFECTS = {', '};'), css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server', 'public', 'app.css'), 'utf8');
+    for (const k of P.stickers) { assert.ok(art.includes('\n  ' + k + ": '"), 'sticker ' + k + ' is drawn'); assert.ok(new RegExp('\\b' + k + ": '").test(names), 'sticker ' + k + ' has a name'); }
+    for (const k of P.covers) assert.ok(new RegExp('\\b' + k + ": '").test(covers), 'cover ' + k + ' has a name');
+    for (const k of P.covers.filter((c) => !['confetti', 'balloons', 'cake', 'flowers', 'rainbow'].includes(c))) assert.ok(css.includes('.cv-' + k), 'cover ' + k + ' has its colors');
+    for (const k of P.effects) assert.ok(new RegExp('\\b' + k + ": '").test(fx), 'effect ' + k + ' has a name');
+    for (const k of P.gentle) assert.ok(P.stickers.includes(k));
+    assert.ok(P.stickers.length >= 90 && P.covers.length >= 50 && P.effects.length >= 14, [P.stickers.length, P.covers.length, P.effects.length].join('/'));
+    assert.equal((await s.tay.patch('/api/cards/' + gw, { cover: 'galaxy', effect: 'fireflies' })).status, 200);
+    assert.equal((await s.jake.put('/api/cards/' + gw + '/sign', { sticker: 'headset', body: 'Feel better!' })).status, 200); }
 
   // birthdays: the person, their managers and their director
   assert.equal((await s.jake.put('/api/me/birthday', { birthday: '02-30' })).status, 400);

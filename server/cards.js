@@ -24,16 +24,23 @@ module.exports = function setupCards(x) {
   // custom: the starter names the occasion (occ_label, like "Promotion") and writes the title
   if (!q('PRAGMA table_info(cards)').all().some((c) => c.name === 'occ_label')) db.exec("ALTER TABLE cards ADD COLUMN occ_label TEXT NOT NULL DEFAULT ''");
   const OCCASIONS = { birthday: 'Happy birthday, {n}!', anniversary: 'Happy work anniversary, {n}!', farewell: 'We’ll miss you, {n}!', thanks: 'Thank you, {n}!', getwell: 'Get well soon, {n}!',
-    congrats: 'Congratulations, {n}!', welcome: 'Welcome to the team, {n}!', newbaby: 'Congratulations on the new baby, {n}!', retirement: 'Happy retirement, {n}!', holiday: 'Happy holidays, {n}!', custom: '' };
+    congrats: 'Congratulations, {n}!', welcome: 'Welcome to the team, {n}!', newbaby: 'Congratulations on the new baby, {n}!', retirement: 'Happy retirement, {n}!', holiday: 'Happy holidays, {n}!',
+    sympathy: 'Thinking of you, {n}',   // for a loss: quiet covers, no opening effect, and only the gentle stickers
+    custom: '' };
   const COVERS = ['confetti', 'balloons', 'cake', 'stars', 'plain', 'hearts', 'flowers', 'sunburst', 'dots', 'waves', 'snow', 'rainbow', 'night',
-    'fireworks', 'bubbles', 'leaves', 'stripes', 'sunset', 'party', 'winter', 'ocean', 'kraft'];
+    'fireworks', 'bubbles', 'leaves', 'stripes', 'sunset', 'party', 'winter', 'ocean', 'kraft', 'lilies', 'dusk',
+    'gingham', 'zigzag', 'geo', 'pastel', 'elegant', 'ribbon', 'bokeh', 'galaxy', 'aurora', 'mountains', 'beach', 'sunrise', 'clouds', 'spring', 'garden', 'autumn', 'paws', 'pets', 'coffeebreak', 'winner', 'music', 'travel', 'grad', 'crew', 'candlelight', 'doves',
+    'rain', 'mist', 'stillwater', 'evening', 'slate', 'linen', 'feathers', 'remembrance'];   // the last row: somber covers, for a loss
   const STICKERS = ['cake', 'balloons', 'gift', 'partyhat', 'star', 'heart', 'trophy', 'flowers', 'thumbs', 'sun',
     'cupcake', 'rocket', 'coffee', 'pizza', 'music', 'crown', 'rainbow', 'medal', 'smiley', 'sparkles', 'donut', 'plant',
-    'popper', 'icecream', 'cookie', 'gradcap', 'house', 'plane', 'bottle', 'bandage', 'snowman', 'tree', 'moon', 'lightbulb', 'cat', 'dog'];
+    'popper', 'icecream', 'cookie', 'gradcap', 'house', 'plane', 'bottle', 'bandage', 'snowman', 'tree', 'moon', 'lightbulb', 'cat', 'dog', 'dove', 'candle', 'lily',
+    'balloon', 'rose', 'tulip', 'sunflower', 'butterfly', 'bee', 'bird', 'owl', 'bunny', 'bear', 'penguin', 'fish', 'whale', 'turtle', 'paw', 'cloud', 'umbrella', 'snowflake', 'leaf', 'feather', 'clover', 'mushroom', 'cactus', 'sunrise', 'mountain', 'fire', 'apple', 'cherry', 'lemon', 'watermelon', 'burger', 'taco', 'popcorn', 'candy', 'lollipop', 'toast', 'teacup', 'pumpkin', 'egg', 'book', 'pencil', 'headset', 'laptop', 'clock', 'key', 'camera', 'guitar', 'soccer', 'bell', 'ribbon', 'diamond', 'envelope', 'globe', 'anchor'];
+  // the stickers offered on a sympathy card (no cake or party hats on one)
+  const GENTLE = ['heart', 'flowers', 'lily', 'dove', 'candle', 'plant', 'sun', 'moon', 'star', 'rainbow', 'coffee', 'cat', 'dog', 'rose', 'tulip', 'butterfly', 'bird', 'cloud', 'leaf', 'feather', 'sunrise', 'teacup', 'envelope'];
   // the animation when the card is opened: one that suits the occasion unless the starter picks another
   if (!q('PRAGMA table_info(cards)').all().some((c) => c.name === 'effect')) db.exec("ALTER TABLE cards ADD COLUMN effect TEXT NOT NULL DEFAULT ''");
-  const EFFECTS = ['confetti', 'balloons', 'hearts', 'petals', 'snow', 'sparkles', 'none'];
-  const EFFECT_FOR = { birthday: 'confetti', anniversary: 'confetti', congrats: 'confetti', welcome: 'confetti', farewell: 'balloons', retirement: 'balloons', thanks: 'hearts', newbaby: 'hearts', getwell: 'petals', holiday: 'snow', custom: 'sparkles' };
+  const EFFECTS = ['confetti', 'balloons', 'hearts', 'petals', 'snow', 'sparkles', 'stars', 'fireworks', 'streamers', 'bubbles', 'leaves', 'fireflies', 'glow', 'none'];
+  const EFFECT_FOR = { birthday: 'confetti', anniversary: 'confetti', congrats: 'confetti', welcome: 'confetti', farewell: 'balloons', retirement: 'balloons', thanks: 'hearts', newbaby: 'hearts', getwell: 'petals', holiday: 'snow', sympathy: 'none', custom: 'sparkles' };
   const effectOf = (c) => (EFFECTS.includes(c.effect) ? c.effect : EFFECT_FOR[c.occasion] || 'confetti');
   const MAX_BODY = 500, MAX_TITLE = 80, MAX_LABEL = 40, DAY = 864e5;
 
@@ -143,7 +150,7 @@ module.exports = function setupCards(x) {
     const today = todayFor(user);
     return { people: startable(user).map((r) => { const md = canSeeBday(user, r) ? bdayOf(r.id) : null;
       const st = canSeeBday(user, r) ? startOf(r.id) : null;
-      return { id: r.id, name: r.name, role: r.role, birthday: md, next: md ? nextOn(md, today) : null, started: st }; }), occasions: Object.keys(OCCASIONS), covers: COVERS, stickers: STICKERS, effects: EFFECTS, effectFor: EFFECT_FOR, today };
+      return { id: r.id, name: r.name, role: r.role, birthday: md, next: md ? nextOn(md, today) : null, started: st }; }), occasions: Object.keys(OCCASIONS), covers: COVERS, stickers: STICKERS, gentle: GENTLE, effects: EFFECTS, effectFor: EFFECT_FOR, today };
   });
 
   // ---------- start, change, deliver early, delete ----------
@@ -209,7 +216,7 @@ module.exports = function setupCards(x) {
   route('PUT', '/api/cards/:id/sign', ({ user, params, body }) => {
     const { c } = need(user, params.id, 'sign'); body = body || {};
     const text = String(body.body ?? '').trim(); if (text.length > MAX_BODY) bad('Keep your note to ' + MAX_BODY + ' characters.');
-    const sticker = body.sticker ? (STICKERS.includes(body.sticker) ? body.sticker : bad('Pick one of the stickers.')) : null;
+    const sticker = body.sticker ? ((c.occasion === 'sympathy' ? GENTLE : STICKERS).includes(body.sticker) ? body.sticker : bad('Pick one of the stickers.')) : null;
     let pic = body.pic ? +body.pic : null;
     if (pic && !q("SELECT 1 FROM note_images WHERE id=? AND scope='card' AND scope_id=?").get(pic, c.id)) bad('Add the picture again.');
     if (!text && !sticker && !pic) bad('Write a note, or add a picture or a sticker.');
