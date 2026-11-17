@@ -498,6 +498,10 @@ module.exports = function setupTeamNotes(x) {
   db.exec(`CREATE TABLE IF NOT EXISTS oneone_followups(id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES oneone_threads(id) ON DELETE CASCADE, text TEXT NOT NULL,
     created_by INTEGER, created_at INTEGER NOT NULL, done_at INTEGER, done_by INTEGER, deleted_at INTEGER);
   CREATE INDEX IF NOT EXISTS oneone_followups_thread ON oneone_followups(thread_id);`);
+  // a director's 1x1 with a manager (Nov 16): the manager keeps their own notes on each session (prep before, a response after),
+  // one per date, and can edit them any time. Only the two of them see them; never admins. seen_v: the version the director has read.
+  db.exec(`CREATE TABLE IF NOT EXISTS oneone_mgrnotes(id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES oneone_threads(id) ON DELETE CASCADE, date TEXT NOT NULL,
+    html TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, seen_v INTEGER NOT NULL DEFAULT 0, updated_by INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(thread_id, date))`);
   // agents a manager may start 1x1s with: people with a sign-in on teams the manager can manage
   // who someone can hold 1x1s with: a manager, the agents on their teams; a director, the managers of their teams
   function myAgents(user) {
@@ -540,10 +544,19 @@ module.exports = function setupTeamNotes(x) {
     .concat(user.role === 'agent' ? q('SELECT DISTINCT t.* FROM oneone_grants g JOIN oneone_threads t ON t.id=g.thread_id WHERE g.shadow_id=? AND g.stopped_at IS NULL AND g.ends_at>?').all(user.id, now()).filter((t) => shadowGrant(user, t)) : []);
   const canWriteThread = (user, t) => t.manager_id === user.id;   // only the manager writes; the agent and the director read
   const canWriteDay = (user, t) => t.manager_id === user.id || !!shadowGrant(user, t);   // the day's entry and follow-ups: also a shadow the agent let in
+  // a director's 1x1 with one of their managers: the manager adds their own notes to each session and works the follow-ups too.
+  // Never manager/agent 1x1s, and never a level above directors.
+  const roleOf = (uid) => (q('SELECT role FROM users WHERE id=?').get(uid) || {}).role;
+  const isPeer = (t) => roleOf(t.manager_id) === 'director' && roleOf(t.agent_id) === 'manager';
+  const peerManager = (user, t) => t.agent_id === user.id && isPeer(t);
+  const canFollow = (user, t) => canWriteDay(user, t) || peerManager(user, t);   // add, tick off and change follow-ups
+  const notesOut = (n, user) => (n && n.html ? { id: n.id, html: n.html, version: n.version, updated_at: n.updated_at, unseen: user.id !== undefined && roleOf(user.id) === 'director' && n.seen_v < n.version, seen: n.seen_v >= n.version } : null);
+  const mgrUnread = (t, user) => (t.manager_id === user.id && isPeer(t) ? q("SELECT COUNT(*) c FROM oneone_mgrnotes WHERE thread_id=? AND html<>'' AND seen_v<version").get(t.id).c : 0);
   const openFollowups = (threadId) => q('SELECT COUNT(*) c FROM oneone_followups WHERE thread_id=? AND done_at IS NULL AND deleted_at IS NULL').get(threadId).c;
   // open ones, then the last 30 days of ticked-off ones
-  const followupsOf = (threadId) => q('SELECT id, text, created_at, done_at FROM oneone_followups WHERE thread_id=? AND deleted_at IS NULL AND (done_at IS NULL OR done_at>?) ORDER BY done_at IS NOT NULL, COALESCE(done_at, 0) DESC, created_at, id').all(threadId, now() - 30 * 86400e3)
-    .map((f) => ({ id: f.id, text: f.text, at: f.created_at, done: f.done_at || null }));
+  const followupsOf = (threadId) => { const t = q('SELECT * FROM oneone_threads WHERE id=?').get(threadId), peer = !!t && isPeer(t);
+    return q('SELECT id, text, created_at, created_by, done_at FROM oneone_followups WHERE thread_id=? AND deleted_at IS NULL AND (done_at IS NULL OR done_at>?) ORDER BY done_at IS NOT NULL, COALESCE(done_at, 0) DESC, created_at, id').all(threadId, now() - 30 * 86400e3)
+      .map((f) => ({ id: f.id, text: f.text, at: f.created_at, done: f.done_at || null, ...(peer ? { by: f.created_by ? nameOf(f.created_by) : null, mine: f.created_by === t.agent_id ? 'manager' : 'director' } : {}) })); };
   function threadSummary(t, user) {
     if (isDirectorFor(user, t)) {   // a director looking in: shown as the agent's 1x1 with their manager
       const ag = q('SELECT id, name, username FROM users WHERE id=?').get(t.agent_id), mg = q('SELECT id, name, username FROM users WHERE id=?').get(t.manager_id);
@@ -560,7 +573,8 @@ module.exports = function setupTeamNotes(x) {
     const last = q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id);
     const unread = q(`SELECT COUNT(*) c FROM oneone_entries e LEFT JOIN oneone_seen s ON s.entry_id=e.id AND s.user_id=? WHERE e.thread_id=? AND e.html<>'' AND e.updated_by<>? AND (s.version IS NULL OR s.version<e.version)`).get(user.id, t.id, user.id).c;
     const prep = t.manager_id === user.id && last ? q("SELECT text FROM oneone_entries WHERE thread_id=? AND date=?").get(t.id, last.date) : null;
-    return { id: t.id, role: t.manager_id === user.id ? 'manager' : 'agent', with: other, last: last ? last.date : null, unread, followups: openFollowups(t.id), skipWeek: t.manager_id === user.id ? t.skip_week || null : undefined, lastText: prep ? String(prep.text || '').replace(/\s*\n+\s*/g, ' · ').replace(/[ \t]+/g, ' ').trim().slice(0, 220) : undefined };
+    const peer = isPeer(t), mlast = peer ? (q("SELECT date FROM oneone_mgrnotes WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id) || {}).date : null;
+    return { id: t.id, role: t.manager_id === user.id ? 'manager' : 'agent', peer, with: other, last: [last ? last.date : null, mlast].filter(Boolean).sort().pop() || null, unread: unread + mgrUnread(t, user), followups: openFollowups(t.id), skipWeek: t.manager_id === user.id ? t.skip_week || null : undefined, lastText: prep ? String(prep.text || '').replace(/\s*\n+\s*/g, ' · ').replace(/[ \t]+/g, ' ').trim().slice(0, 220) : undefined };
   }
   function oneoneUnread(user) { return personalThreads(user).reduce((n, t) => n + threadSummary(t, user).unread, 0); }
   route('GET', '/api/oneones', ({ user }) => ({
@@ -642,7 +656,17 @@ module.exports = function setupTeamNotes(x) {
     const t = threadFor(user, params.id), sq = (url.searchParams.get('q') || '').trim().slice(0, 100);
     const rows = sq ? q("SELECT * FROM oneone_entries WHERE thread_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60").all(t.id, '%' + sq.replace(/[\\%_]/g, (c) => '\\' + c) + '%')
       : q("SELECT * FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 60").all(t.id);
-    return { thread: threadSummary(t, user), today: localToday(), entries: rows.filter((r) => r.html).map((e) => entryOut(e, user)), followups: followupsOf(t.id) };
+    let entries = rows.filter((r) => r.html).map((e) => entryOut(e, user));
+    if (isPeer(t)) {   // the manager's notes go with each session; a date with only theirs (prep) shows too
+      const like = '%' + sq.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+      const notes = sq ? q("SELECT * FROM oneone_mgrnotes WHERE thread_id=? AND html<>'' AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60").all(t.id, like) : q("SELECT * FROM oneone_mgrnotes WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 60").all(t.id);
+      const byDate = new Map(entries.map((e) => [e.date, e]));
+      for (const n of notes) { const e = byDate.get(n.date) || (sq ? null : q("SELECT * FROM oneone_entries WHERE thread_id=? AND date=? AND html<>''").get(t.id, n.date));
+        if (e && !byDate.has(n.date)) { const o = entryOut(e, user); byDate.set(n.date, o); entries.push(o); }
+        if (byDate.has(n.date)) byDate.get(n.date).notes = notesOut(n, user); else { const o = { id: null, date: n.date, html: '', contributors: [], notes: notesOut(n, user) }; byDate.set(n.date, o); entries.push(o); } }
+      entries.sort((a, b) => b.date.localeCompare(a.date));
+    }
+    return { thread: threadSummary(t, user), today: localToday(), entries, followups: followupsOf(t.id) };
   });
   route('GET', '/api/oneones/:id/day', ({ user, params, url }) => {
     const t = threadFor(user, params.id); if (!canWriteDay(user, t)) deny();   // the manager (or a shadow the agent let in) writes; the agent reads
@@ -714,7 +738,7 @@ module.exports = function setupTeamNotes(x) {
   route('DELETE', '/api/oneones/:id', ({ user, params }) => {
     const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();   // only the manager who started it; the agent can't
     q('DELETE FROM oneone_seen WHERE entry_id IN (SELECT id FROM oneone_entries WHERE thread_id=?)').run(t.id);
-    q('DELETE FROM oneone_followups WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_entries WHERE thread_id=?').run(t.id); q("DELETE FROM note_images WHERE scope='oneone' AND scope_id=?").run(t.id); q('DELETE FROM oneone_threads WHERE id=?').run(t.id);
+    q('DELETE FROM oneone_followups WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_mgrnotes WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_entries WHERE thread_id=?').run(t.id); q("DELETE FROM note_images WHERE scope='oneone' AND scope_id=?").run(t.id); q('DELETE FROM oneone_threads WHERE id=?').run(t.id);
     audit(user.id, 'oneone.deleted');   // no names, same as when it was started
     return { ok: true };
   });
@@ -727,15 +751,16 @@ module.exports = function setupTeamNotes(x) {
   // follow-ups: only the thread's manager adds, ticks off or removes them; the agent and the director read them
   const followupText = (v) => { const x = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); if (!x) bad('Write the follow-up first.'); if (x.length > 300) bad('Keep a follow-up under 300 characters.'); return x; };
   route('POST', '/api/oneones/:id/followups', ({ user, params, body }) => {
-    const t = threadFor(user, params.id); if (!canWriteDay(user, t)) deny();
+    const t = threadFor(user, params.id); if (!canFollow(user, t)) deny();
     if (openFollowups(t.id) >= 50) bad('That’s a lot of open follow-ups. Tick some off first.');
     q('INSERT INTO oneone_followups(thread_id,text,created_by,created_at) VALUES(?,?,?,?)').run(t.id, followupText(body && body.text), user.id, now());
     audit(user.id, 'oneone.followup_added');   // no text, no names
     return { followups: followupsOf(t.id) };
   });
   route('PATCH', '/api/oneones/:id/followups/:fid', ({ user, params, body }) => {   // { done } and/or { text } and/or { removed }
-    const t = threadFor(user, params.id); if (!canWriteDay(user, t)) deny();
+    const t = threadFor(user, params.id); if (!canFollow(user, t)) deny();
     const f = q('SELECT * FROM oneone_followups WHERE id=? AND thread_id=?').get(+params.fid, t.id) || deny(), B = body || {};
+    if (peerManager(user, t) && f.created_by !== user.id && (B.text != null || B.removed != null)) throw new HttpError(403, 'You can tick off your director’s follow-ups, but only they change or remove them.');
     if (B.text != null) q('UPDATE oneone_followups SET text=? WHERE id=?').run(followupText(B.text), f.id);
     if (B.done != null) q('UPDATE oneone_followups SET done_at=?, done_by=? WHERE id=?').run(B.done ? now() : null, B.done ? user.id : null, f.id);
     if (B.removed != null) q('UPDATE oneone_followups SET deleted_at=? WHERE id=?').run(B.removed ? now() : null, f.id);   // kept a little while so Undo works
@@ -748,7 +773,36 @@ module.exports = function setupTeamNotes(x) {
       const e = q('SELECT id, version FROM oneone_entries WHERE id=? AND thread_id=?').get(+eid, t.id); if (!e) continue;
       q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=MAX(version,excluded.version), at=excluded.at').run(e.id, user.id, e.version, now());
     }
+    if (t.manager_id === user.id && isPeer(t)) for (const nid of (Array.isArray(body.notes) ? body.notes : []).slice(0, 100)) q('UPDATE oneone_mgrnotes SET seen_v=version WHERE id=? AND thread_id=?').run(+nid, t.id);
     return { unread: oneoneUnread(user) };
+  });
+  // ----- the manager's own notes in their 1x1 with their director (one per date; prep before or a response after) -----
+  route('GET', '/api/oneones/:id/mynotes', ({ user, params, url }) => {
+    const t = threadFor(user, params.id); if (!peerManager(user, t)) deny();
+    const d = url.searchParams.get('date'); if (!isDate(d)) bad('Choose a date.');
+    const n = q('SELECT * FROM oneone_mgrnotes WHERE thread_id=? AND date=?').get(t.id, d);
+    const prev = q("SELECT html, date FROM oneone_mgrnotes WHERE thread_id=? AND date<? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id, d);
+    return { note: n && n.html ? { html: n.html, version: n.version, updated_by: user.name } : null, previous: prev || null };
+  });
+  route('PUT', '/api/oneones/:id/mynotes', ({ user, params, body }) => {   // { date, html, version, force }; empty html removes them
+    const t = threadFor(user, params.id); if (!peerManager(user, t)) deny();
+    const B = body || {}; if (!isDate(B.date)) bad('Choose a date.');
+    const c = sanitize(B.html, new Set([t.manager_id, t.agent_id]), '/api/oneones/' + t.id + '/images/');
+    const cur = q('SELECT * FROM oneone_mgrnotes WHERE thread_id=? AND date=?').get(t.id, B.date);
+    if (cur && cur.html && !B.force && B.version != null && +B.version !== cur.version) { const e = new HttpError(409, 'You saved these notes in another window while you were editing.'); e.extra = { current: { html: cur.html, version: cur.version, updated_by: user.name } }; throw e; }
+    const empty = !c.text && !/<(img|table)/.test(c.html);
+    if (empty) { if (cur) q('DELETE FROM oneone_mgrnotes WHERE id=?').run(cur.id); audit(user.id, 'oneone.mgrnotes_removed', { detail: { date: B.date } }); return { notes: null, entry: { version: 0 } }; }
+    if (cur) q('UPDATE oneone_mgrnotes SET html=?, text=?, version=version+1, updated_by=?, updated_at=? WHERE id=?').run(c.html, c.text, user.id, now(), cur.id);
+    else q('INSERT INTO oneone_mgrnotes(thread_id,date,html,text,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(t.id, B.date, c.html, c.text, user.id, now(), now());
+    audit(user.id, cur ? 'oneone.mgrnotes_edited' : 'oneone.mgrnotes_added', { detail: { date: B.date } });   // no content, no names
+    const n = q('SELECT * FROM oneone_mgrnotes WHERE thread_id=? AND date=?').get(t.id, B.date);
+    return { notes: notesOut(n, user), entry: { version: n.version } };
+  });
+  route('POST', '/api/oneones/:id/mynotes/move', ({ user, params, body }) => {   // { from, to, version }
+    const t = threadFor(user, params.id); if (!peerManager(user, t)) deny();
+    const n = moveDay('oneone_mgrnotes', 'thread_id', t.id, { id: user.id }, body);
+    audit(user.id, 'oneone.mgrnotes_moved', { detail: { from: body.from, to: body.to } });
+    return { notes: notesOut(n, user) };
   });
   // ----- Manager shadow: the agent's choice to let a shadow help with this 1x1 -----
   const GRANT_DAYS = [1, 7, 14, 30];

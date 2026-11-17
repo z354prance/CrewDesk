@@ -68,7 +68,8 @@ module.exports = function setupTeamData(x) {
     const oneEntries = (thId) => q('SELECT date, html, created_at, updated_at FROM oneone_entries WHERE thread_id=? ORDER BY date').all(thId).map((e) => ({ ...e, html: pack(e.html, pics) }));
     if (want.has('oneones') && user.role === 'director' && t.director_id === user.id) {   // a director's own 1x1s with this team's manager
       const th = lead && q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, lead.id);
-      out.oneones = th ? [{ person: 'manager', entries: oneEntries(th.id), followups: oneFollow(th.id) }] : [];
+      out.oneones = th ? [{ person: 'manager', entries: oneEntries(th.id), followups: oneFollow(th.id),
+        managerNotes: q("SELECT date, html, created_at, updated_at FROM oneone_mgrnotes WHERE thread_id=? AND html<>'' ORDER BY date").all(th.id).map((e) => ({ ...e, html: pack(e.html, pics) })) }] : [];   // the manager's own notes on each session
     }
     if (want.has('oneones') && user.role === 'manager') {   // a manager's own 1x1s with the team's agents
       const byUid = new Map(people.filter((p) => p.uid).map((p) => [p.uid, 'p' + p.id]));
@@ -141,7 +142,7 @@ module.exports = function setupTeamData(x) {
     }
     // 1x1s: a manager's become the importing manager's threads with the matching agents (who need a sign-in on this
     // team); a director's (person "manager") become the importing director's thread with this team's manager
-    const ooPlan = [], fuPlan = [];
+    const ooPlan = [], fuPlan = [], mnPlan = [];
     const lead = user.role === 'director' && t.director_id === user.id && t.owner_id && t.owner_id !== user.id ? q("SELECT id, name, username FROM users WHERE id=? AND role IN ('manager','director')").get(t.owner_id) : null;
     const fm = data.manager && typeof data.manager === 'object' ? data.manager : null;
     const leadMatch = !!(lead && fm && ((fm.username && lead.username.toLowerCase() === String(fm.username).toLowerCase()) || (!fm.username && String(fm.name || '').trim().toLowerCase() === lead.name.toLowerCase())));
@@ -159,6 +160,7 @@ module.exports = function setupTeamData(x) {
         have.add(e.date); ooPlan.push({ uid: m.uid, e }); res.oneones.add++; any = true;
       }
       for (const f of Array.isArray(th.followups) ? th.followups : []) if (f && typeof f.text === 'string' && f.text.trim()) fuPlan.push({ uid: m.uid, f });
+      if (isLead) for (const e of Array.isArray(th.managerNotes) ? th.managerNotes : []) if (e && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && typeof e.html === 'string') mnPlan.push({ uid: m.uid, e });
       if (any) res.oneones.people++;
     }
     res.sharedNotes = want.has('notes') ? MODS.importShared(t.id, data.sharedNotes, user.id, false) : { add: 0, skip: 0, bad: 0 };
@@ -221,6 +223,14 @@ module.exports = function setupTeamData(x) {
         const text = f.text.replace(/\s+/g, ' ').trim().slice(0, 300), at = +f.created_at > 0 ? +f.created_at : now();
         if (q('SELECT 1 FROM oneone_followups WHERE thread_id=? AND text=? AND created_at=? AND deleted_at IS NULL').get(th.id, text, at)) continue;
         q('INSERT INTO oneone_followups(thread_id,text,created_by,created_at,done_at,done_by) VALUES(?,?,?,?,?,?)').run(th.id, text, user.id, at, +f.done_at > 0 ? +f.done_at : null, +f.done_at > 0 ? user.id : null);
+      }
+      for (const { uid, e } of mnPlan) {   // the manager's own notes in a director's 1x1 with them: only on dates that have none
+        let th = q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, uid);
+        if (!th) th = { id: q('INSERT INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(user.id, uid, now()).lastInsertRowid };
+        if (q("SELECT 1 FROM oneone_mgrnotes WHERE thread_id=? AND date=? AND html<>''").get(th.id, e.date)) continue;
+        const base2 = '/api/oneones/' + th.id + '/images/', c = TN.sanitize(unpack(e.html, pics, 'oneone', th.id, base2, user.id, saved), new Set([user.id, uid]), base2);
+        if (!c.text && !/<(img|table)/.test(c.html)) continue;
+        q('INSERT INTO oneone_mgrnotes(thread_id,date,html,text,version,seen_v,updated_by,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?,?) ON CONFLICT(thread_id,date) DO UPDATE SET html=excluded.html, text=excluded.text').run(th.id, e.date, c.html, c.text, uid, +e.created_at > 0 ? +e.created_at : now(), now());
       }
       for (const { uid, e } of ooPlan) {
         let th = q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, uid);
