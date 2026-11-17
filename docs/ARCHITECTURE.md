@@ -25,6 +25,7 @@ server/devdemo.js      the dev environment (admins): a made-up demo department, 
 server/messages.js     Messages (always on, no module switch): chats, members, pins, 30-day sweep, server-sent event stream (/api/messages/stream)
 server/shadow.js       Manager shadow: per-agent module levels set by the team's manager, drafts the manager publishes, labels, Shadow activity
 server/notebin.js      Notes recycle bin (Personal notes and Shared notes): `note_bin` holds a deleted note's whole row as JSON for 30 days; restore re-inserts it (same id when free, folder only if it still exists); deleted folders are kept too (`item='f'`, restored by `folderKit.revive`); nightly `prune()`. Not in backups
+server/crosstrain.js   Crosstrain Matrix (leads only): a department's skills (`xt_skills`) and each agent's level on them (`xt_levels`); `uncovered()` for the schedule
 server/outage.js       Outage board (a department module, switch in `ob_dept`, not `team_modules`): services, incidents, updates, reports, Outage team, 7/14/30-day history
 server/cards.js        Cards (always on): birthday and other cards, signatures (note + picture/GIF or sticker), birthdays; hidden from the recipient until the day
 server/public/
@@ -45,6 +46,7 @@ server/public/
   metrics.js           Agent metrics page, import preview and Who's who, the department view and Home card; My metrics page and Home card (wrapped, window.CDMETRICS; lazy-loaded)
   fun.js, fun-data.js  Home break cards and This month (agents), with the built-in words, history, riddles, facts and stretches (wrapped, window.CDFUN; lazy-loaded only when one is on Home)
   shadow.js            Manager shadow: the setup on an agent's record, Shadow activity, reviewing drafts, the Shadow tasks card, 1x1 grants and Practice 1x1s (wrapped, window.CDSHADOW)
+  crosstrain.js        Crosstrain Matrix: each team's agents against the department's skills, the skill form (wrapped, window.CDXT; lazy-loaded)
   cards.js             Cards page, one card, signing, Start a card, birthdays, the Home pieces and confetti (wrapped, window.CDCARDS)
 Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production
 tests/                 node --test suite (no dependencies)
@@ -121,6 +123,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `shadow`, `shadow_mod`, `shadow_drafts`, `shadow_marks`, `shadow_log` | Manager shadow: who shadows on which (home) team until when; each module's level (`read`/`write`) and `drafts`; drafts waiting for the manager (`kind` tnote/dnote/bulletin/schedule, soft `removed_at`); what a shadow wrote (`kind` tnote/dnote/bl/entry/oo + row id), for the label; the manager's activity list (no text) |
 | `oneone_grants`, `practice_1x1` | an agent letting a shadow into their 1x1 thread until `ends_at` (or `stopped_at`); a shadow's practice 1x1s, `submitted_at` for the manager's feedback |
 | `note_bin` | the notes recycle bin: `kind` p (personal, `user_id`) or s (shared, `team_id`), the note as JSON in `data`, `title`/`snippet` for the list, `deleted_by`, `deleted_at`; capped at 500 per bin; cascades with the user or team |
+| `xt_skills`, `xt_levels` | Crosstrain Matrix: a department's skills (`cover` = needs someone every day, `retired_at`), and a person's level (1 In training, 2 Trained, 3 Can train others) with `set_at` |
 | `ob_dept`, `ob_crew`, `ob_crew_teams`, `ob_services`, `ob_incidents`, `ob_updates`, `ob_reports` | Outage board: a department's switch, Report-an-issue toggle and `keep_days`; the Outage team (hand-picked people and whole teams); services (soft `removed_at`, `sort`, icon); incidents (outage or maintenance, one open per service, planned `starts_at`/`ends_at`, auto-ended by `sweep()`); the update timeline; reports from agents (grouped by service, seen/dismissed/made an outage) |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
 | `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |

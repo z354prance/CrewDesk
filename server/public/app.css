@@ -1955,6 +1955,18 @@ svg.spark{overflow:visible;vertical-align:middle}
 .stbar{gap:2px;background:none;border-radius:var(--r-xs)}.stbar span{border-radius:var(--r-xxs);transition:filter .12s}.stbar span:hover{filter:brightness(1.12) saturate(1.1)}
 .stbar:not(.big){height:10px}.stbar.empty{background:var(--line2)}
 /* History › day by day: the day as a timeline (the bar runs in the order things happened; Offline in the middle is a gap) */
+.sctag.hol{background:var(--accent-soft2);color:var(--accent-deep)}
+/* Crosstrain Matrix: a team's agents down the side, the department's skills across the top, a level in each box */
+.xtcard{margin-bottom:16px}.xtgrid{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+.xtgrid th,.xtgrid td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}.xtgrid th:first-child{text-align:left;position:sticky;left:0;background:var(--panel);z-index:1;min-width:180px}
+.xtgrid thead th{font-size:12px;font-weight:600;color:var(--muted);vertical-align:bottom}.xtgrid thead .sctag{display:flex;width:max-content;margin:4px auto 0}.xtskill{font-weight:600;color:var(--ink)}
+.xtcell select{height:30px;min-width:132px;font-size:13px;border-radius:var(--r-xs);border-color:transparent;background-color:transparent;color:inherit;font-weight:600}.xtcell select:hover,.xtcell select:focus{border-color:var(--line)}
+:root[data-theme=dark] .xtcell select{background-color:transparent}.xtcell.l0{color:var(--faint)}.xtcell.l0 select{font-weight:400}.xtcell.l1,.xtchip.l1{background:var(--warn-bg);color:var(--warn-fg)}.xtcell.l2,.xtchip.l2{background:var(--ok-bg);color:var(--ok-fg)}.xtcell.l3,.xtchip.l3{background:var(--accent-soft2);color:var(--accent-deep)}
+.xtgrid td.xtcell{border-left:2px solid var(--panel)}.xtgrid tfoot th,.xtgrid tfoot td{border-bottom:0;font-size:12px;color:var(--muted)}.xtgrid tfoot td.xtnone{color:var(--faint)}.xtgrid tbody th{text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;color:var(--ink)}.xtgrid thead th{text-transform:none;letter-spacing:0}.xtgrid thead .sctag{text-transform:none;letter-spacing:0}
+.xtlegend{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;margin:0 0 16px}.xtchip{font-size:12px;font-weight:600;padding:2px 8px;border-radius:var(--r-xs)}
+/* Account › Where you're signed in */
+.sesslist{display:flex;flex-direction:column;margin-top:12px}.sessrow{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.sessic{display:inline-flex;color:var(--muted)}.sesswho{flex:1;display:flex;flex-direction:column;gap:4px;font-size:14px}.sesswho .sub{font-size:13px}.sessname{display:flex;align-items:center;gap:8px}
 .stbar.stline{height:14px}.stbar .stgap{background:var(--line2)}
 .tdh i{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 55%,var(--panel2)),color-mix(in srgb,var(--accent) 25%,var(--panel2)));transition:filter .12s}
 .tdh.now i{background:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 65%,var(--brand2)));box-shadow:0 6px 14px -8px var(--accent)}

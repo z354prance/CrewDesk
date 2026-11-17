@@ -589,5 +589,5 @@ module.exports = function setupDav(x) {
     }
     return { events: out, skipped, name: unText((prop(vcal, 'X-WR-CALNAME') || {}).value || '') };
   }
-  return { handles, handle, exportIcs, icsToEvents, ics: { parseIcs, prop, props, unText, readDT, dateList, durMinutes }, _test: { parseIcs, fromVevent, eventIcs, readDT, durMinutes } };
+  return { handles, handle, exportIcs, icsToEvents, holidayDate, ics: { parseIcs, prop, props, unText, readDT, dateList, durMinutes }, _test: { parseIcs, fromVevent, eventIcs, readDT, durMinutes } };
 };

@@ -241,6 +241,7 @@ const isMgr = () => S.me && (S.me.role === 'manager' || S.me.role === 'director'
 const isDir = () => S.me && S.me.role === 'director';
 // simple line icons (24x24, drawn with the text color)
 const ICONS = {
+  monitor: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z|M8 21h8M12 17v4',
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z|M9.5 21v-5.5h5V21',
   copy: 'M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM4 16V4a1 1 0 0 1 1-1h11',
   erase: 'M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z|M12 9.5l5 5M17 9.5l-5 5',
@@ -437,6 +438,7 @@ function searchActs() {
   if ((N.schedules || []).length) L.push(go(S.me.role === 'agent' ? 'My schedule' : 'Schedule', '#/schedule', 'shifts week publish', 'schedules'));
   if ((N.builds || []).length) L.push(go('Website builds', '#/builds', 'sites', 'builds'));
   if ((N.metrics || []).length) L.push(go('Agent metrics', '#/metrics', 'by agent report tasks median csv import', 'linechart'));
+  if ((N.leads || []).length) L.push(go('Crosstrain Matrix', '#/crosstrain', 'skills training trained cross train who knows queue channel', 'grid'));
   if ((N.outage || []).length) L.push(go('Outage board', '#/outage', 'outage status services down up maintenance hosting email phone report issue', 'alert'));
   if ((N.mymx || []).length) L.push(go('My metrics', '#/my-metrics', 'my numbers tasks per day median channels agent metrics', 'linechart'));
   if (isAdmin()) L.push(go('Users & roles', '#/admin/users', 'accounts', 'users'), go('Teams & access', '#/admin/teams', 'modules departments', 'teams'), go('Health', '#/admin/health', '', 'health'), go('Activity', '#/admin/activity', 'log audit', 'activity'));

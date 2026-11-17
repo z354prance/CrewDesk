@@ -408,6 +408,7 @@ async function route() {
     else if ((r = m(/^#\/messages(?:\/(\d+))?$/))) await window.CDMSG.viewMessages(r[1]);
     else if ((r = m(/^#\/cards(?:\/(\d+))?$/)) && !isAdmin()) await window.CDCARDS.view(r[1]);
     else if ((r = m(/^#\/bulletin(?:\/(polls|links))?$/)) && !isAdmin() && window.CDBULLETIN) await window.CDBULLETIN.view(r[1] || 'news');
+    else if ((r = m(/^#\/crosstrain(?:\/(\d+))?$/)) && isMgr()) { await needJs('crosstrain'); await window.CDXT.view(r[1]); }   // Crosstrain Matrix (leads only)
     else if ((r = m(/^#\/outage(?:\/(\d+))?$/)) && !isAdmin()) { await needJs('outage'); await window.CDOUTAGE.view(r[1]); }   // Outage board (department module)
     else if ((r = m(/^#\/metrics(?:\/(\d+|dept))?(?:\/(\d{4}-\d{2}-\d{2}))?$/))) { await needJs('metrics'); await window.CDMETRICS.viewMetrics(r[1], r[2]); }
     else if ((r = m(/^#\/my-metrics(?:\/(\d+))?(?:\/(\d{4}-\d{2}-\d{2}))?$/))) { await needJs('metrics'); await window.CDMETRICS.viewMine(r[1], r[2]); }   // an agent's own numbers
@@ -443,6 +444,7 @@ async function boot() {
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use
+lazyHandlers('crosstrain', { ACT: ['xtAdd', 'xtSkill', 'xtRetire', 'xtMove', 'xtBack'], CHANGE: ['xtLevel', 'xtDept'] });   // the Crosstrain Matrix: loaded when first used
 lazyHandlers('outage', { ACT: ['obSet', 'obUpd', 'obSvcAdd', 'obSvcEdit', 'obSvcDel', 'obMove', 'obReport', 'obRepHandle', 'obRepOutage', 'obSettings', 'obCrew', 'obReopen'], CHANGE: ['obModule', 'obReports', 'obKeep', 'obState'] });   // the Outage board: loaded when first used
 lazyHandlers('noteimport', { ACT: ['niGo', 'niGuess', 'niPasted', 'niPeek', 'niReopen', 'ooImport', 'snImport', 'tnImport', 'nfOpen', 'nfGo'], CHANGE: ['niDate', 'niFile', 'niOn', 'nfFiles', 'nfOn'] });   // importing notes: loaded when first used
 window.CD = Object.freeze({ av, smallestPicture, ACT, CHANGE, FORM, TN, OO, $, modal, closeModal, toast, api, esc, iso, parse, nice, route, todayD, addDays, shell, ask, S, loadNav, when, helpLink, md });

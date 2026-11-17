@@ -191,6 +191,7 @@ async function viewDashboard() {
     outage: !isAdmin() && (S.nav.outage || []).length ? api('GET', '/api/outage').then((r) => { S.nav.outage = r.boards; paintBadges(); return r.boards.some((b) => b.active.length || b.planned.length) ? needJs('outage').then(() => window.CDOUTAGE.homeCard(r)) : null; }).catch(() => null) : null,   // Outage board: the card is only there while something is out
     bull: window.CDBULLETIN && !isAdmin() ? window.CDBULLETIN.homeData().catch(() => null) : null,   // announcements, polls, quick links, new-agent checklists   // Cards to sign, and a card that just opened for you
     nt: S.me.role === 'manager' ? api('GET', '/api/manager/new-team').catch(() => null) : null,
+    temps: isMgr() || isAdmin() ? api('GET', '/api/temp-passwords').catch(() => null) : null,   // temporary passwords about to run out, or already expired
     pto: isMgr() ? api('GET', '/api/pto/over').catch(() => null) : null,   // days over a team's or the department's time off limit   // a manager who doesn't run a team yet can start one
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
     adh: isMgr() && (S.nav.schedules || []).length ? Promise.all(S.nav.schedules.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/schedule/adherence?range=week&day=' + iso(addDays(mondayOf(t), -7))).then((r) => (r.onHome ? { id: x.id, name: x.name, pct: r.team.pct } : null)).catch(() => null))).then((xs) => xs.filter(Boolean)) : null,   // only teams whose manager put adherence on Home
@@ -255,6 +256,12 @@ async function viewDashboard() {
     if (A.unassigned) arow(aic('userplus'), '<b>' + A.unassigned + ' ' + (A.unassigned === 1 ? 'person isn’t' : 'people aren’t') + ' on a team</b>', '<a class="btn sm" href="#/admin/teams">Teams &amp; access</a>');
     if (!A.backups.last || A.backups.last < iso(addDays(t, -2))) arow(aic('storage'), A.backups.last ? 'The last nightly backup was on <b>' + nice(parse(A.backups.last)) + '</b>' : '<b>No backups yet</b>', '<a class="btn sm" href="#/admin/storage">Storage</a>');
     if (A.storage.disk && A.storage.disk.free < A.storage.disk.total * 0.1) arow(aic('alert'), 'The drive is almost full: <b>' + bytesTxt(A.storage.disk.free) + '</b> free', '<a class="btn sm" href="#/admin/storage">Storage</a>');
+  }
+  // a temporary password nobody has used yet, about to run out or already expired
+  if (R.temps) {
+    R.temps.people.forEach((x) => arow(av(x.name, 'sm', x.id), '<b>' + esc(x.name) + '</b> ' + (x.never ? 'hasn’t signed in yet' : 'hasn’t signed in since getting a temporary password') + '<span class="aprep">' + (x.expired ? 'The temporary password expired ' : 'The temporary password expires ') + nice(zd(x.until)) + '</span>',
+      '<button class="btn sm" data-act="tmpPw" data-id="' + x.id + '" data-name="' + esc(x.name) + '">New temporary password</button>'));
+    if (isAdmin() && R.temps.count) arow(aic('key'), '<b>' + R.temps.count + ' temporary password' + (R.temps.count === 1 ? '' : 's') + '</b> ' + (R.temps.expired === R.temps.count ? (R.temps.count === 1 ? 'has expired' : 'have expired') : (R.temps.count === 1 ? 'runs out' : 'run out') + ' within 3 days' + (R.temps.expired ? ' (' + R.temps.expired + ' already expired)' : '')) + ' without a sign-in', '<a class="btn sm" href="#/admin/users">Users</a>');
   }
   if (R.files) {
     R.files.warnings.forEach((w) => arow(aic(w.pct >= 95 ? 'alert' : 'storage'), '<b>' + esc(w.name) + '</b> ' + (w.pct >= 95 ? 'is almost full' : 'is getting full') + ': ' + w.pct + '% used', '<a class="btn sm" href="#/files/' + w.space + '">Free up space</a>'));

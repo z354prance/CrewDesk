@@ -9,6 +9,8 @@
 // (published shifts are added to a "Work schedule" calendar, which syncs to phones).
 module.exports = function setupSchedules(x) {
   const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS, categories, addCategory, insertEvent } = x;
+  const XT = x.XT || null;   // Crosstrain Matrix: days with nobody trained on a skill that needs someone every day
+  const holidaysIn = x.holidaysIn || (() => ({}));   // company holidays: Auto repeat leaves them empty
   const validZone = x.validZone || (() => false), HOME_TZ = x.HOME_TZ || process.env.TZ || 'America/Chicago', userTz = x.userTz || (() => HOME_TZ);
   db.exec(`
   CREATE TABLE IF NOT EXISTS sc_days(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -228,7 +230,7 @@ module.exports = function setupSchedules(x) {
     const pd = addDays(days[0], -1), prevNight = { draft: layerOf(a.team.id, 'draft', [pd], uids), pub: layerOf(a.team.id, 'pub', [pd], uids) };
     return { prevNight, extras: ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName, mgr: !!g.mgr })), extraPub: extraPub(a.team.id, days, ex), extraOff: extraOff(days, ex), role: a.sh ? 'shadow' : a.role, shadow: a.sh ? { level: a.sh, drafts: a.drafts } : null, canPlan: a.plans, canPublish: a.publishes, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g), mgr: !!g.mgr })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
       breakLengths: lengths(a.team.id), floating: floatOf(a.team.id),
-      repeat: repeatOut(a.team.id), auto: autoDays(a.team.id, days, uids),
+      repeat: repeatOut(a.team.id), auto: autoDays(a.team.id, days, uids), holidays: holidaysIn(days[0], days[6]), uncovered: XT && a.role !== 'agent' ? XT.uncovered(a.team.id, days, draft) : {},   // leads only: never a shadow
       teamView: teamViewOn, homeAdh: homeAdh(a.team.id), published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
   });
   route('PUT', '/api/teams/:id/schedule/day', ({ user, params, body }) => {   // { userId, day, start, end, blocks, off } in the draft
@@ -399,12 +401,13 @@ module.exports = function setupSchedules(x) {
     if (R.last && R.last >= wk) return 0;
     const days = weekDays(wk).filter((d) => d >= td), ags = plannedOf(teamId), uids = ags.map((g) => g.id), ok = new Set(activities(teamId).map((t) => t.id));
     const draft = layerOf(teamId, 'draft', days, uids), pub = layerOf(teamId, 'pub', days, uids), rows = new Map();
+    const hol = days.length ? holidaysIn(days[0], days[days.length - 1]) : {};   // a company holiday is left for the manager to plan by hand
     for (const r of q('SELECT * FROM sc_repeat WHERE team_id=?').all(teamId)) rows.set(r.user_id + ':' + r.dow, rowOut(r));
     const filled = new Map(), w0 = q('SELECT published_at FROM sc_weeks WHERE team_id=? AND week=?').get(teamId, wk), first = !(w0 && w0.published_at);
     const by = (q('SELECT repeat_by FROM sc_settings WHERE team_id=?').get(teamId) || {}).repeat_by || null;
     tx(() => {
       for (const g of ags) days.forEach((day) => {
-        const src = rows.get(g.id + ':' + (parseDay(day).getDay() + 6) % 7); if (!src || (draft[g.id] || {})[day] || (pub[g.id] || {})[day]) return;
+        const src = rows.get(g.id + ':' + (parseDay(day).getDay() + 6) % 7); if (!src || hol[day] || (draft[g.id] || {})[day] || (pub[g.id] || {})[day]) return;
         const d = { start: src.start, end: src.end, blocks: src.blocks.filter((k) => ok.has(k.type)) };
         putRow(teamId, g.id, day, 'draft', d, by, true); putRow(teamId, g.id, day, 'pub', d, by, true);
         if (!filled.has(g.id)) filled.set(g.id, []); filled.get(g.id).push(day);

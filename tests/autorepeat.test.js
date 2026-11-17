@@ -20,6 +20,8 @@ async function serverOn(dow) {
 async function setUp(srv) {
   const W = await seed(srv.url), A = W.teams.A, base = '/api/teams/' + A + '/schedule';
   assert.strictEqual((await W.tay.put('/api/teams/' + A + '/modules', { schedules: true })).status, 200);
+  // no company holidays, so these tests fill the same days in any week of the year (the holiday test adds its own)
+  for (const h of (await W.admin.get('/api/holidays')).json.holidays) assert.strictEqual((await W.admin.del('/api/admin/holidays/' + h.id)).status, 200);
   return { W, A, base };
 }
 const shift = (start, end) => ({ start, end, blocks: [] });
@@ -106,4 +108,22 @@ test('auto repeat on a weekday: next week waits for Saturday', async (t) => {
   assert.deepStrictEqual(g.pub, {}); assert.deepStrictEqual(g.draft, {}); assert.strictEqual(g.published, false);
   const cur = (await W.tay.get(base + '?week=' + mon)).json;
   assert.deepStrictEqual(Object.keys(cur.auto), [], 'this week isn’t touched either');
+});
+
+test('auto repeat leaves company holidays empty', async (t) => {
+  const { srv, mon } = await serverOn(5); t.after(() => srv.stop());
+  const { W, base } = await setUp(srv), next = add(mon, 7), L = W.ids.lani, hol = add(next, 3);   // next Thursday
+  assert.strictEqual((await W.admin.post('/api/admin/holidays', { name: 'Founders Day', kind: 'once', date: hol, hours: 8 })).status, 200);
+  for (let i = 0; i < 5; i++) await W.tay.put(base + '/day', { userId: L, day: add(mon, i), ...shift(480, 1020) });
+  await W.tay.post(base + '/publish', { week: mon });
+  assert.strictEqual((await W.tay.put(base + '/repeat', { on: true, week: mon })).status, 200);
+  const g = (await W.tay.get(base + '?week=' + next)).json;
+  assert.deepStrictEqual(Object.keys(g.pub[L]).sort(), [0, 1, 2, 4].map((i) => add(next, i)), 'Monday to Friday, without the holiday');
+  assert.ok(!(g.draft[L] || {})[hol], 'nothing in the draft either');
+  assert.deepStrictEqual(g.holidays, { [hol]: 'Founders Day' }, 'the grid names the holiday');
+  assert.deepStrictEqual((await W.tay.get(base + '?week=' + mon)).json.holidays, {}, 'none this week');
+  // the manager can still plan the holiday by hand
+  assert.strictEqual((await W.tay.put(base + '/day', { userId: L, day: hol, ...shift(480, 720) })).status, 200);
+  assert.strictEqual((await W.tay.get(base + '?week=' + next)).json.draft[L][hol].start, 480);
+  assert.ok(!('holidays' in (await W.lani.get(base + '?week=' + next)).json), 'the agent’s own week is unchanged');
 });

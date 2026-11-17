@@ -302,7 +302,7 @@ function setCookie(res, token, maxAgeMs) {
 function newSession(res, userId, stage, remember) {
   const token = crypto.randomBytes(32).toString('base64url');
   const life = stage === 'totp' ? 5 * 60e3 : remember ? SESSION_REMEMBER_MS : SESSION_IDLE_MS;
-  q('INSERT INTO sessions(token_hash,user_id,stage,remember,created,last_seen,expires) VALUES(?,?,?,?,?,?,?)').run(sha256(token), userId, stage, remember ? 1 : 0, now(), now(), now() + life);
+  q('INSERT INTO sessions(token_hash,user_id,stage,remember,created,last_seen,expires,ua) VALUES(?,?,?,?,?,?,?,?)').run(sha256(token), userId, stage, remember ? 1 : 0, now(), now(), now() + life, String((res && res.req && res.req.headers['user-agent']) || '').slice(0, 300) || null);   // ua: for Account › Where you're signed in
   setCookie(res, token, life);
   if (stage === 'full' && STATUS) { try { const u = q('SELECT * FROM users WHERE id=?').get(userId); if (u) STATUS.signedIn(u); } catch (e) { console.error(e); } }   // Team status: Available
   return sha256(token);
@@ -643,6 +643,28 @@ route('POST', '/api/recover', { auth: false }, async ({ body, req }) => {
 });
 
 // --- my account ---
+// Account › Where you're signed in: this person's own open sign-ins (browser and system, when, last active) and signing the others out.
+const deviceOf = (ua) => { ua = String(ua || ''); if (!ua) return 'A browser';
+  const b = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'A browser';
+  const o = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone or iPad' : /CrOS/.test(ua) ? 'Chromebook' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+  return o ? b + ' on ' + o : b; };
+const mySessions = (user, sess) => q("SELECT rowid AS id, token_hash, remember, created, last_seen, ua FROM sessions WHERE user_id=? AND stage='full' AND expires>? ORDER BY last_seen DESC").all(user.id, now())
+  .map((s) => ({ id: s.id, current: s.token_hash === sess.s.token_hash, device: deviceOf(s.ua), created: s.created, lastSeen: s.last_seen, remember: !!s.remember }))
+  .sort((a, b) => b.current - a.current || b.lastSeen - a.lastSeen);
+route('GET', '/api/me/sessions', ({ user, sess }) => ({ sessions: mySessions(user, sess) }));
+route('DELETE', '/api/me/sessions/:id', ({ user, sess, params }) => {
+  const s = q("SELECT rowid AS id, token_hash FROM sessions WHERE rowid=? AND user_id=? AND stage='full'").get(+params.id, user.id);
+  if (!s) throw new HttpError(404, 'That sign-in has already ended.');
+  if (s.token_hash === sess.s.token_hash) bad('That’s the sign-in you’re using. Use Sign out to end it.');
+  q('DELETE FROM sessions WHERE rowid=? AND user_id=?').run(s.id, user.id);
+  audit(user.id, 'account.session_ended');
+  return { sessions: mySessions(user, sess) };
+});
+route('POST', '/api/me/sessions/others', ({ user, sess }) => {
+  const n = Number(q('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').run(user.id, sess.s.token_hash).changes) || 0;
+  if (n) audit(user.id, 'account.sessions_ended', { detail: { count: n } });
+  return { ended: n, sessions: mySessions(user, sess) };
+});
 route('GET', '/api/me', ({ user, sess }) => ({ user: { ...publicUser(user), ...(sess.s.back_to ? { devAs: true } : {}), ...(user.role === 'admin' ? { dev: getSetting('dev_on') === '1' } : {}) } }));
 // ---------- profile pictures: optional, set by each person for themselves; shown to anyone signed in, in place of initials ----------
 db.exec('CREATE TABLE IF NOT EXISTS user_photos(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data BLOB NOT NULL, mime TEXT NOT NULL, updated_at INTEGER NOT NULL)');
@@ -1117,6 +1139,15 @@ route('POST', '/api/users/:id/temp-password', async ({ user, params, sess }) => 
   audit(user.id, 'user.password_reset', { detail: { user: u.username, by: user.role } });
   return { tempPassword: temp, tempDays: TEMP_DAYS, name: u.name, username: u.username, twoStep: !!u.totp_enabled };
 });
+// Needs your attention: people still waiting on a temporary password that runs out within 3 days, or already has. A manager or
+// director gets the people they can give a new one to (by name); an admin gets a count for Users & roles.
+route('GET', '/api/temp-passwords', ({ user }) => {
+  if (!['manager', 'director', 'admin'].includes(user.role)) return { people: [], count: 0 };
+  const rows = q('SELECT * FROM users WHERE must_change=1 AND temp_until IS NOT NULL AND temp_until<? AND disabled=0 AND demo=? ORDER BY temp_until').all(now() + 3 * 86400e3, user.demo ? 1 : 0);
+  if (user.role === 'admin') return { people: [], count: rows.length, expired: rows.filter((u) => u.temp_until < now()).length };
+  const people = rows.filter((u) => canResetPassword(user, u)).map((u) => ({ id: u.id, name: u.name, until: u.temp_until, expired: u.temp_until < now(), never: !u.last_login }));
+  return { people, count: people.length };
+});
 route('POST', '/api/admin/users/:id/reset-totp', ({ user, params }) => {
   requireAdmin(user);
   const u = q('SELECT * FROM users WHERE id=?').get(+params.id); if (!u) deny();
@@ -1351,7 +1382,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT LIKE 'shadow.%' AND a.action NOT LIKE 'bulletin.%' AND a.action NOT LIKE 'onboarding.%' AND a.action NOT LIKE 'pto.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT LIKE 'shadow.%' AND a.action NOT LIKE 'crosstrain.%' AND a.action NOT LIKE 'bulletin.%' AND a.action NOT LIKE 'onboarding.%' AND a.action NOT LIKE 'pto.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1443,6 +1474,7 @@ addCol('cal_events', 'href', 'TEXT');
 addCol('users', 'dav_hash', 'TEXT');
 addCol('users', 'demo', 'INTEGER NOT NULL DEFAULT 0');   // the dev environment's made-up accounts (server/devdemo.js)
 addCol('departments', 'demo', 'INTEGER NOT NULL DEFAULT 0');
+addCol('sessions', 'ua', 'TEXT');   // the browser that signed in (Account › Where you're signed in)
 addCol('sessions', 'back_to', 'INTEGER');   // a demo account opened from Dev: the admin it goes back to
 addCol('users', 'prefs', 'TEXT');
 addCol('notes', 'folder_id', 'INTEGER REFERENCES note_folders(id) ON DELETE SET NULL');   // Personal notes folders
@@ -2055,7 +2087,12 @@ OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE, MODS });   // the website snapshot helper (Website builds)
 BUILDS = require('./builds.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
 STATUS = require('./status.js')({ SH, MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
-SCHED = require('./schedules.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
+// company holidays between two days (inclusive): { 'YYYY-MM-DD': name }, by the same rules as the Calendar
+const holidaysIn = (from, to) => { const out = {}; if (!isDate(from) || !isDate(to)) return out;
+  for (const h of q('SELECT * FROM holidays ORDER BY id').all()) for (let y = +from.slice(0, 4) - 1; y <= +to.slice(0, 4) + 1; y++) { const d = dav.holidayDate(h, y); if (d && d >= from && d <= to && d >= h.active_from && !(h.active_until && d > h.active_until) && !out[d]) out[d] = h.name; }
+  return out; };
+const XT = require('./crosstrain.js')({ db, q, now, route, bad, deny, HttpError, audit, tx });   // Crosstrain Matrix: who's trained on what, for a department's leads
+SCHED = require('./schedules.js')({ XT, holidaysIn, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
 PTO = require('./pto.js')({ db, q, now, route, bad, deny, audit, isDate, personAccess, teamLevel, MODS });   // PTO limits and the department time-off calendar
 METRICS = require('./metrics.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
 MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)

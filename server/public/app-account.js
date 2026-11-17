@@ -30,6 +30,7 @@ async function viewAccount() {
       '<label class="f">Confirm new password<input name="password2" type="password" required autocomplete="new-password"></label><div class="err"></div><button class="btn primary" type="submit" style="align-self:flex-start">' + (pw ? 'Change password' : 'Set password') + '</button></form>' +
       (pw ? '<p class="sub" style="font-size:13px;margin-top:12px">Changing your password signs you out on your other devices.</p>' : '') + '</section>' +
     '<section class="card pad aside" id="tfaBox">' + tfaBox() + '</section></div>' +
+    '<section class="card pad" id="sessBox"></section>' +
     (isAdmin() ? '<section class="card pad" id="recBox"></section>' : '') +
     '<section class="card pad" id="photoBox">' + photoBox() + '</section>' +
     (isAdmin() ? '' : '<section class="card pad" id="bdayBox"></section>') +
@@ -38,7 +39,7 @@ async function viewAccount() {
     '<section class="card pad" id="ssoBox" hidden></section>' +
     '<section class="card pad" id="extBox" hidden></section>' +
     '<section class="card pad" id="dataBox"></section>');
-  lookPaint(); ssoPaint(); extPaint(); dataPaint(); myModPaint(); recPaint(); if (window.CDCARDS) window.CDCARDS.bdayPaint();
+  sessPaint(); lookPaint(); ssoPaint(); extPaint(); dataPaint(); myModPaint(); recPaint(); if (window.CDCARDS) window.CDCARDS.bdayPaint();
 }
 // Account › Modules: the personal ones (My files)
 async function myModPaint() {
@@ -297,6 +298,19 @@ FORM.tfaConfirm = async (d) => {
   S.codes = r.backupCodes.join('\n');
 };
 // admins: printed one-time recovery codes, for when they can't sign in (nobody else can reset the last admin)
+// Where you're signed in: every open sign-in on this account, with a way to end the others
+async function sessPaint(list) {
+  const box = $('#sessBox'); if (!box) return;
+  const L = list || ((await api('GET', '/api/me/sessions').catch(() => null)) || {}).sessions; if (!L || !$('#sessBox')) return;
+  const low = (w) => w.replace(/^(Today|Yesterday)/, (x) => x.toLowerCase());
+  box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Where you’re signed in</h2><p class="sub" style="font-size:13px;margin-top:4px">Every browser signed in to your account right now. Sign out any you don’t recognize, then change your password.</p></div>' +
+    (L.length > 1 ? '<button class="btn sm" data-act="sessOthers" style="flex:none">Sign out everywhere else</button>' : '') + '</div><div class="sesslist">' +
+    L.map((s) => '<div class="sessrow"><span class="sessic" aria-hidden="true">' + ic('monitor') + '</span><span class="sesswho"><span class="sessname"><b>' + esc(s.device) + '</b>' + (s.current ? '<span class="pill ok">This one</span>' : '') + '</span>' +
+      '<span class="sub">Signed in ' + low(when(s.created)) + ' · last active ' + low(when(s.lastSeen)) + (s.remember ? ' · stays signed in for 30 days' : '') + '</span></span>' +
+      (s.current ? '' : '<button class="btn sm" data-act="sessEnd" data-id="' + s.id + '">Sign out</button>') + '</div>').join('') + '</div>';
+}
+ACT.sessEnd = async (b) => { try { const r = await api('DELETE', '/api/me/sessions/' + b.dataset.id); toast('Signed out there.'); sessPaint(r.sessions); } catch (e) { toast(e.message); sessPaint(); } };
+ACT.sessOthers = async () => { try { const r = await api('POST', '/api/me/sessions/others', {}); toast(r.ended ? 'Signed out everywhere else.' : 'Nothing else was signed in.'); sessPaint(r.sessions); } catch (e) { toast(e.message); } };
 async function recPaint() {
   const box = $('#recBox'); if (!box) return; const r = await api('GET', '/api/me/recovery').catch(() => null); if (!r || !$('#recBox')) return;
   box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Recovery codes <span class="pill ' + (r.left > 2 ? 'ok' : r.left ? 'warn' : 'bad') + '">' + (r.left ? r.left + ' left' : 'None') + '</span></h2>' +

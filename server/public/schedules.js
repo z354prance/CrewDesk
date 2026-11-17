@@ -76,6 +76,10 @@ ACT.scFillMenu = () => { const m = $('#scFill'); m.hidden = !m.hidden; };
 document.addEventListener('click', (e) => { const m = $('#scFill'); if (m && !m.hidden && !e.target.closest('.flmenu')) m.hidden = true; });
 
 // ---------- time off against the limits: a tag on a day over the team's or the department's limit ----------
+// a company holiday on the grid (Auto repeat leaves it empty)
+function holTag(day) { const n = SC.d && SC.d.holidays && SC.d.holidays[day]; return n ? '<div class="scptotags"><span class="sctag hol" title="Company holiday' + (SC.d.repeat && SC.d.repeat.on ? '. Auto repeat leaves it empty; plan it by hand if anyone works.' : '') + '">' + esc(n) + '</span></div>' : ''; }
+// Crosstrain Matrix: people are scheduled, but nobody trained on a skill that needs someone every day
+function xtTag(day) { const u = SC.d && SC.d.uncovered && SC.d.uncovered[day]; return u && u.length ? '<div class="scptotags"><span class="sctag warn" title="Nobody scheduled this day is Trained on: ' + esc(u.join(', ')) + '. See the Crosstrain Matrix.">No one trained: ' + (u.length === 1 && u[0].length <= 10 ? esc(u[0]) : u.length + (u.length === 1 ? ' skill' : ' skills')) + '</span></div>' : ''; }
 function ptoTag(day) {
   const P = SC.pto; if (!P) return '';
   const tc = P.team.people && P.team.counts ? P.team.people * P.full : null, dc = P.dept && P.dept.people ? P.dept.people * P.full : null;
@@ -127,10 +131,10 @@ function paintGrid() {
       '<button class="btn sm" data-act="scPtoLimit">' + ic('calendar') + ' Time off limit: ' + (SC.pto && SC.pto.team.people ? SC.pto.team.people + ' ' + (SC.pto.team.people === 1 ? 'person' : 'people') : 'none') + '</button>' +
       '<button class="btn sm" data-act="scHomeAdh" aria-pressed="' + !!d.homeAdh + '" title="Add a Schedule adherence card to your Home: how closely the team kept to the schedule last week, and who’s late or over a limit now">' + ic('linechart') + ' Adherence on Home: ' + (d.homeAdh ? 'on' : 'off') + '</button></div>');
   const R = d.repeat || { on: false };
-  const repNote = R.on ? '<p class="scfloat">' + ic('repeat') + '<span><b>Auto repeat is on:</b> the week of ' + nice(R.from) + ' repeats for ' + R.people + (R.people === 1 ? ' person' : ' people') + '. On ' + nice(R.fillsOn) + ', the week of ' + nice(R.next) + ' is filled from it and published, on days nobody has planned yet.</span></p>' : '';
+  const repNote = R.on ? '<p class="scfloat">' + ic('repeat') + '<span><b>Auto repeat is on:</b> the week of ' + nice(R.from) + ' repeats for ' + R.people + (R.people === 1 ? ' person' : ' people') + '. On ' + nice(R.fillsOn) + ', the week of ' + nice(R.next) + ' is filled from it and published, on days nobody has planned yet. Company holidays are left empty.</span></p>' : '';
   const floatNote = repNote + (F.on ? '<p class="scfloat">' + ic('hourglass') + '<span><b>Floating breaks and lunch:</b> ' + floatRule(F, d.breakLengths) + '</span></p>' : '') +
     (d.teamView ? '<p class="scfloat">' + ic('eye') + '<span><b>The team can see the schedule:</b> agents see everyone’s published week, not your draft. Pre-planned time off shows its type and hours, other time off just says Off, and notes are never shown.</span></p>' : '');
-  $('#scBody').innerHTML = tools + floatNote + (d.agents.length ? '<section class="card scgridcard' + (SC.picking ? ' picking' : '') + '"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + ptoTag(day) + '</th>').join('') + '</tr></thead><tbody>' +
+  $('#scBody').innerHTML = tools + floatNote + (d.agents.length ? '<section class="card scgridcard' + (SC.picking ? ' picking' : '') + '"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + holTag(day) + xtTag(day) + ptoTag(day) + '</th>').join('') + '</tr></thead><tbody>' +
     d.agents.map((g) => '<tr' + (g.mgr ? ' class="scmgr"' : '') + '><th scope="row"><span class="scname">' + window.CD.av(g.name, 'sm', g.id) + '<span>' + esc(g.name) + mgrTag(g) + '</span></span>' + (g.tz && g.tz !== d.tz ? '<span class="sctzn" title="' + esc(g.name) + ' sees their shifts in ' + esc(tzName(g.tz)) + '">' + esc(String(g.tz).split('/').pop().replace(/_/g, ' ')) + ' time' + '</span>' : '') + (E ? '<button class="linkbtn scdef" data-act="scDefault" data-u="' + g.id + '" title="Use this week as ' + esc(g.name) + '’s default week">' + (g.hasDefault ? 'Update default' : 'Save as default') + '</button><button class="linkbtn scdef" data-act="scCopyWeek" data-u="' + g.id + '">Copy week to…</button>' : '') + '</th>' + d.days.map((day) => cell(g, day)).join('') + '</tr>').join('') + '</tbody></table></div></section>' +
     extraRows(d, td) +
     '<p class="sub" style="font-size:13px">' + (E ? 'Click a day to plan it. ' : '') + 'Time off already in CrewDesk shows on each day. ' + (d.published ? 'A dot means a change that isn’t published yet.' : 'Nothing here is seen by agents until it’s published.') + '</p>'
@@ -445,7 +449,7 @@ ACT.scRepeat = async () => {
     } catch (e) { toast(e.message); }
     return;
   }
-  modal('<h2>' + ic('repeat') + ' Auto repeat</h2><p>The week of <b>' + range(R.from) + '</b> repeats for ' + R.people + (R.people === 1 ? ' person' : ' people') + '. On <b>' + nice(R.fillsOn) + '</b>, the week of <b>' + range(R.next) + '</b> is filled from it and published.</p>' +
+  modal('<h2>' + ic('repeat') + ' Auto repeat</h2><p>The week of <b>' + range(R.from) + '</b> repeats for ' + R.people + (R.people === 1 ? ' person' : ' people') + '. On <b>' + nice(R.fillsOn) + '</b>, the week of <b>' + range(R.next) + '</b> is filled from it and published. Company holidays are left empty.</p>' +
     '<p class="sub">Only days nobody has planned yet are filled, so anything you plan ahead stays. Agents get the usual note on Home, and their calendars update. To change one person’s repeating day, click a day marked <b>Repeat</b> and choose <b>This day and the repeating week</b>.</p>' +
     '<div class="acts"><button class="btn danger" data-act="scRepeatOff" style="margin-right:auto">Turn off</button>' + (wk !== R.from ? '<button class="btn" data-act="scRepeatThis">Repeat ' + range(wk).replace(/^\w+, /, '') + ' instead</button>' : '') + '<button type="button" class="btn primary" data-act="closeModal">Done</button></div>');
 };
