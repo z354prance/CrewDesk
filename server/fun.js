@@ -74,6 +74,23 @@ module.exports = function setupFun(x) {
     return puzzleOut(user);
   });
 
+  // ---------- mini sudoku: one 6×6 grid a day, the same for everyone; each person's own cells are kept ----------
+  db.exec('CREATE TABLE IF NOT EXISTS fun_sudoku(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, grid TEXT NOT NULL, solved INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, PRIMARY KEY(user_id, day))');
+  const SUDOKU = require('./sudoku.js');
+  function sudokuOut(user) {
+    const d = today(), S = SUDOKU.ofDay(d), r = q('SELECT * FROM fun_sudoku WHERE user_id=? AND day=?').get(user.id, d);
+    return { day: d, given: S.given, grid: r ? r.grid : S.given, solved: !!(r && r.solved) };
+  }
+  route('GET', '/api/fun/sudoku', ({ user }) => { noAdmin(user); return sudokuOut(user); });
+  route('PUT', '/api/fun/sudoku', ({ user, body }) => {
+    noAdmin(user);
+    const d = today(), S = SUDOKU.ofDay(d), r = q('SELECT * FROM fun_sudoku WHERE user_id=? AND day=?').get(user.id, d);
+    if (r && r.solved) bad('Today’s sudoku is done. A new one comes tomorrow.');
+    const g = SUDOKU.clean(S.given, body && body.grid); if (!g) bad('That grid doesn’t match today’s sudoku.');
+    q('INSERT INTO fun_sudoku(user_id,day,grid,solved,at) VALUES(?,?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET grid=excluded.grid, solved=excluded.solved, at=excluded.at').run(user.id, d, g, g === S.solution ? 1 : 0, now());
+    return sudokuOut(user);
+  });
+
   // ---------- badges (only ever the person's own) ----------
   // Tiers over things people do in CrewDesk. Once earned, a badge stays. Showing-up badges (agents) use the person's own
   // attendance from the last 6 months only. Nothing here is ever shown to anyone but the person.
@@ -101,7 +118,7 @@ module.exports = function setupFun(x) {
   function triviaRun(uid) { let run = 0, best = 0, prev = null;
     for (const r of q('SELECT day, correct FROM fun_trivia WHERE user_id=? ORDER BY day').all(uid)) { run = r.correct ? (prev && plusDays(prev, 1) === r.day ? run + 1 : 1) : 0; best = Math.max(best, run); prev = r.correct ? r.day : null; }
     return best; }
-  const FUN_CARDS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'badges'];
+  const FUN_CARDS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'badges'];
   // how far along someone is on each thing badges count
   function stats(user) {
     const uid = user.id, solved = q('SELECT day, guesses FROM fun_puzzle WHERE user_id=? AND solved=1 ORDER BY day').all(uid).map((r) => ({ day: r.day, n: JSON.parse(r.guesses).length }));

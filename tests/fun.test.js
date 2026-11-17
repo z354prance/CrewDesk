@@ -105,3 +105,28 @@ test('fun: Home keeps all the new cards in the layout', async (t) => {
   const home = (await s.lani.get('/api/me')).json.user.prefs.home;
   assert.deepEqual(home.order, keys, 'more than 30 cards fit'); assert.deepEqual(home.added, keys);
 });
+
+test('fun: the mini sudoku', async (t) => {
+  const srv = await startServer(); t.after(() => srv.stop());
+  const s = await seed(srv.url);
+  const S = require(require('node:path').join(__dirname, '..', 'server', 'sudoku.js'));
+  const a = (await s.lani.get('/api/fun/sudoku')).json;
+  assert.equal(a.given.length, 36); assert.equal(a.grid, a.given); assert.equal(a.solved, false);
+  assert.equal((await s.jake.get('/api/fun/sudoku')).json.given, a.given, 'the same grid for everyone that day');
+  assert.equal([...a.given].filter((c) => c !== '0').length, 14);
+  const P = S.ofDay(a.day); assert.equal(P.given, a.given);
+  assert.equal(S._test.count([...P.given].map(Number), 3), 1, 'one answer only');
+  assert.notEqual(S.ofDay('2026-01-05').given, S.ofDay('2026-01-06').given, 'a new grid each day');
+  // filling it in: the given cells stay; each person's own cells are kept
+  const first = a.given.indexOf('0'), half = a.given.slice(0, first) + P.solution[first] + a.given.slice(first + 1);
+  assert.equal((await s.lani.put('/api/fun/sudoku', { grid: half })).json.grid, half);
+  assert.equal((await s.lani.get('/api/fun/sudoku')).json.grid, half); assert.equal((await s.jake.get('/api/fun/sudoku')).json.grid, a.given, 'only yours');
+  const g1 = a.given.indexOf(a.given.match(/[1-6]/)[0]), broke = (a.given[g1] === '1' ? '2' : '1') + a.given.slice(1);
+  if (g1 === 0) assert.equal((await s.lani.put('/api/fun/sudoku', { grid: broke })).status, 400, 'a given cell can’t be changed');
+  for (const bad of ['123', a.given.replace(/0/, '7'), null, P.solution + '1']) assert.equal((await s.lani.put('/api/fun/sudoku', { grid: bad })).status, 400);
+  const wrong = P.solution.slice(0, first) + (P.solution[first] === '1' ? '2' : '1') + P.solution.slice(first + 1);
+  assert.equal((await s.lani.put('/api/fun/sudoku', { grid: wrong })).json.solved, false, 'full but not right');
+  const done = await s.lani.put('/api/fun/sudoku', { grid: P.solution }); assert.equal(done.json.solved, true);
+  assert.equal((await s.lani.put('/api/fun/sudoku', { grid: a.given })).status, 400, 'done for today');
+  assert.equal((await s.admin.get('/api/fun/sudoku')).status, 403); assert.equal((await s.admin.put('/api/fun/sudoku', { grid: P.solution })).status, 403);
+});

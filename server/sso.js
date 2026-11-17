@@ -124,9 +124,14 @@ module.exports = function setupSso(x) {
     const iss = trimSlash(claims.iss), sub = String(claims.sub), uname = claims.preferred_username || claims.email || '';
     const linked = q('SELECT * FROM sso_links WHERE issuer=? AND sub=?').get(iss, sub);
     if (f.link) {   // signed in already, connecting this identity from Account
-      if (linked && linked.user_id !== f.link) return to('taken');
-      tx(() => { q('DELETE FROM sso_links WHERE user_id=?').run(f.link); q('INSERT INTO sso_links(issuer,sub,user_id,username,created,last_used) VALUES(?,?,?,?,?,?)').run(iss, sub, f.link, uname, now(), now()); });
+      // linked to another account: refused, unless that one is the empty account made by picking "I'm new" by mistake.
+      // Then the person, signed in to their real account, takes the link and the empty account goes.
+      const stray = linked && linked.user_id !== f.link ? strayOf(linked.user_id) : null;
+      if (linked && linked.user_id !== f.link && !stray) return to('taken');
+      tx(() => { if (stray) { q('DELETE FROM sso_links WHERE user_id=?').run(stray.id); q('DELETE FROM users WHERE id=?').run(stray.id); q('DELETE FROM people WHERE id=?').run(stray.person_id); audit(f.link, 'sso.stray_removed', { detail: { username: stray.username } }); }
+        q('DELETE FROM sso_links WHERE user_id=?').run(f.link); q('INSERT INTO sso_links(issuer,sub,user_id,username,created,last_used) VALUES(?,?,?,?,?,?)').run(iss, sub, f.link, uname, now(), now()); });
       audit(f.link, 'sso.linked', { detail: { as: uname } });
+      if (stray) return to('merged');
       return to('linked');
     }
     const u = linked && q('SELECT * FROM users WHERE id=?').get(linked.user_id);
@@ -141,6 +146,16 @@ module.exports = function setupSso(x) {
     finish(res, u, { idt, remember: f.remember, uname });
     return back(res, '/');
   });
+
+  // an account single sign-on made that nobody has used: no password, an agent with no team, and nothing of its own
+  function strayOf(id) {
+    const u = q("SELECT * FROM users WHERE id=? AND pass_hash='!' AND role='agent'").get(id); if (!u) return null;
+    const p = u.person_id && q('SELECT * FROM people WHERE id=?').get(u.person_id); if (!p || p.team_id) return null;
+    const has = (sql, ...a) => !!q(sql).get(...a);
+    if (has('SELECT 1 FROM entries WHERE person_id=?', p.id) || has('SELECT 1 FROM team_members WHERE person_id=?', p.id) || has('SELECT 1 FROM notes WHERE user_id=?', u.id) || has('SELECT 1 FROM cal_events WHERE user_id=?', u.id) ||
+      has('SELECT 1 FROM oneone_threads WHERE agent_id=? OR manager_id=?', u.id, u.id)) return null;
+    return u;
+  }
 
   // ---------- the first sign-in: link an existing account, or make a new one ----------
   // Held for 15 minutes in memory, under a cookie only this browser has. Nothing about the person is saved until they choose.

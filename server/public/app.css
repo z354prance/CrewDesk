@@ -2851,3 +2851,17 @@ button.fnlk{cursor:pointer}button.fnlk:hover{border-color:var(--accent)}.fnlk.wi
 .cdcover.cv-feathers,.cdmini.cv-feathers{background:color-mix(in srgb,var(--ink) 12%,var(--panel));color:var(--ink)}
 .cdcover.cv-remembrance,.cdmini.cv-remembrance{background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 62%,var(--nav)) 0%,color-mix(in srgb,var(--ink) 40%,var(--nav)) 100%);color:var(--accent-ink)}
 :root[data-theme=dark] .cdcover.cv-remembrance,:root[data-theme=dark] .cdmini.cv-remembrance{background:linear-gradient(180deg,color-mix(in srgb,var(--ink) 8%,var(--nav)) 0%,color-mix(in srgb,var(--ink) 18%,var(--nav)) 100%)}
+/* Home: three cards across on very wide screens, for people who turn it on under Account (Edit layout stays on two) */
+@container (min-width:1340px){.dhome:not(.editing) .dtiles.c3{grid-template-columns:repeat(3,minmax(0,1fr))}.dhome:not(.editing) .dtiles.c3 .dtile.w2{grid-column:span 2}}
+.dhome:has(.dtiles.c3){max-width:1840px}
+/* CARE extras: the month's line at the top of a 1x1, the score names in the rubric editor */
+.caremonth{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;color:var(--muted)}.caremonth .ico{width:15px;height:15px;color:var(--accent-deep)}.caremonth b{color:var(--ink)}
+.careedlv{display:flex;flex-direction:column;gap:10px}.careedlvrow{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+/* mini sudoku (a break card on Home) */
+.fnsdwrap{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.fnsd{display:grid;grid-template-columns:repeat(6,36px);grid-auto-rows:36px;border:2px solid var(--ink);border-radius:var(--r-sm);overflow:hidden;flex:none}
+.fnsdc{display:flex;align-items:center;justify-content:center;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--panel);color:var(--accent-deep);font:inherit;font-size:16px;font-weight:600;padding:0}
+button.fnsdc{cursor:pointer}button.fnsdc:hover{background:var(--line2)}
+.fnsdc.gv{background:var(--panel2);color:var(--ink);font-weight:700}.fnsdc.br{border-right:2px solid var(--ink)}.fnsdc.bb{border-bottom:2px solid var(--ink)}
+.fnsdc.on{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent)}.fnsdc.bad{color:var(--bad-fg);background:var(--bad-bg)}
+.fnsdside{display:flex;flex-direction:column;gap:8px;min-width:150px;flex:1}.fnsdpad{display:grid;grid-template-columns:repeat(4,40px);gap:6px}.fnsdpad .btn{padding:0;justify-content:center;display:inline-flex;align-items:center}.fnsdpad .ico{width:14px;height:14px}

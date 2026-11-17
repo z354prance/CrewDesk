@@ -262,6 +262,17 @@ module.exports = function setupMetrics(x) {
     return out;
   });
 
+  // one agent's latest imported week, for their manager to drop into a 1x1 (the numbers that used to be typed by hand).
+  // Whoever can open Agent metrics for the agent's home team; only that agent's own row, never the report average.
+  route('GET', '/api/metrics/person/:id', ({ user, params }) => {
+    const u = q("SELECT person_id FROM users WHERE id=? AND role='agent'").get(+params.id), p = u && u.person_id && q('SELECT id, team_id FROM people WHERE id=? AND deleted=0').get(u.person_id);
+    if (!p || !p.team_id) deny();
+    const { team } = need(user, p.team_id, false);
+    const r = q('SELECT week, data FROM mx_rows WHERE team_id=? AND rkey=? ORDER BY week DESC LIMIT 1').get(team.id, 'p' + p.id); if (!r) return { week: null };
+    const d = JSON.parse(r.data), w = q("SELECT wto FROM mx_weeks WHERE team_id=? AND week=? AND kind='agents'").get(team.id, r.week);
+    return { week: r.week, to: w ? w.wto : null, tasks: d.tasks_completed ?? null, perDay: d.tasks_per_agent_per_day ?? null, median: d.median_minutes_to_complete ?? null };
+  });
+
   // ---------- upkeep, backups ----------
   function prune() {
     const cut = addDays(dayOf(new Date(now())), -KEEP_DAYS);

@@ -110,6 +110,16 @@ test('agent metrics', async (t) => {
     assert.strictEqual(d[0].role, 'director');
   });
 
+  await t.test('one agent’s latest week, for their manager’s 1x1 notes', async () => {
+    const r = await W.tay.get('/api/metrics/person/' + W.ids.jake); assert.strictEqual(r.status, 200, r.text);
+    assert.ok(r.json.week && r.json.tasks != null && r.json.perDay != null && r.json.median != null, JSON.stringify(r.json));
+    assert.strictEqual(r.json.avg, undefined, 'never the report average');
+    assert.strictEqual((await W.dina.get('/api/metrics/person/' + W.ids.jake)).status, 200, 'the director reads');
+    for (const c of [W.jake, W.lani, W.max, W.admin]) assert.strictEqual((await c.get('/api/metrics/person/' + W.ids.jake)).status, 403);
+    assert.strictEqual((await W.tay.get('/api/metrics/person/' + W.ids.tay)).status, 403, 'agents only');
+    assert.strictEqual((await W.max.get('/api/metrics/person/' + W.ids.olive)).status, 403, 'Agent metrics is off for that team');
+  });
+
   await t.test('My metrics: each agent sees only their own row, when the team turns it on', async () => {
     const mine = async (c, qs = '') => (await c.get('/api/me/metrics' + qs)).json;
     assert.deepStrictEqual((await mine(W.lani)).teams, [], 'off to start');

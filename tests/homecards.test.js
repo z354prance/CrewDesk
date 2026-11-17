@@ -54,6 +54,11 @@ test('cards someone added are kept on their account', async (t) => {
   assert.deepEqual((await W.lani.get('/api/me')).json.user.prefs.home.added, ['weekahead', 'catchup']);
   const z = await W.lani.put('/api/me/prefs', { home: { size: { pins: [2, 3], myatt: [3, 1], week: [1, 9], Bad: [1, 1], timers: '1x2' } } });
   assert.deepEqual(z.json.prefs.home.size, { pins: [2, 3] }, 'sizes: 1–2 columns, 1–4 rows, known-looking keys only');
+  // three columns on very wide screens: off until switched on under Account, kept on the account
+  assert.equal((await W.lani.get('/api/me')).json.user.prefs.home3, undefined);
+  assert.equal((await W.lani.put('/api/me/prefs', { home3: true })).json.prefs.home3, true);
+  assert.equal((await W.lani.get('/api/me')).json.user.prefs.home3, true);
+  assert.equal((await W.lani.put('/api/me/prefs', { home3: false })).json.prefs.home3, undefined);
 });
 
 const sz = (...a) => [...H.homeSize(...a)];

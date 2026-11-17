@@ -202,6 +202,25 @@ test('single sign-on', async (t) => {
     assert.strictEqual((await W.admin.post('/api/admin/sso/links/' + W.ids.max + '/restore')).status, 400, 'an admin can never make a link');
   });
 
+  await t.test('a mistaken “I’m new” account is fixed by linking from the real account', async () => {
+    const oops = await fresh({ sub: 'kc-max', preferred_username: 'maxine', name: 'Max Again' });
+    assert.strictEqual((await answer(oops, 'new')).status, 200);
+    const strayId = (await oops.get('/api/me')).json.user.id, people = async () => (await W.admin.get('/api/admin/users')).json.users.map((u) => u.username);
+    assert.ok((await people()).includes('maxine'));
+    // Max, signed in to his real account, links from Account: the link moves and the empty account goes
+    const r = await sso({ sub: 'kc-max', preferred_username: 'maxine' }, { as: W.max, link: true });
+    assert.strictEqual(r.landed, '/?sso=merged#/account');
+    assert.ok(!(await people()).includes('maxine'), 'the empty account is gone');
+    assert.strictEqual((await oops.get('/api/me')).status, 401, 'and signed out');
+    const again = await sso({ sub: 'kc-max' }); assert.strictEqual((await again.as.get('/api/me')).json.user.username, 'max');
+    void strayId;
+    // an account that is in use is never taken, even one single sign-on made: this one has a planner note
+    const busy = await fresh({ sub: 'kc-busy', preferred_username: 'busy.bee', name: 'Busy Bee' }); assert.strictEqual((await answer(busy, 'new')).status, 200);
+    const note = await busy.post('/api/notes', { title: 'Mine', body: 'x' }); assert.ok(note.status < 300, note.text);
+    assert.strictEqual((await sso({ sub: 'kc-busy' }, { as: W.dina, link: true })).landed, '/?sso=taken#/account');
+    assert.strictEqual((await sso({ sub: 'kc-tay' }, { as: W.dina, link: true })).landed, '/?sso=taken#/account', 'never a real account');
+  });
+
   await t.test('turning it off hides the button and stops new sign-ins', async () => {
     await W.admin.patch('/api/admin/sso', { on: false });
     assert.strictEqual((await new Client(srv.url).get('/api/setup')).json.sso, null);

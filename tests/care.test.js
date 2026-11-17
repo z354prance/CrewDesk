@@ -71,12 +71,12 @@ test('CARE reviews', async (t) => {
   await t.test('the department’s leads edit the rubric; a finished review keeps its wording', async () => {
     const mine = (await W.tay.get('/api/care/rubrics')).json.depts; assert.deepEqual(mine.map((d) => d.id), [D]);
     const body = mine[0].call.body; body.letters[0].name = 'Care, really'; body.letters[0].items[3] = ['Only line now', '  '];
-    const r = await W.tay.put('/api/care/rubrics/' + D, { kind: 'call', body }); assert.equal(r.status, 200, r.text);
+    const r = await W.tay.put('/api/care/rubrics', { dept: D, kind: 'call', body }); assert.equal(r.status, 200, r.text);
     assert.equal(r.json.rubric.version, 2); assert.deepEqual(r.json.rubric.body.letters[0].items[3], ['Only line now']);
-    assert.equal((await W.tay.put('/api/care/rubrics/' + D, { kind: 'call', body: r.json.rubric.body })).json.rubric.version, 2, 'nothing changed: no new version');
-    assert.equal((await W.dina.put('/api/care/rubrics/' + D, { kind: 'email', body: mine[0].email.body })).status, 200);
-    body.letters[1].name = ''; assert.equal((await W.tay.put('/api/care/rubrics/' + D, { kind: 'call', body })).status, 400);
-    for (const c of [W.max, W.jake, W.lani, W.admin]) { assert.deepEqual((await c.get('/api/care/rubrics')).json, { depts: [] }); assert.equal((await c.put('/api/care/rubrics/' + D, { kind: 'call', body: mine[0].call.body })).status, 403); }
+    assert.equal((await W.tay.put('/api/care/rubrics', { dept: D, kind: 'call', body: r.json.rubric.body })).json.rubric.version, 2, 'nothing changed: no new version');
+    assert.equal((await W.dina.put('/api/care/rubrics', { dept: D, kind: 'email', body: mine[0].email.body })).status, 200);
+    body.letters[1].name = ''; assert.equal((await W.tay.put('/api/care/rubrics', { dept: D, kind: 'call', body })).status, 400);
+    for (const c of [W.max, W.jake, W.lani, W.admin]) { if (c !== W.max) assert.deepEqual((await c.get('/api/care/rubrics')).json, { depts: [] }); else assert.ok(!(await c.get('/api/care/rubrics')).json.depts.some((d) => d.id === D)); assert.equal((await c.put('/api/care/rubrics', { dept: D, kind: 'call', body: mine[0].call.body })).status, 403); }
     const seen = (await W.jake.get(base + '/rubric?date=' + today)).json;
     assert.equal(seen.rubrics.call.version, 1, 'the version it was scored with'); assert.equal(seen.rubrics.call.newer, true);
     assert.match((await thread(W.jake)).entries[0].care.letters[0].picked[0], /greeting/i);
@@ -85,6 +85,38 @@ test('CARE reviews', async (t) => {
     assert.equal((await W.tay.get(base + '?date=' + day(-7))).json.rubrics.call.version, 2);
     const older = (await W.tay.put(base, all([2, 2, 2, 3], { date: day(-7), letters: { c: { level: 3, picked: [0] }, a: { level: 2 }, r: { level: 2 }, e: { level: 3 } } }))).json.review;
     assert.deepEqual(older.letters[0].picked, ['Only line now']); assert.equal(older.letters[0].name, 'Care, really');
+  });
+
+  await t.test('the scores can be renamed; a team outside a department keeps its own rubric', async () => {
+    const mine = (await W.tay.get('/api/care/rubrics')).json.depts[0], body = mine.call.body;
+    body.levels = ['Missed', 'Okay', 'Good', '  Great  '];
+    const r = await W.tay.put('/api/care/rubrics', { dept: D, kind: 'call', body }); assert.equal(r.status, 200, r.text); assert.deepEqual(r.json.rubric.body.levels, ['Missed', 'Okay', 'Good', 'Great']);
+    body.levels = ['Missed', '', 'Good', 'Great']; assert.equal((await W.tay.put('/api/care/rubrics', { dept: D, kind: 'call', body })).status, 400);
+    const nd = (await W.tay.put(base, all([3, 3, 3, 3], { date: day(-9) }))).json.review; assert.equal(nd.letters[0].levelName, 'Great');
+    assert.equal((await W.tay.del(base + '?date=' + day(-9))).status, 200);
+    // Max's team B is in no department: he edits its own copy, and nobody else's
+    const mx = (await W.max.get('/api/care/rubrics')).json.depts; assert.deepEqual(mx.map((d) => [d.id, d.team]), [[-W.teams.B, true]]);
+    const mb = mx[0].email.body; mb.letters[3].question = 'Was everything else right?';
+    const ok = await W.max.put('/api/care/rubrics', { dept: -W.teams.B, kind: 'email', body: mb }); assert.equal(ok.status, 200, ok.text); assert.equal(ok.json.rubric.version, 2);
+    assert.equal((await W.tay.put('/api/care/rubrics', { dept: -W.teams.B, kind: 'email', body: mb })).status, 403);
+    assert.equal((await W.max.put('/api/care/rubrics', { dept: D, kind: 'email', body: mb })).status, 403);
+    assert.equal((await W.max.put('/api/care/rubrics', { dept: 0, kind: 'email', body: mb })).status, 403);
+    const oth = (await W.max.post('/api/oneones', { agentId: I.olive })).json.id;
+    assert.equal((await W.max.get('/api/oneones/' + oth + '/care?date=' + today)).json.rubrics.email.body.letters[3].question, 'Was everything else right?');
+    assert.equal((await W.max.get('/api/oneones/' + oth + '/care?date=' + today)).json.canRubric, true);
+  });
+
+  await t.test('a finished review on a day the agent already read shows as new; the thread shows this month’s average', async () => {
+    const before = (await thread(W.jake)).entries.find((x) => x.date === today); await W.jake.post('/api/oneones/' + th + '/seen', { ids: [before.id] });
+    assert.equal((await thread(W.jake)).entries.find((x) => x.date === today).unseen, false);
+    const r = await W.tay.put(base, all([3, 3, 2, 3])); assert.equal(r.json.entryVersion, before.version + 1);
+    const after = (await thread(W.jake)).entries.find((x) => x.date === today); assert.equal(after.unseen, true, 'new for the agent'); assert.equal(after.version, before.version + 1);
+    assert.equal((await thread(W.tay)).entries.find((x) => x.date === today).unseen, false, 'not for whoever wrote it');
+    assert.equal((await W.tay.put(base, all([3, 3, 2, 3], { done: false }))).json.entryVersion, after.version, 'a draft changes nothing');
+    await W.tay.put(base, all([3, 3, 2, 3]));
+    const m = (await thread(W.jake)).care; assert.ok(m && m.n >= 1 && m.avg > 0, JSON.stringify(m));
+    assert.deepEqual((await thread(W.dina)).care, m);
+    const mine = (await W.jake.get('/api/oneones/mine')).json.threads.find((x) => x.id === th); assert.deepEqual(mine.care, m);
   });
 
   await t.test('remove, Undo, and moving the day', async () => {
@@ -122,7 +154,7 @@ test('CARE reviews', async (t) => {
     const r = await W.lani.put(base, all([2, 2, 2, 2], { date: day(-2) })); assert.equal(r.status, 200, r.text); assert.equal(r.json.review.shadow, true);
     assert.equal((await thread(W.jake)).entries.find((x) => x.date === day(-2)).care.shadow, true);
     assert.equal((await W.tay.put(base, all([2, 2, 2, 3], { date: day(-2) }))).json.review.shadow, true, 'stays labeled after the manager edits it');
-    assert.equal((await W.lani.put('/api/care/rubrics/' + D, { kind: 'call', body: {} })).status, 403, 'never the rubric');
+    assert.equal((await W.lani.put('/api/care/rubrics', { dept: D, kind: 'call', body: {} })).status, 403, 'never the rubric');
   });
 
   await t.test('not in a director’s 1x1 with a manager; gone with the 1x1', async () => {

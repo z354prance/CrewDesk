@@ -640,7 +640,7 @@ ACT.ssoGo = (b) => { const r = b.closest('form').querySelector('[name=remember]'
 const SSO_MSG = { denied: 'Single sign-on was canceled.', expired: 'That sign-in took too long or was started in another tab. Try again.',
   failed: 'Single sign-on didn’t work. Try again or use your password. If it keeps happening, tell your admin (the details are in the activity log).',
   disabled: 'This account has been disabled. Contact an admin.', off: 'Single sign-on isn’t set up on this site.', busy: 'Too many attempts. Wait a few minutes and try again.',
-  taken: 'That single sign-on account is already linked to a different CrewDesk account.', linked: 'Your single sign-on account is linked. You can use it on the sign-in page now.', new: 'Welcome! Your account is ready. A manager can add you to their team.', choose: 'One more step to finish signing in.' };
+  taken: 'That single sign-on account is already linked to a different CrewDesk account.', linked: 'Your single sign-on account is linked. You can use it on the sign-in page now.', new: 'Welcome! Your account is ready. A manager can add you to their team.', choose: 'One more step to finish signing in.', merged: 'Linked. The empty account that was made by mistake has been removed.' };
 const ssoNote = (() => { const v = new URLSearchParams(location.search).get('sso'); if (v) history.replaceState(null, '', location.pathname + location.hash); return SSO_MSG[v] ? v : null; })();
 // The first time someone signs in with single sign-on: do they already have a CrewDesk account? Yes: they sign in to it once
 // (username, password, and their two-step code if they have one) and the two are linked. No: a new account is made for them.

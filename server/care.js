@@ -3,8 +3,8 @@
 //
 //  - A department keeps two rubrics, Call and Email. Each has four letters (C, A, R, E); a letter is scored 0 to 3 and every
 //    score has a list of descriptors. The department's director and the managers who own a team in it edit them; every change
-//    is a new version, and a review keeps the wording it was scored with. A team outside a department uses the starting
-//    rubric (care-rubric.js) and can't edit it.
+//    is a new version, and a review keeps the wording it was scored with. A team outside a department has its own copy,
+//    edited by its manager (kept under minus the team's id). Everyone starts from care-rubric.js.
 //  - One review per 1x1 day, only in an agent's 1x1 (never a director's 1x1 with a manager). Whoever writes that day writes
 //    the review: the manager, or a shadow the agent let in (labeled). It holds the kind (call or email), a link to the
 //    account, the date of the note, and per letter the score, the descriptors that applied and a comment. The final score is
@@ -28,7 +28,7 @@ module.exports = function setupCare(x) {
 
   // ---------- rubrics ----------
   const deptOfTeam = (teamId) => (teamId && (q('SELECT department_id FROM teams WHERE id=?').get(teamId) || {}).department_id) || 0;
-  const deptOfThread = (t) => deptOfTeam(homeOf(t.agent_id));
+  const deptOfThread = (t) => { const home = homeOf(t.agent_id); return deptOfTeam(home) || (home ? -home : 0); };   // a team outside a department: its own rubrics, under -team id
   // the department's rubric as it is now; the first time, the starting rubric becomes its version 1
   function rubricNow(dept, kind) {
     let r = q('SELECT * FROM care_rubrics WHERE department_id=? AND kind=? ORDER BY version DESC LIMIT 1').get(dept, kind);
@@ -39,12 +39,15 @@ module.exports = function setupCare(x) {
   const rubricOut = (r) => ({ id: r.id, kind: r.kind, version: r.version, at: r.created_at, body: json(r.body, DEFAULTS[r.kind]) });
   // who edits a department's rubrics: its director, and the managers who own a team in it
   const leadDepts = (user) => user.role === 'director' ? q('SELECT id, name FROM departments WHERE director_id=? ORDER BY name').all(user.id)
-    : user.role === 'manager' ? q('SELECT DISTINCT d.id, d.name FROM departments d JOIN teams t ON t.department_id=d.id WHERE t.owner_id=? ORDER BY d.name').all(user.id) : [];
+    : user.role === 'manager' ? [...q('SELECT DISTINCT d.id, d.name FROM departments d JOIN teams t ON t.department_id=d.id WHERE t.owner_id=? ORDER BY d.name').all(user.id),
+      ...q('SELECT id, name FROM teams WHERE owner_id=? AND department_id IS NULL ORDER BY name').all(user.id).map((t) => ({ id: -t.id, name: t.name, team: true }))] : [];
   const leads = (user, dept) => !!dept && leadDepts(user).some((d) => d.id === dept);
   // an edited rubric: the four letters keep their place; a name, a question, and up to 15 lines per score
   function cleanBody(input, cur) {
     const B = input && typeof input === 'object' ? input : {}, letters = Array.isArray(B.letters) ? B.letters : [];
-    const out = { levels: cur.levels, tips: Array.isArray(B.tips) ? B.tips.map((t) => line(t, MAX_LINE)).filter(Boolean).slice(0, 10) : cur.tips || [], letters: [] };
+    // the names of scores 0 to 3 can be changed too; all four are needed
+    const lv = Array.isArray(B.levels) && B.levels.length === 4 ? B.levels.map((t) => line(t, 30)) : cur.levels; if (lv.some((t) => !t)) bad('Give each score a name.');
+    const out = { levels: lv, tips: Array.isArray(B.tips) ? B.tips.map((t) => line(t, MAX_LINE)).filter(Boolean).slice(0, 10) : cur.tips || [], letters: [] };
     KEYS.forEach((k, i) => {
       const L = letters.find((l) => l && l.key === k) || {}, was = cur.letters[i], name = line(L.name, 60); if (!name) bad('Give ' + k.toUpperCase() + ' a name.');
       const items = [0, 1, 2, 3].map((n) => { const list = (Array.isArray(L.items) && Array.isArray(L.items[n]) ? L.items[n] : was.items[n]).map((t) => line(t, MAX_LINE)).filter(Boolean);
@@ -53,9 +56,9 @@ module.exports = function setupCare(x) {
     });
     return out;
   }
-  route('GET', '/api/care/rubrics', ({ user }) => ({ depts: leadDepts(user).map((d) => ({ id: d.id, name: d.name, call: rubricOut(rubricNow(d.id, 'call')), email: rubricOut(rubricNow(d.id, 'email')) })) }));
-  route('PUT', '/api/care/rubrics/:id', ({ user, params, body }) => {   // { kind, body }: saved as a new version when something changed
-    const dept = +params.id; if (!leads(user, dept)) deny();
+  route('GET', '/api/care/rubrics', ({ user }) => ({ depts: leadDepts(user).map((d) => ({ id: d.id, name: d.name, ...(d.team ? { team: true } : {}), call: rubricOut(rubricNow(d.id, 'call')), email: rubricOut(rubricNow(d.id, 'email')) })) }));
+  route('PUT', '/api/care/rubrics', ({ user, body }) => {   // { dept, kind, body }: saved as a new version when something changed
+    const dept = +(body && body.dept); if (!Number.isInteger(dept) || !leads(user, dept)) deny();
     const kind = body && body.kind; if (!KINDS.includes(kind)) bad('Choose Call or Email.');
     const cur = rubricNow(dept, kind), next = JSON.stringify(cleanBody(body.body, json(cur.body, DEFAULTS[kind])));
     if (next !== cur.body) { q('INSERT INTO care_rubrics(department_id,kind,version,body,created_by,created_at) VALUES(?,?,?,?,?,?)').run(dept, kind, cur.version + 1, next, user.id, now());
@@ -105,7 +108,11 @@ module.exports = function setupCare(x) {
       .run(t.id, B.date, B.kind, account, noted, data, final, rub.id, state, shadow ? 1 : 0, user.id, now(), user.id, now());
     if (B.done) audit(user.id, 'oneone.care_saved', { detail: { date: B.date } });   // that it happened; never what it says
     if (shadow && SH) SH.log(homeOf(t.agent_id), user.id, 'oneone', '#/oneones/' + t.id);   // a shadow: the manager sees that it happened
-    return { review: reviewOut(rowFor(t.id, B.date)) };
+    // a finished review on a day that already has notes shows as new to the other person (the day's notes count as changed)
+    const e = q('SELECT id, version, html FROM oneone_entries WHERE thread_id=? AND date=?').get(t.id, B.date); let entryVersion = e ? e.version : null;
+    if (B.done && e && e.html) { entryVersion = e.version + 1; q('UPDATE oneone_entries SET version=?, updated_by=?, updated_at=? WHERE id=?').run(entryVersion, user.id, now(), e.id);
+      q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(e.id, user.id, entryVersion, now()); }
+    return { review: reviewOut(rowFor(t.id, B.date)), entryVersion };
   });
   route('DELETE', '/api/oneones/:id/care', ({ user, params, url }) => {   // kept so Undo can put it back
     const t = careThread(user, params.id, true), cur = liveFor(t.id, url.searchParams.get('date')); if (!cur) deny();
@@ -153,6 +160,19 @@ module.exports = function setupCare(x) {
     if (there && !there.removed_at) return; if (there) q('DELETE FROM care_reviews WHERE id=?').run(there.id);
     q('UPDATE care_reviews SET date=? WHERE id=?').run(to, r.id);
   }
+  // a thread's finished reviews this month: the line at the top of the 1x1
+  function monthOf(t) {
+    if (isPeer(t)) return null;
+    const r = q("SELECT AVG(final) a, COUNT(*) n FROM care_reviews WHERE thread_id=? AND state='done' AND removed_at IS NULL AND final IS NOT NULL AND date LIKE ?").get(t.id, localToday().slice(0, 7) + '-%');
+    return r.n ? { avg: Math.round(r.a * 10) / 10, n: r.n } : null;
+  }
+  // for the 1x1 recycle bin: a day's review leaves with its notes and comes back with them
+  const takeDay = (threadId, date) => { const r = rowFor(threadId, date); if (r) q('DELETE FROM care_reviews WHERE id=?').run(r.id); return r && !r.removed_at ? r : null; };
+  function putRow(r) {
+    if (!r || rowFor(r.thread_id, r.date) || !q('SELECT 1 FROM oneone_threads WHERE id=?').get(r.thread_id)) return;
+    q('INSERT INTO care_reviews(thread_id,date,kind,account_link,noted_on,data,final,rubric_id,state,by_shadow,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(r.thread_id, r.date, r.kind, r.account_link, r.noted_on, r.data, r.final, r.rubric_id && q('SELECT 1 FROM care_rubrics WHERE id=?').get(r.rubric_id) ? r.rubric_id : null, r.state, r.by_shadow, r.created_by, r.created_at, r.updated_by, r.updated_at);
+  }
   const dropDay = (threadId, date) => q('DELETE FROM care_reviews WHERE thread_id=? AND date=?').run(threadId, date);
   const dropThread = (threadId) => q('DELETE FROM care_reviews WHERE thread_id=?').run(threadId);
   const exportThread = (threadId) => q("SELECT date, kind, account_link, noted_on, data, final, by_shadow, created_at, updated_at FROM care_reviews WHERE thread_id=? AND state='done' AND removed_at IS NULL ORDER BY date").all(threadId)
@@ -172,5 +192,5 @@ module.exports = function setupCare(x) {
     }
     return add;
   }
-  return { forThread, moved, dropDay, dropThread, exportThread, importThread, rubricNow };
+  return { forThread, monthOf, takeDay, putRow, moved, dropDay, dropThread, exportThread, importThread, rubricNow };
 };

@@ -391,7 +391,7 @@ module.exports = function setupTeamNotes(x) {
   // pictures that are only in someone's unsaved draft.
   function cleanupImages(graceDays = 7, dryRun = false) {
     const used = new Set(), cut = now() - graceDays * 86400e3, re = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/images|departments\/\d+\/images|leadnotes\/\d+\/images|notes\/images)\/(\d+)/g;
-    for (const sql of ['SELECT body AS h FROM notes', 'SELECT body AS h FROM snotes', 'SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT template AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT html AS h FROM team_reminders', 'SELECT html AS h FROM dept_notes', 'SELECT blurb AS h FROM dept_board', 'SELECT html AS h FROM lead_notes', 'SELECT blurb AS h FROM lead_board']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
+    for (const sql of ['SELECT data AS h FROM notes_removed', 'SELECT body AS h FROM notes', 'SELECT body AS h FROM snotes', 'SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT template AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT html AS h FROM team_reminders', 'SELECT html AS h FROM dept_notes', 'SELECT blurb AS h FROM dept_board', 'SELECT html AS h FROM lead_notes', 'SELECT blurb AS h FROM lead_board']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
     try { for (const r of q('SELECT pic FROM card_signs WHERE pic IS NOT NULL').all()) used.add(r.pic); } catch {}   // pictures on cards (cards.js)
     const gone = q('SELECT id, file, size FROM note_images WHERE created_at < ?').all(cut).filter((r) => !used.has(r.id));
     if (!dryRun && gone.length) { const del = db.prepare('DELETE FROM note_images WHERE id=?'); db.exec('BEGIN'); try { for (const r of gone) del.run(r.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } }
@@ -602,7 +602,7 @@ module.exports = function setupTeamNotes(x) {
       if (e) e.care = r; else if (!sq) entries.push({ id: null, date: d, html: '', contributors: [], updated_at: r.at, thread: x.t.id, care: r });
     }
     entries.sort((a, b) => b.date.localeCompare(a.date) || b.updated_at - a.updated_at);
-    return { today: localToday(), threads: threads.map((x) => ({ id: x.t.id, with: x.with, team: x.team, home: x.home, last: x.sum.last, unread: x.sum.unread, followups: followupsOf(x.t.id) })).sort((a, b) => (b.home - a.home) || a.with.name.localeCompare(b.with.name)),
+    return { today: localToday(), threads: threads.map((x) => ({ id: x.t.id, with: x.with, team: x.team, home: x.home, last: x.sum.last, unread: x.sum.unread, followups: followupsOf(x.t.id), care: CARE.monthOf(x.t) })).sort((a, b) => (b.home - a.home) || a.with.name.localeCompare(b.with.name)),
       entries: entries.slice(0, 120) };
   });
   // A director's 1x1 tab, nested so a big department stays short: each team, its manager (the director's own 1x1 with them) and,
@@ -676,7 +676,7 @@ module.exports = function setupTeamNotes(x) {
     if (care.size) { const byDate = new Map(entries.map((e) => [e.date, e])); let added = false;
       for (const [d, r] of care) { if (byDate.has(d)) byDate.get(d).care = r; else if (!sq) { entries.push({ id: null, date: d, html: '', contributors: [], care: r }); added = true; } }
       if (added) entries.sort((a, b) => b.date.localeCompare(a.date)); }
-    return { thread: threadSummary(t, user), today: localToday(), entries, followups: followupsOf(t.id) };
+    return { thread: threadSummary(t, user), today: localToday(), entries, followups: followupsOf(t.id), care: CARE.monthOf(t) };
   });
   route('GET', '/api/oneones/:id/day', ({ user, params, url }) => {
     const t = threadFor(user, params.id); if (!canWriteDay(user, t)) deny();   // the manager (or a shadow the agent let in) writes; the agent reads
@@ -744,12 +744,12 @@ module.exports = function setupTeamNotes(x) {
   route('DELETE', '/api/oneones/:id/entries/:eid', ({ user, params }) => {
     const t = threadFor(user, params.id); if (!canWriteThread(user, t)) deny();
     const e = q('SELECT * FROM oneone_entries WHERE id=? AND thread_id=?').get(+params.eid, t.id) || deny();
-    q('DELETE FROM oneone_entries WHERE id=?').run(e.id); CARE.dropDay(t.id, e.date); return { ok: true };
+    const bin = ooStash(t, e, user); return { ok: true, bin };   // waits in the recycle bin (the manager's) for 30 days, with its CARE review
   });
   route('DELETE', '/api/oneones/:id', ({ user, params }) => {
     const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();   // only the manager who started it; the agent can't
     q('DELETE FROM oneone_seen WHERE entry_id IN (SELECT id FROM oneone_entries WHERE thread_id=?)').run(t.id);
-    CARE.dropThread(t.id); q('DELETE FROM oneone_followups WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_mgrnotes WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_entries WHERE thread_id=?').run(t.id); q("DELETE FROM note_images WHERE scope='oneone' AND scope_id=?").run(t.id); q('DELETE FROM oneone_threads WHERE id=?').run(t.id);
+    CARE.dropThread(t.id); q("DELETE FROM notes_removed WHERE scope='oneone' AND scope_id=?").run(t.id); q('DELETE FROM oneone_followups WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_mgrnotes WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_entries WHERE thread_id=?').run(t.id); q("DELETE FROM note_images WHERE scope='oneone' AND scope_id=?").run(t.id); q('DELETE FROM oneone_threads WHERE id=?').run(t.id);
     audit(user.id, 'oneone.deleted');   // no names, same as when it was started
     return { ok: true };
   });
@@ -1172,17 +1172,49 @@ module.exports = function setupTeamNotes(x) {
   }
   route('GET', '/api/notes-unread', ({ user }) => ({ team: unreadFor(user), oneone: oneoneUnread(user) }));
 
-  // ---------- removing several days at once (team and department notes), with Undo ----------
-  // Removed days wait in notes_removed for 10 minutes (the Undo), with who had seen them, reactions and mentions, then go for good.
+  // ---------- removed days: Undo, and the recycle bin (team, department and leadership notes, and 1x1 days) ----------
+  // A removed day waits in notes_removed for 30 days, with who had seen it, reactions and mentions (a 1x1 day: its CARE review too),
+  // then goes for good. The toast's Undo puts a whole batch back within 10 minutes; after that, the Recycle bin restores a day at a time.
+  // Who: whoever manages those notes; a 1x1's bin is only its manager's (never the agent, the director or admins). Not in backups.
   db.exec(`CREATE TABLE IF NOT EXISTS notes_removed(id INTEGER PRIMARY KEY, scope TEXT NOT NULL, scope_id INTEGER NOT NULL, batch TEXT NOT NULL, removed_by INTEGER, removed_at INTEGER NOT NULL, data TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS notes_removed_batch ON notes_removed(batch);`);
-  const UNDO_MS = 10 * 60e3;
+  const UNDO_MS = 10 * 60e3, BIN_DAYS = 30, BIN_MS = BIN_DAYS * 86400e3, BIN_MAX = 500;
   const NOTE_KINDS = {
     team: { t: 'team_notes', key: 'team_id', pre: 'team_note_', who: (user, id) => need(user, id, 'manage').team.id, log: (n, id) => ['team.notes_removed', { team: id, detail: { count: n } }], back: (n, id) => ['team.notes_restored', { team: id, detail: { count: n } }] },
     dept: { t: 'dept_notes', key: 'department_id', pre: 'dept_note_', who: (user, id) => dneed(user, id, 'manage').dept.id, log: (n, id) => ['dept.notes_removed', { detail: { department: id, count: n } }], back: (n, id) => ['dept.notes_restored', { detail: { department: id, count: n } }] },
     lead: { t: 'lead_notes', key: 'department_id', pre: 'lead_note_', who: (user, id) => LEAD_SPACE.dneed(user, id, 'manage').dept.id, log: (n, id) => ['lead.notes_removed', { detail: { department: id, count: n } }], back: (n, id) => ['lead.notes_restored', { detail: { department: id, count: n } }] },
   };
-  const sweepRemoved = () => { q('DELETE FROM notes_removed WHERE removed_at<?').run(now() - UNDO_MS); };
+  const sweepRemoved = () => {
+    q('DELETE FROM notes_removed WHERE removed_at<?').run(now() - BIN_MS);
+    q("DELETE FROM notes_removed WHERE (scope='team' AND scope_id NOT IN (SELECT id FROM teams)) OR (scope IN ('dept','lead') AND scope_id NOT IN (SELECT id FROM departments)) OR (scope='oneone' AND scope_id NOT IN (SELECT id FROM oneone_threads))").run();
+  };
+  const binTrim = (scope, id) => q('DELETE FROM notes_removed WHERE scope=? AND scope_id=? AND id NOT IN (SELECT id FROM notes_removed WHERE scope=? AND scope_id=? ORDER BY removed_at DESC, id DESC LIMIT ?)').run(scope, id, scope, id, BIN_MAX);
+  const dayTitle = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const binList = (scope, id) => ({ days: BIN_DAYS, canEmpty: true, items: q('SELECT id, removed_by, removed_at, data FROM notes_removed WHERE scope=? AND scope_id=? AND removed_at>=? ORDER BY removed_at DESC, id DESC').all(scope, id, now() - BIN_MS)
+    .map((r) => { const n = (json(r.data, {}) || {}).note || {}; return { id: r.id, title: n.date ? dayTitle(n.date) : 'Notes', snippet: String(n.text || '').replace(/\s+/g, ' ').trim().slice(0, 140) + (json(r.data, {}).care ? (n.text ? ' · ' : '') + 'CARE review' : ''), deletedAt: r.removed_at, by: r.removed_by ? nameOf(r.removed_by) : null, purgeAt: r.removed_at + BIN_MS }; }) });
+  // put one removed day back as it was, unless someone has written that day again in the meantime
+  function putBack(K, id, r) {
+    const d = json(r.data, null), n = d && d.note; q('DELETE FROM notes_removed WHERE id=?').run(r.id); if (!n) return false;
+    const cur = q('SELECT id, html FROM ' + K.t + ' WHERE ' + K.key + '=? AND date=?').get(id, n.date);
+    if (cur && cur.html.trim()) return false;
+    if (cur) q('DELETE FROM ' + K.t + ' WHERE id=?').run(cur.id);
+    const free = !q('SELECT 1 FROM ' + K.t + ' WHERE id=?').get(n.id);
+    const nid = q('INSERT INTO ' + K.t + '(id,' + K.key + ',date,html,text,version,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run(free ? n.id : null, id, n.date, n.html, n.text, n.version, n.contributors, n.created_by, n.created_at, n.updated_by, n.updated_at).lastInsertRowid;
+    for (const s of d.seen || []) q('INSERT OR IGNORE INTO ' + K.pre + 'seen(' + (K.seenKey || 'note_id') + ',user_id,version,at) VALUES(?,?,?,?)').run(nid, s.user_id, s.version, s.at);
+    if (K.pre !== 'oneone_') { for (const s of d.reacts || []) q('INSERT OR IGNORE INTO ' + K.pre + 'reacts(note_id,user_id,emoji,at) VALUES(?,?,?,?)').run(nid, s.user_id, s.emoji, s.at);
+      for (const s of d.mentions || []) q('INSERT OR IGNORE INTO ' + K.pre + 'mentions(note_id,user_id) VALUES(?,?)').run(nid, s.user_id); }
+    if (d.care) CARE.putRow(d.care);
+    return true;
+  }
+  const stash = (scope, K, id, note, user, batch) => {
+    const data = K.pre === 'oneone_' ? { note, seen: q('SELECT * FROM oneone_seen WHERE entry_id=?').all(note.id), care: CARE.takeDay(id, note.date) }
+      : { note, seen: q('SELECT * FROM ' + K.pre + 'seen WHERE note_id=?').all(note.id), reacts: q('SELECT * FROM ' + K.pre + 'reacts WHERE note_id=?').all(note.id), mentions: q('SELECT * FROM ' + K.pre + 'mentions WHERE note_id=?').all(note.id) };
+    const rid = q('INSERT INTO notes_removed(scope,scope_id,batch,removed_by,removed_at,data) VALUES(?,?,?,?,?,?)').run(scope, id, batch, user.id, now(), JSON.stringify(data)).lastInsertRowid;
+    q('DELETE FROM ' + K.t + ' WHERE id=?').run(note.id); return Number(rid);
+  };
+  const OO_KIND = { t: 'oneone_entries', key: 'thread_id', pre: 'oneone_', seenKey: 'entry_id' };
+  function ooStash(t, e, user) { const rid = tx2(() => stash('oneone', OO_KIND, t.id, e, user, crypto.randomBytes(12).toString('hex'))); binTrim('oneone', t.id); return rid; }
   sweepRemoved(); setInterval(() => { try { sweepRemoved(); } catch { /* next time */ } }, 5 * 60e3).unref();
   for (const [scope, K] of Object.entries(NOTE_KINDS)) {
     const base = scope === 'team' ? '/api/teams/:id/notes' : scope === 'lead' ? '/api/leadnotes/:id/notes' : '/api/departments/:id/notes';
@@ -1201,42 +1233,51 @@ module.exports = function setupTeamNotes(x) {
       try {
         for (const nid of ids) {
           const note = q('SELECT * FROM ' + K.t + ' WHERE id=? AND ' + K.key + '=?').get(nid, id); if (!note) continue;   // only this team's (or department's) days
-          const data = { note, seen: q('SELECT * FROM ' + K.pre + 'seen WHERE note_id=?').all(nid), reacts: q('SELECT * FROM ' + K.pre + 'reacts WHERE note_id=?').all(nid), mentions: q('SELECT * FROM ' + K.pre + 'mentions WHERE note_id=?').all(nid) };
-          q('INSERT INTO notes_removed(scope,scope_id,batch,removed_by,removed_at,data) VALUES(?,?,?,?,?,?)').run(scope, id, batch, user.id, now(), JSON.stringify(data));
-          q('DELETE FROM ' + K.t + ' WHERE id=?').run(nid); n++;
+          stash(scope, K, id, note, user, batch); n++;
         }
         db.exec('COMMIT');
       } catch (err) { db.exec('ROLLBACK'); throw err; }
       if (!n) bad('Those days are already gone.');
+      binTrim(scope, id);
       audit(user.id, ...K.log(n, id));   // a count only, never dates or text
       return { removed: n, batch, undoMinutes: UNDO_MS / 60e3 };
     });
     // Undo: puts the days back as they were, unless someone has written that day again in the meantime
     route('POST', base + '/restore', ({ user, params, body }) => {
       const id = K.who(user, params.id), rows = q('SELECT * FROM notes_removed WHERE batch=? AND scope=? AND scope_id=? AND removed_at>=?').all(String(body.batch || ''), scope, id, now() - UNDO_MS);
-      if (!rows.length) bad('It’s too late to undo that. The days were removed more than 10 minutes ago.');
+      if (!rows.length) bad('It’s too late to undo that. Look in the Recycle bin: removed days wait there for ' + BIN_DAYS + ' days.');
       const res = { restored: 0, skipped: 0 };
       db.exec('BEGIN');
       try {
         for (const r of rows) {
-          const d = json(r.data, null), n = d && d.note; q('DELETE FROM notes_removed WHERE id=?').run(r.id); if (!n) continue;
-          const cur = q('SELECT id, html FROM ' + K.t + ' WHERE ' + K.key + '=? AND date=?').get(id, n.date);
-          if (cur && cur.html.trim()) { res.skipped++; continue; }
-          if (cur) q('DELETE FROM ' + K.t + ' WHERE id=?').run(cur.id);
-          const free = !q('SELECT 1 FROM ' + K.t + ' WHERE id=?').get(n.id);
-          const nid = q('INSERT INTO ' + K.t + '(id,' + K.key + ',date,html,text,version,contributors,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
-            .run(free ? n.id : null, id, n.date, n.html, n.text, n.version, n.contributors, n.created_by, n.created_at, n.updated_by, n.updated_at).lastInsertRowid;
-          for (const s of d.seen || []) q('INSERT OR IGNORE INTO ' + K.pre + 'seen(note_id,user_id,version,at) VALUES(?,?,?,?)').run(nid, s.user_id, s.version, s.at);
-          for (const s of d.reacts || []) q('INSERT OR IGNORE INTO ' + K.pre + 'reacts(note_id,user_id,emoji,at) VALUES(?,?,?,?)').run(nid, s.user_id, s.emoji, s.at);
-          for (const s of d.mentions || []) q('INSERT OR IGNORE INTO ' + K.pre + 'mentions(note_id,user_id) VALUES(?,?)').run(nid, s.user_id);
-          res.restored++;
+          if (putBack(K, id, r)) res.restored++; else res.skipped++;
         }
         db.exec('COMMIT');
       } catch (err) { db.exec('ROLLBACK'); throw err; }
       audit(user.id, ...K.back(res.restored, id));
       return res;
     });
+    // the recycle bin: removed days, for whoever manages these notes
+    route('GET', base + '/bin', ({ user, params }) => binList(scope, K.who(user, params.id)));
+    route('POST', base + '/bin/:rid/restore', ({ user, params }) => {
+      const id = K.who(user, params.id), r = q('SELECT * FROM notes_removed WHERE id=? AND scope=? AND scope_id=?').get(+params.rid, scope, id) || deny();
+      const ok = tx2(() => putBack(K, id, r)); if (!ok) bad('That day has notes again, so the old ones weren’t put back.');
+      audit(user.id, ...K.back(1, id)); return { ok: true };
+    });
+    route('DELETE', base + '/bin/:rid', ({ user, params }) => { const id = K.who(user, params.id); if (!q('DELETE FROM notes_removed WHERE id=? AND scope=? AND scope_id=?').run(+params.rid, scope, id).changes) deny(); return { ok: true }; });
+    route('DELETE', base + '/bin', ({ user, params }) => { const id = K.who(user, params.id); q('DELETE FROM notes_removed WHERE scope=? AND scope_id=?').run(scope, id); return { ok: true }; });
   }
+  const tx2 = (fn) => { db.exec('BEGIN'); try { const v = fn(); db.exec('COMMIT'); return v; } catch (err) { db.exec('ROLLBACK'); throw err; } };
+  // a 1x1's recycle bin: only its manager's
+  const ooBin = (user, id) => { const t = threadFor(user, id); if (t.manager_id !== user.id) deny(); return t; };
+  route('GET', '/api/oneones/:id/bin', ({ user, params }) => binList('oneone', ooBin(user, params.id).id));
+  route('POST', '/api/oneones/:id/bin/:rid/restore', ({ user, params }) => {
+    const t = ooBin(user, params.id), r = q("SELECT * FROM notes_removed WHERE id=? AND scope='oneone' AND scope_id=?").get(+params.rid, t.id) || deny();
+    if (!tx2(() => putBack(OO_KIND, t.id, r))) bad('That day has notes again, so the old ones weren’t put back.');
+    return { ok: true };
+  });
+  route('DELETE', '/api/oneones/:id/bin/:rid', ({ user, params }) => { const t = ooBin(user, params.id); if (!q("DELETE FROM notes_removed WHERE id=? AND scope='oneone' AND scope_id=?").run(+params.rid, t.id).changes) deny(); return { ok: true }; });
+  route('DELETE', '/api/oneones/:id/bin', ({ user, params }) => { const t = ooBin(user, params.id); q("DELETE FROM notes_removed WHERE scope='oneone' AND scope_id=?").run(t.id); return { ok: true }; });
 
   // search across everything (/api/search, in server.js): only what this person can already read, by the same rules as each page
   function searchIn(user, like, take) {

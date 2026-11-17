@@ -75,6 +75,7 @@ function lookPaint() {
     '<h3 class="lookh">Theme</h3><div class="palgrid">' + PALETTES.map((p) => '<button class="palpick' + (p[0] === cur ? ' on' : '') + '" data-act="lookPalette" data-v="' + p[0] + '" aria-pressed="' + (p[0] === cur) + '">' + swatch(p) + '<span>' + p[1] + (p[0] === 'crewdesk' ? '<em>Default</em>' : '') + '</span></button>').join('') + '</div>' +
     '<h3 class="lookh">Readability</h3><div class="lookrows">' +
       '<div class="lookrow"><div><b>Compact layout</b><p class="sub">Tighter spacing, so more rows fit on the screen. Good for big teams.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookDensity"' + (L.density === 'compact' ? ' checked' : '') + ' aria-label="Compact layout"></label></div>' +
+      '<div class="lookrow"><div><b>Three columns on Home</b><p class="sub">On very wide screens, Home shows three cards across. A full-width card takes two of the three. Edit layout still works on two columns.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookHome3"' + (S.me.prefs && S.me.prefs.home3 ? ' checked' : '') + ' aria-label="Three columns on Home"></label></div>' +
       '<div class="lookrow"><div><b>Text size</b><p class="sub">Makes text and spacing larger or smaller everywhere.</p></div><select data-change="lookSize" aria-label="Text size">' + TEXT_SIZES.map((t) => '<option value="' + t[0] + '"' + (t[0] === L.size ? ' selected' : '') + '>' + t[1] + ' (' + t[0] + '%)</option>').join('') + '</select></div>' +
       '<div class="lookrow"><div><b>Colorblind-friendly status colors</b><p class="sub">Shows on-track and over-the-line in blue and orange instead of green and red.</p></div><label class="lookcb"><span class="cbdots"><i style="background:#0072B2"></i><i style="background:#E69F00"></i></span><input type="checkbox" data-change="lookCb"' + (L.cb ? ' checked' : '') + ' aria-label="Colorblind-friendly status colors"></label></div>' +
     '</div>' + tzRow() + '<div style="margin-top:16px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
@@ -91,8 +92,9 @@ ACT.lookScheme = (el) => saveLook({ scheme: el.dataset.v });
 ACT.lookPalette = (el) => saveLook({ palette: el.dataset.v === 'crewdesk' ? null : el.dataset.v });
 CHANGE.lookSize = (el) => saveLook({ size: +el.value });
 CHANGE.lookCb = (el) => saveLook({ cb: el.checked });
+CHANGE.lookHome3 = (el) => saveLook({ home3: el.checked });
 CHANGE.lookDensity = (el) => saveLook({ density: el.checked ? 'compact' : null });
-ACT.lookReset = () => saveLook({ scheme: 'light', palette: null, size: 100, cb: false, density: null });
+ACT.lookReset = () => saveLook({ scheme: 'light', palette: null, size: 100, cb: false, density: null, home3: false });
 // ---------- backup & restore: my own things, and (for managers) a whole team ----------
 async function dataPaint() {
   const box = $('#dataBox'); if (!box) return;

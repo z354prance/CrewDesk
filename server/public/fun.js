@@ -4,8 +4,8 @@
 (function () {
 'use strict';
 const D = window.CDFUNDATA;
-const KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'badges', 'month'];
-const LABEL = { word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', puzzle: 'Daily puzzle', badges: 'Badges', month: 'This month' };
+const KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'badges', 'month'];
+const LABEL = { word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', puzzle: 'Daily puzzle', sudoku: 'Mini sudoku', badges: 'Badges', month: 'This month' };
 const F = { stretchAdd: 0, riddleOpen: '', data: {} };
 const todayStr = () => iso(nowZ());
 const dayNum = (s) => Math.floor(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5);
@@ -89,6 +89,38 @@ function badgesCard(B) {
     body + '<p class="muted fnsmall">' + ic('lock') + ' Only you see your badges.</p>', 'dfun');
 }
 
+// ---------- mini sudoku: 6×6, boxes two rows by three columns; the same grid for everyone each day ----------
+// Click a cell, then a number (or type 1 to 6; Backspace clears; the arrow keys move). A number that already sits in the
+// same row, column or box turns red. Each change is saved, so it's still there on another device.
+const SD = { sel: -1 };
+const sdClash = (g, i) => { const v = g[i]; if (v === '0') return false; const r = Math.floor(i / 6), c = i % 6, br = r - (r % 2), bc = c - (c % 3);
+  for (let k = 0; k < 36; k++) { if (k === i || g[k] !== v) continue; const y = Math.floor(k / 6), x = k % 6; if (y === r || x === c || (y - (y % 2) === br && x - (x % 3) === bc)) return true; } return false; };
+function sudokuCard(P) {
+  if (!P) return card('Mini sudoku', '', '<p class="sub">The sudoku couldn’t load. Try again in a bit.</p>', 'dfun');
+  const g = P.grid, left = [...g].filter((ch) => ch === '0').length, bad = [...g].some((_, i) => sdClash(g, i));
+  const cells = [...g].map((ch, i) => { const given = P.given[i] !== '0', cls = 'fnsdc' + (given ? ' gv' : '') + (i === SD.sel && !P.solved ? ' on' : '') + (!given && sdClash(g, i) ? ' bad' : '') + (i % 3 === 2 && i % 6 !== 5 ? ' br' : '') + (Math.floor(i / 6) % 2 === 1 && i < 30 ? ' bb' : '');
+    return given || P.solved ? '<span class="' + cls + '">' + (ch === '0' ? '' : ch) + '</span>' : '<button type="button" class="' + cls + '" data-act="funSdCell" data-i="' + i + '" aria-label="Row ' + (Math.floor(i / 6) + 1) + ', column ' + (i % 6 + 1) + (ch === '0' ? ', empty' : ', ' + ch) + '">' + (ch === '0' ? '' : ch) + '</button>'; }).join('');
+  const pad = P.solved ? '' : '<div class="fnsdpad">' + [1, 2, 3, 4, 5, 6].map((n) => '<button type="button" class="btn sm" data-act="funSdNum" data-n="' + n + '"' + (SD.sel < 0 ? ' disabled' : '') + '>' + n + '</button>').join('') + '<button type="button" class="btn sm" data-act="funSdNum" data-n="0"' + (SD.sel < 0 ? ' disabled' : '') + ' aria-label="Clear the cell">' + ic('close') + '</button></div>';
+  const say = P.solved ? '<p class="fnverdict ok">Solved! A new one comes tomorrow.</p>' : '<p class="muted fnsmall">' + (left ? (SD.sel < 0 ? 'Click a cell, then a number. ' : '') + left + (left === 1 ? ' cell' : ' cells') + ' to go.' : bad ? 'Full, but something repeats. Fix the red ones.' : 'Full, but not quite right yet.') + '</p>';
+  return card('Mini sudoku', '', '<p class="muted fnsmall">Every row, column and box has 1 to 6, once each.</p><div class="fnsdwrap"><div class="fnsd">' + cells + '</div><div class="fnsdside">' + pad + say + '</div></div>', 'dfun');
+}
+async function sdSet(n) {
+  const P = F.data.sudoku; if (!P || P.solved || SD.sel < 0 || P.given[SD.sel] !== '0') return;
+  const g = P.grid.slice(0, SD.sel) + n + P.grid.slice(SD.sel + 1); if (g === P.grid) return;
+  P.grid = g; redraw('sudoku');
+  try { const r = await api('PUT', '/api/fun/sudoku', { grid: g }); if (F.data.sudoku && F.data.sudoku.grid === g) { F.data.sudoku = r; if (r.solved) { SD.sel = -1; redraw('sudoku'); } } } catch (e) { toast(e.message); }
+}
+ACT.funSdCell = (b) => { SD.sel = SD.sel === +b.dataset.i ? -1 : +b.dataset.i; redraw('sudoku'); };
+ACT.funSdNum = (b) => sdSet(String(b.dataset.n));
+document.addEventListener('keydown', (e) => {
+  const P = F.data.sudoku; if (SD.sel < 0 || !P || P.solved || !document.querySelector('.dtile[data-tile="sudoku"]') || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^[1-6]$/.test(e.key)) { e.preventDefault(); sdSet(e.key); }
+  else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') { e.preventDefault(); sdSet('0'); }
+  else if (e.key === 'Escape') { SD.sel = -1; redraw('sudoku'); }
+  else if (/^Arrow/.test(e.key)) { e.preventDefault(); const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -6, ArrowDown: 6 }[e.key]; let i = SD.sel;
+    for (let k = 0; k < 36; k++) { i += d; if (i < 0 || i > 35 || (Math.abs(d) === 1 && Math.floor(i / 6) !== Math.floor((i - d) / 6))) break; if (P.given[i] === '0') { SD.sel = i; redraw('sudoku'); break; } } }
+});
+
 // ---------- This month (agents): holidays, your days off and team events ----------
 function monthCard(C) {
   const t = nowZ(), y = t.getFullYear(), mo = t.getMonth(), first = new Date(y, mo, 1), last = new Date(y, mo + 1, 0), ts = iso(t);
@@ -109,13 +141,13 @@ function monthCard(C) {
     '<p class="fnlegend"><span><i class="fndot hol"></i>Holiday</span><span><i class="fndot pto"></i>Time off</span><span><i class="fndot ev"></i>Team event</span></p>', 'dfun');
 }
 
-const RENDER = { word: wordCard, history: historyCard, riddle: riddleCard, funfact: factCard, stretch: stretchCard, trivia: () => triviaCard(F.data.trivia), puzzle: () => puzzleCard(F.data.puzzle), badges: () => badgesCard(F.data.badges), month: () => monthCard(F.data.month) };
+const RENDER = { word: wordCard, history: historyCard, riddle: riddleCard, funfact: factCard, stretch: stretchCard, trivia: () => triviaCard(F.data.trivia), puzzle: () => puzzleCard(F.data.puzzle), sudoku: () => sudokuCard(F.data.sudoku), badges: () => badgesCard(F.data.badges), month: () => monthCard(F.data.month) };
 // fetch what the cards that are on Home need
 async function homeData(on) {
   const t = nowZ(), get = (k, p) => (on.includes(k) ? api('GET', p).catch(() => null) : null);
-  const [trivia, puzzle, badges, month] = await Promise.all([get('trivia', '/api/fun/trivia'), get('puzzle', '/api/fun/puzzle'), get('badges', '/api/fun/badges'),
+  const [trivia, puzzle, badges, sudoku, month] = await Promise.all([get('trivia', '/api/fun/trivia'), get('puzzle', '/api/fun/puzzle'), get('badges', '/api/fun/badges'), get('sudoku', '/api/fun/sudoku'),
     get('month', '/api/cal?from=' + iso(new Date(t.getFullYear(), t.getMonth(), 1)) + '&to=' + iso(new Date(t.getFullYear(), t.getMonth() + 1, 0)))]);
-  Object.assign(F.data, { trivia, puzzle, badges, month });
+  Object.assign(F.data, { trivia, puzzle, badges, sudoku, month });
   if (badges && badges.fresh && badges.fresh.length) setTimeout(() => badgePop(badges.fresh), 600);
   return on;
 }

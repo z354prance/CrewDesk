@@ -15,6 +15,7 @@ const refresh = () => { if ($('#cpCare')) composer(); if (/^#\/oneones/.test(loc
 // ---------- in the 1x1 editor: this day's review, once it has one ----------
 async function composer() {
   const sc = CP.scope, date = CP.date, box = $('#cpCare'); if (!sc || !sc.care || !box) return;
+  numbersCheck(sc);
   let r; try { r = await api('GET', base(sc.care) + '?date=' + date); } catch { box.hidden = true; return; }
   if (CP.scope !== sc || CP.date !== date || !$('#cpCare')) return;
   const c = r.review; box.hidden = !c; if (!c) { box.innerHTML = ''; return; }
@@ -24,6 +25,22 @@ async function composer() {
     (c.noted || c.account ? '<div class="caresub">' + [c.noted ? 'Note left on ' + niceY(c.noted) : '', c.account ? '<a href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">Open the account</a>' : ''].filter(Boolean).join(' · ') + '</div>' : '') +
     '<div class="careacts"><button type="button" class="btn sm" data-act="careEdit"' + at + '>' + (c.draft ? 'Finish the review' : 'Edit review') + '</button><button type="button" class="btn sm danger" data-act="careRemove"' + at + '>Remove</button></div>';
 }
+
+// ---------- the week's numbers from Agent metrics, dropped into the notes as a small table ----------
+// Shown only when Agent metrics has a week for this agent that the writer may see. Their own row only, never the average.
+const NUM = {};
+async function numbersCheck(sc) {
+  const b = $('#cpNumbers'); if (!b || !sc.members || !sc.members[0]) return;
+  const uid = sc.members[0].id; if (NUM.uid !== uid) { NUM.uid = uid; try { NUM.d = await api('GET', '/api/metrics/person/' + uid); } catch { NUM.d = null; } }
+  const now = $('#cpNumbers'); if (now && CP.scope === sc) now.hidden = !(NUM.d && NUM.d.week);
+}
+const mins = (v) => (v == null ? '' : (Math.round(v * 10) / 10) + ' min');
+ACT.careNumbers = () => {
+  const d = NUM.d; if (!d || !d.week || !ED.cpEd) return;
+  restoreRange('cpEd');
+  document.execCommand('insertHTML', false, tableHtml([['Week', 'Tasks', 'Tasks per day', 'Median time'], [nice(parse(d.week)) + (d.to ? ' – ' + nice(parse(d.to)) : ''), d.tasks == null ? '' : d.tasks, d.perDay == null ? '' : Math.round(d.perDay * 10) / 10, mins(d.median)]]) + '<p><br></p>');
+  ED.cpEd.body.dispatchEvent(new Event('input'));
+};
 
 // ---------- the guide ----------
 const G = { open: false };
@@ -95,7 +112,9 @@ ACT.careKind = (b) => { collect(); const k = b.dataset.v; if (k === G.kind) retu
 async function save(done) {
   if (G.saving) return false; collect(); G.saving = true;
   try {
-    await api('PUT', base(G.thread), { date: G.date, kind: G.kind, account: G.account, noted: G.noted, done, letters: Object.fromEntries(KEYS.map((k) => [k, { level: G.letters[k].level, picked: [...G.letters[k].picked], comment: G.letters[k].comment }])) });
+    const r = await api('PUT', base(G.thread), { date: G.date, kind: G.kind, account: G.account, noted: G.noted, done, letters: Object.fromEntries(KEYS.map((k) => [k, { level: G.letters[k].level, picked: [...G.letters[k].picked], comment: G.letters[k].comment }])) });
+    // a finished review counts as a change to that day's notes (so it shows as new): the open editor keeps in step
+    if (r.entryVersion != null && CP.scope && CP.scope.care === G.thread && CP.date === G.date && CP.version != null) CP.version = r.entryVersion;
     G.dirty = false; G.had = true; return true;
   } catch (e) { toast(e.message); return false; } finally { G.saving = false; }
 }
@@ -142,14 +161,15 @@ const TABS = ['C', 'A', 'R', 'E', 'Tips'];
 async function viewEdit(deptId, kind) {
   let d; try { d = await api('GET', '/api/care/rubrics'); } catch { d = { depts: [] }; }
   const back = '<a href="#/oneones" style="font-size:13px;text-decoration:none" class="noprint">← 1x1s</a>';
-  if (!d.depts.length) return shell('oneones', back + '<header><h1>CARE rubric' + helpLink('care') + '</h1></header><div class="card pad">' + emptyBlock('care', 'A department’s director and the managers who own a team in it edit its CARE rubric. A team that isn’t in a department uses the starting rubric.') + '</div>');
-  const D = d.depts.find((x) => x.id === +deptId) || (E.dept && d.depts.find((x) => x.id === E.dept)) || d.depts[0];
+  if (!d.depts.length) return shell('oneones', back + '<header><h1>CARE rubric' + helpLink('care') + '</h1></header><div class="card pad">' + emptyBlock('care', 'A department’s director and the managers who own a team in it edit its CARE rubric. For a team that isn’t in a department, its manager does.') + '</div>');
+  const D = (deptId && d.depts.find((x) => x.id === +deptId)) || (E.dept && d.depts.find((x) => x.id === E.dept)) || d.depts[0];
   if (E.dept !== D.id || !E.work) { E.work = { call: structuredClone(D.call.body), email: structuredClone(D.email.body) }; E.tab = 0; }
   Object.assign(E, { depts: d.depts, dept: D.id, saved: { call: D.call, email: D.email }, kind: kind || E.kind || 'call' });
   shell('oneones', back + '<div id="careEd"></div>'); paintEdit();
 }
 function collectEdit() {
   const root = $('#careEd'); if (!root || !E.work) return; const W = E.work[E.kind], val = (el) => el.value.replace(/\s+/g, ' ').trim();
+  const lv = [...root.querySelectorAll('.careedlv input')]; if (lv.length === 4) W.levels = lv.map(val);
   if (E.tab === 4) { W.tips = [...root.querySelectorAll('.careedl[data-lv="tips"] textarea')].map(val); return; }
   const L = W.letters[E.tab], nm = $('#careEdName'), qn = $('#careEdQ'); if (nm) L.name = val(nm); if (qn) L.question = val(qn);
   [0, 1, 2, 3].forEach((n) => { L.items[n] = [...root.querySelectorAll('.careedl[data-lv="' + n + '"] textarea')].map(val); });
@@ -165,6 +185,7 @@ function paintEdit() {
     '<span class="row noprint" style="gap:8px;align-items:center">' + (E.depts.length > 1 ? '<select data-change="careDept" aria-label="Department" style="height:40px">' + E.depts.map((x) => '<option value="' + x.id + '"' + (x.id === E.dept ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select>' : '') +
     '<button class="btn primary" data-act="careSave">Save</button></span></header>' +
     '<div class="row" style="gap:12px;align-items:center;flex-wrap:wrap"><span class="seg">' + ['call', 'email'].map((k) => '<button type="button" data-act="careTab" data-v="' + k + '"' + (k === E.kind ? ' class="on"' : '') + '>' + KIND[k] + '</button>').join('') + '</span><span class="muted" style="font-size:13px">Version ' + E.saved[E.kind].version + '</span></div>' +
+    '<section class="card pad careedlv"><b>What the scores are called</b><div class="careedlvrow">' + W.levels.map((nm, i) => '<label class="f">' + i + '<input maxlength="30" value="' + esc(nm) + '" aria-label="Name of score ' + i + '"></label>').join('') + '</div></section>' +
     '<section class="card careed"><div class="careedtabs" role="tablist">' + TABS.map((t, i) => '<button type="button" role="tab" aria-selected="' + (i === E.tab) + '" class="' + (i === E.tab ? 'on' : '') + '" data-act="careLetter" data-n="' + i + '">' + (i < 4 ? t + ' · ' + esc(W.letters[i].name) : 'Tips') + '</button>').join('') + '</div><div class="careedbody">' +
     (L ? '<div class="careedtop"><label class="f">Name<input id="careEdName" maxlength="60" value="' + esc(L.name) + '"></label><label class="f">Question we ask to score<input id="careEdQ" maxlength="200" value="' + esc(L.question) + '"></label></div>' +
       '<div class="careedgrid">' + [0, 1, 2, 3].map((n) => lines(n, L.items[n], n + ' · ' + esc(W.levels[n]))).join('') + '</div>'
@@ -177,9 +198,9 @@ ACT.careLineAdd = (b) => { collectEdit(); const l = listOf(b.dataset.lv); if (l.
   const t = [...document.querySelectorAll('.careedl[data-lv="' + b.dataset.lv + '"] textarea')].pop(); if (t) t.focus(); };
 ACT.careLineDel = (b) => { collectEdit(); const l = listOf(b.dataset.lv), i = +b.dataset.i, was = l[i], kind = E.kind, tab = E.tab, lv = b.dataset.lv; l.splice(i, 1); paintEdit();
   if (was) toast('Line removed.', { label: 'Undo', fn: () => { if (E.kind !== kind || E.tab !== tab) { collectEdit(); E.kind = kind; E.tab = tab; } else collectEdit(); listOf(lv).splice(i, 0, was); paintEdit(); } }); };
-CHANGE.careDept = (el) => { E.work = null; location.hash = '#/care/rubrics/' + el.value; };
+CHANGE.careDept = (el) => { E.work = null; E.dept = +el.value; if (location.hash === '#/care/rubrics') route(); else location.hash = '#/care/rubrics'; };
 async function putBoth(bodies) {
-  for (const k of Object.keys(bodies)) { const r = await api('PUT', '/api/care/rubrics/' + E.dept, { kind: k, body: bodies[k] }); E.saved[k] = r.rubric; E.work[k] = structuredClone(r.rubric.body);
+  for (const k of Object.keys(bodies)) { const r = await api('PUT', '/api/care/rubrics', { dept: E.dept, kind: k, body: bodies[k] }); E.saved[k] = r.rubric; E.work[k] = structuredClone(r.rubric.body);
     const D = E.depts.find((x) => x.id === E.dept); if (D) D[k] = r.rubric; }
 }
 ACT.careSave = async () => {
