@@ -2700,3 +2700,10 @@ select:not([multiple]):not([size]):disabled{opacity:.6}
 /* 1x1s: a manager's own notes in their 1x1 with their director (Nov 16) */
 .tn-post.oomgrn{border-left:3px solid var(--accent-line);background:var(--accent-soft)}
 .oonone{font-size:13px;margin:4px 0 8px}
+/* Daily puzzle: the letters used so far (Nov 16) */
+.fnpwrap{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:center;align-items:center}.fnletters{display:grid;gap:4px;justify-content:center;align-content:center;margin:4px 0}.fnlrow{display:flex;gap:4px;justify-content:center}
+.fnlk{min-width:24px;height:28px;padding:0 4px;display:grid;place-items:center;border:1px solid var(--line);border-radius:var(--r-xxs);background:var(--panel);font:inherit;font-size:12px;font-weight:700;color:var(--ink)}
+button.fnlk{cursor:pointer}button.fnlk:hover{border-color:var(--accent)}.fnlk.wide{min-width:36px}.fnlk svg{width:14px;height:14px}
+.fnlk.m2{background:var(--c0);border-color:var(--c0);color:var(--accent-ink)}.fnlk.m1{background:var(--c1);border-color:var(--c1);color:var(--accent-ink)}
+.fnlk.m0{background:var(--line);border-color:var(--line);color:var(--muted);opacity:.45}
+.fnkey i.m0{background:var(--line)}

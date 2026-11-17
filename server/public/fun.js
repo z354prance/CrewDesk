@@ -58,7 +58,17 @@ function puzzleCard(P) {
     rows.push('<div class="fnprow">' + [0, 1, 2, 3, 4].map((i) => '<span class="fnpc' + (g ? ' m' + g.marks[i] : '') + '">' + (g ? esc(g.word[i].toUpperCase()) : '') + '</span>').join('') + '</div>'); }
   const end = P.done ? '<p class="fnverdict ' + (P.solved ? 'ok' : 'no') + '">' + (P.solved ? 'Solved in ' + P.guesses.length + (P.guesses.length === 1 ? ' guess' : ' guesses') + '!' : 'The word was <b>' + esc(String(P.answer).toUpperCase()) + '</b>.') + ' A new one comes tomorrow.</p>'
     : '<form data-form="funGuess" class="fnguess"><input name="word" maxlength="5" autocomplete="off" spellcheck="false" placeholder="5 letters" aria-label="Your guess"><button class="btn sm primary">Guess</button><p class="err fnsmall" role="alert"></p></form>';
-  return card('Daily puzzle', '', '<p class="muted fnsmall">Guess the five-letter word in ' + P.max + ' tries. <span class="fnkey"><i class="m2"></i>right spot <i class="m1"></i>wrong spot</span></p><div class="fnpgrid">' + rows.join('') + '</div>' + end, 'dfun');
+  return card('Daily puzzle', '', '<p class="muted fnsmall">Guess the five-letter word in ' + P.max + ' tries. <span class="fnkey"><i class="m2"></i>right spot <i class="m1"></i>wrong spot <i class="m0"></i>not in it</span></p><div class="fnpwrap"><div><div class="fnpgrid">' + rows.join('') + '</div>' + end + '</div>' + letterBoard(P) + '</div>', 'dfun');
+}
+// the letters, like the game it's modeled on: each shows the best it's done in a guess so far (right spot, wrong spot,
+// not in the word). While the puzzle is open, clicking a letter types it into the guess.
+function letterBoard(P) {
+  const best = {};
+  for (const g of P.guesses) for (let i = 0; i < 5; i++) { const ch = g.word[i], m = +g.marks[i]; if (!(ch in best) || m > best[ch]) best[ch] = m; }
+  const key = (ch) => (P.done ? '<span' : '<button type="button" data-act="funKey" data-k="' + ch + '"') + ' class="fnlk' + (ch in best ? ' m' + best[ch] : '') + '">' + ch.toUpperCase() + (P.done ? '</span>' : '</button>');
+  const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map((r, i) => '<div class="fnlrow">' + [...r].map(key).join('') +
+    (i === 2 && !P.done ? '<button type="button" class="fnlk wide" data-act="funKey" data-k="back" title="Delete a letter">' + ic('erase') + '</button>' : '') + '</div>');
+  return '<div class="fnletters" aria-label="Letters used">' + rows.join('') + '</div>';
 }
 
 // ---------- badges: yours only ----------
@@ -115,6 +125,10 @@ function redraw(k) {
 }
 const refreshBadges = async () => { const r = await badgeCheck(true); if (r) { F.data.badges = r; redraw('badges'); } };   // also shows the pop-up for anything just earned
 
+ACT.funKey = (b) => {
+  const inp = document.querySelector('.dtile[data-tile="puzzle"] input[name=word]'); if (!inp) return;
+  const k = b.dataset.k; inp.value = k === 'back' ? inp.value.slice(0, -1) : (inp.value + k).slice(0, 5); inp.focus();
+};
 ACT.funRiddle = () => { F.riddleOpen = todayStr(); redraw('riddle'); };
 ACT.funStretch = () => { F.stretchAdd++; redraw('stretch'); };
 ACT.funBadgesAll = () => { F.badgesAll = !F.badgesAll; redraw('badges'); };
