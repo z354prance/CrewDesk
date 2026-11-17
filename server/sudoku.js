@@ -40,4 +40,4 @@ function ofDay(d) {
 }
 // what someone has filled in: 36 digits 0 to 6, with the given cells left as they are
 const clean = (given, grid) => (typeof grid === 'string' && /^[0-6]{36}$/.test(grid) && [...given].every((ch, i) => ch === '0' || grid[i] === ch) ? grid : null);
-module.exports = { ofDay, clean, _test: { count, fits } };
+module.exports = { ofDay, clean, rng, shuffle, dayNum, _test: { count, fits } };

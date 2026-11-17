@@ -130,3 +130,64 @@ test('fun: the mini sudoku', async (t) => {
   assert.equal((await s.lani.put('/api/fun/sudoku', { grid: a.given })).status, 400, 'done for today');
   assert.equal((await s.admin.get('/api/fun/sudoku')).status, 403); assert.equal((await s.admin.put('/api/fun/sudoku', { grid: P.solution })).status, 403);
 });
+
+test('fun: the quick game cards', async (t) => {
+  const srv = await startServer(); t.after(() => srv.stop());
+  const s = await seed(srv.url);
+  const B = require(require('node:path').join(__dirname, '..', 'server', 'games.js')).boards;
+  const NAMES = ['lights', 'mines', 'tiles', 'number', 'typing', 'memory'];
+  await t.test('never admins; the daily boards are the same for everyone', async () => {
+    for (const g of NAMES) { assert.equal((await s.admin.get('/api/fun/' + g)).status, 403, g); assert.equal((await s.admin.post('/api/fun/' + g, {})).status, 403, g); }
+    for (const g of ['lights', 'tiles']) assert.equal((await s.lani.get('/api/fun/' + g)).json.cells, (await s.jake.get('/api/fun/' + g)).json.cells, g);
+    const a = (await s.lani.get('/api/fun/number')).json, b = (await s.jake.get('/api/fun/number')).json; assert.deepEqual([a.target, a.nums], [b.target, b.nums]);
+    assert.deepEqual((await s.lani.get('/api/fun/mines')).json.cells, (await s.jake.get('/api/fun/mines')).json.cells);
+    assert.notEqual(B.tilesOf('2026-01-05').start, B.tilesOf('2026-01-06').start);
+  });
+  const day = (await s.lani.get('/api/fun/lights')).json.day;
+  await t.test('lights out', async () => {
+    const L = B.lightsOf(day); let r = (await s.lani.get('/api/fun/lights')).json; assert.equal(r.cells, L.start); assert.equal(r.par, L.presses.length);
+    assert.equal((await s.lani.post('/api/fun/lights', { press: 25 })).status, 400); assert.equal((await s.lani.post('/api/fun/lights', { press: 1.5 })).status, 400);
+    r = (await s.lani.post('/api/fun/lights', { press: 3 })).json; assert.equal(r.moves, 1);
+    r = (await s.lani.post('/api/fun/lights', { reset: true })).json; assert.deepEqual([r.cells, r.moves], [L.start, 0]);
+    for (const i of L.presses) r = (await s.lani.post('/api/fun/lights', { press: i })).json;
+    assert.equal(r.done, true); assert.equal(r.cells, '0'.repeat(25)); assert.deepEqual(r.stats, { best: L.presses.length, wins: 1, streak: 1 });
+    assert.equal((await s.lani.post('/api/fun/lights', { press: 0 })).status, 400, 'done for today'); assert.equal((await s.lani.post('/api/fun/lights', { reset: true })).status, 400);
+    assert.deepEqual((await s.jake.get('/api/fun/lights')).json.stats, { best: null, wins: 0, streak: 0 }, 'only your own');
+  });
+  await t.test('mini minesweeper', async () => {
+    const M = B.minesOf(day); let r = (await s.lani.get('/api/fun/mines')).json;
+    assert.equal(typeof r.cells[M.first], 'number', 'starts with a safe patch open'); assert.ok(!r.cells.includes('m') && !r.cells.includes('x'), 'mines stay hidden');
+    const mine = [...M.mines][0]; r = (await s.lani.post('/api/fun/mines', { flag: mine })).json; assert.equal(r.cells[mine], 'f'); assert.equal(r.flags, 1);
+    r = (await s.lani.post('/api/fun/mines', { open: mine })).json; assert.equal(r.lost, false, 'a flagged square doesn’t open');
+    for (let i = 0; i < 36; i++) if (!M.mines.has(i)) r = (await s.lani.post('/api/fun/mines', { open: i })).json;
+    assert.equal(r.done, true); assert.equal(r.cells.filter((c) => c === 'm').length, 6); assert.equal(r.stats.wins, 1);
+    r = (await s.jake.post('/api/fun/mines', { open: mine })).json; assert.equal(r.lost, true); assert.equal(r.cells[mine], 'x'); assert.equal(r.stats.wins, 0);
+    assert.equal((await s.jake.post('/api/fun/mines', { open: 0 })).status, 400); assert.equal((await s.lani.post('/api/fun/mines', { open: 36 })).status, 400);
+  });
+  await t.test('sliding tiles', async () => {
+    const T = B.tilesOf(day), seen = new Map([[T.start, null]]), todo = [T.start]; let end = null;   // find a way home
+    while (todo.length && !end) { const c = todo.shift(); for (let i = 0; i < 9; i++) { const n = B.tilesMove(c, i); if (n && !seen.has(n)) { seen.set(n, [c, i]); if (n === '123456780') { end = n; break; } todo.push(n); } } }
+    const path = []; for (let c = end; seen.get(c); c = seen.get(c)[0]) path.unshift(seen.get(c)[1]);
+    const far = [...T.start].findIndex((ch, i) => ch !== '0' && !B.tilesMove(T.start, i)); assert.equal((await s.lani.post('/api/fun/tiles', { move: far })).status, 400, 'not next to the gap');
+    let r; for (const i of path) r = (await s.lani.post('/api/fun/tiles', { move: i })).json;
+    assert.equal(r.done, true); assert.equal(r.moves, path.length); assert.equal(r.stats.best, path.length); assert.equal((await s.lani.post('/api/fun/tiles', { move: 5 })).status, 400);
+  });
+  await t.test('make the number', async () => {
+    const N = B.numberOf(day); let r = (await s.lani.get('/api/fun/number')).json; assert.equal(r.nums.length, 6); assert.ok(r.target >= 101 && r.target <= 999);
+    assert.equal((await s.lani.post('/api/fun/number', { a: 0, b: 0, op: '+' })).status, 400); assert.equal((await s.lani.post('/api/fun/number', { a: 0, b: 1, op: '^' })).status, 400); assert.equal((await s.lani.post('/api/fun/number', { a: 0, b: 9, op: '+' })).status, 400);
+    r = (await s.lani.post('/api/fun/number', { a: 0, b: 1, op: '+' })).json; assert.equal(r.nums.length, 5); assert.equal(r.steps.length, 1);
+    r = (await s.lani.post('/api/fun/number', { reset: true })).json; assert.deepEqual(r.nums, N.nums);
+    for (const [x, op, y] of N.how) { const a = r.nums.lastIndexOf(x), b = r.nums.findIndex((v, i) => v === y && i !== a); assert.ok(a >= 0 && b >= 0); r = (await s.lani.post('/api/fun/number', { a, op, b })).json; }
+    assert.equal(r.done, true); assert.equal(r.stats.best, N.how.length); assert.equal((await s.lani.post('/api/fun/number', { reset: true })).status, 400);
+  });
+  await t.test('typing sprint and memory match keep the day’s best and can be played again', async () => {
+    let r = (await s.lani.get('/api/fun/typing')).json; assert.ok(r.words.length >= 60 && r.words.every((w) => /^[a-z]+$/.test(w))); assert.equal(r.today, null);
+    for (const b of [{ wpm: 400, acc: 90 }, { wpm: 40, acc: 101 }, { wpm: 'fast', acc: 90 }, {}]) assert.equal((await s.lani.post('/api/fun/typing', b)).status, 400);
+    r = (await s.lani.post('/api/fun/typing', { wpm: 52, acc: 96 })).json; assert.deepEqual(r.today, { best: 52, acc: 96, plays: 1 });
+    r = (await s.lani.post('/api/fun/typing', { wpm: 41, acc: 100 })).json; assert.deepEqual(r.today, { best: 52, acc: 96, plays: 2 }); assert.equal(r.stats.best, 52);
+    assert.equal((await s.lani.post('/api/fun/memory', { moves: 7 })).status, 400);
+    r = (await s.lani.post('/api/fun/memory', { moves: 14 })).json; r = (await s.lani.post('/api/fun/memory', { moves: 11 })).json; r = (await s.lani.post('/api/fun/memory', { moves: 19 })).json;
+    assert.deepEqual(r.today, { best: 11, plays: 3 }); assert.equal(r.stats.best, 11);
+    assert.equal((await s.jake.get('/api/fun/memory')).json.today, null); assert.equal((await s.jake.get('/api/fun/typing')).json.stats.best, null);
+  });
+});

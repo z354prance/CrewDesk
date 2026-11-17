@@ -563,13 +563,19 @@ const HOME_CARDS = {
   trivia: ['agent manager director', 'fun', 'One question a day, with a score for this month across your department (only people with this card are counted)', 'trophy'],
   puzzle: ['agent manager director', 'fun', 'Guess the day’s five-letter word in six tries', 'puzzle'],
   sudoku: ['agent manager director', 'fun', 'Fill the 6×6 grid so every row, column and box has 1 to 6', 'grid'],
+  lights: ['agent manager director', 'fun', 'Lights out: turn off all 25 lights. One board a day', 'power'],
+  mines: ['agent manager director', 'fun', 'Mini minesweeper: a 6×6 board with six mines. One board a day', 'alert'],
+  tiles: ['agent manager director', 'fun', 'Sliding tiles: put 1 to 8 back in order. One board a day', 'grid'],
+  number: ['agent manager director', 'fun', 'Make the number: reach the target with six numbers and + − × ÷. One a day', 'plus'],
+  typing: ['agent manager director', 'fun', 'Typing sprint: 30 seconds, words per minute and accuracy. Play as often as you like', 'pencil'],
+  memory: ['agent manager director', 'fun', 'Memory match: find the eight pairs in as few turns as you can', 'copy'],
   badges: ['agent manager director', 'fun', 'Small badges for trivia, puzzles, notes and showing up. Only you see yours', 'medal'],
 };
 // the break cards and This month live in fun.js (lazy-loaded): their keys and names, for Add a card before it loads
-const FUN_KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'badges', 'month'];
-const FUN_LABEL = { word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', sudoku: 'Mini sudoku', puzzle: 'Daily puzzle', badges: 'Badges', month: 'This month' };
+const FUN_KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'badges', 'month'];
+const FUN_LABEL = { word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', sudoku: 'Mini sudoku', lights: 'Lights out', mines: 'Mini minesweeper', tiles: 'Sliding tiles', number: 'Make the number', typing: 'Typing sprint', memory: 'Memory match', puzzle: 'Daily puzzle', badges: 'Badges', month: 'This month' };
 const cardAllowed = (k, role) => !!HOME_CARDS[k] && HOME_CARDS[k][0].split(' ').includes(role);
-const HOME_OFF = new Set(['weekahead', 'upnext', 'catchup', 'timers', 'word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'badges', 'month']);   // in Add a card, not on Home until someone adds it
+const HOME_OFF = new Set(['weekahead', 'upnext', 'catchup', 'timers', 'word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'badges', 'month']);   // in Add a card, not on Home until someone adds it
 const HOME_FULL = new Set(['outage', 'setup', 'reminders', 'managers', 'coverage', 'teamcards', 'teamtoday']);   // full width unless someone makes them half
 const HOME_OLD = { team: ['coverage', 'teamcards', 'timeoff'], me: ['myatt', 'timehol', 'myshout', 'pins'], admin: ['accounts', 'adteams', 'adstorage', 'adactivity'] };   // cards that used to be one
 const HOME_GONE = { links: 'bulletin' };   // cards folded into another: their place in the order passes on; hiding, sizes and folds don't
@@ -584,7 +590,7 @@ function homeLayout() {
 // boxes; folded = 1 row), else the card's own starting size.
 const HOME_ROW = 150, HOME_MAXH = 4;
 const homeMinH = (k) => (k === 'reminders' ? 1 : 2);   // one row only fits the reminders strip; everything else needs at least two
-const HOME_H = { reminders: 1, teamtoday: 3, status: 3, trivia: 3, puzzle: 3, sudoku: 3 };   // starting heights in rows (2 when not listed)
+const HOME_H = { reminders: 1, teamtoday: 3, status: 3, trivia: 3, puzzle: 3, sudoku: 3, lights: 3, mines: 3, tiles: 3, number: 3, typing: 2, memory: 3 };   // starting heights in rows (2 when not listed)
 const HOME_SMALL = { director: new Set(['timeoff', 'pins', 'timehol']) };   // directors' Home runs long: these start at their smallest
 function homeSize(L, k, wideHint) {
   const s = L.size[k], lo = homeMinH(k); if (s && s.length === 2) return [Math.min(2, Math.max(1, s[0] | 0)), Math.min(HOME_MAXH, Math.max(lo, s[1] | 0))];
@@ -600,7 +606,7 @@ function homePlan(tiles, L, role) {
   return { shown: list.filter((x) => (x.top || homeOn(L, x.k)) && !x.empty), gallery: mine.map((x) => ({ k: x.k, label: x.label, group: HOME_CARDS[x.k][1], blurb: HOME_CARDS[x.k][2], icon: HOME_CARDS[x.k][3], on: homeOn(L, x.k) })) };
 }
 // a tiny drawing of each kind of card for Add a card
-const GAL_KIND = { mymetrics: 'bars', month: 'grid', puzzle: 'grid', sudoku: 'grid', trivia: 'steps', adherence: 'bars', metrics: 'bars', myatt: 'ring', teamtoday: 'lanes', status: 'dots', timeoff: 'grid', weekahead: 'week', managers: 'boxes', teamcards: 'boxes', adteams: 'boxes', week: 'bars', coverage: 'bars', adstorage: 'bars', setup: 'steps' };
+const GAL_KIND = { mymetrics: 'bars', month: 'grid', puzzle: 'grid', sudoku: 'grid', lights: 'grid', mines: 'grid', tiles: 'grid', memory: 'grid', trivia: 'steps', adherence: 'bars', metrics: 'bars', myatt: 'ring', teamtoday: 'lanes', status: 'dots', timeoff: 'grid', weekahead: 'week', managers: 'boxes', teamcards: 'boxes', adteams: 'boxes', week: 'bars', coverage: 'bars', adstorage: 'bars', setup: 'steps' };
 function galPrev(k) {
   const kind = GAL_KIND[k] || 'list', r = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
   const body = kind === 'ring' ? '<i class="gpring"></i><span class="gpl">' + r(2, () => '<i></i>') + '</span>'

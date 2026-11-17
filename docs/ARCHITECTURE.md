@@ -18,6 +18,7 @@ server/status.js       Team status (a team module): statuses, the board, history
 server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub (an overnight shift is stored on its start day with end past 1440, up to 16h), publish → notices + Work schedule calendar events, adherence, floating breaks
 server/metrics.js      Agent metrics (a team module): the weekly report's By Agent CSV, a week at a time; Who's who, Undo, a year kept;
                        My metrics (team module mymetrics): an agent's own row only
+server/games.js        quick game cards: lights out, minesweeper, sliding tiles, make the number (daily boards), typing sprint, memory match; private scores
 server/sudoku.js       the mini sudoku's daily 6×6 grid, made from the date (one solution, same for everyone)
 server/fun.js          Home break cards: daily trivia (department board, card holders only), the daily word puzzle, private badges
 server/fundata.js      Their built-in trivia questions and puzzle words, and which one goes with a day
