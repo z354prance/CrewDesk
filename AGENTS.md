@@ -137,7 +137,7 @@ anything structural; this file is the short list of rules.
 - **Team status** (`server/status.js`, front end `public/status.js`; team module `status`): only agents on the team set their
   own status, except that the team's manager (or their shadow with Read-write on Today) can set an agent on it as their home
   team to Offline, from a past time back to when their current status started (`POST /api/teams/:id/status/people/:uid/offline`,
-  `st_forced`, Undo while the agent hasn't changed status since; never directors or admins; the audit log names nobody); the board (who's on what now) is for the team's agents, manager and director; history is the team's for the manager
+  `st_forced`, Undo while the agent hasn't changed status since; never directors or admins; the audit log names nobody); the board (who's on what now) is for the team's agents, manager and director; history (totals, and each day as a timeline of changes, `spansOf()`) is the team's for the manager
   and director and only their own for an agent; never other teams, shares or admins. Base statuses (`available`, `away`, `break`,
   `lunch`, `offline`) always exist and can't be renamed or removed. Signing in sets Offline, and so does signing out or 10 minutes
   without a check-in (`/api/status/ping`); it stays Offline until the agent picks a status (a check-in never picks one). With Website builds on,

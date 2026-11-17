@@ -199,6 +199,21 @@ module.exports = function setupStatus(x) {
 
   // ---------- history: time in each status ----------
   const RANGES = () => { const d = new Date(); d.setHours(0, 0, 0, 0); const day = d.getTime(), w = new Date(d); w.setDate(w.getDate() - ((w.getDay() + 6) % 7)); return { day, week: w.getTime(), month: new Date(d.getFullYear(), d.getMonth(), 1).getTime(), last30: day - 29 * 864e5 }; };
+  // one person's day as a timeline: each status in the order it happened, with when it started and ended. Offline before
+  // the first status and after the last is left off; Offline in between stays (a gap in the day). A status picked twice
+  // in a row is one stretch; `open` marks the one they're still on.
+  function spansOf(teamId, uid, from, to) {
+    const out = [];
+    for (const r of q('SELECT type_id, from_at, to_at FROM st_log WHERE team_id=? AND user_id=? AND from_at<? AND COALESCE(to_at, ?)>? ORDER BY from_at, id').all(teamId, uid, to, now(), from)) {
+      const a = Math.max(r.from_at, from), b = Math.min(r.to_at || now(), to); if (b <= a) continue;
+      const last = out[out.length - 1];
+      if (last && last.id === r.type_id && a - last.to < 1000) { last.to = b; last.open = !r.to_at; } else out.push({ id: r.type_id, from: a, to: b, ...(r.to_at ? {} : { open: true }) });
+    }
+    const off = new Set(q("SELECT id FROM st_types WHERE team_id=? AND base='offline'").all(teamId).map((t) => t.id));
+    while (out.length && off.has(out[0].id)) out.shift();
+    while (out.length && off.has(out[out.length - 1].id)) out.pop();
+    return out.slice(0, 200);
+  }
   function totals(where, args, from, to) {
     const rows = q('SELECT user_id, type_id, from_at, to_at FROM st_log WHERE ' + where + ' AND from_at<? AND COALESCE(to_at, ?)>?').all(...args, to, now(), from), out = new Map();
     for (const r of rows) { const ms = Math.min(r.to_at || now(), to) - Math.max(r.from_at, from); if (ms <= 0) continue; const k = r.user_id + ':' + r.type_id; out.set(k, (out.get(k) || 0) + ms); }
@@ -223,7 +238,7 @@ module.exports = function setupStatus(x) {
         const a0 = d.getTime(), e = new Date(d); e.setDate(e.getDate() + 1); const m = totals('team_id=? AND user_id=?', [a.team.id, pid], a0, Math.min(e.getTime(), to));
         const by = ts.map((t) => ({ id: t.id, ms: m.get(pid + ':' + t.id) || 0 })).filter((x) => x.ms && ts.find((t) => t.id === x.id).base !== 'offline');
         const forced = q('SELECT f.at, f.until_at, u.name FROM st_forced f LEFT JOIN users u ON u.id=f.by_id WHERE f.team_id=? AND f.user_id=? AND f.undone=0 AND f.at>=? AND f.at<? ORDER BY f.at').all(a.team.id, pid, a0, e.getTime()).map((r) => ({ at: r.at, until: r.until_at || null, by: r.name || 'Their manager' }));
-        days.push({ day: a0, date: dayStr(d), by, notes: dayNotes(a.team.id, pid, dayStr(d), user), forced });
+        days.push({ day: a0, date: dayStr(d), by, spans: spansOf(a.team.id, pid, a0, Math.min(e.getTime(), to)), notes: dayNotes(a.team.id, pid, dayStr(d), user), forced });
       }
     }
     // how many notes each person has on days in this period, so a manager knows whose days to open

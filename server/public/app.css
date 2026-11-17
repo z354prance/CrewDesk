@@ -1954,6 +1954,8 @@ main.content>.page.enter{animation:pgIn .2s var(--ease) both}
 svg.spark{overflow:visible;vertical-align:middle}
 .stbar{gap:2px;background:none;border-radius:var(--r-xs)}.stbar span{border-radius:var(--r-xxs);transition:filter .12s}.stbar span:hover{filter:brightness(1.12) saturate(1.1)}
 .stbar:not(.big){height:10px}.stbar.empty{background:var(--line2)}
+/* History › day by day: the day as a timeline (the bar runs in the order things happened; Offline in the middle is a gap) */
+.stbar.stline{height:14px}.stbar .stgap{background:var(--line2)}
 .tdh i{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 55%,var(--panel2)),color-mix(in srgb,var(--accent) 25%,var(--panel2)));transition:filter .12s}
 .tdh.now i{background:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 65%,var(--brand2)));box-shadow:0 6px 14px -8px var(--accent)}
 .tdh:hover i{filter:brightness(1.08)}
