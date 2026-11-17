@@ -550,6 +550,8 @@ module.exports = function setupTeamNotes(x) {
   const isPeer = (t) => roleOf(t.manager_id) === 'director' && roleOf(t.agent_id) === 'manager';
   const peerManager = (user, t) => t.agent_id === user.id && isPeer(t);
   const canFollow = (user, t) => canWriteDay(user, t) || peerManager(user, t);   // add, tick off and change follow-ups
+  // CARE reviews: a scored call or email review that sits in a day of an agent's 1x1 (care.js)
+  const CARE = require('./care.js')({ ...x, threadFor, canWriteDay, isPeer, isDirectorFor, homeOf, nameOf, json, localToday });
   const notesOut = (n, user) => (n && n.html ? { id: n.id, html: n.html, version: n.version, updated_at: n.updated_at, unseen: user.id !== undefined && roleOf(user.id) === 'director' && n.seen_v < n.version, seen: n.seen_v >= n.version } : null);
   const mgrUnread = (t, user) => (t.manager_id === user.id && isPeer(t) ? q("SELECT COUNT(*) c FROM oneone_mgrnotes WHERE thread_id=? AND html<>'' AND seen_v<version").get(t.id).c : 0);
   const openFollowups = (threadId) => q('SELECT COUNT(*) c FROM oneone_followups WHERE thread_id=? AND done_at IS NULL AND deleted_at IS NULL').get(threadId).c;
@@ -595,6 +597,10 @@ module.exports = function setupTeamNotes(x) {
     const entries = [];
     for (const x of threads) for (const e of (sq ? q("SELECT * FROM oneone_entries WHERE thread_id=? AND html<>'' AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60").all(x.t.id, like) : q("SELECT * FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 60").all(x.t.id)))
       entries.push({ ...entryOut(e, user), thread: x.t.id });
+    for (const x of threads) for (const [d, r] of CARE.forThread(x.t, user)) {   // each day's CARE review rides with its notes; a day with only a review shows too
+      const e = entries.find((y) => y.thread === x.t.id && y.date === d);
+      if (e) e.care = r; else if (!sq) entries.push({ id: null, date: d, html: '', contributors: [], updated_at: r.at, thread: x.t.id, care: r });
+    }
     entries.sort((a, b) => b.date.localeCompare(a.date) || b.updated_at - a.updated_at);
     return { today: localToday(), threads: threads.map((x) => ({ id: x.t.id, with: x.with, team: x.team, home: x.home, last: x.sum.last, unread: x.sum.unread, followups: followupsOf(x.t.id) })).sort((a, b) => (b.home - a.home) || a.with.name.localeCompare(b.with.name)),
       entries: entries.slice(0, 120) };
@@ -666,6 +672,10 @@ module.exports = function setupTeamNotes(x) {
         if (byDate.has(n.date)) byDate.get(n.date).notes = notesOut(n, user); else { const o = { id: null, date: n.date, html: '', contributors: [], notes: notesOut(n, user) }; byDate.set(n.date, o); entries.push(o); } }
       entries.sort((a, b) => b.date.localeCompare(a.date));
     }
+    const care = CARE.forThread(t, user);   // each day's CARE review rides with its notes; a day with only a review shows too
+    if (care.size) { const byDate = new Map(entries.map((e) => [e.date, e])); let added = false;
+      for (const [d, r] of care) { if (byDate.has(d)) byDate.get(d).care = r; else if (!sq) { entries.push({ id: null, date: d, html: '', contributors: [], care: r }); added = true; } }
+      if (added) entries.sort((a, b) => b.date.localeCompare(a.date)); }
     return { thread: threadSummary(t, user), today: localToday(), entries, followups: followupsOf(t.id) };
   });
   route('GET', '/api/oneones/:id/day', ({ user, params, url }) => {
@@ -725,6 +735,7 @@ module.exports = function setupTeamNotes(x) {
   route('POST', '/api/oneones/:id/move', ({ user, params, body }) => {   // { from, to, version }
     const t = threadFor(user, params.id); if (!canWriteDay(user, t)) deny();
     const e = moveDay('oneone_entries', 'thread_id', t.id, user, body);
+    CARE.moved(t.id, body.from, body.to);
     q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(e.id, user.id, e.version, now());
     audit(user.id, 'oneone.moved', { detail: { from: body.from, to: body.to } });   // no content, no names
     if (t.manager_id !== user.id) { SH.mark('oo', e.id, user.id); SH.log(homeOf(t.agent_id), user.id, 'oneone', '#/oneones/' + t.id); }
@@ -733,12 +744,12 @@ module.exports = function setupTeamNotes(x) {
   route('DELETE', '/api/oneones/:id/entries/:eid', ({ user, params }) => {
     const t = threadFor(user, params.id); if (!canWriteThread(user, t)) deny();
     const e = q('SELECT * FROM oneone_entries WHERE id=? AND thread_id=?').get(+params.eid, t.id) || deny();
-    q('DELETE FROM oneone_entries WHERE id=?').run(e.id); return { ok: true };
+    q('DELETE FROM oneone_entries WHERE id=?').run(e.id); CARE.dropDay(t.id, e.date); return { ok: true };
   });
   route('DELETE', '/api/oneones/:id', ({ user, params }) => {
     const t = threadFor(user, params.id); if (t.manager_id !== user.id) deny();   // only the manager who started it; the agent can't
     q('DELETE FROM oneone_seen WHERE entry_id IN (SELECT id FROM oneone_entries WHERE thread_id=?)').run(t.id);
-    q('DELETE FROM oneone_followups WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_mgrnotes WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_entries WHERE thread_id=?').run(t.id); q("DELETE FROM note_images WHERE scope='oneone' AND scope_id=?").run(t.id); q('DELETE FROM oneone_threads WHERE id=?').run(t.id);
+    CARE.dropThread(t.id); q('DELETE FROM oneone_followups WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_mgrnotes WHERE thread_id=?').run(t.id); q('DELETE FROM oneone_entries WHERE thread_id=?').run(t.id); q("DELETE FROM note_images WHERE scope='oneone' AND scope_id=?").run(t.id); q('DELETE FROM oneone_threads WHERE id=?').run(t.id);
     audit(user.id, 'oneone.deleted');   // no names, same as when it was started
     return { ok: true };
   });
@@ -1243,5 +1254,5 @@ module.exports = function setupTeamNotes(x) {
     }
     return out;
   }
-  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn, leadMembers: LEAD_SPACE.deptMembers };
+  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn, leadMembers: LEAD_SPACE.deptMembers, CARE };
 };

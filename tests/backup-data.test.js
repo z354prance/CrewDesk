@@ -71,6 +71,7 @@ test('backup & restore', async (t) => {
   const th = (await A.tay.post('/api/oneones', { agentId: A.ids.lani })).json.id;
   const opic = (await A.tay.post('/api/oneones/' + th + '/images', { data: 'data:image/png;base64,' + PNG })).json.url;
   await A.tay.put('/api/oneones/' + th + '/day', { date: '2026-10-22', html: '<p>Private goal talk <img src="' + opic + '"></p>', force: true });
+  await A.tay.put('/api/oneones/' + th + '/care', { date: '2026-10-22', kind: 'email', done: true, letters: { c: { level: 3, picked: [0], comment: 'Warm reply' }, a: { level: 2 }, r: { level: 2 }, e: { level: 3 } } });   // a CARE review rides with the 1x1
   await A.tay.post('/api/teams/' + TA + '/people', { name: 'Nora NoLogin' });
   await A.tay.post('/api/people/' + A.ids.jakePerson + '/entries', { date: '2026-10-14', hours: 4, cat: 'planned', type: 'Vacation' });
   await A.admin.post('/api/people/' + A.ids.olivePerson + '/move', { teamId: TA });   // on team A here, on team B on the other server
@@ -108,6 +109,7 @@ test('backup & restore', async (t) => {
     assert.strictEqual(mine.length, 1);
     const e = (await B.lani.get('/api/oneones/' + mine[0].id)).json.entries[0];
     assert.match(e.html, /Private goal talk/);
+    assert.deepStrictEqual([e.care.kind, e.care.final, e.care.letters[0].comment, e.care.letters[0].levelName], ['email', 2.5, 'Warm reply', 'Definitely'], 'the CARE review came with the 1x1');
     assert.strictEqual((await B.lani.get(e.html.match(/src="([^"]+)"/)[1])).status, 200);
 
     const again = (await upload(B.tay, '/api/teams/' + TB + '/backup?dry=0', text)).json;
