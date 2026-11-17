@@ -212,6 +212,10 @@ function verifyTotp(secret, code, lastStep) {
   for (const d of [0, -1, 1]) { const st = cur + d; if (st > lastStep && totpAt(secret, st) === code) return st; }
   return 0;
 }
+// a temporary password is good for a week: after that it no longer signs in, and the person asks for a new one
+const TEMP_DAYS = 7, tempUntil = () => now() + TEMP_DAYS * 86400e3;
+const tempExpired = (u) => !!u && !!u.must_change && !!u.temp_until && u.temp_until < now();
+const TEMP_EXPIRED = 'That temporary password has expired. Ask your manager, director or an admin for a new one.';
 function tempPassword() {
   const w = ['amber', 'birch', 'cedar', 'delta', 'ember', 'falcon', 'garnet', 'harbor', 'indigo', 'juniper', 'kestrel', 'lumen', 'maple', 'nectar', 'onyx', 'pebble', 'quartz', 'river', 'sable', 'tundra', 'umber', 'violet', 'willow', 'zephyr'];
   const r = () => w[crypto.randomInt(w.length)];
@@ -568,6 +572,7 @@ route('POST', '/api/login', { auth: false }, async ({ body, req, res }) => {
   }
   if (u.disabled) throw new HttpError(403, 'This account has been disabled. Contact an admin.');
   q('UPDATE users SET failed=0, locked_until=0 WHERE id=?').run(u.id);
+  if (tempExpired(u)) { audit(u.id, 'login.temp_expired'); throw new HttpError(403, TEMP_EXPIRED); }
   if (u.totp_enabled) { newSession(res, u.id, 'totp', !!body.remember); return { next: 'totp' }; }
   newSession(res, u.id, 'full', !!body.remember);
   q('UPDATE users SET last_login=? WHERE id=?').run(now(), u.id);
@@ -629,7 +634,7 @@ route('POST', '/api/recover', { auth: false }, async ({ body, req }) => {
     const fresh = unchangedPasswordTarget(u); if (fresh.role !== 'admin') deny();
     if (!q('SELECT 1 FROM recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL').get(u.id, row.code_hash)) throw new HttpError(409, 'This recovery code was already used or replaced. Use an unused code.');
     q('UPDATE recovery_codes SET used_at=? WHERE user_id=? AND code_hash=?').run(now(), u.id, row.code_hash);
-    q('UPDATE users SET pass_hash=?, must_change=0, failed=0, locked_until=0, disabled=0 WHERE id=?').run(passHash, u.id);
+    q('UPDATE users SET pass_hash=?, must_change=0, temp_until=NULL, failed=0, locked_until=0, disabled=0 WHERE id=?').run(passHash, u.id);
     if (b.twoStep) q("UPDATE users SET totp_enabled=0, totp_secret=NULL, backup_codes='[]' WHERE id=?").run(u.id);
     q('DELETE FROM sessions WHERE user_id=?').run(u.id);
   });
@@ -706,12 +711,13 @@ route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
 });
 route('POST', '/api/me/password', { allowMustChange: true }, async ({ user, body, sess, res }) => {
   const hasPw = String(user.pass_hash).startsWith('scrypt$');   // accounts made by single sign-on start without one
+  if (tempExpired(user)) throw new HttpError(403, TEMP_EXPIRED);   // a sign-in left open past the week
   if (hasPw && !await checkPasswordPasted(body.current, user.pass_hash)) bad('Your current password is incorrect.');
   const pp = pwProblem(body.password); if (pp) bad(pp);
   if (body.password === body.current) bad('Choose a password different from the current one.');
   const passHash = await hashPassword(body.password);
   currentPasswordActor(user, sess);
-  q('UPDATE users SET pass_hash=?, must_change=0 WHERE id=?').run(passHash, user.id);
+  q('UPDATE users SET pass_hash=?, must_change=0, temp_until=NULL WHERE id=?').run(passHash, user.id);
   q('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').run(user.id, sess.s.token_hash);  // sign out other devices
   audit(user.id, 'account.password_changed');
   return { ok: true };
@@ -976,9 +982,9 @@ const activeAdmins = () => q("SELECT COUNT(*) c FROM users WHERE role='admin' AN
 route('GET', '/api/admin/users', ({ user }) => {
   requireAdmin(user);
   const SSO_IDS = SSO.linkedIds();
-  return { users: q(`SELECT u.id, u.username, u.name, u.role, u.totp_enabled, u.disabled, u.must_change, u.last_login, u.locked_until, u.person_id, u.demo, t.name AS team
+  return { users: q(`SELECT u.id, u.username, u.name, u.role, u.totp_enabled, u.disabled, u.must_change, u.temp_until, u.last_login, u.locked_until, u.person_id, u.demo, t.name AS team
     FROM users u LEFT JOIN people p ON p.id=u.person_id AND p.deleted=0 LEFT JOIN teams t ON t.id=p.team_id ORDER BY u.name`).all()
-    .map((u) => ({ ...u, locked: u.locked_until > now(), sso: SSO_IDS.has(u.id),
+    .map(({ temp_until, ...u }) => ({ ...u, tempExpired: tempExpired({ ...u, temp_until }), locked: u.locked_until > now(), sso: SSO_IDS.has(u.id),
       directs: u.role === 'director' ? q('SELECT name FROM departments WHERE director_id=? ORDER BY name').all(u.id).map((d) => d.name) : [],
       manages: LEADERS.includes(u.role) ? q('SELECT name FROM teams WHERE owner_id=? ORDER BY name').all(u.id).map((t) => t.name) : [] })) };
 });
@@ -1006,11 +1012,11 @@ route('POST', '/api/admin/users', async ({ user, body, sess }) => {
     let personId = body.personId ? +body.personId : null;
     if (personId && !personAccess(user, personId).p) bad('That person wasn’t found.');
     if (!personId && (role === 'agent' || body.createPerson)) personId = q('INSERT INTO people(team_id,name,settings,created_at) VALUES(?,?,?,?)').run(teamId, name, '{}', now()).lastInsertRowid;
-    const r = q('INSERT INTO users(username,name,pass_hash,role,must_change,person_id,created_at) VALUES(?,?,?,?,1,?,?)').run(username, name, passHash, role, personId, now());
+    const r = q('INSERT INTO users(username,name,pass_hash,role,must_change,temp_until,person_id,created_at) VALUES(?,?,?,?,1,?,?,?)').run(username, name, passHash, role, tempUntil(), personId, now());
     audit(user.id, 'user.created', { person: personId, team: teamId, detail: { username, role } });
     return r.lastInsertRowid;
   });
-  return { id, username, name, tempPassword: temp };
+  return { id, username, name, tempPassword: temp, tempDays: TEMP_DAYS };
 });
 route('PATCH', '/api/admin/users/:id', ({ user, params, body }) => {
   requireAdmin(user);
@@ -1084,10 +1090,10 @@ route('POST', '/api/admin/users/:id/reset-password', async ({ user, params, sess
   const temp = tempPassword(), passHash = await hashPassword(temp);
   user = currentPasswordActor(user, sess); u = unchangedPasswordTarget(u);
   requireAdmin(user);
-  q('UPDATE users SET pass_hash=?, must_change=1, failed=0, locked_until=0 WHERE id=?').run(passHash, u.id);
+  q('UPDATE users SET pass_hash=?, must_change=1, temp_until=?, failed=0, locked_until=0 WHERE id=?').run(passHash, tempUntil(), u.id);
   q('DELETE FROM sessions WHERE user_id=?').run(u.id);
   audit(user.id, 'user.password_reset', { detail: { user: u.username } });
-  return { tempPassword: temp };
+  return { tempPassword: temp, tempDays: TEMP_DAYS };
 });
 // managers and directors give their own people a temporary password: a manager the agents on the teams they run; a director
 // the agents and managers of their department's teams. Directors are reset by admins; admins by another admin, or on the
@@ -1106,10 +1112,10 @@ route('POST', '/api/users/:id/temp-password', async ({ user, params, sess }) => 
   const temp = tempPassword(), passHash = await hashPassword(temp);
   user = currentPasswordActor(user, sess); u = unchangedPasswordTarget(u);
   if (!canResetPassword(user, u)) deny();
-  q('UPDATE users SET pass_hash=?, must_change=1, failed=0, locked_until=0 WHERE id=?').run(passHash, u.id);
+  q('UPDATE users SET pass_hash=?, must_change=1, temp_until=?, failed=0, locked_until=0 WHERE id=?').run(passHash, tempUntil(), u.id);
   q('DELETE FROM sessions WHERE user_id=?').run(u.id);
   audit(user.id, 'user.password_reset', { detail: { user: u.username, by: user.role } });
-  return { tempPassword: temp, name: u.name, username: u.username, twoStep: !!u.totp_enabled };
+  return { tempPassword: temp, tempDays: TEMP_DAYS, name: u.name, username: u.username, twoStep: !!u.totp_enabled };
 });
 route('POST', '/api/admin/users/:id/reset-totp', ({ user, params }) => {
   requireAdmin(user);
@@ -1345,7 +1351,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT LIKE 'shadow.%' AND a.action NOT LIKE 'bulletin.%' AND a.action NOT LIKE 'onboarding.%' AND a.action NOT LIKE 'pto.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1441,6 +1447,9 @@ addCol('sessions', 'back_to', 'INTEGER');   // a demo account opened from Dev: t
 addCol('users', 'prefs', 'TEXT');
 addCol('notes', 'folder_id', 'INTEGER REFERENCES note_folders(id) ON DELETE SET NULL');   // Personal notes folders
 addCol('users', 'dav_created', 'INTEGER');
+addCol('users', 'temp_until', 'INTEGER');   // when a temporary password stops working (null: not a temporary password)
+// temporary passwords given before they expired: a week from this upgrade, once
+if (getSetting('temp_expiry') !== '1') { q("UPDATE users SET temp_until=? WHERE must_change=1 AND temp_until IS NULL AND pass_hash LIKE 'scrypt$%'").run(tempUntil()); setSetting('temp_expiry', '1'); }
 for (const r of q('SELECT id FROM cal_events WHERE uid IS NULL OR href IS NULL').all()) {
   const uid = crypto.randomUUID(); q('UPDATE cal_events SET uid=?, href=? WHERE id=?').run(uid, uid + '.ics', r.id);
 }
@@ -2166,7 +2175,7 @@ function carryAdmin(file, user, sessRow) {
   const x = new DatabaseSync(file);
   try {
     const cols = new Set(x.prepare('PRAGMA table_info(users)').all().map((c) => c.name)), keys = Object.keys(user).filter((k) => cols.has(k) && !['id', 'person_id'].includes(k));
-    const row = { ...user, role: 'admin', disabled: 0, must_change: 0, failed: 0, locked_until: 0 };
+    const row = { ...user, role: 'admin', disabled: 0, must_change: 0, temp_until: null, failed: 0, locked_until: 0 };
     const same = x.prepare('SELECT id FROM users WHERE username=? COLLATE NOCASE').get(user.username);
     let id, how;
     if (same) { id = same.id; how = 'took over the account “' + user.username + '” from the backup'; x.prepare('UPDATE users SET ' + keys.map((k) => k + '=?').join(',') + ' WHERE id=?').run(...keys.map((k) => row[k] ?? null), id); }

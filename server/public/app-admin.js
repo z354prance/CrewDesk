@@ -16,11 +16,11 @@ async function viewUsers() {
 }
 const ROLE_LABEL = { admin: 'Admins', director: 'Directors', manager: 'Managers', agent: 'Agents' };
 const uWhere = (u) => (u.role === 'director' ? (u.directs.length ? 'Director of ' + esc(u.directs.join(', ')) : '<span class="muted">No department yet</span>') : u.role === 'manager' ? (u.manages.length ? 'Manages ' + esc(u.manages.join(', ')) : '<span class="muted">No team yet</span>') : u.role === 'admin' ? '<span class="muted">Back end</span>' : u.team ? esc(u.team) : u.person_id ? '<span class="muted">Not on a team</span>' : '<span class="muted">No attendance record</span>');
-const uState = (u) => (u.disabled ? 'disabled' : u.locked ? 'locked' : u.must_change ? 'temp' : !u.last_login ? 'never' : 'active');
-const U_STATUS = { active: ['', 'Active'], never: ['', 'Never signed in'], temp: ['warn', 'Temporary password'], locked: ['warn', 'Locked'], disabled: ['bad', 'Disabled'] };
+const uState = (u) => (u.disabled ? 'disabled' : u.locked ? 'locked' : u.must_change ? (u.tempExpired ? 'expired' : 'temp') : !u.last_login ? 'never' : 'active');
+const U_STATUS = { active: ['', 'Active'], never: ['', 'Never signed in'], temp: ['warn', 'Temporary password'], expired: ['warn', 'Temporary password expired'], locked: ['warn', 'Locked'], disabled: ['bad', 'Disabled'] };
 function usersPeople() {
   const users = S.users, body = $('#uBody'), n = (f) => users.filter(f).length;
-  const attn = [['locked', 'locked', (u) => uState(u) === 'locked'], ['temp', 'with a temporary password', (u) => uState(u) === 'temp'], ['never', 'never signed in', (u) => uState(u) === 'never'], ['disabled', 'disabled', (u) => u.disabled]].map(([k, l, f]) => [k, l, n(f)]).filter((x) => x[2]);
+  const attn = [['locked', 'locked', (u) => uState(u) === 'locked'], ['temp', 'with a temporary password', (u) => uState(u) === 'temp'], ['expired', 'with an expired temporary password', (u) => uState(u) === 'expired'], ['never', 'never signed in', (u) => uState(u) === 'never'], ['disabled', 'disabled', (u) => u.disabled]].map(([k, l, f]) => [k, l, n(f)]).filter((x) => x[2]);
   body.innerHTML = '<div class="utools"><input type="search" id="uSearch" placeholder="Search by name or username" value="' + esc(S.uq) + '" aria-label="Search people">' +
       '<div class="uchips">' + [['all', 'Everyone']].concat(Object.entries(ROLE_LABEL)).map(([k, l]) => '<button class="uchip' + (S.filter === k ? ' on' : '') + '" data-act="filter" data-v="' + k + '">' + l + ' <span>' + n((u) => k === 'all' || u.role === k) + '</span></button>').join('') + '</div>' +
       '<label class="sr" for="uStatus">Status</label><select id="uStatus" data-change="uStatus"><option value="any">Any status</option>' + Object.entries(U_STATUS).map(([k, [, l]]) => '<option value="' + k + '"' + (S.ustatus === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +

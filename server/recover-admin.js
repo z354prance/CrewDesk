@@ -29,8 +29,9 @@ const pick = () => w[crypto.randomInt(w.length)], temp = pick() + '-' + pick() +
 const salt = crypto.randomBytes(16), hash = 'scrypt$' + salt.toString('base64') + '$' + crypto.scryptSync(temp, salt, 64, { N: 16384, r: 8, p: 1 }).toString('base64');
 db.exec('BEGIN');
 q('UPDATE users SET pass_hash=?, must_change=1, failed=0, locked_until=0, disabled=0 WHERE id=?').run(hash, u.id);
+if (q('PRAGMA table_info(users)').all().some((c) => c.name === 'temp_until')) q('UPDATE users SET temp_until=? WHERE id=?').run(Date.now() + 7 * 86400e3, u.id);   // good for a week, like the app's
 if (twoStep) q("UPDATE users SET totp_enabled=0, totp_secret=NULL, backup_codes='[]' WHERE id=?").run(u.id);
 q('DELETE FROM sessions WHERE user_id=?').run(u.id);
 q('INSERT INTO audit(at,user_id,action,person_id,team_id,entry_id,detail) VALUES(?,?,?,?,?,?,?)').run(Date.now(), null, 'user.password_reset', null, null, null, JSON.stringify({ user: u.username, by: 'server', twoStepOff: twoStep }));
 db.exec('COMMIT'); db.close();
-out('\n' + u.name + ' (' + u.username + ') can sign in with this temporary password:\n\n    ' + temp + '\n\nIt works once; CrewDesk asks for a new password right after.' + (twoStep ? ' Two-step sign-in is off; turn it back on under Account.' : u.totp_enabled ? ' Two-step sign-in is still on (add --two-step if the phone is lost).' : ''));
+out('\n' + u.name + ' (' + u.username + ') can sign in with this temporary password:\n\n    ' + temp + '\n\nIt works once and is good for 7 days; CrewDesk asks for a new password right after.' + (twoStep ? ' Two-step sign-in is off; turn it back on under Account.' : u.totp_enabled ? ' Two-step sign-in is still on (add --two-step if the phone is lost).' : ''));

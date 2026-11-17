@@ -27,7 +27,7 @@ test('work start dates, Celebrations and their privacy', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url), { ids } = W;
   await W.admin.patch('/api/teams/' + W.teams.B, { departmentId: W.dept });
-  const started = (+day(0).slice(0, 4) - 3) + day(5).slice(4);
+  const ann = day(5).slice(5) === '02-29' ? day(4) : day(5), started = (+ann.slice(0, 4) - 3) + ann.slice(4);   // three years before the day it comes up (the year of that day, not of today: late December)
   assert.equal((await W.tay.put('/api/cards/started/' + ids.jake, { started })).status, 200);
   assert.equal((await W.tay.put('/api/cards/started/' + ids.jake, { started: day(3) })).status, 400, 'not in the future');
   assert.equal((await W.lani.put('/api/cards/started/' + ids.jake, { started })).status, 403, 'agents don’t set them');

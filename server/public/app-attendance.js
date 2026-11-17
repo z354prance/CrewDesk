@@ -259,7 +259,7 @@ ACT.tmpPw = async (b) => {
   try { const r = await api('POST', '/api/users/' + b.dataset.id + '/temp-password'); showTemp(r.name, r.username, r.tempPassword, true, r.twoStep ? 'They also use two-step sign-in. If they lost their phone, they can use one of their backup codes, or an admin can turn two-step off.' : ''); } catch (e) { toast(e.message); }
 };
 function showTemp(name, username, temp, reset, note) {
-  modal('<h2>' + (reset ? 'Temporary password' : 'Account ready') + '</h2><p>Give <b>' + esc(name) + '</b> these details privately. The temporary password works once; they choose their own ' + (reset ? 'when they sign in' : 'at first sign-in') + '.</p>' + (note ? '<p class="sub" style="font-size:13px">' + note + '</p>' : '') +
+  modal('<h2>' + (reset ? 'Temporary password' : 'Account ready') + '</h2><p>Give <b>' + esc(name) + '</b> these details privately. The temporary password works once and is good for 7 days; they choose their own ' + (reset ? 'when they sign in' : 'at first sign-in') + '.</p>' + (note ? '<p class="sub" style="font-size:13px">' + note + '</p>' : '') +
     '<div class="codes" style="grid-template-columns:auto 1fr auto;align-items:center"><span class="muted">Username</span><b class="mono">' + esc(username) + '</b><button type="button" class="btn sm" data-act="copyTemp" data-v="' + esc(username) + '">' + ic('copy') + ' Copy</button><span class="muted">Temporary password</span><b class="mono">' + esc(temp) + '</b><button type="button" class="btn sm" data-act="copyTemp" data-v="' + esc(temp) + '">' + ic('copy') + ' Copy</button></div><div class="acts"><button class="btn primary" data-act="closeModal">Done</button></div>');
 }
 // copies just the text, with no space or line break around it

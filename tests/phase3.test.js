@@ -2,7 +2,7 @@
 // Nov 2026 backlog, phase 3 (part 1): each person's own timers, managers' shared status, and team and department events.
 const test = require('node:test');
 const assert = require('node:assert');
-const { startServer, seed, Client } = require('./helpers');
+const { startServer, seed, Client, day } = require('./helpers');
 
 test('backlog phase 3: timers, managers’ status, team events', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
@@ -136,6 +136,7 @@ test('backlog phase 3: 1x1s from every team’s manager, one line for the agent,
   };
   const cora = await mkUser('Cora Coach', 'cora', 'manager'); const C = (await W.admin.post('/api/admin/teams', { name: 'Team C', ownerId: cora.id, departmentId: D })).json.id;
   const today = (await W.tay.get('/api/teams/' + A + '/notes')).json.today;
+  const earlier = day(-14);   // a 1x1 from before this week, on any day of the month
   const start = async (c, agentId) => (await c.post('/api/oneones', { agentId })).json.id, write = (c, id, html, date) => c.put('/api/oneones/' + id + '/day', { date: date || today, html });
 
   await t.test('an extra team’s manager can hold 1x1s with a cross-skilled agent, listed apart from their own agents', async () => {
@@ -150,7 +151,7 @@ test('backlog phase 3: 1x1s from every team’s manager, one line for the agent,
   await t.test('each 1x1 stays between the manager who wrote it, the agent and the director', async () => {
     tTay = await start(W.tay, W.ids.lani); tCora = await start(cora.s, W.ids.lani); assert.notStrictEqual(tTay, tCora);
     assert.strictEqual((await write(W.tay, tTay, '<p>Home team goals for the quarter.</p>')).status, 200);
-    assert.strictEqual((await write(cora.s, tCora, '<p>Chat queue coaching.</p>', today.slice(0, 8) + '01')).status, 200);
+    assert.strictEqual((await write(cora.s, tCora, '<p>Chat queue coaching.</p>', earlier)).status, 200);
     await cora.s.post('/api/oneones/' + tCora + '/followups', { text: 'Shadow a chat shift' });
     assert.strictEqual((await W.tay.get('/api/oneones/' + tCora)).status, 403, 'the home manager can’t read the other manager’s');
     assert.strictEqual((await cora.s.get('/api/oneones/' + tTay)).status, 403, 'and the other way round');
@@ -163,7 +164,7 @@ test('backlog phase 3: 1x1s from every team’s manager, one line for the agent,
   await t.test('the agent reads all of them as one line, newest first, tagged with the manager', async () => {
     const m = (await W.lani.get('/api/oneones/mine')).json;
     assert.deepStrictEqual(m.threads.map((x) => [x.with.name, x.team, x.home]), [['Tay Rivers', 'Team A', true], ['Cora Coach', 'Team C', false]]);
-    assert.deepStrictEqual(m.entries.map((e) => [e.thread, e.date]), [[tTay, today], [tCora, today.slice(0, 8) + '01']].sort((a, b) => b[1].localeCompare(a[1])));
+    assert.deepStrictEqual(m.entries.map((e) => [e.thread, e.date]), [[tTay, today], [tCora, earlier]].sort((a, b) => b[1].localeCompare(a[1])));
     assert.deepStrictEqual(m.threads[1].followups.map((f) => f.text), ['Shadow a chat shift']);
     assert.deepStrictEqual((await W.lani.get('/api/oneones/mine?q=coaching')).json.entries.map((e) => e.thread), [tCora]);
     assert.strictEqual((await write(W.lani, tTay, '<p>x</p>')).status, 403, 'still read-only for the agent');

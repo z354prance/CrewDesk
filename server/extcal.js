@@ -286,12 +286,16 @@ module.exports = function setupExtCal(x) {
     events: q('SELECT COUNT(*) n FROM ext_events WHERE cal_id=?').get(c.id).n });
   const mine = (user, id) => { const c = q('SELECT * FROM ext_cals WHERE id=? AND user_id=?').get(+id, user.id); if (!c) deny(); return c; };
   route('GET', '/api/extcal', ({ user }) => ({ cals: q('SELECT * FROM ext_cals WHERE user_id=? ORDER BY name').all(user.id).map(calOut) }));
+  // someone who signed up and isn't on a team yet can't have CrewDesk contact other servers for them
+  const onTeam = (user) => { if (user.role === 'agent' && !(user.person_id && q('SELECT 1 FROM people WHERE id=? AND deleted=0 AND team_id IS NOT NULL').get(user.person_id))) throw new HttpError(403, 'You can connect a calendar once you’re on a team. Ask your manager to add you.'); };
   route('POST', '/api/extcal/discover', async ({ user, body, req }) => {
+    onTeam(user);
     x.rateLimit('extcal:' + user.id, 20, 15 * 60e3);
     const url = cleanUrl(body.url); if (!body.url) bad('Enter the calendar server’s address.');
     return { calendars: await discover(url, str(body.username, 200, 'Username'), String(body.password || '')) };
   });
   route('POST', '/api/extcal', async ({ user, body }) => {
+    onTeam(user);
     const username = str(body.username, 200, 'Username'), password = String(body.password || ''); if (!password) bad('Enter your password.');
     const list = Array.isArray(body.calendars) ? body.calendars.slice(0, 20) : []; if (!list.length) bad('Choose at least one calendar.');
     const ids = [];

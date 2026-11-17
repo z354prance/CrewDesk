@@ -2,7 +2,9 @@
 // Department notes: the department's managers and director write, its agents read, nobody else (admins included).
 const test = require('node:test');
 const assert = require('node:assert');
-const { startServer, seed, Client } = require('./helpers');
+const { startServer, seed, Client, day } = require('./helpers');
+// meeting dates relative to today, so they stay inside the "unread" window whenever the tests run
+const AUG = day(-106), SEP = day(-71), OCT = day(-47), NOV = day(-15), NOV2 = day(-14);
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -18,11 +20,11 @@ test('department notes', async (t) => {
   const read = (c) => c.get('/api/departments/' + D + '/notes');
 
   await t.test('every manager in the department and its director write; nobody else does', async () => {
-    assert.strictEqual((await put(W.tay, '2026-10-01', '<p>October all-hands</p>')).status, 200);
-    assert.strictEqual((await put(W.max, '2026-10-01', '<p>October all-hands, with Max’s part: <span class="mention" data-user="' + ids.lani + '">@Lani K</span> wins</p>')).status, 200, 'same meeting, another manager');
-    assert.strictEqual((await put(W.dina, '2026-11-02', '<p>November all-hands</p>')).status, 200);
-    for (const [who, c] of [['nia', nia], ['lani', W.lani], ['cara', cara], ['admin', W.admin]]) assert.strictEqual((await put(c, '2026-11-03', '<p>x</p>')).status, 403, who);
-    const n = (await read(W.tay)).json.notes.find((x) => x.date === '2026-10-01');
+    assert.strictEqual((await put(W.tay, OCT, '<p>October all-hands</p>')).status, 200);
+    assert.strictEqual((await put(W.max, OCT, '<p>October all-hands, with Max’s part: <span class="mention" data-user="' + ids.lani + '">@Lani K</span> wins</p>')).status, 200, 'same meeting, another manager');
+    assert.strictEqual((await put(W.dina, NOV, '<p>November all-hands</p>')).status, 200);
+    for (const [who, c] of [['nia', nia], ['lani', W.lani], ['cara', cara], ['admin', W.admin]]) assert.strictEqual((await put(c, NOV2, '<p>x</p>')).status, 403, who);
+    const n = (await read(W.tay)).json.notes.find((x) => x.date === OCT);
     assert.deepStrictEqual(n.contributors, ['Tay Rivers', 'Max Manager']);
   });
 
@@ -38,9 +40,9 @@ test('department notes', async (t) => {
     assert.strictEqual((await W.max.put('/api/departments/' + D + '/board', { blurb: '<p>Monthly all-hands, first Monday</p>' })).status, 200);
     assert.strictEqual((await W.lani.put('/api/departments/' + D + '/board', { blurb: '<p>x</p>' })).status, 403);
     assert.match((await read(W.lani)).json.board.blurb, /first Monday/);
-    const r = await W.tay.post('/api/departments/' + D + '/notes/import', { mode: 'skip', entries: [{ date: '2026-09-07', html: '<p>September all-hands</p>' }, { date: '2026-10-01', html: '<p>dupe</p>' }] });
+    const r = await W.tay.post('/api/departments/' + D + '/notes/import', { mode: 'skip', entries: [{ date: SEP, html: '<p>September all-hands</p>' }, { date: OCT, html: '<p>dupe</p>' }] });
     assert.deepStrictEqual([r.json.added, r.json.skipped], [1, 1]);
-    assert.strictEqual((await W.lani.post('/api/departments/' + D + '/notes/import', { entries: [{ date: '2026-08-03', html: '<p>x</p>' }] })).status, 403);
+    assert.strictEqual((await W.lani.post('/api/departments/' + D + '/notes/import', { entries: [{ date: AUG, html: '<p>x</p>' }] })).status, 403);
   });
 
   await t.test('department notes count toward the Team notes badge until read', async () => {
@@ -54,7 +56,7 @@ test('department notes', async (t) => {
 
   await t.test('pictures are visible to the department only, and survive picture cleanup', async () => {
     const url = (await W.tay.post('/api/departments/' + D + '/images', { data: 'data:image/png;base64,' + PNG })).json.url;
-    await put(W.tay, '2026-11-02', '<p>November all-hands <img src="' + url + '"></p>');
+    await put(W.tay, NOV, '<p>November all-hands <img src="' + url + '"></p>');
     assert.strictEqual((await cara.get(url)).status, 200);
     assert.strictEqual((await W.olive.get(url)).status, 403);
     await W.admin.post('/api/admin/storage/cleanup');
@@ -71,7 +73,7 @@ test('department notes', async (t) => {
     assert.strictEqual(f.deptNotes.length, 3);
     const r = (await V.dina.req('POST', '/api/departments/' + V.dept + '/backup?dry=0', JSON.stringify(f), { 'Content-Type': 'text/plain' })).json;
     assert.strictEqual(r.deptNotes.add, 3);
-    const n = (await V.lani.get('/api/departments/' + V.dept + '/notes')).json.notes.find((x) => x.date === '2026-11-02');
+    const n = (await V.lani.get('/api/departments/' + V.dept + '/notes')).json.notes.find((x) => x.date === NOV);
     const src = n.html.match(/src="([^"]+)"/)[1];
     assert.match(src, new RegExp('^/api/departments/' + V.dept + '/images/\\d+$'));
     assert.strictEqual((await V.lani.get(src)).status, 200);

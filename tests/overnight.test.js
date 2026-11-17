@@ -9,6 +9,9 @@ const { startServer, seed } = require('./helpers');
 const pad = (n) => String(n).padStart(2, '0'), dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const dayN = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
 const today = dayN(0), yesterday = dayN(-1), tomorrow = dayN(1);   // the tests' clock: 10am Chicago
+// real hours from 8pm last night: 16 to noon and 14 to 10am, an hour off on the two clock-change nights of the year
+const at = (day, h) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d, h).getTime(); };
+const TO_NOON = (at(today, 12) - at(yesterday, 20)) / 3600e3, TO_TEN = (at(today, 10) - at(yesterday, 20)) / 3600e3;
 
 test('overnight shifts', async (t) => {
   const srv = await startServer({ TZ: 'America/Chicago' }); t.after(() => srv.stop());
@@ -43,9 +46,9 @@ test('overnight shifts', async (t) => {
     const ev = (await W.lani.get('/api/cal?from=' + yesterday + '&to=' + today)).json.events.find((e) => e.title === 'Work shift');
     assert.deepStrictEqual([ev.date, ev.start_time, ev.end_time], [yesterday, '20:00', '12:00'], 'one event, into the next day');
     const h = (await W.tay.get('/api/people/' + W.ids.laniPerson + '/shifts?from=' + yesterday + '&to=' + today)).json.days;
-    assert.strictEqual(h[yesterday], 16, 'all 16 hours on the day it starts'); assert.strictEqual(h[today], undefined);
+    assert.strictEqual(h[yesterday], TO_NOON, 'all 16 hours on the day it starts'); assert.strictEqual(h[today], undefined);
     const a = (await W.tay.get(base + '/adherence?range=day&day=' + yesterday)).json.people.find((x) => x.name === 'Lani K');
-    assert.ok(Math.abs(a.planned - 14 * 3600e3) < 60e3, 'scheduled so far: 8pm to 10am');
+    assert.ok(Math.abs(a.planned - TO_TEN * 3600e3) < 60e3, 'scheduled so far: 8pm to 10am');
     await W.lani.put('/api/status/me', { typeId: T('Builds') });
     assert.ok(!(await W.tay.get('/api/schedules/late')).json.late.some((x) => x.name === 'Lani K'), 'gone once she starts');
   });

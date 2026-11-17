@@ -58,7 +58,7 @@ anything structural; this file is the short list of rules.
   admins; keep it that way.
 - **1x1s** are visible only to the manager and agent in the thread, plus the director of the agent's department
   (read-only). An agent can have a thread with each manager whose team they're on (home team and extra teams, `myAgents()` marks the extra ones `cross`); one manager never reads another's
-  thread, the agent reads them all in one line (`/api/oneones/mine`), and the director gets the nested overview (`/api/director/oneones`, no contents). Only the thread's manager writes (entries and follow-ups). Admins never see 1x1s. 1x1 contents, follow-ups included, never go into the
+  thread, the agent reads them all in one line (`/api/oneones/mine`), and the director gets the nested overview (`/api/director/oneones`, no contents). Only the thread's manager writes (entries and follow-ups), with two exceptions: a shadow the agent let in (`oneone_grants`), and, in a director's 1x1 with one of their managers (`isPeer()`), the manager adds their own notes to each session (`oneone_mgrnotes`, `/api/oneones/:id/mynotes`) and both work the follow-ups; the director's notes stay the director's. Admins never see 1x1s. 1x1 contents, follow-ups included, never go into the
   audit log (log the action only, with no names or text).
 - **Attendance across teams:** a team's attendance stays with its manager and the director, except that managers in a
   department (and its director) see the department's **pre-planned** time off (name, team, hours) in the Calendar's
@@ -218,7 +218,11 @@ anything structural; this file is the short list of rules.
   they own; a director for the agents and managers of their department's teams; never your own, never through a share. Directors
   are reset by admins (`/api/admin/users/:id/reset-password`). Admins keep printed one-time recovery codes (`recovery_codes`, stored
   as SHA-256; `/api/me/recovery`, `/api/recover` on the sign-in page, admin accounts only, rate limited per network and per account,
-  logged). Last resort on the machine itself: `server/recover-admin.js`.
+  logged). Last resort on the machine itself: `server/recover-admin.js`. A temporary password is good for 7 days (`users.temp_until`,
+  `TEMP_DAYS`/`tempExpired()` in `server.js`): after that sign-in and the first password change are refused until someone gives a new
+  one; choosing a password clears it. Set it wherever `must_change=1` is set.
+- **The admin's activity log** (`ADMIN_AUDIT` in `server.js`) leaves out everything a team does. A new audit family for team
+  activity (`shadow.*`, `bulletin.*`, `onboarding.*`, `pto.*`, …) must be added to it, with a test (`tests/adminlog.test.js`).
 - **Profile pictures** (`/api/me/photo`, `/api/photos`, `user_photos`): optional, each person sets only their own; checked by
   their bytes (PNG, JPEG or WebP, 300 KB), served with a sandbox CSP to anyone signed in (never to people who aren't).
 - **Managers' own status** (`mgr_presence`, `/api/presence/*`, in `server/status.js`): separate from Team status. A manager who turns sharing on sets Available, Away or Offline
@@ -257,7 +261,8 @@ anything structural; this file is the short list of rules.
   averages and lists (`u.role='agent'` filters), not deleted.
 - **Directors and departments are optional.** Everything must keep working with no departments at all.
 - Connected calendars (`server/extcal.js`) must refuse addresses that point at the server itself (loopback,
-  link-local) unless `CALDAV_ALLOW_LOCAL=true`.
+  link-local) unless `CALDAV_ALLOW_LOCAL=true`. An agent who isn't on a team yet (a fresh sign-up) can't add one (`onTeam()`),
+  so an outsider who signs up can't have CrewDesk contact other servers.
 
 ## How to check your work
 
@@ -269,7 +274,9 @@ DATA_DIR=./data-dev COOKIE_SECURE=false node server/server.js   # run locally on
 - Add or update a test in `tests/` with every feature or fix, especially anything about who can see what.
 - The tests run on a steady clock: today's date at 10am Chicago time (`tests/clock.js`, loaded by `helpers.js` into the test
   process and every test server). Use `Date`/`now()` in server code and never SQLite's `'now'`, so the clock applies.
-  `CREWDESK_REAL_CLOCK=1 node --test` runs on the real time.
+  `CREWDESK_REAL_CLOCK=1 node --test` runs on the real time. `CREWDESK_TEST_DAY=2026-12-31 node --test` runs as if it were that day
+  (still 10am Chicago): try a 1st of the month, late December and a clock-change day. In tests use `day(n)` from `helpers.js`
+  (n days from today) instead of fixed dates, which age out of "recent" windows.
 - Check new screens at desktop and phone width (about 390 px) and in dark mode.
 - Run `node --check` on any JS file you edit.
 

@@ -39,7 +39,7 @@ test('temporary passwords', async (t) => {
   });
 
   await t.test('admins are recovered on the server', async () => {
-    const run = (...a) => execFileSync(process.execPath, [path.join(ROOT, 'server', 'recover-admin.js'), ...a], { env: { ...process.env, DATA_DIR: srv.dir }, encoding: 'utf8' });
+    const run = (...a) => execFileSync(process.execPath, ['--require', path.join(__dirname, 'clock.js'), path.join(ROOT, 'server', 'recover-admin.js'), ...a], { env: { ...process.env, DATA_DIR: srv.dir }, encoding: 'utf8' });
     assert.match(run(), /admin\s+\(Ada Admin\)/);
     assert.throws(() => run('lani'), (e) => /isn’t an admin/.test(e.stdout));
     const outp = run('admin', '--two-step'), pw = (outp.match(/^ {4}(\S+)$/m) || [])[1];

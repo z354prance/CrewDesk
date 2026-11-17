@@ -85,7 +85,8 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
   the department's director, refreshed by `syncDirectors()` after any department change, so access checks stay one
   lookup. Always call `syncDirectors()` after changing departments or a team's department.
 - 1x1 access lives in `teamnotes.js`: `threadFor()` (who may open), `canWriteThread()` (only the thread's manager),
-  `isDirectorFor()` (the agent's director reads).
+  `isDirectorFor()` (the agent's director reads), `isPeer()`/`peerManager()` (a director's 1x1 with a manager: the manager's own
+  notes in `oneone_mgrnotes` and shared follow-ups).
 - Rosters only show agents: queries filter with `(u.id IS NULL OR u.role='agent')`.
 
 ## Data model (SQLite, `data/absence.db`)

@@ -10,11 +10,19 @@ const net = require('node:net');
 const ROOT = path.join(__dirname, '..');
 
 // the tests' clock: today at 10am Chicago time (see clock.js). CREWDESK_REAL_CLOCK=1 runs them on the real time instead.
+// CREWDESK_TEST_DAY=2026-12-31 runs them as if it were that day (still 10am Chicago), to catch tests that only pass on some dates.
 if (!process.env.CREWDESK_CLOCK_OFFSET && !process.env.CREWDESK_REAL_CLOCK) {
   const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const p = {}; for (const x of f.formatToParts(new Date())) p[x.type] = +x.value;
   const wallNow = Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second), wall10 = Date.UTC(p.year, p.month - 1, p.day, 10, 0, 0);
-  process.env.CREWDESK_CLOCK_OFFSET = String(wall10 - wallNow);
+  let off = wall10 - wallNow;
+  const td = /^(\d{4})-(\d{2})-(\d{2})$/.exec(process.env.CREWDESK_TEST_DAY || '');
+  if (td) {   // the moment it's 10am in Chicago on that day
+    const want = Date.UTC(+td[1], +td[2] - 1, +td[3], 10, 0, 0), wall = (ms) => { const w = {}; for (const x of f.formatToParts(new Date(ms))) w[x.type] = +x.value; return Date.UTC(w.year, w.month - 1, w.day, w.hour % 24, w.minute, w.second); };
+    let ms = want + 6 * 3600e3; ms += want - wall(ms); ms += want - wall(ms);
+    off = ms - Date.now();
+  }
+  process.env.CREWDESK_CLOCK_OFFSET = String(off);
 }
 require('./clock.js');
 const CLOCK = path.join(__dirname, 'clock.js');
@@ -83,4 +91,7 @@ async function seed(url) {
   return { admin, ...users, ids, teams: { A, B }, dept: D, PW };
 }
 
-module.exports = { startServer, Client, seed, ROOT };
+// a date n days from the tests' today (Chicago), as YYYY-MM-DD: use this instead of fixed dates, which age out of "recent" windows
+const day = (n = 0) => new Date(Date.now() + n * 86400e3).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+
+module.exports = { startServer, Client, seed, ROOT, day };
