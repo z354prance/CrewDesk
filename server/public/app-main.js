@@ -441,8 +441,9 @@ async function boot() {
     await loadMe();
     if (location.hash === '#/login' || !location.hash) location.hash = homeHash();
     route();
-    if (ssoNote) toast(SSO_MSG[ssoNote]);
-  } catch { viewLogin(); const e = ssoNote && document.querySelector('.auth .err'); if (e) e.textContent = SSO_MSG[ssoNote]; }
+    if (ssoNote && ssoNote !== 'choose') toast(SSO_MSG[ssoNote]);
+  } catch { if (ssoNote === 'choose') return viewSsoChoose();   // first single sign-on: link an account or make one
+    viewLogin(); const e = ssoNote && document.querySelector('.auth .err'); if (e) e.textContent = SSO_MSG[ssoNote]; }
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use

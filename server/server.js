@@ -552,7 +552,8 @@ route('POST', '/api/setup', { auth: false }, async ({ body, res }) => {
   newSession(res, r.lastInsertRowid, 'full', false);
   return { ok: true };
 });
-route('POST', '/api/login', { auth: false }, async ({ body, req, res }) => {
+// the username-and-password check, shared by signing in and by linking a single sign-on to an existing account (sso.js)
+async function passwordSignIn(body, req) {
   // a whole office can share one address, so only wrong sign-ins count against it (each account also locks after 5)
   const ipKey = 'loginfail:' + clientIp(req);
   if (rateFull(ipKey, 100, 15 * 60e3)) throw new HttpError(429, 'Too many wrong sign-ins from this network. Wait a few minutes and try again.');
@@ -573,6 +574,21 @@ route('POST', '/api/login', { auth: false }, async ({ body, req, res }) => {
   if (u.disabled) throw new HttpError(403, 'This account has been disabled. Contact an admin.');
   q('UPDATE users SET failed=0, locked_until=0 WHERE id=?').run(u.id);
   if (tempExpired(u)) { audit(u.id, 'login.temp_expired'); throw new HttpError(403, TEMP_EXPIRED); }
+  return u;
+}
+// a two-step code from the authenticator app, or one of the backup codes (each works once)
+function totpCheck(u, code) {
+  rateLimit('totp:' + u.id, 8, 15 * 60e3);
+  const st = verifyTotp(u.totp_secret, code, u.totp_last_step);
+  if (st) { q('UPDATE users SET totp_last_step=? WHERE id=?').run(st, u.id); return; }
+  if (code && /[a-z]/i.test(code)) {     // a backup code
+    const codes = JSON.parse(u.backup_codes), h = sha256(String(code).trim().toLowerCase());
+    if (codes.includes(h)) { q('UPDATE users SET backup_codes=? WHERE id=?').run(JSON.stringify(codes.filter((c) => c !== h)), u.id); audit(u.id, 'login.backup_code_used', { detail: { left: codes.length - 1 } }); return; }
+  }
+  throw new HttpError(401, 'That code didn’t work. Check the time on your phone and try the newest code.');
+}
+route('POST', '/api/login', { auth: false }, async ({ body, req, res }) => {
+  const u = await passwordSignIn(body, req);
   if (u.totp_enabled) { newSession(res, u.id, 'totp', !!body.remember); return { next: 'totp' }; }
   newSession(res, u.id, 'full', !!body.remember);
   q('UPDATE users SET last_login=? WHERE id=?').run(now(), u.id);
@@ -580,15 +596,7 @@ route('POST', '/api/login', { auth: false }, async ({ body, req, res }) => {
   return { next: u.must_change ? 'change-password' : 'app' };
 });
 route('POST', '/api/login/totp', { auth: 'totp' }, ({ body, sess, req, res }) => {
-  rateLimit('totp:' + sess.u.id, 8, 15 * 60e3);
-  const u = sess.u; let ok = false;
-  const st = verifyTotp(u.totp_secret, body.code, u.totp_last_step);
-  if (st) { q('UPDATE users SET totp_last_step=? WHERE id=?').run(st, u.id); ok = true; }
-  else if (body.code && /[a-z]/i.test(body.code)) {     // a backup code
-    const codes = JSON.parse(u.backup_codes), h = sha256(String(body.code).trim().toLowerCase());
-    if (codes.includes(h)) { q('UPDATE users SET backup_codes=? WHERE id=?').run(JSON.stringify(codes.filter((c) => c !== h)), u.id); ok = true; audit(u.id, 'login.backup_code_used', { detail: { left: codes.length - 1 } }); }
-  }
-  if (!ok) throw new HttpError(401, 'That code didn’t work. Check the time on your phone and try the newest code.');
+  const u = sess.u; totpCheck(u, body.code);
   q('DELETE FROM sessions WHERE token_hash=?').run(sess.s.token_hash);
   newSession(res, u.id, 'full', !!sess.s.remember);
   q('UPDATE users SET last_login=? WHERE id=?').run(now(), u.id);
@@ -2102,7 +2110,7 @@ OUTAGE = require('./outage.js')({ db, q, now, route, bad, deny, HttpError, audit
 FUN = require('./fun.js')({ db, q, now, route, bad, deny, today, MSG: () => MSG, readPrefs });   // Home break cards: daily trivia, the word puzzle, private badges
 pruneExtras();   // extra teams that stopped qualifying while the server was down
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
-SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies });
+SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck });
 
 // ---------- HTTP server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };

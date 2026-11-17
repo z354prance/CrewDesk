@@ -4,6 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 const { startServer, seed, Client } = require('./helpers');
 
 // a tiny OpenID Connect provider shaped like Keycloak's realm endpoints
@@ -52,9 +54,13 @@ test('single sign-on', async (t) => {
     let cb = srv.url + '/api/sso/callback?code=' + code + '&state=' + encodeURIComponent(p.get('state'));
     if (edit) cb = edit(cb, p);
     const r = await fetch(cb, { headers: { Cookie: [ssoCookie, as.cookie].filter(Boolean).join('; ') }, redirect: 'manual' });
-    const m = (r.headers.get('set-cookie') || '').match(/at_session=([^;]+)/); if (m && m[1]) as.cookie = 'at_session=' + m[1];
+    const set = r.headers.get('set-cookie') || '', m = set.match(/at_session=([^;]+)/); if (m && m[1]) as.cookie = 'at_session=' + m[1];
+    const pend = set.match(/at_ssolink=([^;]+)/); if (pend && pend[1]) as.pend = 'at_ssolink=' + pend[1];
     return { as, landed: (await r.text()).match(/url=([^"]+)"/)[1], status: r.status };
   }
+  // the first sign-in's page: "I have an account" (its username and password) or "I'm new"
+  const answer = (as, path, body) => as.req('POST', '/api/sso/pending/' + path, body || {}, { Cookie: as.pend });
+  const fresh = async (claims) => { const r = await sso(claims); assert.strictEqual(r.landed, '/?sso=choose'); assert.strictEqual((await r.as.get('/api/me')).status, 401, 'not signed in yet'); return r.as; };
 
   await t.test('off until an admin sets it up', async () => {
     assert.strictEqual((await new Client(srv.url).get('/api/setup')).json.sso, null);
@@ -75,9 +81,13 @@ test('single sign-on', async (t) => {
 
   let newbie;
   await t.test('someone new gets an agent account with no team', async () => {
-    const r = await sso({ sub: 'kc-1', preferred_username: 'sam.new@corp.example', name: 'Sam New' });
-    assert.strictEqual(r.landed, '/?sso=new');
-    const me = (await r.as.get('/api/me')).json.user;
+    await W.admin.patch('/api/admin/settings', { signup: false });   // Self sign-up being off doesn't stop it: management made the Keycloak sign-in
+    const as = await fresh({ sub: 'kc-1', preferred_username: 'sam.new@corp.example', name: 'Sam New' });
+    assert.deepStrictEqual((await as.req('GET', '/api/sso/pending', undefined, { Cookie: as.pend })).json, { as: 'sam.new@corp.example', name: 'Sam New', label: 'Sign in with Keycloak' });
+    assert.strictEqual((await new Client(srv.url).get('/api/sso/pending')).status, 410, 'only the browser that signed in');
+    const made = await answer(as, 'new'); assert.strictEqual(made.status, 200, made.text); assert.strictEqual(made.json.created, true);
+    assert.strictEqual((await answer(as, 'new')).status, 410, 'once');
+    const r = { as }, me = (await r.as.get('/api/me')).json.user;
     assert.deepStrictEqual([me.username, me.name, me.role, me.hasPassword, me.mustChange], ['sam.new', 'Sam New', 'agent', false, false]);
     assert.ok((await W.tay.get('/api/unassigned')).json.people.some((p) => p.name === 'Sam New'));
     newbie = r.as;
@@ -90,18 +100,44 @@ test('single sign-on', async (t) => {
     assert.strictEqual((await W.admin.get('/api/admin/users')).json.users.filter((u) => u.name === 'Sam New').length, 1);
   });
 
-  await t.test('an existing account is matched by username, and keeps its role', async () => {
-    const r = await sso({ sub: 'kc-tay', preferred_username: 'TAY' });
-    const me = (await r.as.get('/api/me')).json.user;
+  await t.test('nothing is matched by name: an existing account is linked by signing in to it once', async () => {
+    const as = await fresh({ sub: 'kc-tay', preferred_username: 'TAY' });
+    assert.strictEqual((await answer(as, 'link', { username: 'tay', password: 'wrong-password' })).status, 401);
+    assert.strictEqual((await answer(as, 'link', { username: 'nobody', password: W.PW })).status, 401);
+    assert.strictEqual((await as.get('/api/me')).status, 401);
+    const ok = await answer(as, 'link', { username: 'tay', password: W.PW }); assert.strictEqual(ok.status, 200, ok.text); assert.strictEqual(ok.json.next, 'app');
+    const r = { as }, me = (await r.as.get('/api/me')).json.user;
     assert.deepStrictEqual([me.username, me.role], ['tay', 'manager']);
+    assert.strictEqual((await sso({ sub: 'kc-tay', preferred_username: 'renamed' })).landed, '/', 'from then on Keycloak alone signs them in');
+    // an account that's already linked can't be taken by a second identity, even with its password
+    const two = await fresh({ sub: 'kc-tay-2', preferred_username: 'tay' });
+    assert.strictEqual((await answer(two, 'link', { username: 'tay', password: W.PW })).status, 409);
+    assert.strictEqual((await two.get('/api/me')).status, 401);
+    await answer(two, 'cancel'); assert.strictEqual((await answer(two, 'new')).status, 410);
     assert.strictEqual((await r.as.get('/api/teams')).json.teams.length, 1, 'same teams as before');
     assert.ok((await W.admin.get('/api/admin/users')).json.users.find((u) => u.username === 'tay').sso);
   });
 
-  await t.test('admin accounts are never matched automatically', async () => {
-    const r = await sso({ sub: 'kc-evil', preferred_username: 'admin' });
-    const me = (await r.as.get('/api/me')).json.user;
-    assert.strictEqual(me.role, 'agent'); assert.notStrictEqual(me.username, 'admin');
+  await t.test('a Keycloak name that matches someone gets nothing without their password', async () => {
+    for (const name of ['admin', 'dina', 'jake']) {
+      const as = await fresh({ sub: 'kc-evil-' + name, preferred_username: name });
+      assert.strictEqual((await answer(as, 'link', { username: name, password: 'not-the-password' })).status, 401);
+      const made = await answer(as, 'new'); assert.strictEqual(made.status, 200);
+      const me = (await as.get('/api/me')).json.user;
+      assert.strictEqual(me.role, 'agent'); assert.strictEqual(me.username, name + '2', 'a new account beside it, never theirs');
+    }
+  });
+
+  await t.test('an account with two-step sign-in needs its code to link; a temporary password works', async () => {
+    const db = new DatabaseSync(path.join(srv.dir, 'absence.db')); try { db.prepare("UPDATE users SET totp_enabled=1, totp_secret='JBSWY3DPEHPK3PXP' WHERE username='lani'").run(); } finally { db.close(); }
+    const as = await fresh({ sub: 'kc-lani', preferred_username: 'someone.else' });
+    assert.deepStrictEqual((await answer(as, 'link', { username: 'lani', password: W.PW })).json, { next: 'code' });
+    assert.strictEqual((await answer(as, 'link', { username: 'lani', password: W.PW, code: '000000' })).status, 401);
+    assert.strictEqual((await as.get('/api/me')).status, 401, 'not linked without the code');
+    const tmp = (await W.tay.post('/api/users/' + W.ids.jake + '/temp-password')).json.tempPassword;
+    const j = await fresh({ sub: 'kc-jake', preferred_username: 'jacob' });
+    assert.deepStrictEqual((await answer(j, 'link', { username: 'jake', password: tmp })).json, { next: 'change-password' });
+    assert.strictEqual((await j.post('/api/me/password', { current: tmp, password: W.PW })).status, 200);
   });
 
   await t.test('an admin links their own account from Account', async () => {
@@ -128,7 +164,12 @@ test('single sign-on', async (t) => {
 
   await t.test('a disabled account is refused', async () => {
     await W.admin.patch('/api/admin/users/' + W.ids.olive, { disabled: true });
-    assert.strictEqual((await sso({ sub: 'kc-olive', preferred_username: 'olive' })).landed, '/?sso=disabled');
+    const as = await fresh({ sub: 'kc-olive', preferred_username: 'olive' });
+    const no = await answer(as, 'link', { username: 'olive', password: W.PW }); assert.strictEqual(no.status, 401, no.text);   // a disabled account's password never checks out
+    await W.admin.patch('/api/admin/users/' + W.ids.olive, { disabled: false });
+    assert.strictEqual((await answer(as, 'link', { username: 'olive', password: W.PW })).status, 200);
+    await W.admin.patch('/api/admin/users/' + W.ids.olive, { disabled: true });
+    assert.strictEqual((await sso({ sub: 'kc-olive' })).landed, '/?sso=disabled', 'and a linked one');
     await W.admin.patch('/api/admin/users/' + W.ids.olive, { disabled: false });
   });
 
@@ -147,6 +188,18 @@ test('single sign-on', async (t) => {
     assert.strictEqual((await newbie.post('/api/me/password', { password: 'newpassword1' })).status, 200);
     assert.strictEqual((await newbie.del('/api/me/sso')).status, 200);
     assert.strictEqual((await new Client(srv.url).post('/api/login', { username: 'sam.new', password: 'newpassword1' })).status, 200);
+  });
+
+  await t.test('admins see who is linked and can unlink, with Undo; nobody else', async () => {
+    const L = (await W.admin.get('/api/admin/sso/links')).json.links, tay = L.find((l) => l.username === 'tay');
+    assert.deepStrictEqual([tay.as, tay.role, tay.hasPassword], ['renamed', 'manager', true]);
+    for (const c of [W.tay, W.dina, W.lani]) { assert.strictEqual((await c.get('/api/admin/sso/links')).status, 403); assert.strictEqual((await c.del('/api/admin/sso/links/' + W.ids.tay)).status, 403); }
+    assert.ok(!(await W.admin.del('/api/admin/sso/links/' + W.ids.tay)).json.links.some((l) => l.username === 'tay'));
+    assert.strictEqual((await sso({ sub: 'kc-tay' })).landed, '/?sso=choose', 'they link again with their password');
+    assert.ok((await W.admin.post('/api/admin/sso/links/' + W.ids.tay + '/restore')).json.links.some((l) => l.username === 'tay'));
+    assert.strictEqual((await sso({ sub: 'kc-tay' })).landed, '/');
+    assert.strictEqual((await W.admin.post('/api/admin/sso/links/' + W.ids.tay + '/restore')).status, 400, 'only what was just removed');
+    assert.strictEqual((await W.admin.post('/api/admin/sso/links/' + W.ids.max + '/restore')).status, 400, 'an admin can never make a link');
   });
 
   await t.test('turning it off hides the button and stops new sign-ins', async () => {

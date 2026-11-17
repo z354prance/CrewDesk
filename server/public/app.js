@@ -640,8 +640,33 @@ ACT.ssoGo = (b) => { const r = b.closest('form').querySelector('[name=remember]'
 const SSO_MSG = { denied: 'Single sign-on was canceled.', expired: 'That sign-in took too long or was started in another tab. Try again.',
   failed: 'Single sign-on didn’t work. Try again or use your password. If it keeps happening, tell your admin (the details are in the activity log).',
   disabled: 'This account has been disabled. Contact an admin.', off: 'Single sign-on isn’t set up on this site.', busy: 'Too many attempts. Wait a few minutes and try again.',
-  taken: 'That single sign-on account is already linked to a different CrewDesk account.', linked: 'Your single sign-on account is linked. You can use it on the sign-in page now.', new: 'Welcome! Your account is ready. A manager can add you to their team.' };
+  taken: 'That single sign-on account is already linked to a different CrewDesk account.', linked: 'Your single sign-on account is linked. You can use it on the sign-in page now.', new: 'Welcome! Your account is ready. A manager can add you to their team.', choose: 'One more step to finish signing in.' };
 const ssoNote = (() => { const v = new URLSearchParams(location.search).get('sso'); if (v) history.replaceState(null, '', location.pathname + location.hash); return SSO_MSG[v] ? v : null; })();
+// The first time someone signs in with single sign-on: do they already have a CrewDesk account? Yes: they sign in to it once
+// (username, password, and their two-step code if they have one) and the two are linked. No: a new account is made for them.
+async function viewSsoChoose() {
+  let P; try { P = await api('GET', '/api/sso/pending'); } catch (e) { viewLogin(); const el = document.querySelector('.auth .err'); if (el) el.textContent = e.message; return; }
+  authPage('<form data-form="ssoLinkAcct"><div><h2 style="font-size:24px">One more step</h2><p class="sub">You’re signed in with single sign-on' + (P.as ? ' as <b>' + esc(P.as) + '</b>' : '') + '. This is the first time, so tell us: do you already have a CrewDesk account?</p></div>' +
+    '<div class="ssochoice"><b>Yes, I have an account</b><p class="sub" style="font-size:13px">Sign in to it once to link the two. After this, single sign-on is all you need.</p>' +
+    '<label class="f">CrewDesk username<input name="username" required autocomplete="username"></label><label class="f">CrewDesk password<input name="password" type="password" required autocomplete="current-password"></label>' +
+    '<label class="f" id="ssoCodeF" hidden>Two-step code<input name="code" class="code" autocomplete="one-time-code" inputmode="numeric"></label>' +
+    '<div class="err"></div><button class="btn primary" type="submit">Link my account and sign in</button>' +
+    '<p class="sub" style="font-size:13px">Forgot your CrewDesk password? Ask your manager, director or an admin for a temporary one, then sign in with single sign-on again.</p></div>' +
+    '<div class="ssoor"><span>or</span></div>' +
+    '<div class="ssochoice"><b>No, I’m new to CrewDesk</b><p class="sub" style="font-size:13px">We’ll make your account' + (P.name ? ' for <b>' + esc(P.name) + '</b>' : '') + '. A manager can then add you to their team.</p>' +
+    '<button class="btn" type="button" data-act="ssoNewAcct">Create my account</button></div>' +
+    '<button class="linkbtn" type="button" data-act="ssoChooseCancel" style="align-self:flex-start">← Back to sign in</button></form>');
+}
+FORM.ssoLinkAcct = async (d) => {
+  const r = await api('POST', '/api/sso/pending/link', { username: d.username, password: d.password, code: d.code || undefined });
+  if (r.next === 'code') { const f = $('#ssoCodeF'); f.hidden = false; f.querySelector('input').required = true; f.querySelector('input').focus(); throw new Error('This account uses two-step sign-in. Enter the code from your authenticator app, or a backup code.'); }
+  await afterLogin(r.next); toast('Your account is linked. From now on, single sign-on is all you need.');
+};
+ACT.ssoNewAcct = async (b) => {
+  b.disabled = true;
+  try { await api('POST', '/api/sso/pending/new'); await afterLogin('app'); toast(SSO_MSG.new); } catch (e) { b.disabled = false; const el = b.closest('form').querySelector('.err'); if (el) el.textContent = e.message; }
+};
+ACT.ssoChooseCancel = async () => { await api('POST', '/api/sso/pending/cancel').catch(() => {}); viewLogin(); };
 function viewSignup() {
   authPage('<form data-form="signup"><div><h2 style="font-size:24px">Create your account</h2><p class="sub">Track your own attendance. A manager can add you to their team later.</p></div>' +
     '<div class="row" style="gap:10px"><label class="f" style="flex:1 1 140px">First name<input name="first" required autocomplete="given-name"></label><label class="f" style="flex:1 1 140px">Last name<input name="last" required autocomplete="family-name"></label></div><p class="sub" style="font-size:13px;margin:-6px 0 0">Your full name as your manager knows it, not a nickname.</p><label class="f">Choose a username<input name="username" required autocomplete="username"></label>' +

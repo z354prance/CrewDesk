@@ -2788,3 +2788,6 @@ button.fnlk{cursor:pointer}button.fnlk:hover{border-color:var(--accent)}.fnlk.wi
 .careedl .linkbtn{display:inline-flex;align-items:center;gap:4px;font-size:13px}.careedl .linkbtn .ico{width:14px;height:14px}
 @media(max-width:900px){.carerubg,.careglevels{grid-template-columns:1fr 1fr}.careedgrid,.careedtop,.caretips ul{grid-template-columns:1fr}.caregside{display:none}}
 #modal.caremodal{z-index:70}body:has(#modal.caremodal:not([hidden])) #toast{z-index:80}   /* the guide opens over the 1x1 editor */
+/* single sign-on: the first sign-in's "do you already have an account?" page, and the admin's list of who is linked */
+.ssochoice{display:flex;flex-direction:column;gap:12px}.ssochoice>b{font-size:15px}.ssochoice .sub{margin:-6px 0 0}
+.ssolinks{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}.ssolinks summary{cursor:pointer;font-weight:600;font-size:14px}.ssolinks .scroll{margin-top:8px}

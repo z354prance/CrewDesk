@@ -3,13 +3,16 @@
 // Authorization-code flow with PKCE, a confidential or public client, id_token signature checked against the
 // provider's published keys. Roles stay in CrewDesk: SSO only proves who someone is.
 //  - an SSO identity (issuer + subject) is linked to one CrewDesk account (sso_links)
-//  - first sign-in: link to the account with the same username (never an admin; admins link from Account),
-//    otherwise create a new agent account with no team
-//  - password sign-in keeps working for everyone
+//  - first sign-in (decided Nov 17): nothing is matched by name. The person is asked whether they already have a CrewDesk
+//    account. Yes: they sign in to it once with its username and password (and two-step code), which links the two.
+//    No: a new agent account with no team is made from what the provider says about them (whether or not Self sign-up is
+//    on: management made the provider's sign-in). An account already linked to another identity is refused, not replaced.
+//  - after that the provider alone signs them in (two-step codes are the provider's job); password sign-in keeps working
+//  - admins see who is linked to which provider name and can unlink (with Undo); they can never link one themselves
 const crypto = require('node:crypto');
 
 module.exports = function setupSso(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc, dec, requireAdmin, COOKIE_SECURE, parseCookies } = x;
+  const { db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc, dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck } = x;
 
   db.exec(`CREATE TABLE IF NOT EXISTS sso_links(
     issuer TEXT NOT NULL, sub TEXT NOT NULL, user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
@@ -126,32 +129,61 @@ module.exports = function setupSso(x) {
       audit(f.link, 'sso.linked', { detail: { as: uname } });
       return to('linked');
     }
-    let u = linked && q('SELECT * FROM users WHERE id=?').get(linked.user_id), created = false;
-    if (!u) {   // first time: the account with the same username (not an admin, not linked elsewhere), or a new agent account
+    const u = linked && q('SELECT * FROM users WHERE id=?').get(linked.user_id);
+    if (!u) {   // first time: nothing is matched by name. They say whether they already have an account (the next page).
+      const key = crypto.randomBytes(24).toString('base64url'), t = now(); for (const [k, v] of pending) if (v.exp < t) pending.delete(k);
       const base = cleanName(uname) || 'user';
-      const same = q(`SELECT u.* FROM users u LEFT JOIN sso_links l ON l.user_id=u.id WHERE lower(u.username)=lower(?) AND u.role<>'admin' AND l.user_id IS NULL`).get(base);
-      if (same) { u = same; q('INSERT INTO sso_links(issuer,sub,user_id,username,created) VALUES(?,?,?,?,?)').run(iss, sub, u.id, uname, now()); audit(u.id, 'sso.linked', { detail: { as: uname, matched: true } }); }
-      else {
-        let username = base, n = 2; while (q('SELECT 1 FROM users WHERE lower(username)=lower(?)').get(username)) username = base.slice(0, 34) + n++;
-        const name = (String(claims.name || [claims.given_name, claims.family_name].filter(Boolean).join(' ') || base).trim()).slice(0, 80);
-        const id = tx(() => {
-          const pid = q('INSERT INTO people(team_id,name,settings,created_at) VALUES(NULL,?,?,?)').run(name, '{}', now()).lastInsertRowid;
-          const uid = q('INSERT INTO users(username,name,pass_hash,role,person_id,created_at) VALUES(?,?,?,?,?,?)').run(username, name, '!', 'agent', pid, now()).lastInsertRowid;
-          q('INSERT INTO sso_links(issuer,sub,user_id,username,created) VALUES(?,?,?,?,?)').run(iss, sub, uid, uname, now());
-          audit(uid, 'user.created_by_sso', { person: pid, detail: { username } });
-          return uid;
-        });
-        u = q('SELECT * FROM users WHERE id=?').get(id); created = true;
-      }
+      pending.set(key, { iss, sub, uname, base, name: (String(claims.name || [claims.given_name, claims.family_name].filter(Boolean).join(' ') || base).trim()).slice(0, 80), idt, remember: f.remember, exp: t + PENDING_MS });
+      pendCookie(res, key);
+      return to('choose');
     }
     if (u.disabled) return to('disabled');
-    const th = newSession(res, u.id, 'full', f.remember);
-    q('UPDATE sessions SET sso_idt=? WHERE token_hash=?').run(idt, th);
-    q('UPDATE users SET last_login=?, failed=0, locked_until=0 WHERE id=?').run(now(), u.id);
-    q('UPDATE sso_links SET last_used=?, username=? WHERE user_id=?').run(now(), uname, u.id);
-    audit(u.id, 'login', { detail: { via: 'sso' } });
-    return back(res, created ? '/?sso=new' : '/');
+    finish(res, u, { idt, remember: f.remember, uname });
+    return back(res, '/');
   });
+
+  // ---------- the first sign-in: link an existing account, or make a new one ----------
+  // Held for 15 minutes in memory, under a cookie only this browser has. Nothing about the person is saved until they choose.
+  const pending = new Map(), PENDING_MS = 15 * 60e3;
+  const pendCookie = (res, v) => res.appendHeader('Set-Cookie', ['at_ssolink=' + (v || ''), 'Path=/api/sso', 'HttpOnly', 'SameSite=Strict', COOKIE_SECURE ? 'Secure' : '', 'Max-Age=' + (v ? PENDING_MS / 1000 : 0)].filter(Boolean).join('; '));
+  const pendOf = (req) => { const k = parseCookies(req.headers.cookie).at_ssolink, p = k && pending.get(k); if (!p || p.exp < now()) { if (k) pending.delete(k); throw new HttpError(410, 'That sign-in took too long. Start again from the sign-in page.'); } return { k, p }; };
+  const done = (res, k) => { pending.delete(k); pendCookie(res, ''); };
+  function finish(res, u, p) {
+    const th = newSession(res, u.id, 'full', p.remember);
+    q('UPDATE sessions SET sso_idt=? WHERE token_hash=?').run(p.idt, th);
+    q('UPDATE users SET last_login=?, failed=0, locked_until=0 WHERE id=?').run(now(), u.id);
+    q('UPDATE sso_links SET last_used=?, username=? WHERE user_id=?').run(now(), p.uname, u.id);
+    audit(u.id, 'login', { detail: { via: 'sso' } });
+  }
+  route('GET', '/api/sso/pending', { auth: false }, ({ req }) => { const { p } = pendOf(req); return { as: p.uname, name: p.name, label: cfg().label }; });
+  // "Yes, I have an account": its username and password (and two-step code when it has one) prove it's theirs
+  route('POST', '/api/sso/pending/link', { auth: false }, async ({ req, res, body }) => {
+    const { k, p } = pendOf(req); if (!ready()) bad('Single sign-on isn’t set up on this site.');
+    const u = await passwordSignIn(body || {}, req);
+    if (u.totp_enabled) { if (!body.code) return { next: 'code' }; totpCheck(u, String(body.code)); }
+    if (q('SELECT 1 FROM sso_links WHERE user_id=?').get(u.id)) throw new HttpError(409, 'That account is already linked to a different single sign-on. Ask an admin to unlink it first.');
+    if (q('SELECT 1 FROM sso_links WHERE issuer=? AND sub=?').get(p.iss, p.sub)) throw new HttpError(409, 'This single sign-on is already linked. Start again from the sign-in page.');
+    q('INSERT INTO sso_links(issuer,sub,user_id,username,created) VALUES(?,?,?,?,?)').run(p.iss, p.sub, u.id, p.uname, now());
+    audit(u.id, 'sso.linked', { detail: { as: p.uname, how: 'signed in' } });
+    done(res, k); finish(res, u, p);
+    return { next: u.must_change ? 'change-password' : 'app' };
+  });
+  // "No, I'm new": an agent account with no team, from what the provider says about them
+  route('POST', '/api/sso/pending/new', { auth: false }, ({ req, res }) => {
+    const { k, p } = pendOf(req); if (!ready()) bad('Single sign-on isn’t set up on this site.');
+    if (q('SELECT 1 FROM sso_links WHERE issuer=? AND sub=?').get(p.iss, p.sub)) throw new HttpError(409, 'This single sign-on is already linked. Start again from the sign-in page.');
+    let username = p.base, n = 2; while (q('SELECT 1 FROM users WHERE lower(username)=lower(?)').get(username)) username = p.base.slice(0, 34) + n++;
+    const id = tx(() => {
+      const pid = q('INSERT INTO people(team_id,name,settings,created_at) VALUES(NULL,?,?,?)').run(p.name, '{}', now()).lastInsertRowid;
+      const uid = q('INSERT INTO users(username,name,pass_hash,role,person_id,created_at) VALUES(?,?,?,?,?,?)').run(username, p.name, '!', 'agent', pid, now()).lastInsertRowid;
+      q('INSERT INTO sso_links(issuer,sub,user_id,username,created) VALUES(?,?,?,?,?)').run(p.iss, p.sub, uid, p.uname, now());
+      audit(uid, 'user.created_by_sso', { person: pid, detail: { username } });
+      return uid;
+    });
+    done(res, k); finish(res, q('SELECT * FROM users WHERE id=?').get(id), p);
+    return { next: 'app', created: true };
+  });
+  route('POST', '/api/sso/pending/cancel', { auth: false }, ({ req, res }) => { const k = parseCookies(req.headers.cookie).at_ssolink; if (k) pending.delete(k); pendCookie(res, ''); return { ok: true }; });
 
   // where to send the browser after signing out, so Keycloak signs them out too
   async function logoutUrl(req, sess) {
@@ -194,6 +226,24 @@ module.exports = function setupSso(x) {
     DISC = null; JWKS = null;
     audit(user.id, 'settings.sso', { detail: { on, issuer, clientId, secretChanged: body.secret != null } });
     return adminView(req);
+  });
+  // who is linked to which provider name. An admin can unlink (the person then links again with their password); Undo puts
+  // back exactly what was removed. An admin can never create a link: that would be a way into someone's account.
+  const undone = new Map();   // user id -> the removed link, for 10 minutes
+  const linksOut = () => q('SELECT l.user_id, l.username AS linkedAs, l.created, l.last_used, u.name, u.username, u.role, u.pass_hash FROM sso_links l JOIN users u ON u.id=l.user_id ORDER BY u.name COLLATE NOCASE').all()
+    .map((r) => ({ id: r.user_id, name: r.name, username: r.username, role: r.role, as: r.linkedAs, since: r.created, lastUsed: r.last_used, hasPassword: String(r.pass_hash).startsWith('scrypt$') }));
+  route('GET', '/api/admin/sso/links', ({ user }) => { requireAdmin(user); return { links: linksOut() }; });
+  route('DELETE', '/api/admin/sso/links/:id', ({ user, params }) => {
+    requireAdmin(user); const l = q('SELECT * FROM sso_links WHERE user_id=?').get(+params.id); if (!l) deny();
+    q('DELETE FROM sso_links WHERE user_id=?').run(l.user_id); undone.set(l.user_id, { l, exp: now() + 10 * 60e3 });
+    audit(user.id, 'sso.unlinked_by_admin', { detail: { user: l.user_id } });
+    return { links: linksOut() };
+  });
+  route('POST', '/api/admin/sso/links/:id/restore', ({ user, params }) => {
+    requireAdmin(user); const x2 = undone.get(+params.id); undone.delete(+params.id);
+    if (!x2 || x2.exp < now() || q('SELECT 1 FROM sso_links WHERE user_id=? OR (issuer=? AND sub=?)').get(x2.l.user_id, x2.l.issuer, x2.l.sub)) bad('That can’t be put back now.');
+    q('INSERT INTO sso_links(issuer,sub,user_id,username,created,last_used) VALUES(?,?,?,?,?,?)').run(x2.l.issuer, x2.l.sub, x2.l.user_id, x2.l.username, x2.l.created, x2.l.last_used);
+    return { links: linksOut() };
   });
   route('POST', '/api/admin/sso/test', async ({ user, body }) => {
     requireAdmin(user);

@@ -69,9 +69,14 @@ anything structural; this file is the short list of rules.
   `/api/cal` moves every event into the viewer's zone (`zoneView`/`viewOccurrences` in `server.js`; repeating events one occurrence at
   a time); saving from the app stores it in the person's zone. CalDAV and calendar files name each event's own zone; events coming in
   from phones and files are stored in the server's zone.
-- **Single sign-on** (`server/sso.js`) only proves who someone is; roles stay in CrewDesk. It never links to an admin
-  account automatically (admins link from Account), keeps password sign-in working, and must keep checking the
-  id_token's signature, issuer, audience, expiry and nonce, plus state and PKCE.
+- **Single sign-on** (`server/sso.js`) only proves who someone is; roles stay in CrewDesk. **Nothing is ever matched by
+  name** (decided Nov 17): on a first sign-in the person either signs in to their CrewDesk account once (username, password,
+  and two-step code when it has one: `passwordSignIn()`/`totpCheck()` in server.js) to link it, or gets a new agent account
+  with no team, whether or not Self sign-up is on. An account already linked to another identity is refused, never replaced.
+  The choice is held 15 minutes in memory under an `at_ssolink` cookie; nothing is saved until they choose. After linking,
+  the provider alone signs them in (two-step codes are its job). Admins see who is linked and can unlink (Undo restores only
+  what was just removed); an admin can never create a link, which would be a way into someone's account. It keeps password
+  sign-in working, and must keep checking the id_token's signature, issuer, audience, expiry and nonce, plus state and PKCE.
 - **Backups from Account** (`/api/me/export|import`, `server/teamdata.js`): a person only ever exports or imports their own
   things; a team backup needs `canManageTeam` (never admins) and carries only the exporter's own 1x1s: a manager's with
   the team's agents, or a director's with the team's manager (restored only by a director, onto that team's manager). A director

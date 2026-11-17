@@ -147,7 +147,7 @@ async function ssoAdminPaint(edit) {
     (C.on ? 'On. The sign-in page shows “' + esc(C.label || 'Sign in with SSO') + '” under the password form. ' + (C.linked ? C.linked + ' account' + (C.linked === 1 ? ' is' : 's are') + ' linked to it.' : 'No one has used it yet.')
       : 'Off. Let people sign in with your company’s Keycloak (or any OpenID Connect provider) as well as their password.') + '</p></div>' +
     (C.on && !edit ? '<span class="row" style="gap:8px"><button class="btn sm" data-act="ssoEdit">Change</button><button class="btn sm danger" data-act="ssoOff">Turn off</button></span>' : '') + '</div>';
-  if (C.on && !edit) { box.innerHTML = head; return; }
+  if (C.on && !edit) { box.innerHTML = head + '<div id="ssoLinks"></div>'; ssoLinksPaint(); return; }
   box.innerHTML = head + '<form data-form="ssoSave" class="ssoform">' +
     '<label class="f">Issuer address<input name="issuer" value="' + esc(C.issuer) + '" placeholder="https://keycloak.example.com/realms/your-realm" autocomplete="off" required></label>' +
     '<div class="row"><label class="f" style="flex:1 1 200px">Client ID<input name="clientId" value="' + esc(C.clientId) + '" placeholder="crewdesk" autocomplete="off" required></label>' +
@@ -155,9 +155,24 @@ async function ssoAdminPaint(edit) {
     '<label class="f">Button text<input name="label" value="' + esc(C.label) + '" placeholder="Sign in with SSO" maxlength="40"></label>' +
     '<div class="ssohelp"><div><b>In Keycloak</b>, create an OpenID Connect client with <i>Client authentication</i> on and the <i>Standard flow</i>, then set:</div>' +
       '<div>Valid redirect URI: ' + copy(C.callback) + '</div><div>Valid post logout redirect URI: ' + copy(C.home) + '</div><div>Web origin: ' + copy(C.home.replace(/\/$/, '')) + '</div></div>' +
-    '<p class="sub" style="font-size:12px;margin:0">Roles stay in CrewDesk. The first time someone signs in this way, CrewDesk links them to the account with the same username, or creates a new agent account with no team. Admin accounts are never linked automatically: an admin links their own from Account.</p>' +
+    '<p class="sub" style="font-size:12px;margin:0">Roles stay in CrewDesk. The first time someone signs in this way, CrewDesk asks whether they already have an account. If they do, they sign in to it once with their CrewDesk password and the two are linked. If they don’t, they get a new agent account with no team. Nothing is matched by name.</p>' +
     '<div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">' + (C.on ? 'Save' : 'Turn on single sign-on') + '</button><button class="btn" type="button" data-act="ssoTest">Test the address</button>' + (edit ? '<button type="button" class="btn" data-act="ssoCancel">Cancel</button>' : '') + '</div></form>';
 }
+// who is linked to which single sign-on name; Unlink makes them link again with their CrewDesk password
+async function ssoLinksPaint(list) {
+  const box = $('#ssoLinks'); if (!box) return;
+  const L = list || (await api('GET', '/api/admin/sso/links').catch(() => ({ links: [] }))).links;
+  box.innerHTML = !L.length ? '' : '<details class="ssolinks"' + (S.ssoLinksOpen ? ' open' : '') + '><summary data-act="ssoLinksTog">Who’s linked (' + L.length + ')</summary><div class="scroll"><table><thead><tr><th>Person</th><th>CrewDesk username</th><th>Signs in as</th><th>Linked</th><th>Last used</th><th></th></tr></thead><tbody>' +
+    L.map((l) => '<tr><td><b>' + esc(l.name) + '</b> <span class="muted" style="font-size:12px">' + esc(l.role) + '</span></td><td>' + esc(l.username) + '</td><td>' + esc(l.as || '') + '</td><td class="muted">' + niceY(zd(l.since)) + '</td><td class="muted">' + (l.lastUsed ? when(l.lastUsed) : 'Not yet') + '</td>' +
+      '<td class="right"><button class="btn sm danger" data-act="ssoUnlinkOne" data-id="' + l.id + '" data-name="' + esc(l.name) + '" data-pw="' + (l.hasPassword ? 1 : 0) + '">Unlink</button></td></tr>').join('') + '</tbody></table></div></details>';
+}
+ACT.ssoLinksTog = (el) => { const d = el.parentNode; d.open = !d.open; S.ssoLinksOpen = d.open; };
+ACT.ssoUnlinkOne = async (b) => {
+  const id = b.dataset.id, name = b.dataset.name;
+  try { const r = await api('DELETE', '/api/admin/sso/links/' + id); ssoLinksPaint(r.links);
+    toast('Unlinked ' + name + '. ' + (b.dataset.pw === '1' ? 'They link again with their CrewDesk password.' : 'They have no CrewDesk password: give them a temporary one so they can link again.'), { label: 'Undo', fn: async () => { try { const x = await api('POST', '/api/admin/sso/links/' + id + '/restore'); ssoLinksPaint(x.links); toast('Put back.'); } catch (e) { toast(e.message); } } });
+  } catch (e) { toast(e.message); }
+};
 ACT.ssoEdit = () => ssoAdminPaint(true);
 ACT.ssoCancel = () => ssoAdminPaint();
 ACT.ssoTest = async (b) => {
