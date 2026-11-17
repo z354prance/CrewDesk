@@ -7,6 +7,7 @@
 // ever the exporter's own threads, and are restored as the restorer's own threads.
 module.exports = function setupTeamData(x) {
   const MODS = x.MODS;   // team modules (server/modules.js): shared notes ride along with the team notes
+  const XT = x.XT;   // Crosstrain Matrix levels ride with a team's roster; the skill list with a department backup
   const OUTAGE = x.OUTAGE;   // the outage board's services ride along with a department backup
   const { q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN } = x;
   const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
@@ -61,6 +62,7 @@ module.exports = function setupTeamData(x) {
         entries: want.has('attendance') ? q('SELECT date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 ORDER BY date, id').all(p.id) : [] })),
       // agents whose extra team this is (their records stay with their home team): names and usernames only
       alsoOn: q("SELECT p.name, u.username FROM team_members m JOIN team_people tp ON tp.person_id=m.person_id AND tp.team_id=m.team_id AND tp.home=0 JOIN people p ON p.id=m.person_id JOIN users u ON u.person_id=p.id AND u.role='agent' WHERE m.team_id=? ORDER BY p.name").all(t.id) };
+    if (want.has('attendance')) { const xt = XT().exportTeam(t); if (xt) out.crosstrain = xt; }
     if (want.has('notes')) out.notes = q('SELECT date, html, created_at, updated_at FROM team_notes WHERE team_id=? ORDER BY date').all(t.id).map((n) => ({ ...n, html: pack(n.html, pics) }));
     if (want.has('notes')) { out.sharedNotes = MODS.exportShared(t.id); for (const n of out.sharedNotes.notes) n.body = pack(n.body, pics); }   // shared notes' pictures ride along
     if (want.has('builds')) { const b = BUILDS().exportBuilds(user, t); if (b) out.builds = b; const st = STATUS().exportStatus(user, t); if (st) out.teamStatus = st; const sc = SCHED().exportSchedules(user, t); if (sc) out.schedules = sc; const mx = METRICS().exportMetrics(user, t); if (mx) out.metrics = mx; }   // Website builds and Team status ride together   // the team's own manager and its director only
@@ -169,6 +171,7 @@ module.exports = function setupTeamData(x) {
     res.teamStatus = want.has('builds') && stOk ? STATUS().importStatus(user, t, data.teamStatus, false) : { add: 0, skip: 0, bad: 0 };
     res.schedules = want.has('builds') && stOk ? SCHED().importSchedules(user, t, data.schedules, false) : { add: 0, skip: 0, bad: 0 };
     res.metrics = want.has('builds') && stOk ? METRICS().importMetrics(user, t, data.metrics, false) : { add: 0, skip: 0, bad: 0 };
+    res.crosstrain = want.has('attendance') ? XT().importTeam(user, t, data.crosstrain, false) : { add: 0, skip: 0, bad: 0 };
     // extra team members: put back by the team's director only, for agents still in this department with room for another extra team
     const extraPlan = []; res.extras = { add: 0, skip: 0 };
     for (const a of Array.isArray(data.alsoOn) ? data.alsoOn : []) {
@@ -216,7 +219,8 @@ module.exports = function setupTeamData(x) {
       if (want.has('builds') && data.builds) BUILDS().importBuilds(user, t, data.builds, true);
       if (want.has('builds') && data.teamStatus && stOk) STATUS().importStatus(user, t, data.teamStatus, true);
       if (want.has('builds') && data.schedules && stOk) SCHED().importSchedules(user, t, data.schedules, true);   // after Team status, so activities match by name
-      if (want.has('builds') && data.metrics && stOk) METRICS().importMetrics(user, t, data.metrics, true);   // Agent metrics: weeks that aren't here
+      if (want.has('builds') && data.metrics && stOk) METRICS().importMetrics(user, t, data.metrics, true);
+      if (want.has('attendance') && data.crosstrain) XT().importTeam(user, t, data.crosstrain, true);   // Crosstrain Matrix: after the roster is back   // Agent metrics: weeks that aren't here
       for (const { uid, f } of fuPlan) {   // follow-ups: added unless the same one is already there
         let th = q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, uid);
         if (!th) th = { id: q('INSERT INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(user.id, uid, now()).lastInsertRowid };
@@ -265,7 +269,7 @@ module.exports = function setupTeamData(x) {
     const teams = q('SELECT * FROM teams WHERE department_id=? ORDER BY name').all(d.id).map((t) => { const o = exportTeam(user, t, want, pics); delete o.crewdesk; delete o.version; delete o.exported; delete o.by; delete o.parts; return o; });
     const notesOf = (table) => (want.has('notes') ? q(`SELECT date, html, created_at, updated_at FROM ${table} WHERE department_id=? AND html<>'' ORDER BY date`).all(d.id).map((n) => ({ ...n, html: pack(n.html, pics) })) : undefined);
     const deptNotes = notesOf('dept_notes'), leadNotes = notesOf('lead_notes');   // the department's meeting notes, and the leaders' own
-    download(res, 'crewdesk-department-' + slug(d.name, d.id), { crewdesk: 'department-export', version: 1, exported: new Date().toISOString(), department: { name: d.name }, by: { name: user.name, username: user.username }, parts: [...want], teams, deptNotes, leadNotes, outage: want.has('notes') ? OUTAGE().exportDept(d.id) || undefined : undefined, pictures: pics });
+    download(res, 'crewdesk-department-' + slug(d.name, d.id), { crewdesk: 'department-export', version: 1, exported: new Date().toISOString(), department: { name: d.name }, by: { name: user.name, username: user.username }, parts: [...want], teams, deptNotes, leadNotes, outage: want.has('notes') ? OUTAGE().exportDept(d.id) || undefined : undefined, crosstrain: want.has('attendance') ? XT().exportDept(d.id) || undefined : undefined, pictures: pics });
   });
   // teams are matched by name. A team that isn't in the department yet is created there (with its manager, when that
   // account is a manager here), unless a team with that name already exists outside the department.
@@ -319,7 +323,8 @@ module.exports = function setupTeamData(x) {
       } });
       audit(user.id, S.log, { detail: { department: d.id, added: out[S.k].add } });
     }
-    if (data.outage) out.outage = OUTAGE().importDept(user, d.id, data.outage, dry);   // the outage board's services (and its switch, if this department has none yet)
+    if (data.outage) out.outage = OUTAGE().importDept(user, d.id, data.outage, dry);
+    if (data.crosstrain && want.has('attendance')) out.crosstrain = XT().importDept(user, d.id, data.crosstrain, dry);   // skills no team's levels brought in   // the outage board's services (and its switch, if this department has none yet)
     return out;
   });
   return { pack, unpack, key, fileKey };   // personal backups (server.js) use the same picture packing

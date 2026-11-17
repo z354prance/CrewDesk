@@ -468,20 +468,24 @@ function paintCoverage() {
   const d = SC.d, day = d.days[SC.cov], L = SC.covLayer === 'pub' ? d.pub : d.draft, P = SC.cov ? L : ((d.prevNight || {})[SC.covLayer === 'pub' ? 'pub' : 'draft'] || {}), pd = addDays(day, -1);
   // coverage counts agents only: the day's shifts until midnight, and the morning of last night's overnight shifts
   const back = (x) => ({ start: Math.max(0, x.start - 1440), end: x.end - 1440, blocks: x.blocks.map((k) => ({ ...k, start: Math.max(0, k.start - 1440), end: k.end - 1440 })).filter((k) => k.end > 0) });
-  const rows = d.agents.filter((g) => !g.mgr).flatMap((g) => { const x = (L[g.id] || {})[day], y = (P[g.id] || {})[pd]; return [x && !x.off ? x : null, y && !y.off && y.end > 1440 ? back(y) : null]; }).filter(Boolean);
+  // Crosstrain Matrix: count only the people Trained (or better) on one skill
+  const XS = (d.crosstrain && d.crosstrain.skills) || [], skl = XS.find((s) => s.id === SC.covSkill) || null, okIds = skl ? new Set(d.crosstrain.trained[skl.id] || []) : null;
+  const rows = d.agents.filter((g) => !g.mgr && (!okIds || okIds.has(g.id))).flatMap((g) => { const x = (L[g.id] || {})[day], y = (P[g.id] || {})[pd]; return [x && !x.off ? x : null, y && !y.off && y.end > 1440 ? back(y) : null]; }).filter(Boolean);
   const from = rows.length ? Math.floor(Math.min(...rows.map((x) => x.start)) / 60) : 8, to = rows.length ? Math.min(24, Math.ceil(Math.max(...rows.map((x) => x.end)) / 60)) : 17;
   const hours = []; for (let h = from; h < to; h++) hours.push(h);
   const at = (h, t) => rows.filter((x) => x.blocks.some((k) => k.type === t.id && k.start < (h + 1) * 60 && k.end > h * 60)).length;
   const onShift = (h) => rows.filter((x) => x.start < (h + 1) * 60 && x.end > h * 60).length, max = Math.max(1, ...hours.map(onShift));
   const used = d.types.filter((t) => hours.some((h) => at(h, t)));
   $('#scBody').innerHTML = '<div class="row" style="align-items:center;gap:8px"><div class="seg">' + d.days.map((x, i) => '<button data-act="scCov" data-i="' + i + '" class="' + (i === SC.cov ? 'on' : '') + '">' + WD[i] + '</button>').join('') + '</div>' +
-    '<select data-change="scCovLayer" aria-label="Which version" style="height:40px"><option value="draft"' + (SC.covLayer === 'draft' ? ' selected' : '') + '>Your draft</option><option value="pub"' + (SC.covLayer === 'pub' ? ' selected' : '') + '>What’s published</option></select></div>' +
-    '<section class="card"><div class="cardhead"><h2>' + nice(day) + '</h2><span class="muted" style="font-size:12px">People on each, hour by hour</span></div>' + (rows.length ? '<div class="scroll"><table class="sccov"><thead><tr><th></th>' + hours.map((h) => '<th>' + hm(h * 60).replace(':00', '') + '</th>').join('') + '</tr></thead><tbody>' +
+    '<select data-change="scCovLayer" aria-label="Which version" style="height:40px"><option value="draft"' + (SC.covLayer === 'draft' ? ' selected' : '') + '>Your draft</option><option value="pub"' + (SC.covLayer === 'pub' ? ' selected' : '') + '>What’s published</option></select>' +
+    (XS.length ? '<select data-change="scCovSkill" aria-label="Count who" style="height:40px"><option value="">Everyone</option>' + XS.map((s) => '<option value="' + s.id + '"' + (skl && skl.id === s.id ? ' selected' : '') + '>Trained on ' + esc(s.name) + '</option>').join('') + '</select>' : '') + '</div>' +
+    '<section class="card"><div class="cardhead"><h2>' + nice(day) + '</h2><span class="muted" style="font-size:12px">' + (skl ? 'Only people Trained on ' + esc(skl.name) + ', hour by hour' : 'People on each, hour by hour') + '</span></div>' + (rows.length ? '<div class="scroll"><table class="sccov"><thead><tr><th></th>' + hours.map((h) => '<th>' + hm(h * 60).replace(':00', '') + '</th>').join('') + '</tr></thead><tbody>' +
       '<tr class="sctot"><th>On shift</th>' + hours.map((h) => '<td>' + (onShift(h) || '') + '</td>').join('') + '</tr>' +
-      used.map((t) => '<tr><th>' + dot(t.color) + esc(t.name) + '</th>' + hours.map((h) => { const n = at(h, t); return '<td' + (n ? ' style="--st:' + esc(t.color) + ';--a:' + (0.15 + 0.7 * n / max) + '" class="hit"' : '') + '>' + (n || '') + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table></div>' : emptyBlock('schedules', 'Nobody is scheduled this day' + (SC.covLayer === 'pub' ? ' in what’s published' : '') + '.')) + '</section>';
+      used.map((t) => '<tr><th>' + dot(t.color) + esc(t.name) + '</th>' + hours.map((h) => { const n = at(h, t); return '<td' + (n ? ' style="--st:' + esc(t.color) + ';--a:' + (0.15 + 0.7 * n / max) + '" class="hit"' : '') + '>' + (n || '') + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table></div>' : emptyBlock('schedules', (skl ? 'Nobody Trained on ' + esc(skl.name) + ' is scheduled this day' : 'Nobody is scheduled this day') + (SC.covLayer === 'pub' ? ' in what’s published' : '') + '.')) + '</section>';
 }
 ACT.scCov = (el) => { SC.cov = +el.dataset.i; paintCoverage(); };
 CHANGE.scCovLayer = (el) => { SC.covLayer = el.value; paintCoverage(); };
+CHANGE.scCovSkill = (el) => { SC.covSkill = +el.value || null; paintCoverage(); };
 
 // ---------- scheduled vs actual ----------
 async function paintAdherence() {

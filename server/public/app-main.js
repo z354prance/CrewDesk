@@ -408,7 +408,7 @@ async function route() {
     else if ((r = m(/^#\/messages(?:\/(\d+))?$/))) await window.CDMSG.viewMessages(r[1]);
     else if ((r = m(/^#\/cards(?:\/(\d+))?$/)) && !isAdmin()) await window.CDCARDS.view(r[1]);
     else if ((r = m(/^#\/bulletin(?:\/(polls|links))?$/)) && !isAdmin() && window.CDBULLETIN) await window.CDBULLETIN.view(r[1] || 'news');
-    else if ((r = m(/^#\/crosstrain(?:\/(\d+))?$/)) && isMgr()) { await needJs('crosstrain'); await window.CDXT.view(r[1]); }   // Crosstrain Matrix (leads only)
+    else if ((r = m(/^#\/crosstrain(?:\/(\d+))?$/)) && (isMgr() || shMod('crosstrain'))) { await needJs('crosstrain'); await window.CDXT.view(r[1]); }   // Crosstrain Matrix (leads, and a shadow given that part)
     else if ((r = m(/^#\/outage(?:\/(\d+))?$/)) && !isAdmin()) { await needJs('outage'); await window.CDOUTAGE.view(r[1]); }   // Outage board (department module)
     else if ((r = m(/^#\/metrics(?:\/(\d+|dept))?(?:\/(\d{4}-\d{2}-\d{2}))?$/))) { await needJs('metrics'); await window.CDMETRICS.viewMetrics(r[1], r[2]); }
     else if ((r = m(/^#\/my-metrics(?:\/(\d+))?(?:\/(\d{4}-\d{2}-\d{2}))?$/))) { await needJs('metrics'); await window.CDMETRICS.viewMine(r[1], r[2]); }   // an agent's own numbers

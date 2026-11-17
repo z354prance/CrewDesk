@@ -6,12 +6,16 @@
 //  - For each agent on the department's teams (by attendance record, on their home team) a skill is blank or one of three
 //    levels: In training (1), Trained (2), Can train others (3), with the date it was set. The agent's own manager and the
 //    director set levels; the department's other managers read them.
-//  - Leads only: never agents (a manager's shadow included), managers outside the department, or admins. Audit entries
+//  - Leads only: never agents, managers outside the department, or admins. The one exception (decided Nov 17): a manager's
+//    shadow given the Crosstrain Matrix part sees their own home team's table (Read), and with Read-write sets teammates'
+//    levels (labeled as set by a shadow; never their own row, never the skill list, never another team). Audit entries
 //    `crosstrain.*` hold no names and are hidden from the admin's log.
+//  - Rides in backups with the roster: a team backup carries its people's levels (skills matched by name, made in the
+//    team's department when missing; a level is added only where the person has none). A department backup also carries the skill list.
 //  - A skill marked "needs someone every day" is checked on a team's schedule: a day where people are scheduled but nobody
 //    Trained (or better) on it is tagged on the manager's grid. Only for skills the team has someone trained on at all.
 module.exports = function setupCrosstrain(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, tx } = x;
+  const { db, q, now, route, bad, deny, HttpError, audit, tx } = x, SH = x.SH || null;
   db.exec(`
   CREATE TABLE IF NOT EXISTS xt_skills(id INTEGER PRIMARY KEY, department_id INTEGER NOT NULL, name TEXT NOT NULL, cover INTEGER NOT NULL DEFAULT 0,
     sort INTEGER NOT NULL DEFAULT 0, retired_at INTEGER, created_by INTEGER, created_at INTEGER NOT NULL);
@@ -19,6 +23,7 @@ module.exports = function setupCrosstrain(x) {
   CREATE TABLE IF NOT EXISTS xt_levels(skill_id INTEGER NOT NULL REFERENCES xt_skills(id) ON DELETE CASCADE, person_id INTEGER NOT NULL, level INTEGER NOT NULL,
     set_by INTEGER, set_at INTEGER NOT NULL, PRIMARY KEY(skill_id, person_id));
   CREATE INDEX IF NOT EXISTS xt_levels_person ON xt_levels(person_id);`);
+  if (!q('PRAGMA table_info(xt_levels)').all().some((c) => c.name === 'by_shadow')) db.exec('ALTER TABLE xt_levels ADD COLUMN by_shadow INTEGER NOT NULL DEFAULT 0');   // set by a manager's shadow: stays labeled
   const MAX_SKILLS = 60, LEVELS = [1, 2, 3];
 
   // the departments someone leads: a director's own, and those a manager owns a team in
@@ -35,19 +40,28 @@ module.exports = function setupCrosstrain(x) {
   const cleanName = (v) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); if (!s) bad('Give the skill a name.'); if (s.length > 40) bad('Keep the name to 40 characters.'); return s; };
   const taken = (deptId, name, notId) => !!q('SELECT 1 FROM xt_skills WHERE department_id=? AND retired_at IS NULL AND name=? COLLATE NOCASE AND id<>?').get(deptId, name, notId || 0);
 
-  function deptOut(user, d) {
+  // a manager's shadow given the Crosstrain Matrix part: their home team (in a department), and whether they set levels
+  const shadowTeam = (user) => { const t = SH && user.role === 'agent' ? SH.teamFor(user, 'crosstrain') : null; const team = t ? q('SELECT id, name, owner_id, director_id, department_id FROM teams WHERE id=?').get(t) : null;
+    return team && team.department_id ? { team, write: SH.can(user, team.id, 'crosstrain', 'write') } : null; };
+  const levelOut = (r) => ({ level: r.level, at: r.set_at, ...(r.by_shadow ? { shadow: true } : {}) });
+  // only: a shadow's view (their own team's table, nothing else of the department's)
+  function deptOut(user, d, only) {
     const skills = skillsOf(d.id), ids = skills.map((s) => s.id);
-    const teams = q('SELECT id, name, owner_id, director_id FROM teams WHERE department_id=? ORDER BY name COLLATE NOCASE').all(d.id).map((t) => {
-      const people = roster(t.id).map((p) => ({ id: p.id, name: p.name, levels: {} }));
-      if (ids.length && people.length) for (const r of q(`SELECT skill_id, person_id, level, set_at FROM xt_levels WHERE skill_id IN (${ids.map(() => '?').join(',')}) AND person_id IN (${people.map(() => '?').join(',')})`).all(...ids, ...people.map((p) => p.id)))
-        people.find((p) => p.id === r.person_id).levels[r.skill_id] = { level: r.level, at: r.set_at };
-      return { id: t.id, name: t.name, canSet: canSetTeam(user, t), people };
+    const teams = q('SELECT id, name, owner_id, director_id FROM teams WHERE department_id=? ORDER BY name COLLATE NOCASE').all(d.id).filter((t) => !only || t.id === only.team.id).map((t) => {
+      const people = roster(t.id).map((p) => ({ id: p.id, name: p.name, levels: {}, ...(only && p.id === user.person_id ? { own: true } : {}) }));
+      if (ids.length && people.length) for (const r of q(`SELECT skill_id, person_id, level, set_at, by_shadow FROM xt_levels WHERE skill_id IN (${ids.map(() => '?').join(',')}) AND person_id IN (${people.map(() => '?').join(',')})`).all(...ids, ...people.map((p) => p.id)))
+        people.find((p) => p.id === r.person_id).levels[r.skill_id] = levelOut(r);
+      return { id: t.id, name: t.name, canSet: only ? only.write : canSetTeam(user, t), people };
     });
-    return { id: d.id, name: d.name, skills: skills.map(skillOut), retired: q('SELECT id, name FROM xt_skills WHERE department_id=? AND retired_at IS NOT NULL ORDER BY retired_at DESC LIMIT 20').all(d.id), teams };
+    return { id: d.id, name: d.name, canSkills: !only, ...(only ? { shadow: true } : {}), skills: skills.map(skillOut), retired: only ? [] : q('SELECT id, name FROM xt_skills WHERE department_id=? AND retired_at IS NOT NULL ORDER BY retired_at DESC LIMIT 20').all(d.id), teams };
   }
 
   // ---------- the matrix ----------
-  route('GET', '/api/crosstrain', ({ user }) => ({ depts: leadDepts(user).map((d) => deptOut(user, d)) }));
+  route('GET', '/api/crosstrain', ({ user }) => {
+    const sh = shadowTeam(user);
+    if (sh) { const d = q('SELECT id, name FROM departments WHERE id=?').get(sh.team.department_id); return { depts: d ? [deptOut(user, d, sh)] : [] }; }
+    return { depts: leadDepts(user).map((d) => deptOut(user, d)) };
+  });
 
   // ---------- the department's skills ----------
   route('POST', '/api/crosstrain/:id/skills', ({ user, params, body }) => {
@@ -82,18 +96,22 @@ module.exports = function setupCrosstrain(x) {
 
   // ---------- one person's level on one skill ----------
   route('PUT', '/api/crosstrain/skills/:id/people/:pid', ({ user, params, body }) => {   // { level: 0-3, at } (at: only to put a date back on Undo)
-    const s = skillFor(user, params.id); if (s.retired_at) bad('That skill was retired.');
+    const sh = shadowTeam(user);   // a shadow with Read-write: teammates on their own team, never themselves
+    const s = sh ? q('SELECT * FROM xt_skills WHERE id=? AND department_id=?').get(+params.id, sh.team.department_id) || deny() : skillFor(user, params.id);
+    if (s.retired_at) bad('That skill was retired.');
     const p = q('SELECT p.id, p.team_id FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.id=? AND p.deleted=0 AND (u.id IS NULL OR u.role=\'agent\')').get(+params.pid);
     const t = p && p.team_id ? q('SELECT id, owner_id, director_id, department_id FROM teams WHERE id=?').get(p.team_id) : null;
     if (!t || t.department_id !== s.department_id) deny();
-    if (!canSetTeam(user, t)) throw new HttpError(403, 'Their own manager or the director sets this.');
+    if (sh) { if (t.id !== sh.team.id) deny(); if (!sh.write) throw new HttpError(403, 'You can read the Crosstrain Matrix. Your manager sets it.'); if (p.id === user.person_id) throw new HttpError(403, 'Your manager sets your own row.'); }
+    else if (!canSetTeam(user, t)) throw new HttpError(403, 'Their own manager or the director sets this.');
     const level = +(body && body.level);
     if (level !== 0 && !LEVELS.includes(level)) bad('Choose In training, Trained or Can train others.');
     const at = body && Number.isFinite(+body.at) && +body.at > 0 && +body.at <= now() ? Math.round(+body.at) : now();
     if (!level) q('DELETE FROM xt_levels WHERE skill_id=? AND person_id=?').run(s.id, p.id);
-    else q('INSERT INTO xt_levels(skill_id,person_id,level,set_by,set_at) VALUES(?,?,?,?,?) ON CONFLICT(skill_id,person_id) DO UPDATE SET level=excluded.level, set_by=excluded.set_by, set_at=excluded.set_at').run(s.id, p.id, level, user.id, at);
-    audit(user.id, 'crosstrain.level_set', { team: t.id });   // no names, skills or levels
-    return { level: level ? { level, at } : null };
+    else q('INSERT INTO xt_levels(skill_id,person_id,level,set_by,set_at,by_shadow) VALUES(?,?,?,?,?,?) ON CONFLICT(skill_id,person_id) DO UPDATE SET level=excluded.level, set_by=excluded.set_by, set_at=excluded.set_at, by_shadow=excluded.by_shadow').run(s.id, p.id, level, user.id, at, sh ? 1 : 0);
+    if (sh) SH.did(user, t.id, 'crosstrain', { link: '#/crosstrain' });   // on the manager's Shadow activity list; the audit line is shadow.crosstrain
+    else audit(user.id, 'crosstrain.level_set', { team: t.id });   // no names, skills or levels
+    return { level: level ? { level, at, ...(sh ? { shadow: true } : {}) } : null };
   });
 
   // ---------- the schedule: days where people are scheduled but nobody trained on a skill that needs someone every day ----------
@@ -113,5 +131,72 @@ module.exports = function setupCrosstrain(x) {
     }
     return out;
   }
-  return { leadDepts, uncovered };
+  // who sees the matrix for a team: its leads, and a shadow given the part on it
+  const sees = (user, teamId) => { const t = q('SELECT id, owner_id, director_id, department_id FROM teams WHERE id=?').get(+teamId); if (!t || !t.department_id) return false;
+    if (user.role === 'agent') { const sh = shadowTeam(user); return !!sh && sh.team.id === t.id; }
+    return leadDepts(user).some((d) => d.id === t.department_id); };
+  // the schedule's Coverage filter: the department's skills and, for each, the team's agents (user ids) who are Trained or better
+  function forTeam(teamId) {
+    const t = q('SELECT department_id FROM teams WHERE id=?').get(+teamId), out = { skills: [], trained: {} }; if (!t || !t.department_id) return out;
+    const people = roster(teamId); if (!people.length) return out;
+    const uid = new Map(q(`SELECT id, person_id FROM users WHERE role='agent' AND person_id IN (${people.map(() => '?').join(',')})`).all(...people.map((p) => p.id)).map((u) => [u.person_id, u.id]));
+    for (const s of skillsOf(t.department_id)) {
+      const ids = q(`SELECT person_id FROM xt_levels WHERE skill_id=? AND level>=2 AND person_id IN (${people.map(() => '?').join(',')})`).all(s.id, ...people.map((p) => p.id)).map((r) => uid.get(r.person_id)).filter(Boolean);
+      if (ids.length) { out.skills.push({ id: s.id, name: s.name }); out.trained[s.id] = ids; }
+    }
+    return out;
+  }
+
+  // ---------- backups: levels ride with a team's roster, the skill list with the department ----------
+  const who = (pid) => q("SELECT p.name, u.username FROM people p LEFT JOIN users u ON u.person_id=p.id AND u.role='agent' WHERE p.id=?").get(pid) || {};
+  function exportTeam(t) {
+    if (!t.department_id) return null;
+    const people = roster(t.id), skills = skillsOf(t.department_id); if (!people.length || !skills.length) return null;
+    const levels = q(`SELECT l.skill_id, l.person_id, l.level, l.set_at, l.by_shadow FROM xt_levels l JOIN xt_skills s ON s.id=l.skill_id AND s.department_id=? AND s.retired_at IS NULL WHERE l.person_id IN (${people.map(() => '?').join(',')}) ORDER BY l.person_id, s.sort, s.id`).all(t.department_id, ...people.map((p) => p.id));
+    if (!levels.length) return null;
+    const name = new Map(skills.map((s) => [s.id, s]));
+    return { skills: skills.filter((s) => levels.some((l) => l.skill_id === s.id)).map((s) => ({ name: s.name, cover: !!s.cover })),
+      levels: levels.map((l) => { const w = who(l.person_id); return { name: w.name, username: w.username || null, skill: name.get(l.skill_id).name, level: l.level, at: l.set_at, ...(l.by_shadow ? { shadow: true } : {}) }; }) };
+  }
+  // adds what's missing: a skill that isn't in the department yet, a level where the person has none. Never changes one that's there.
+  const findSkill = (deptId, name) => q('SELECT * FROM xt_skills WHERE department_id=? AND name=? COLLATE NOCASE ORDER BY retired_at IS NOT NULL, id LIMIT 1').get(deptId, name);
+  function addSkill(deptId, name, cover, userId) {
+    const sort = (q('SELECT MAX(sort) m FROM xt_skills WHERE department_id=?').get(deptId).m || 0) + 1;
+    return Number(q('INSERT INTO xt_skills(department_id,name,cover,sort,created_by,created_at) VALUES(?,?,?,?,?,?)').run(deptId, name, cover ? 1 : 0, sort, userId, now()).lastInsertRowid);
+  }
+  function importTeam(user, t, data, apply) {
+    const res = { add: 0, skip: 0, bad: 0 }; if (!data || !Array.isArray(data.levels)) return res;
+    if (!t.department_id || !canSetTeam(user, t)) { res.bad = data.levels.length; return res; }   // the team's own manager or its director, and only in a department
+    const cover = new Map((Array.isArray(data.skills) ? data.skills : []).filter((s) => s && typeof s.name === 'string').map((s) => [s.name.trim().toLowerCase(), !!s.cover]));
+    const people = t.id > 0 ? roster(t.id) : [], byUser = new Map(t.id > 0 ? q(`SELECT u.username, p.id FROM users u JOIN people p ON p.id=u.person_id AND p.team_id=? AND p.deleted=0 WHERE u.role='agent'`).all(t.id).map((r) => [String(r.username).toLowerCase(), r.id]) : []);
+    const made = new Map(); let room = MAX_SKILLS - skillsOf(t.department_id).length;
+    for (const l of data.levels) {
+      const nm = l && typeof l.skill === 'string' ? l.skill.replace(/\s+/g, ' ').trim() : '';
+      if (!l || !nm || nm.length > 40 || !LEVELS.includes(+l.level) || typeof l.name !== 'string') { res.bad++; continue; }
+      const pid = (l.username && byUser.get(String(l.username).toLowerCase())) || (people.find((p) => p.name.toLowerCase() === l.name.trim().toLowerCase()) || {}).id || null;
+      if (!pid) { if (apply) res.bad++; else res.add++; continue; }   // a preview runs before the roster is put back: they'll be there
+      let sk = findSkill(t.department_id, nm), sid = sk ? sk.id : made.get(nm.toLowerCase());
+      if (!sid) { if (room <= 0) { res.bad++; continue; } room--; sid = apply ? addSkill(t.department_id, nm, cover.get(nm.toLowerCase()), user.id) : -made.size - 1; made.set(nm.toLowerCase(), sid); }
+      if (sid > 0 && q('SELECT 1 FROM xt_levels WHERE skill_id=? AND person_id=?').get(sid, pid)) { res.skip++; continue; }
+      if (apply) q('INSERT INTO xt_levels(skill_id,person_id,level,set_by,set_at,by_shadow) VALUES(?,?,?,?,?,?)').run(sid, pid, +l.level, user.id, +l.at > 0 && +l.at <= now() ? Math.round(+l.at) : now(), l.shadow ? 1 : 0);
+      res.add++;
+    }
+    if (apply && res.add) audit(user.id, 'crosstrain.imported', { team: t.id, detail: { added: res.add } });
+    return res;
+  }
+  const exportDept = (deptId) => { const skills = q('SELECT name, cover, retired_at FROM xt_skills WHERE department_id=? ORDER BY retired_at IS NOT NULL, sort, id').all(deptId); return skills.length ? { skills: skills.map((s) => ({ name: s.name, cover: !!s.cover, ...(s.retired_at ? { retired: true } : {}) })) } : null; };
+  function importDept(user, deptId, data, dry) {   // skills that aren't here yet (the teams' levels came in with each team)
+    const res = { add: 0, skip: 0, bad: 0 }; if (!data || !Array.isArray(data.skills)) return res;
+    let room = MAX_SKILLS - skillsOf(deptId).length;
+    for (const s of data.skills) {
+      const nm = s && typeof s.name === 'string' ? s.name.replace(/\s+/g, ' ').trim() : '';
+      if (!nm || nm.length > 40) { res.bad++; continue; }
+      if (findSkill(deptId, nm)) { res.skip++; continue; }
+      if (!s.retired && room <= 0) { res.bad++; continue; }
+      if (!dry) { const id = addSkill(deptId, nm, s.cover, user.id); if (s.retired) q('UPDATE xt_skills SET retired_at=? WHERE id=?').run(now(), id); }
+      if (!s.retired) room--; res.add++;
+    }
+    return res;
+  }
+  return { leadDepts, uncovered, sees, forTeam, exportTeam, importTeam, exportDept, importDept };
 };

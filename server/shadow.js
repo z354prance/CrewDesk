@@ -29,6 +29,7 @@ module.exports = function setupShadow(x) {
     { id: 'today', name: 'Today board', read: 'See the manager’s Today view', write: 'Change Today and Team status settings', mod: 'status' },
     { id: 'attendance', name: 'Team overview (attendance)', read: 'See teammates’ attendance', write: 'Log and edit teammates’ attendance' },
     { id: 'checklist', name: 'New-agent checklist', read: 'See new hires’ checklists', write: 'Tick off and add steps' },
+    { id: 'crosstrain', name: 'Crosstrain Matrix', read: 'See who on the team is trained on what', write: 'Set teammates’ levels (never their own)', dept: true },
     { id: 'builds', name: 'Website builds', read: 'See every build and who has it', write: 'Assign and reassign builds', mod: 'builds' },
     { id: 'oneones', name: '1x1s', write: 'Teammates can let them help with their own 1x1s', onoff: true },
     { id: 'practice', name: 'Practice 1x1s', write: 'A Practice mode in their 1x1s tab, with your feedback', onoff: true },

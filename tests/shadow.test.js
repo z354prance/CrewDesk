@@ -25,7 +25,7 @@ test('manager shadow', async (t) => {
     assert.equal((await W.tay.put(sh('lani'), { on: true, ends: day(-1) })).status, 400, 'an end date in the past');
     const g = (await W.tay.get(sh('lani'))).json;
     assert.equal(g.on, false);
-    assert.deepEqual(g.modules.map((m) => m.id), ['notes', 'dnotes', 'bulletin', 'attendance', 'checklist', 'oneones', 'practice'], 'modules that are off for the team aren’t offered; never Leadership notes');
+    assert.deepEqual(g.modules.map((m) => m.id), ['notes', 'dnotes', 'bulletin', 'attendance', 'checklist', 'crosstrain', 'oneones', 'practice'], 'modules that are off for the team aren’t offered; never Leadership notes');
     const r = await set({ notes: { level: 'write', drafts: true }, bulletin: { level: 'read' }, attendance: { level: 'read' }, checklist: { level: 'write' }, leadnotes: { level: 'write' }, metrics: { level: 'bogus' } });
     assert.equal(r.status, 200, r.text);
     const m = await mine();
@@ -149,7 +149,7 @@ test('manager shadow', async (t) => {
   await t.test('modules: Schedules, Agent metrics, the Today board and Website builds', async () => {
     await W.tay.put('/api/teams/' + A + '/modules', { schedules: true, metrics: true });
     await W.admin.put('/api/admin/teams/' + A + '/modules', { module: 'builds', on: true });
-    assert.deepEqual((await W.tay.get(sh('lani'))).json.modules.map((m) => m.id), ['notes', 'dnotes', 'bulletin', 'schedules', 'metrics', 'today', 'attendance', 'checklist', 'builds', 'oneones', 'practice']);
+    assert.deepEqual((await W.tay.get(sh('lani'))).json.modules.map((m) => m.id), ['notes', 'dnotes', 'bulletin', 'schedules', 'metrics', 'today', 'attendance', 'checklist', 'crosstrain', 'builds', 'oneones', 'practice']);
     const sb = '/api/teams/' + A + '/schedule', wk = (() => { const d = new Date(today + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toLocaleDateString('en-CA'); })();
     // schedules
     assert.equal((await W.lani.get(sb + '?week=' + wk)).json.role, 'agent', 'without it: their own week');

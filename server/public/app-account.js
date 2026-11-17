@@ -114,7 +114,7 @@ const dataDept = () => { const sel = $('#dataDept'); return S.dataDepts.find((d)
 ACT.deptExport = () => {
   const d = dataDept();
   modal('<h2>Download ' + esc(d.name) + '</h2><form data-form="deptExport" style="display:flex;flex-direction:column;gap:14px;margin-top:12px"><fieldset class="expfmt"><legend>Include, for every team in the department</legend>' +
-    '<label><input type="checkbox" name="attendance" checked><span><b>Rosters and attendance</b><br><span class="muted">Everyone on each team and all their entries.</span></span></label>' +
+    '<label><input type="checkbox" name="attendance" checked><span><b>Rosters and attendance</b><br><span class="muted">Everyone on each team and all their entries, and the Crosstrain Matrix (the skills and who’s trained on them).</span></span></label>' +
     '<label><input type="checkbox" name="notes" checked><span><b>Team notes</b><br><span class="muted">Every day’s notes, with pictures.</span></span></label>' +
     '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s with your managers</b><br><span class="muted">With pictures. Agents’ 1x1s belong to their managers and aren’t included. Keep this file somewhere private.</span></span></label>' +
     ((S.nav.builds || []).length || (S.nav.status || []).length || (S.nav.metrics || []).length ? '<label><input type="checkbox" name="builds" checked><span><b>Website builds, Team status and Agent metrics</b><br><span class="muted">Every build with its timeline, type and note, the build types, working hours and the pictures of finished sites (zips stay in Files), Team status’s statuses and history, Schedules, and Agent metrics’ weeks.</span></span></label>' : '') +
@@ -140,7 +140,7 @@ FORM.myExport = (d) => { location.href = d.format === 'json' ? '/api/me/export' 
 ACT.teamExport = () => {
   const t = dataTeam();
   modal('<h2>Download ' + esc(t.name) + '</h2><form data-form="teamExport" style="display:flex;flex-direction:column;gap:14px;margin-top:12px"><fieldset class="expfmt"><legend>Include</legend>' +
-    '<label><input type="checkbox" name="attendance" checked><span><b>Roster and attendance</b><br><span class="muted">Everyone on the team and all their entries.</span></span></label>' +
+    '<label><input type="checkbox" name="attendance" checked><span><b>Roster and attendance</b><br><span class="muted">Everyone on the team and all their entries, and their Crosstrain Matrix levels.</span></span></label>' +
     '<label><input type="checkbox" name="notes" checked><span><b>Team notes</b><br><span class="muted">Every day’s notes, with pictures.</span></span></label>' +
     (S.me.role === 'manager' ? '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s</b><br><span class="muted">Your 1x1s with the agents on this team, with pictures. Keep this file somewhere private.</span></span></label>' : '') +
     (isDir() ? '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s with ' + esc(t.owner || 'the manager') + '</b><br><span class="muted">With pictures. Agents’ 1x1s belong to their manager and aren’t included. Keep this file somewhere private.</span></span></label>' : '') +

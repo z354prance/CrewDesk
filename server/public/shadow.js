@@ -10,7 +10,7 @@ const WHAT = {
   on: 'Shadowing turned on', off: 'Shadowing turned off', changed: 'What they can do changed', ended: 'Shadowing ended (end date)',
   notes: 'Wrote in team notes', dnotes: 'Wrote in department notes', bulletin: 'Posted to Bulletin', schedules: 'Planned the schedule', schedule_publish: 'Published the schedule',
   metrics_import: 'Imported a week of Agent metrics', metrics_remove: 'Removed a week of Agent metrics', today: 'Changed Today settings', attendance: 'Logged or changed a teammate’s attendance',
-  checklist: 'Worked on a new-agent checklist', builds: 'Reassigned a build',
+  checklist: 'Worked on a new-agent checklist', builds: 'Reassigned a build', crosstrain: 'Set a teammate’s Crosstrain Matrix level',
   draft_tnote: 'Sent team notes to review', draft_dnote: 'Sent department notes to review', draft_bulletin: 'Sent a Bulletin post to review', draft_schedule: 'Planned a week for you to publish',
   published_tnote: 'Their team notes were published', published_dnote: 'Their department notes were published', published_bulletin: 'Their Bulletin post was published',
   sent_back_tnote: 'Team notes sent back', sent_back_dnote: 'Department notes sent back', sent_back_bulletin: 'Bulletin post sent back',
@@ -129,8 +129,8 @@ async function homeRows() {
 async function homeCard() {
   if (!S.me.shadow) return null;
   const r = await api('GET', '/api/shadow/mine'); if (!r.shadow) return null;
-  const sh = r.shadow, mods = Object.entries(sh.mods), name = (id) => ({ notes: 'Team notes', dnotes: 'Department notes', bulletin: 'Bulletin', schedules: 'Schedules', metrics: 'Agent metrics', today: 'Today board', attendance: 'Team overview', checklist: 'New-agent checklists', builds: 'Website builds', oneones: '1x1s', practice: 'Practice 1x1s' }[id] || id);
-  const link = { notes: '#/team-notes', dnotes: '#/dept-notes', bulletin: '#/bulletin', schedules: '#/schedule', metrics: '#/metrics', today: '#/today', attendance: '#/attendance', builds: '#/builds', practice: '#/oneones', oneones: '#/oneones' };
+  const sh = r.shadow, mods = Object.entries(sh.mods), name = (id) => ({ notes: 'Team notes', dnotes: 'Department notes', bulletin: 'Bulletin', schedules: 'Schedules', metrics: 'Agent metrics', today: 'Today board', attendance: 'Team overview', checklist: 'New-agent checklists', builds: 'Website builds', crosstrain: 'Crosstrain Matrix', oneones: '1x1s', practice: 'Practice 1x1s' }[id] || id);
+  const link = { notes: '#/team-notes', dnotes: '#/dept-notes', bulletin: '#/bulletin', schedules: '#/schedule', metrics: '#/metrics', today: '#/today', attendance: '#/attendance', builds: '#/builds', crosstrain: '#/crosstrain', practice: '#/oneones', oneones: '#/oneones' };
   const fb = (r.practice && r.practice.feedback) || [];
   const html = '<section class="card pad dash shcard"><div class="between"><h2>Shadow tasks</h2><span class="muted" style="font-size:12px">' + (sh.ends ? 'Until ' + dayTxt(sh.ends) : 'Helping ' + esc(first(sh.manager) || 'your manager')) + '</span></div>' +
     '<p class="sub" style="font-size:13px;margin:2px 0 8px">You’re helping ' + esc(sh.manager || 'your manager') + ' run <b>' + esc(sh.teamName) + '</b>. What you write is labeled “shadow”.</p>' +
