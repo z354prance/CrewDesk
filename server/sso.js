@@ -94,7 +94,7 @@ module.exports = function setupSso(x) {
     try { doc = await discover(c.issuer); } catch (e) { console.error('SSO:', e.message); audit(null, 'sso.failed', { detail: { why: e.message } }); return fail('failed'); }
     const state = crypto.randomBytes(24).toString('base64url'), nonce = crypto.randomBytes(24).toString('base64url'), verifier = crypto.randomBytes(48).toString('base64url');
     const t = now(); for (const [k, v] of flows) if (v.exp < t) flows.delete(k);
-    flows.set(state, { nonce, verifier, redirectUri: callbackUrl(req), remember: url.searchParams.get('remember') === '1', link, exp: t + 10 * 60e3 });
+    flows.set(state, { nonce, verifier, redirectUri: callbackUrl(req), link, exp: t + 10 * 60e3 });
     ssoCookie(res, state, 600);
     const a = new URL(doc.authorization_endpoint);
     a.search = new URLSearchParams({ response_type: 'code', client_id: c.clientId, redirect_uri: callbackUrl(req), scope: 'openid profile email', state, nonce,
@@ -138,12 +138,12 @@ module.exports = function setupSso(x) {
     if (!u) {   // first time: nothing is matched by name. They say whether they already have an account (the next page).
       const key = crypto.randomBytes(24).toString('base64url'), t = now(); for (const [k, v] of pending) if (v.exp < t) pending.delete(k);
       const base = cleanName(uname) || 'user';
-      pending.set(key, { iss, sub, uname, base, name: (String(claims.name || [claims.given_name, claims.family_name].filter(Boolean).join(' ') || base).trim()).slice(0, 80), idt, remember: f.remember, exp: t + PENDING_MS });
+      pending.set(key, { iss, sub, uname, base, name: (String(claims.name || [claims.given_name, claims.family_name].filter(Boolean).join(' ') || base).trim()).slice(0, 80), idt, exp: t + PENDING_MS });
       pendCookie(res, key);
       return to('choose');
     }
     if (u.disabled) return to('disabled');
-    finish(res, u, { idt, remember: f.remember, uname });
+    finish(res, u, { idt, uname });
     return back(res, '/');
   });
 
@@ -164,7 +164,7 @@ module.exports = function setupSso(x) {
   const pendOf = (req) => { const k = parseCookies(req.headers.cookie).at_ssolink, p = k && pending.get(k); if (!p || p.exp < now()) { if (k) pending.delete(k); throw new HttpError(410, 'That sign-in took too long. Start again from the sign-in page.'); } return { k, p }; };
   const done = (res, k) => { pending.delete(k); pendCookie(res, ''); };
   function finish(res, u, p) {
-    const th = newSession(res, u.id, 'full', p.remember);
+    const th = newSession(res, u.id, 'full');
     q('UPDATE sessions SET sso_idt=? WHERE token_hash=?').run(p.idt, th);
     q('UPDATE users SET last_login=?, failed=0, locked_until=0 WHERE id=?').run(now(), u.id);
     q('UPDATE sso_links SET last_used=?, username=? WHERE user_id=?').run(now(), p.uname, u.id);

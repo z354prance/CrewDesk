@@ -308,7 +308,7 @@ async function sessPaint(list) {
   box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Where you’re signed in</h2><p class="sub" style="font-size:13px;margin-top:4px">Every browser signed in to your account right now. Sign out any you don’t recognize, then change your password.</p></div>' +
     (L.length > 1 ? '<button class="btn sm" data-act="sessOthers" style="flex:none">Sign out everywhere else</button>' : '') + '</div><div class="sesslist">' +
     L.map((s) => '<div class="sessrow"><span class="sessic" aria-hidden="true">' + ic('monitor') + '</span><span class="sesswho"><span class="sessname"><b>' + esc(s.device) + '</b>' + (s.current ? '<span class="pill ok">This one</span>' : '') + '</span>' +
-      '<span class="sub">Signed in ' + low(when(s.created)) + ' · last active ' + low(when(s.lastSeen)) + (s.remember ? ' · stays signed in for 30 days' : '') + '</span></span>' +
+      '<span class="sub">Signed in ' + low(when(s.created)) + ' · last active ' + low(when(s.lastSeen)) + (s.until ? ' · signs out by ' + low(when(s.until)) : '') + '</span></span>' +
       (s.current ? '' : '<button class="btn sm" data-act="sessEnd" data-id="' + s.id + '">Sign out</button>') + '</div>').join('') + '</div>';
 }
 ACT.sessEnd = async (b) => { try { const r = await api('DELETE', '/api/me/sessions/' + b.dataset.id); toast('Signed out there.'); sessPaint(r.sessions); } catch (e) { toast(e.message); sessPaint(); } };

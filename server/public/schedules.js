@@ -696,5 +696,5 @@ async function buildTeamParts() {
   return parts;
 }
 
-window.CDSCHED = { viewSchedule, viewToday, homeRows, homeTeamToday, homeTeamParts, tzOptions, tzName, DEVICE_TZ };
+window.CDSCHED = { viewSchedule, viewToday, homeRows, homeTeamToday, homeTeamParts, tzOptions, tzName, DEVICE_TZ, myTz, wallZ, atZ };
 })();

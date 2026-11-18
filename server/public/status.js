@@ -163,28 +163,33 @@ const board = (d, small) => {
 };
 // ---------- Set to Offline (the manager, or a read-write shadow): for an agent who forgot, from the time they actually went ----------
 const forceBtn = (d, p) => '<button type="button" class="linkbtn stforce" data-act="stForce" data-team="' + d.team.id + '" data-u="' + p.id + '" data-name="' + esc(p.name) + '" data-st="' + esc(p.status.name) + '" data-since="' + (p.since || 0) + '" data-end="' + (p.force.shiftEnd || 0) + '">' + ic('power') + ' Set to Offline…</button>';
-// a clock time ("17:30") in my time zone as the latest moment it happened
-function clockMs(v) {
-  const [h, m] = String(v).split(':').map(Number), z = zd(Date.now()); z.setHours(h, m || 0, 0, 0);
-  const back = (w) => { let r = w - zoneShift(w); r = w - zoneShift(r); return r; }; let r = back(z.getTime());
-  if (r > Date.now()) { z.setDate(z.getDate() - 1); r = back(z.getTime()); }
+// Set to Offline lets the manager say which time zone the times they type are in (their own to start; it sticks while
+// the page is open). wallZ/atZ come from schedules.js (always loaded).
+const offTz = () => ST.offTz || window.CDSCHED.myTz();
+const zin = (ms, tz) => { const w = window.CDSCHED.wallZ(tz, ms), [y, m, d] = w.day.split('-').map(Number); return new Date(y, m - 1, d, Math.floor(w.min / 60), w.min % 60); };   // a moment as a clock in that zone
+const tzPick = (act) => '<label class="f">Times are in<select name="tz" data-change="' + act + '">' + window.CDSCHED.tzOptions(offTz()) + '</select></label>';
+const tzNote = (tz) => (tz === window.CDSCHED.myTz() ? '' : ' (' + window.CDSCHED.tzName(tz) + ')');
+// a clock time ("17:30") in that zone as the latest moment it happened
+function clockMs(v, tz) {
+  const [h, m] = String(v).split(':').map(Number), Z = window.CDSCHED, w = Z.wallZ(tz, Date.now()); let r = Z.atZ(tz, w.day, h * 60 + (m || 0));
+  if (r > Date.now()) { const [y, mo, d] = w.day.split('-').map(Number); r = Z.atZ(tz, new Date(Date.UTC(y, mo - 1, d - 1)).toISOString().slice(0, 10), h * 60 + (m || 0)); }
   return r;
 }
 // a moment as "8am", with the day when it isn't the same day as `ref` ("8am Fri")
-const stamp = (ms, ref) => { const a = zd(ms), b = zd(ref); return timeOf(a) + (a.toDateString() === b.toDateString() ? '' : ' ' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][a.getDay()]); };
-// a datetime-local box: its value for a moment, and the moment for its value (both in my time zone)
-const dtVal = (ms) => { const z = zd(ms); return z.getFullYear() + '-' + String(z.getMonth() + 1).padStart(2, '0') + '-' + String(z.getDate()).padStart(2, '0') + 'T' + hhmm(z); };
-const dtMs = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(v || '')); if (!m) return null; const w = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime(); let r = w - zoneShift(w); r = w - zoneShift(r); return r; };
+const stamp = (ms, ref, tz) => { const a = tz ? zin(ms, tz) : zd(ms), b = tz ? zin(ref, tz) : zd(ref); return timeOf(a) + (a.toDateString() === b.toDateString() ? '' : ' ' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][a.getDay()]); };
+// a datetime-local box: its value for a moment, and the moment for its value, in the zone picked
+const dtVal = (ms, tz) => { const w = window.CDSCHED.wallZ(tz, ms); return w.day + 'T' + String(Math.floor(w.min / 60)).padStart(2, '0') + ':' + String(w.min % 60).padStart(2, '0'); };
+const dtMs = (v, tz) => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(String(v || '')); return m ? window.CDSCHED.atZ(tz, m[1], +m[2] * 60 + +m[3]) : null; };
 // ---------- Set to Offline on an earlier day (History › someone's day by day): when they went, and when it stops ----------
 const PAST = { uid: null, now: false, plan: null };
 ACT.stPast = async (el) => {
   const uid = ST.hist.person, base = '/api/teams/' + ST.team + '/status/people/' + uid;
   let p; try { p = await api('GET', base + '/offline-plan?day=' + el.dataset.date); } catch (e) { toast(e.message); return; }
-  Object.assign(PAST, { uid, now: p.why === 'now', plan: p, base });
+  Object.assign(PAST, { uid, now: p.why === 'now', plan: p, base, tz: offTz() });
   const first = p.name.split(' ')[0];
   modal('<form id="stPastF" data-form="stPast"><h2>Set ' + esc(first) + ' to Offline</h2><p class="sub">For when ' + esc(first) + ' forgot to change status. Everything from when they went offline until the stop time becomes Offline. You can fix the last 7 days.</p>' +
-    '<div class="row"><label class="f">Went offline<input type="datetime-local" name="at" step="60" value="' + dtVal(p.at) + '" data-change="stPastTime"></label>' +
-    '<label class="f">Until<input type="datetime-local" name="until" step="60" value="' + dtVal(p.until) + '" data-change="stPastTime"></label></div>' +
+    '<div class="row"><label class="f">Went offline<input type="datetime-local" name="at" step="60" value="' + dtVal(p.at, PAST.tz) + '" data-change="stPastTime"></label>' +
+    '<label class="f">Until<input type="datetime-local" name="until" step="60" value="' + dtVal(p.until, PAST.tz) + '" data-change="stPastTime"></label></div>' + tzPick('stPastTz') +
     '<p class="sub" id="stPastWhy" style="font-size:13px"></p><div class="banner info" id="stPastPv"></div><div class="err" id="stPastErr"></div>' +
     '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Set to Offline</button></div></form>');
   paintPast();
@@ -192,43 +197,54 @@ ACT.stPast = async (el) => {
 function paintPast() {
   const p = PAST.plan, why = $('#stPastWhy'), pv = $('#stPastPv'); if (!why || !pv) return;
   why.textContent = PAST.now ? 'They’re still on it, so they stay Offline from then.' : p.why === 'shift' ? 'Until starts at their next shift.' : p.why === 'change' ? 'Until starts at their next status change.' : '';
-  const list = p.replaced.map((r) => esc(r.name) + ' ' + timeOf(zd(r.from)) + '–' + stamp(r.to, r.from)).join(', ');
+  const list = p.replaced.map((r) => esc(r.name) + ' ' + timeOf(zin(r.from, PAST.tz)) + '–' + stamp(r.to, r.from, PAST.tz)).join(', ');
   pv.innerHTML = (list ? 'Becomes Offline: <b>' + list + '</b>' + (PAST.now ? ', and from now on' : '') + '.' : 'They were already Offline then.') +
     (p.builds.paused ? ' ' + p.builds.paused + ' running build' + (p.builds.paused === 1 ? ' stops' : 's stop') + ' counting for that time.' : '') +
     (p.builds.skipped ? ' ' + p.builds.skipped + ' build' + (p.builds.skipped === 1 ? ' was' : 's were') + ' worked on in that time, so ' + (p.builds.skipped === 1 ? 'it’s' : 'they’re') + ' left as ' + (p.builds.skipped === 1 ? 'it was' : 'they were') + '.' : '');
 }
 CHANGE.stPastTime = async (el) => {
-  const f = $('#stPastF'), at = dtMs(f.at.value), until = dtMs(f.until.value); if (at == null || until == null) return;
+  const f = $('#stPastF'), at = dtMs(f.at.value, PAST.tz), until = dtMs(f.until.value, PAST.tz); if (at == null || until == null) return;
   if (el.name === 'until') PAST.now = false;
   if (el.name === 'at' && PAST.plan.why !== 'picked') {   // a new start: the stop time follows it, unless the manager picked one
-    try { const p = await api('GET', PAST.base + '/offline-plan?at=' + at); PAST.plan = p; PAST.now = p.why === 'now'; f.until.value = dtVal(p.until); paintPast(); } catch (e) { $('#stPastErr').textContent = e.message; }
+    try { const p = await api('GET', PAST.base + '/offline-plan?at=' + at); PAST.plan = p; PAST.now = p.why === 'now'; f.until.value = dtVal(p.until, PAST.tz); paintPast(); } catch (e) { $('#stPastErr').textContent = e.message; }
     return;
   }
   try { const p = await api('GET', PAST.base + '/offline-plan?at=' + at + '&until=' + until); PAST.plan = { ...p, why: PAST.now ? 'now' : 'picked' }; $('#stPastErr').textContent = ''; paintPast(); } catch (e) { $('#stPastErr').textContent = e.message; }
 };
+// another zone picked: the boxes keep the same moments, shown as that zone's clock
+CHANGE.stPastTz = (el) => { const f = $('#stPastF'), at = dtMs(f.at.value, PAST.tz), until = dtMs(f.until.value, PAST.tz); PAST.tz = ST.offTz = el.value; if (at != null) f.at.value = dtVal(at, PAST.tz); if (until != null) f.until.value = dtVal(until, PAST.tz); paintPast(); };
 FORM.stPast = async (fd) => {
-  const at = dtMs(fd.at), until = dtMs(fd.until), err = $('#stPastErr'), first = PAST.plan.name.split(' ')[0];
+  const at = dtMs(fd.at, PAST.tz), until = dtMs(fd.until, PAST.tz), tz = PAST.tz, err = $('#stPastErr'), first = PAST.plan.name.split(' ')[0];
   if (at == null || until == null) { err.textContent = 'Pick when they went offline and when it stops.'; return; }
   try {
     const r = await api('POST', PAST.base + '/offline', { at, until: PAST.now ? 'now' : until }), team = ST.team;
     closeModal();
-    toast(first + ' is Offline ' + (r.until ? timeOf(zd(r.at)) + '–' + stamp(r.until, r.at) : 'from ' + timeOf(zd(r.at))) + '.', { label: 'Undo', fn: async () => { try { await api('POST', '/api/teams/' + team + '/status/forced/' + r.id + '/undo'); toast('Put back.'); } catch (e) { toast(e.message); } paintHistory(); } });
+    toast(first + ' is Offline ' + (r.until ? timeOf(zin(r.at, tz)) + '–' + stamp(r.until, r.at, tz) : 'from ' + timeOf(zin(r.at, tz))) + tzNote(tz) + '.', { label: 'Undo', fn: async () => { try { await api('POST', '/api/teams/' + team + '/status/forced/' + r.id + '/undo'); toast('Put back.'); } catch (e) { toast(e.message); } paintHistory(); } });
     paintHistory();
   } catch (e) { err.textContent = e.message; }
 };
 const hhmm = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+const FORCE = { d: null, tz: null };
+const forceSince = () => 'Any time after they went on ' + esc(FORCE.d.st) + ' at ' + timeOf(zin(FORCE.d.since, FORCE.tz)) + '.';
 ACT.stForce = async (el) => {
   const D = el.dataset, sinceMs = +D.since, end = +D.end, t0 = Date.now(), first = D.name.split(' ')[0];
   const def = end && end >= sinceMs && end <= t0 ? end : t0;   // their scheduled shift end, when it's after they went on this status
-  const v = await askText({ title: 'Set ' + first + ' to Offline', body: 'When did ' + first + ' actually go offline? Any time after they went on ' + D.st + ' at ' + timeOf(zd(sinceMs)) + '. Their history, schedule numbers and builds count them Offline from then.', type: 'time', value: hhmm(zd(def)), okLabel: 'Set to Offline' });
-  if (!v) return;
-  const at = clockMs(v), fl = Math.floor(sinceMs / 60e3) * 60e3;
-  if (at < fl) { toast(at + 864e5 > Date.now() && at + 864e5 >= fl ? 'Pick a time that’s already happened.' : 'Pick a time after they went on ' + D.st + ' at ' + timeOf(zd(sinceMs)) + '.'); return; }
+  FORCE.d = { team: D.team, u: D.u, first, st: D.st, since: sinceMs }; FORCE.tz = offTz();
+  modal('<form id="stForceF" data-form="stForce"><h2>Set ' + esc(first) + ' to Offline</h2><p class="sub">When did ' + esc(first) + ' actually go offline? <span id="stForceSince">' + forceSince() + '</span> Their history, schedule numbers and builds count them Offline from then.</p>' +
+    '<div class="row"><label class="f">Went offline at<input type="time" name="at" step="60" value="' + hhmm(zin(def, FORCE.tz)) + '" required></label>' + tzPick('stForceTz') + '</div><div class="err" id="stForceErr"></div>' +
+    '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Set to Offline</button></div></form>');
+};
+CHANGE.stForceTz = (el) => { const f = $('#stForceF'), at = f.at.value ? clockMs(f.at.value, FORCE.tz) : null; FORCE.tz = ST.offTz = el.value; if (at != null) f.at.value = hhmm(zin(at, FORCE.tz)); $('#stForceSince').innerHTML = forceSince(); };
+FORM.stForce = async (fd) => {
+  const D = FORCE.d, tz = FORCE.tz, err = $('#stForceErr'); if (!fd.at) { err.textContent = 'Pick a time.'; return; }
+  const at = clockMs(fd.at, tz), fl = Math.floor(D.since / 60e3) * 60e3;
+  if (at < fl) { err.textContent = at + 864e5 > Date.now() && at + 864e5 >= fl ? 'Pick a time that’s already happened.' : 'Pick a time after they went on ' + D.st + ' at ' + timeOf(zin(D.since, tz)) + '.'; return; }
   try {
     const r = await api('POST', '/api/teams/' + D.team + '/status/people/' + D.u + '/offline', { at });
-    toast(first + ' is Offline from ' + timeOf(zd(r.at)) + '.', { label: 'Undo', fn: async () => { try { await api('POST', '/api/teams/' + D.team + '/status/forced/' + r.id + '/undo'); toast('Put back.'); } catch (e) { toast(e.message); } window.CD.route(); } });
+    closeModal();
+    toast(D.first + ' is Offline from ' + timeOf(zin(r.at, tz)) + tzNote(tz) + '.', { label: 'Undo', fn: async () => { try { await api('POST', '/api/teams/' + D.team + '/status/forced/' + r.id + '/undo'); toast('Put back.'); } catch (e) { toast(e.message); } window.CD.route(); } });
     window.CD.route();
-  } catch (e) { toast(e.message); }
+  } catch (e) { err.textContent = e.message; }
 };
 async function paintBoard() { const d = await api('GET', '/api/teams/' + ST.team + '/status'); const box = $('#stBody'); if (box) box.innerHTML = '<section class="card pad">' + board(d) + '</section>'; }
 async function paintHistory() {

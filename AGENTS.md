@@ -266,6 +266,8 @@ anything structural; this file is the short list of rules.
   `TEMP_DAYS`/`tempExpired()` in `server.js`): after that sign-in and the first password change are refused until someone gives a new
   one; choosing a password clears it. Set it wherever `must_change=1` is set. `/api/temp-passwords` feeds Needs your attention:
   names only for people the viewer can give a new one to (`canResetPassword`); admins get a count.
+- **Sign-in lasts 12 hours at most** (decided Nov 18; `SESSION_MAX_MS` in `server.js`): a full session ends 12 h after it was made, whatever the activity, and after 8 h idle as before. "Keep me signed in" is gone (`sessions.remember` stays in the table, always 0; older 30-day sessions end by the same rule). `/api/me` sends `signOutIn`, and the page toasts ten minutes before. CalDAV and feed tokens aren't sessions and are untouched.
+- **Set to Offline time zone** (Nov 18): both windows have **Times are in** (the full zone list, starting on the manager's own, sticky while the page is open). It only changes how the browser reads and shows the typed times; the server still gets moments (`at`, `until` in ms).
 - **Where you're signed in** (`/api/me/sessions`, Account): a person's own full sign-ins only (`sessions.ua` → `deviceOf()`,
   never the token or the raw browser string); ending another one is by `rowid` and never the one in use.
 - **Auto repeat and holidays:** `holidaysIn(from, to)` in `server.js` (the Calendar's rules, `dav.holidayDate`) is passed to

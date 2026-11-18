@@ -4,7 +4,11 @@
 // ---------- routing ----------
 // the device's time zone, kept on the account for when the person hasn't chosen one (so others see their shifts in their time)
 async function recordDeviceZone() { let z = null; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {} if (z && S.me && S.me.prefs && S.me.prefs.devTz !== z) await api('PUT', '/api/me/prefs', { devTz: z }).then((r) => { if (S.me) S.me.prefs = r.prefs; }).catch(() => {}); }
-async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; applyLook(); await recordDeviceZone(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
+// everyone is signed out 12 hours after signing in: a heads-up ten minutes before, so nothing half-written is lost
+let signOutTimer = null;
+function signOutWarn(ms) { clearTimeout(signOutTimer); if (!(ms > 0)) return; const at = Date.now() + ms;
+  signOutTimer = setTimeout(() => { if (S.me) toast('You’ll be signed out at ' + timeOf(zd(at)) + ', 12 hours after you signed in. Save anything you’re writing, then sign in again.'); }, Math.max(0, ms - 10 * 60e3)); }
+async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; signOutWarn(r.signOutIn); applyLook(); await recordDeviceZone(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
 let routing = 0;
 // soft gray placeholders shown while a page's information loads
 function skeleton(h) {

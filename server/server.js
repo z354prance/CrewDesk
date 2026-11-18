@@ -14,7 +14,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const COOKIE_SECURE = process.env.COOKIE_SECURE !== 'false';   // behind an HTTPS reverse proxy
 const TRUST_PROXY = process.env.TRUST_PROXY !== 'false';
 const SESSION_IDLE_MS = 8 * 3600e3;          // signed out after 8 h without activity (a tab left open counts as activity)
-const SESSION_REMEMBER_MS = 30 * 86400e3;    // "keep me signed in"
+const SESSION_MAX_MS = 12 * 3600e3;          // and 12 h after signing in, no matter what (decided Nov 18; "keep me signed in" is gone)
 
 fs.mkdirSync(path.join(DATA_DIR, 'backups'), { recursive: true });
 // A restore uploaded through the app is checked, saved as restore/pending.db, and swapped in here on the next start,
@@ -299,10 +299,10 @@ function setCookie(res, token, maxAgeMs) {
   parts.push(token ? 'Max-Age=' + Math.floor(maxAgeMs / 1000) : 'Max-Age=0');
   res.appendHeader('Set-Cookie', parts.join('; '));
 }
-function newSession(res, userId, stage, remember) {
+function newSession(res, userId, stage) {
   const token = crypto.randomBytes(32).toString('base64url');
-  const life = stage === 'totp' ? 5 * 60e3 : remember ? SESSION_REMEMBER_MS : SESSION_IDLE_MS;
-  q('INSERT INTO sessions(token_hash,user_id,stage,remember,created,last_seen,expires,ua) VALUES(?,?,?,?,?,?,?,?)').run(sha256(token), userId, stage, remember ? 1 : 0, now(), now(), now() + life, String((res && res.req && res.req.headers['user-agent']) || '').slice(0, 300) || null);   // ua: for Account › Where you're signed in
+  const life = stage === 'totp' ? 5 * 60e3 : SESSION_IDLE_MS;
+  q('INSERT INTO sessions(token_hash,user_id,stage,remember,created,last_seen,expires,ua) VALUES(?,?,?,?,?,?,?,?)').run(sha256(token), userId, stage, 0, now(), now(), now() + life, String((res && res.req && res.req.headers['user-agent']) || '').slice(0, 300) || null);   // ua: for Account › Where you're signed in
   setCookie(res, token, life);
   if (stage === 'full' && STATUS) { try { const u = q('SELECT * FROM users WHERE id=?').get(userId); if (u) STATUS.signedIn(u); } catch (e) { console.error(e); } }   // Team status: Available
   return sha256(token);
@@ -310,13 +310,14 @@ function newSession(res, userId, stage, remember) {
 function getSession(req, res) {
   const tok = parseCookies(req.headers.cookie).at_session; if (!tok) return null;
   const s = q('SELECT * FROM sessions WHERE token_hash=?').get(sha256(tok));
-  if (!s || s.expires < now()) { if (s) q('DELETE FROM sessions WHERE token_hash=?').run(s.token_hash); return null; }
+  // gone after 8 h without activity, and 12 h after signing in whatever happens (older "keep me signed in" sessions too)
+  if (!s || s.expires < now() || (s.stage === 'full' && now() - s.created >= SESSION_MAX_MS)) { if (s) q('DELETE FROM sessions WHERE token_hash=?').run(s.token_hash); return null; }
   const u = q('SELECT * FROM users WHERE id=?').get(s.user_id);
   if (!u || u.disabled) return null;
   if (u.demo && (!s.back_to || getSetting('dev_on') !== '1')) return null;   // demo accounts only ever through Dev, while it's on
   if (s.stage === 'full') {   // sliding expiry
-    const life = s.remember ? SESSION_REMEMBER_MS : SESSION_IDLE_MS;
-    // the browser's cookie is renewed too, so an open tab (it checks in every few minutes) never signs anyone out
+    const life = Math.min(SESSION_IDLE_MS, s.created + SESSION_MAX_MS - now());   // never past the 12 hours
+    // the browser's cookie is renewed too, so an open tab (it checks in every few minutes) stays signed in until then
     if (now() - s.last_seen > 5 * 60e3) { q('UPDATE sessions SET last_seen=?, expires=? WHERE token_hash=?').run(now(), now() + life, s.token_hash); if (res && !res.headersSent) setCookie(res, tok, life); }
   }
   return { s, u };
@@ -472,7 +473,7 @@ route('POST', '/api/signup', { auth: false }, async ({ body, req, res }) => {
     audit(uid, 'user.signed_up', { person: pid, detail: { username } });
     return uid;
   });
-  newSession(res, id, 'full', false);
+  newSession(res, id, 'full');
   return { ok: true };
 });
 const feedbackOn = () => true;   // the Feedback button is always on (Nov 13: no switch)
@@ -549,7 +550,7 @@ route('POST', '/api/setup', { auth: false }, async ({ body, res }) => {
   if (q('SELECT COUNT(*) c FROM users').get().c) throw new HttpError(409, 'Setup is already done.');
   const r = q('INSERT INTO users(username,name,pass_hash,role,created_at,last_login) VALUES(?,?,?,?,?,?)').run(username, name, passHash, 'admin', now(), now());
   audit(r.lastInsertRowid, 'setup.admin_created');
-  newSession(res, r.lastInsertRowid, 'full', false);
+  newSession(res, r.lastInsertRowid, 'full');
   return { ok: true };
 });
 // the username-and-password check, shared by signing in and by linking a single sign-on to an existing account (sso.js)
@@ -589,8 +590,8 @@ function totpCheck(u, code) {
 }
 route('POST', '/api/login', { auth: false }, async ({ body, req, res }) => {
   const u = await passwordSignIn(body, req);
-  if (u.totp_enabled) { newSession(res, u.id, 'totp', !!body.remember); return { next: 'totp' }; }
-  newSession(res, u.id, 'full', !!body.remember);
+  if (u.totp_enabled) { newSession(res, u.id, 'totp'); return { next: 'totp' }; }
+  newSession(res, u.id, 'full');
   q('UPDATE users SET last_login=? WHERE id=?').run(now(), u.id);
   audit(u.id, 'login');
   return { next: u.must_change ? 'change-password' : 'app' };
@@ -598,7 +599,7 @@ route('POST', '/api/login', { auth: false }, async ({ body, req, res }) => {
 route('POST', '/api/login/totp', { auth: 'totp' }, ({ body, sess, req, res }) => {
   const u = sess.u; totpCheck(u, body.code);
   q('DELETE FROM sessions WHERE token_hash=?').run(sess.s.token_hash);
-  newSession(res, u.id, 'full', !!sess.s.remember);
+  newSession(res, u.id, 'full');
   q('UPDATE users SET last_login=? WHERE id=?').run(now(), u.id);
   audit(u.id, 'login');
   return { next: u.must_change ? 'change-password' : 'app' };
@@ -656,8 +657,8 @@ const deviceOf = (ua) => { ua = String(ua || ''); if (!ua) return 'A browser';
   const b = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'A browser';
   const o = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone or iPad' : /CrOS/.test(ua) ? 'Chromebook' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
   return o ? b + ' on ' + o : b; };
-const mySessions = (user, sess) => q("SELECT rowid AS id, token_hash, remember, created, last_seen, ua FROM sessions WHERE user_id=? AND stage='full' AND expires>? ORDER BY last_seen DESC").all(user.id, now())
-  .map((s) => ({ id: s.id, current: s.token_hash === sess.s.token_hash, device: deviceOf(s.ua), created: s.created, lastSeen: s.last_seen, remember: !!s.remember }))
+const mySessions = (user, sess) => q("SELECT rowid AS id, token_hash, created, last_seen, ua FROM sessions WHERE user_id=? AND stage='full' AND expires>? AND created>? ORDER BY last_seen DESC").all(user.id, now(), now() - SESSION_MAX_MS)
+  .map((s) => ({ id: s.id, current: s.token_hash === sess.s.token_hash, device: deviceOf(s.ua), created: s.created, lastSeen: s.last_seen, until: s.created + SESSION_MAX_MS }))
   .sort((a, b) => b.current - a.current || b.lastSeen - a.lastSeen);
 route('GET', '/api/me/sessions', ({ user, sess }) => ({ sessions: mySessions(user, sess) }));
 route('DELETE', '/api/me/sessions/:id', ({ user, sess, params }) => {
@@ -673,7 +674,7 @@ route('POST', '/api/me/sessions/others', ({ user, sess }) => {
   if (n) audit(user.id, 'account.sessions_ended', { detail: { count: n } });
   return { ended: n, sessions: mySessions(user, sess) };
 });
-route('GET', '/api/me', ({ user, sess }) => ({ user: { ...publicUser(user), ...(sess.s.back_to ? { devAs: true } : {}), ...(user.role === 'admin' ? { dev: getSetting('dev_on') === '1' } : {}) } }));
+route('GET', '/api/me', ({ user, sess }) => ({ user: { ...publicUser(user), ...(sess.s.back_to ? { devAs: true } : {}), ...(user.role === 'admin' ? { dev: getSetting('dev_on') === '1' } : {}) }, signOutIn: Math.max(0, sess.s.created + SESSION_MAX_MS - now()) }));   // signOutIn: how long until the 12 hours are up
 // ---------- profile pictures: optional, set by each person for themselves; shown to anyone signed in, in place of initials ----------
 db.exec('CREATE TABLE IF NOT EXISTS user_photos(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data BLOB NOT NULL, mime TEXT NOT NULL, updated_at INTEGER NOT NULL)');
 const PHOTO_MAX = 300 * 1024;

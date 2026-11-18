@@ -11,7 +11,7 @@ test('where you’re signed in: only your own sign-ins, and you can end the othe
   const c = await new Client(srv.url).login('lani', W.PW);
   let L = (await W.lani.get('/api/me/sessions')).json.sessions;
   assert.equal(L.length, 3); assert.equal(L[0].current, true, 'the one you’re using comes first'); assert.equal(L.filter((s) => s.current).length, 1);
-  const win = L.find((s) => s.device === 'Chrome on Windows'); assert.ok(win, JSON.stringify(L)); assert.equal(win.remember, true);
+  const win = L.find((s) => s.device === 'Chrome on Windows'); assert.ok(win, JSON.stringify(L)); assert.equal(win.remember, undefined, '“keep me signed in” is gone'); assert.ok(Math.abs(win.until - win.created - 12 * 3600e3) < 1000);
   assert.ok(!JSON.stringify(L).includes('token') && !JSON.stringify(L).includes('Mozilla'), 'no tokens or raw browser strings');
 
   await t.test('never anyone else’s', async () => {
@@ -29,4 +29,22 @@ test('where you’re signed in: only your own sign-ins, and you can end the othe
     assert.equal((await c.get('/api/me')).status, 401); assert.equal((await W.lani.get('/api/me')).status, 200, 'still signed in here');
     assert.equal((await W.lani.post('/api/me/sessions/others')).json.ended, 0);
   });
+});
+
+test('sign-in ends 12 hours after signing in, whatever the activity', async (t) => {
+  const srv = await startServer(); t.after(() => srv.stop());
+  const W = await seed(srv.url);
+  const { DatabaseSync } = require('node:sqlite'), path = require('node:path');
+  const age = (name, ms) => { const db = new DatabaseSync(path.join(srv.dir, 'absence.db')); db.prepare('UPDATE sessions SET created=created-?, last_seen=last_seen-? WHERE user_id=(SELECT id FROM users WHERE username=?)').run(ms, Math.min(ms, 6 * 60e3), name); db.close(); };
+  const me = (await W.lani.get('/api/me')).json; assert.ok(me.signOutIn > 11.9 * 3600e3 && me.signOutIn <= 12 * 3600e3);
+  // 11 hours in and still active: signed in, with an hour left (never stretched past the 12 hours)
+  age('lani', 11 * 3600e3);
+  const r = await W.lani.get('/api/me'); assert.equal(r.status, 200); assert.ok(r.json.signOutIn > 0.9 * 3600e3 && r.json.signOutIn <= 3600e3, String(r.json.signOutIn));
+  const L = (await W.lani.get('/api/me/sessions')).json.sessions; assert.equal(L.length, 1);
+  // past 12 hours: signed out, even though the tab was active minutes ago; a session marked "keep me signed in" from before too
+  age('lani', 61 * 60e3); assert.equal((await W.lani.get('/api/me')).status, 401);
+  { const db = new DatabaseSync(path.join(srv.dir, 'absence.db')); db.prepare("UPDATE sessions SET remember=1, expires=expires+30*86400000, created=created-13*3600000 WHERE user_id=(SELECT id FROM users WHERE username='jake')").run(); db.close(); }
+  assert.equal((await W.jake.get('/api/me')).status, 401);
+  // signing in again starts a new 12 hours
+  const again = new Client(srv.url); await again.login('lani', W.PW); assert.equal((await again.get('/api/me')).status, 200);
 });

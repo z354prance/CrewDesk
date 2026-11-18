@@ -188,7 +188,7 @@ module.exports = function setupDev(x) {
   route('POST', '/api/dev/back', ({ sess, res }) => {
     const back = sess.s.back_to && q("SELECT * FROM users WHERE id=? AND role='admin' AND disabled=0").get(sess.s.back_to);
     if (!back) throw new HttpError(403, 'This isn’t a demo account you opened from Dev.');
-    q('DELETE FROM sessions WHERE token_hash=?').run(sess.s.token_hash); newSession(res, back.id, 'full', false);
+    q('DELETE FROM sessions WHERE token_hash=?').run(sess.s.token_hash); newSession(res, back.id, 'full');
     return { ok: true };
   });
   return { devOn };

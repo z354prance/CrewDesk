@@ -67,7 +67,7 @@ No build step and no npm packages: Node 24 built-ins only (`node:sqlite` for the
    `true` (default, signed in), `false` (public), `'totp'` (half-way through two-step sign-in), `'any'`.
    `opts.raw` means the handler writes the response itself; `opts.stream` means the body isn't read as JSON (uploads).
 3. Every non-GET request must carry `X-Requested-With: AbsenceTracker` and a same-origin `Origin` (CSRF guard).
-4. The session cookie is `at_session` (hashed in the `sessions` table; 8 h idle, 30 days with "keep me signed in").
+4. The session cookie is `at_session` (hashed in the `sessions` table; 8 h idle, and never more than 12 h after signing in: `SESSION_MAX_MS`. There is no "keep me signed in").
    It is `SameSite=Strict`, so single sign-on returns through a tiny same-site page (`back()` in `sso.js`) before
    loading the app; the sign-in-in-progress cookie `at_sso` is `SameSite=Lax` and scoped to `/api/sso`.
 5. The handler gets `{ req, res, url, body, sess, user, params }` and returns JSON (or throws `HttpError` via

@@ -617,7 +617,6 @@ FORM.setup = async (d) => { if (d.password !== d.password2) throw new Error('The
 function viewLogin() {
   authPage('<form data-form="login"><div><h2 style="font-size:24px">Sign in</h2><p class="sub">Use the username your admin gave you.</p></div>' +
     '<label class="f">Username<input name="username" required autocomplete="username"></label><label class="f">Password<input name="password" type="password" required autocomplete="current-password"></label>' +
-    '<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="remember">Keep me signed in on this computer</label>' +
     '<div class="err"></div><button class="btn primary" type="submit">Sign in</button>' +
     (S.sso ? '<div class="ssoor"><span>or</span></div><button type="button" class="btn" data-act="ssoGo">' + esc(S.sso) + '</button>' : '') +
     '<p class="sub" style="font-size:13px">Forgot your password? Your manager, director or an admin can give you a temporary one. Admins: <button type="button" class="linkbtn" data-act="toRecover">use a recovery code</button>.</p>' +
@@ -635,7 +634,7 @@ FORM.recover = async (d) => {
   const r = await api('POST', '/api/recover', { username: d.username, code: d.code, password: d.password, twoStep: d.twoStep });
   viewLogin(); toast('Password set. Sign in with it now. ' + (r.left ? r.left + ' recovery code' + (r.left === 1 ? '' : 's') + ' left.' : 'That was your last recovery code: make new ones under Account.'));
 };
-ACT.ssoGo = (b) => { const r = b.closest('form').querySelector('[name=remember]'); location.href = '/api/sso/start' + (r && r.checked ? '?remember=1' : ''); };
+ACT.ssoGo = () => { location.href = '/api/sso/start'; };
 // what came back from a single sign-on round trip (?sso=… on the address, read once at start-up)
 const SSO_MSG = { denied: 'Single sign-on was canceled.', expired: 'That sign-in took too long or was started in another tab. Try again.',
   failed: 'Single sign-on didn’t work. Try again or use your password. If it keeps happening, tell your admin (the details are in the activity log).',
