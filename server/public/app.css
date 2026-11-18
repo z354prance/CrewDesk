@@ -194,7 +194,6 @@ td.chk input,th.chk input{vertical-align:middle}
 :root[data-theme=dark] .bulkbar{background:var(--accent-soft)}
 :root[data-theme=dark] .tag.agent{background:rgba(168,85,247,.2);color:#D8B4FE}
 :root[data-theme=dark] .tag.new{background:var(--accent-soft2);color:var(--accent-deep)}
-:root[data-theme=dark] .pill{background:var(--line2);color:var(--muted)}
 :root[data-theme=dark] .otl.lv0{background:rgba(34,197,94,.16)}
 @media print{:root[data-theme=dark]{--bg:#fff;--panel:#fff;--ink:#000;--muted:#333;--faint:#555;--line:#ddd;--line2:#eee}}
 
@@ -1357,7 +1356,6 @@ h2 .ic{color:var(--accent)}
 .pill.bad,.pill.absent,.sctag.abs,.chip.absent{background:var(--bad-bg);color:var(--bad-fg)}
 .pill.warn,.tag.warn,.sctag.warn{background:var(--warn-bg);color:var(--warn-fg)}
 .tag.new,.pill.wbrun{background:var(--info-bg);color:var(--info-fg)}
-:root[data-theme=dark] .pill{background:var(--neu-bg);color:var(--neu-fg)}
 .nbadge{background:linear-gradient(135deg,#F43F5E,#EF4444);box-shadow:0 2px 6px -2px rgba(239,68,68,.6)}
 
 /* tables: lighter lines, a soft row highlight, small caps headers that stay in view */
@@ -2891,3 +2889,10 @@ button.fngmc{cursor:pointer}button.fngmc:hover{border-color:var(--accent)}.fngmc
 .fngmg{display:grid;grid-template-columns:repeat(4,46px);grid-auto-rows:46px;gap:6px;flex:none}
 .fngmm{display:flex;align-items:center;justify-content:center;border:2px solid var(--line);border-radius:var(--r-sm);background:var(--accent-soft);color:var(--ink);padding:0}
 button.fngmm{cursor:pointer;border-color:var(--accent)}button.fngmm:hover{border-color:var(--accent)}.fngmm.up{background:var(--panel)}.fngmm.got{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-fg)}.fngmm .ico{width:22px;height:22px}
+/* CARE: each letter has its own color (the round letter, and the letter on the score chips); the level pill is colored at every level */
+:root{--care-c:#2563EB;--care-a:#7C3AED;--care-r:#0D9488;--care-e:#C2410C}
+:root[data-theme=dark]{--care-c:#60A5FA;--care-a:#A78BFA;--care-r:#2DD4BF;--care-e:#FB923C}
+.ck-c{--ck:var(--care-c)}.ck-a{--ck:var(--care-a)}.ck-r{--ck:var(--care-r)}.ck-e{--ck:var(--care-e)}
+.careltr[class*=ck-]{background:color-mix(in srgb,var(--ck) 16%,transparent);color:var(--ck);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ck) 35%,transparent)}
+.carechip[class*=ck-]{border-color:color-mix(in srgb,var(--ck) 40%,var(--line));background:color-mix(in srgb,var(--ck) 8%,var(--panel))}.carechip[class*=ck-] b{color:var(--ck)}
+.pill.info{background:var(--info-bg);color:var(--info-fg)}.pill.hot{background:var(--hot-bg);color:var(--hot-fg)}

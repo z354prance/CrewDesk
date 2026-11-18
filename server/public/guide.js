@@ -336,6 +336,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-18', roles: ['agent', 'manager', 'director'], text: 'CARE reviews: each letter has its own color, and every score has a color too, in light and dark. [How](#/guide/care)' },
     { date: '2026-11-18', roles: ['agent', 'manager', 'director', 'admin'], text: 'You’re now signed out **12 hours after signing in**, with a heads-up ten minutes before. **Keep me signed in** is gone. [How](#/guide/signing-in)' },
     { date: '2026-11-18', roles: ['manager'], text: '**Set to Offline** has a **Times are in** box, so you can type the time in the agent’s time zone or any other. [How](#/guide/today)' },
     { date: '2026-11-17', roles: ['agent', 'manager', 'director'], text: 'Six new break cards: **Lights out**, **Mini minesweeper**, **Sliding tiles**, **Make the number**, **Typing sprint** and **Memory match**. Add them under **Edit layout › Add a card**. Your scores are yours alone. [How](#/guide/home-fun)' },

@@ -971,14 +971,14 @@ const careMonth = (m, from) => (m ? '<p class="caremonth">' + ic('care') + ' CAR
 function careBlock(c, threadId, write, from) {
   if (!c) return '';
   const at = ' data-id="' + threadId + '" data-date="' + c.date + '"', fin = c.final == null ? '–' : c.final.toFixed(1);
-  const chips = '<span class="carechips">' + c.letters.map((l) => '<span class="carechip"><b>' + l.key.toUpperCase() + '</b>' + (l.level == null ? '–' : l.level) + '</span>').join('') + '</span>';
+  const chips = '<span class="carechips">' + c.letters.map((l) => '<span class="carechip ck-' + l.key + '"><b>' + l.key.toUpperCase() + '</b>' + (l.level == null ? '–' : l.level) + '</span>').join('') + '</span>';
   if (c.draft) return '<article class="card careblk draft noprint"><div class="carehd"><div><b class="caret">' + ic('care') + ' CARE review · ' + CARE_KIND[c.kind] + ' <span class="pill warn">Draft</span></b><div class="caresub">Not finished yet. Only you see it until it is.</div></div>' + chips + '</div>' +
     (write ? '<div class="careacts"><button class="btn sm" data-act="careEdit"' + at + '>Finish the review</button><button class="btn sm danger" data-act="careRemove"' + at + '>Remove</button></div>' : '') + '</article>';
   const low = c.letters.reduce((a, l) => (a == null || l.level < a.level ? l : a), null);
   return '<article class="card careblk"><div class="carehd"><div><b class="caret">' + ic('care') + ' CARE review · ' + CARE_KIND[c.kind] + (from ? ' <span class="muted">from ' + esc(from) + '</span>' : '') + (c.shadow ? ' <span class="tag shchip" title="A manager’s shadow helped write this review">shadow</span>' : '') + '</b>' +
     '<div class="caresub">' + [c.noted ? 'Note left on ' + niceY(c.noted) : '', c.account ? '<a href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">Open the account</a>' : '', '<a href="#/care/rubric/' + threadId + '/' + c.date + '">See the whole ' + CARE_KIND[c.kind] + ' rubric</a>'].filter(Boolean).join(' · ') + '</div></div>' +
     '<div class="carescore">' + chips + '<span class="carefinal"><b>' + fin + '</b><small>Final score</small></span></div></div>' +
-    c.letters.map((l) => '<div class="carel"><div class="carelh"><span class="careltr">' + l.key.toUpperCase() + '</span><b>' + esc(l.name) + '</b><span class="pill' + (l.level === 3 ? ' ok' : l.level === 0 ? ' bad' : '') + '">' + l.level + ' · ' + esc(l.levelName) + '</span></div>' +
+    c.letters.map((l) => '<div class="carel"><div class="carelh"><span class="careltr ck-' + l.key + '">' + l.key.toUpperCase() + '</span><b>' + esc(l.name) + '</b><span class="pill ' + (['bad', 'hot', 'info', 'ok'][l.level] || '') + '">' + l.level + ' · ' + esc(l.levelName) + '</span></div>' +
       (l.picked.length ? '<ul>' + l.picked.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') + (l.comment ? '<p class="carecm">' + esc(l.comment).replace(/\n/g, '<br>') + '</p>' : '') + '</div>').join('') +
     (write ? '<div class="careacts noprint"><button class="btn sm" data-act="careEdit"' + at + '>Edit the review</button>' + (low && low.level < 3 ? '<button class="btn sm" data-act="careFollow"' + at + ' data-k="' + low.key + '">Make a follow-up from ' + low.key.toUpperCase() + '</button>' : '') + '<button class="btn sm danger" data-act="careRemove"' + at + ' style="margin-left:auto">Remove</button></div>' : '') + '</article>';
 }
