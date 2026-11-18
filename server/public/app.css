@@ -2912,3 +2912,9 @@ button.fngmm{cursor:pointer;border-color:var(--accent)}button.fngmm:hover{border
 /* notes header (team, department, Leadership): the picture runs across the top, the blurb sits under it */
 .tn-head{grid-template-columns:1fr}
 .tn-head img{width:100%;height:auto;max-height:380px;object-fit:contain}
+/* pictures in notes: resized in the editor (a share of the width), and the header picture's size */
+.rich img,.rbody img{object-fit:contain}.rich img[style*="width"],.rbody img[style*="width"]{max-height:none}
+.rbody img.sel{outline:2px solid var(--accent)}
+.rimg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--panel2)}.rimg[hidden]{display:none}
+.rimg .rimgr{width:140px}.logosize{margin-top:12px}.logosize input{width:100%;max-width:340px;display:block;margin-top:6px}
+.tn-head img[style*="width"]{margin:0 auto}

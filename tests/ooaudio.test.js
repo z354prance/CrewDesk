@@ -40,3 +40,20 @@ test('call recordings in a 1x1', async (t) => {
   const e = (await W.jake.get('/api/oneones/' + th)).json.entries[0];
   assert.ok(!/<audio/.test(e.html) && e.html.includes('Call recording removed after 90 days.') && e.html.includes('Listen from 2:10'), e.html); assert.equal(e.version, ver, 'not flagged as new');
 });
+
+test('pictures in notes keep a size set in the editor; the header picture has a size', async (t) => {
+  const srv = await startServer(); t.after(() => srv.stop());
+  const W = await seed(srv.url), A = W.teams.A, base = '/api/teams/' + A;
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const url = (await W.tay.post(base + '/images', { data: png })).json.url; assert.ok(url);
+  const html = '<p>x</p><img src="' + url + '" style="width: 50%; position:fixed; height:900px" class="sel" onclick="x()"><img src="' + url + '" style="width:5%"><img src="' + url + '" style="width:100%"><img src="' + url + '" style="width:400px">';
+  assert.equal((await W.tay.put(base + '/notes/day', { date: day(0), html, version: 0 })).status, 200);
+  const got = JSON.stringify((await W.lani.get(base + '/notes')).json);
+  assert.equal((got.match(/style=\\"width:50%\\"/g) || []).length, 1, got); assert.equal((got.match(/<img/g) || []).length, 4); assert.ok(!/position|900px|onclick|sel|width:5%|400px|width:100%/.test(got), got);
+  // the header picture's size: whoever manages the notes; 20 to 100
+  assert.equal((await W.lani.put(base + '/board', { logoSize: 40 })).status, 403);
+  assert.equal((await W.lani.get(base + '/notes')).json.board.logoSize, 100);
+  await W.tay.put(base + '/board', { logoSize: 40 }); assert.equal((await W.lani.get(base + '/notes')).json.board.logoSize, 40);
+  await W.tay.put(base + '/board', { logoSize: 5 }); assert.equal((await W.lani.get(base + '/notes')).json.board.logoSize, 100, 'out of range goes back to full');
+  await W.dina.put('/api/departments/' + W.dept + '/board', { logoSize: 60 }); assert.equal((await W.tay.get('/api/departments/' + W.dept + '/notes')).json.board.logoSize, 60);
+});

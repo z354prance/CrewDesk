@@ -50,6 +50,7 @@ function editorHtml(id, opts) {
       (opts.audio ? '<button type="button" class="tbtn" data-act="edAudioPick" data-ed="' + id + '" title="Attach a call recording (kept 90 days)" aria-label="Attach a call recording">' + ic('play') + ' Recording</button><input type="file" class="edaudio" accept="audio/*,.mp3,.m4a,.wav,.ogg" data-change="edAudio" data-ed="' + id + '" hidden>' : '') +
       (opts.nums ? '<span class="tmenu" id="cpNumbers" hidden><button type="button" class="tbtn" data-act="edMenu" data-ed="' + id + '" data-menu="nums" title="Insert a week from Agent metrics" aria-label="Insert a week from Agent metrics" aria-haspopup="true">' + ic('chart') + ' Week’s numbers</button><span class="tpop" data-pop="nums" hidden></span></span>' : '') + '</div>' +
     (opts.tables ? '<div class="rtbl" role="toolbar" aria-label="Table" hidden></div>' : '') +
+    '<div class="rimg" role="toolbar" aria-label="Picture" hidden></div>' +
     (opts.help === false ? '' : '<div class="rhelp" data-help="' + id + '"' + (lsGet('at.edHelpHidden', '') ? ' hidden' : '') + '><b>How to make it pretty</b><ul>' +
       '<li><b>' + ic('chart') + ' Stat pills:</b> type something like <i>Answer rate 96%</i>, select it, then click <b>' + ic('chart') + ' Stat</b> and pick a color. Click ' + ic('chart') + ' with nothing selected to add an empty pill to type into. Bold the number inside with <b>B</b> to make it pop.</li>' +
       '<li><b>Colors:</b> select text, then <span class="tcolor">A</span> for text color or <span class="thl">▮</span> to highlight it, like the colored boxes in the team header.</li>' +
@@ -104,6 +105,8 @@ function mountEditor(id, opts) {
   try { document.execCommand('styleWithCSS', false, true); } catch {}
   const saveRange = () => { const s = window.getSelection(); if (s.rangeCount && body.contains(s.anchorNode)) ED[id].range = s.getRangeAt(0).cloneRange(); };
   ['keyup', 'mouseup', 'input', 'focus'].forEach((t) => body.addEventListener(t, saveRange));
+  body.addEventListener('click', (e) => edImgBar(id, e.target.tagName === 'IMG' ? e.target : null));   // a picture: its size bar
+  body.addEventListener('keyup', () => { if (ED[id] && ED[id].img && !body.contains(ED[id].img)) edImgBar(id, null); });
   body.addEventListener('input', () => { body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img,table')); if (opts.tables) { clearTimeout(ED[id].chT); ED[id].chT = setTimeout(() => drawCharts(body, true), 250); } opts.onChange && opts.onChange(); });
   body.addEventListener('paste', (e) => {
     const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain'), pics = [...e.clipboardData.files].filter((f) => /^image\//.test(f.type));
@@ -139,7 +142,7 @@ function setEditorHtml(id, html) {
   if (ed.opts.tables) drawCharts(ed.body, true);
   ed.body.classList.toggle('empty', !ed.body.textContent.trim() && !ed.body.querySelector('li,.stat,img,table'));
 }
-const editorValue = (id) => { const b = ED[id].body.cloneNode(true); b.querySelectorAll('.chartview').forEach((v) => v.remove()); b.querySelectorAll('[contenteditable]').forEach((m) => m.removeAttribute('contenteditable')); return b.innerHTML.replace(/^(<br>|\s)+$/, ''); };
+const editorValue = (id) => { const b = ED[id].body.cloneNode(true); b.querySelectorAll('.chartview').forEach((v) => v.remove()); b.querySelectorAll('[contenteditable]').forEach((m) => m.removeAttribute('contenteditable')); b.querySelectorAll('img.sel').forEach((m) => { m.classList.remove('sel'); if (!m.className) m.removeAttribute('class'); }); return b.innerHTML.replace(/^(<br>|\s)+$/, ''); };
 // ---------- tables and charts in notes ----------
 // A chart is just a table with a chart-bar / chart-line / chart-pie class: the first row names the columns, the
 // first column names each bar or slice, and the number columns are drawn. chart-only hides the numbers under it.
@@ -237,6 +240,19 @@ ACT.edTable = (b) => {
   const t = [...ED[id].body.querySelectorAll('table')].pop(); if (t) { const c = t.rows[0].cells[0], r = document.createRange(); r.selectNodeContents(c); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
   edTables(id); ED[id].body.dispatchEvent(new Event('input'));
 };
+// ---------- a picture in the editor: click it to resize it (a share of the width) or take it out ----------
+function edImgBar(id, img) {
+  const ed = ED[id], bar = ed && ed.root.querySelector('.rimg'); if (!bar) return;
+  for (const x of ed.body.querySelectorAll('img.sel')) x.classList.remove('sel');
+  ed.img = img && ed.body.contains(img) ? img : null; if (!ed.img) { bar.hidden = true; return; }
+  ed.img.classList.add('sel'); const w = parseInt(ed.img.style.width, 10) || 100; bar.hidden = false;
+  bar.innerHTML = '<span class="rtl">Picture size</span>' + [[25, 'Small'], [50, 'Medium'], [75, 'Large'], [100, 'Full']].map(([v, l]) => '<button type="button" class="tbtn sm2' + (w === v ? ' on' : '') + '" data-act="edImgSize" data-ed="' + id + '" data-v="' + v + '">' + l + '</button>').join('') +
+    '<input type="range" class="rimgr" min="10" max="100" step="5" value="' + w + '" data-change="edImgSlide" data-ed="' + id + '" aria-label="Picture size"><span class="rtl" id="rimgv-' + id + '">' + w + '%</span><span class="tsep"></span><button type="button" class="tbtn sm2 danger" data-act="edImgDel" data-ed="' + id + '">Remove picture</button>';
+}
+function edImgSet(id, v) { const ed = ED[id]; if (!ed || !ed.img) return; v = Math.max(10, Math.min(100, Math.round(+v) || 100)); ed.img.style.width = v < 100 ? v + '%' : ''; if (!ed.img.getAttribute('style')) ed.img.removeAttribute('style'); edImgBar(id, ed.img); ed.body.dispatchEvent(new Event('input')); }
+ACT.edImgSize = (b) => edImgSet(b.dataset.ed, b.dataset.v);
+CHANGE.edImgSlide = (el) => edImgSet(el.dataset.ed, el.value);
+ACT.edImgDel = (b) => { const ed = ED[b.dataset.ed]; if (!ed || !ed.img) return; ed.img.remove(); edImgBar(b.dataset.ed, null); ed.body.dispatchEvent(new Event('input')); };
 function edCell(id) { const ed = ED[id], s = getSelection(); const n = s.rangeCount && s.anchorNode; const c = n && (n.nodeType === 1 ? n : n.parentElement).closest('td,th'); return c && ed.body.contains(c) ? c : null; }
 function edTables(id) {
   const ed = ED[id]; if (!ed || !ed.opts.tables) return;
@@ -731,7 +747,7 @@ async function markSeen(path, list) {
 }
 function teamHeader(d) {
   const b = d.board; if (!b.logo && !b.blurb) return d.access.manage ? '<div class="banner info noprint">' + (d.kind === 'lead' ? 'Add a logo and a short blurb with <b>Edit header</b>.' : d.kind === 'dept' ? 'Add the department’s logo and a welcome blurb with <b>Edit department header</b>.' : 'Add your team’s logo and a welcome blurb with <b>Manage › Edit team header</b>.') + ' It stays at the top of this page.</div>' : '';
-  return '<section class="card tn-head' + (b.logo ? '' : ' nologo') + '">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="' + esc(d.team.name) + ' logo">' : '') + '<div class="tn-blurb rich">' + b.blurb + '</div></section>';
+  return '<section class="card tn-head' + (b.logo ? '' : ' nologo') + '">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="' + esc(d.team.name) + ' logo"' + (b.logoSize && b.logoSize < 100 ? ' style="width:' + (+b.logoSize) + '%"' : '') + '>' : '') + '<div class="tn-blurb rich">' + b.blurb + '</div></section>';
 }
 // when a reminder shows: until a date, or every weekday / every Monday (until a date, or for good)
 const REM_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -887,12 +903,16 @@ ACT.tnTakers = () => {
     '</div><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
 };
 FORM.tnTakers = async (d) => { const ids = Object.keys(d).filter((k) => k.startsWith('u') && d[k]).map((k) => +k.slice(1)); await api('PUT', TN.base + '/note-takers', { userIds: ids }); closeModal(); toast('Note takers saved.'); route(); };
+// the header picture's size: saved as soon as the slider is let go
+CHANGE.tnLogoSize = async (el) => { const v = +el.value; $('#logoSizeV').textContent = v < 100 ? v + '% of the width' : 'Full width';
+  try { await api('PUT', TN.base + '/board', { logoSize: v }); TN.data.board.logoSize = v; toast('Picture size saved.'); } catch (e) { toast(e.message); } };
 ACT.tnHeader = () => {
   const b = TN.data.board;
   modal('<h2>Team header</h2><p class="sub" style="margin-bottom:12px">Shown at the top of the notes page. Only managers can change it.</p>' +
     '<div class="logorow"><div class="logoprev" id="logoPrev">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="">' : '<span class="muted">No logo</span>') + '</div>' +
     '<div style="display:flex;flex-direction:column;gap:6px"><label class="btn sm" style="display:inline-flex;align-items:center;cursor:pointer">Upload logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-change="tnLogo" hidden></label>' +
     (b.logo ? '<button class="btn sm danger" data-act="tnLogoDel">Remove logo</button>' : '') + '<span class="muted" style="font-size:12px">PNG, JPEG, WebP or GIF. Large images are shrunk automatically.</span></div></div>' +
+    '<label class="f logosize">Picture size on the page <span class="muted" id="logoSizeV">' + (b.logoSize && b.logoSize < 100 ? b.logoSize + '% of the width' : 'Full width') + '</span><input type="range" min="20" max="100" step="5" value="' + (b.logoSize || 100) + '" data-change="tnLogoSize" aria-label="Picture size"></label>' +
     '<div style="margin-top:12px">' + editorHtml('hdrEd', { label: 'Team blurb', placeholder: 'Welcome message, contact info, break rules…', pills: true, tables: true, upload: TN.base + '/images' }) + '</div>' +
     '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnHeaderSave">Save header</button></div>', true);
   mountEditor('hdrEd', { html: b.blurb, tables: true, upload: TN.base + '/images' });

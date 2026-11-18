@@ -133,7 +133,8 @@ module.exports = function setupTeamNotes(x) {
       if (tag === 'img') {
         const src = (a.src || '').trim();
         if (!imgBase || !src.startsWith(imgBase) || !/^\d+$/.test(src.slice(imgBase.length))) continue;
-        out.push('<img src="' + escAttr(src) + '" alt="' + escAttr((a.alt || '').slice(0, 200)) + '">'); continue;
+        const w = /(?:^|;)\s*width\s*:\s*(\d{1,3})%/i.exec(a.style || ''), pct = w ? +w[1] : 0;   // resized in the editor: a share of the width, nothing else
+        out.push('<img src="' + escAttr(src) + '" alt="' + escAttr((a.alt || '').slice(0, 200)) + '"' + (pct >= 10 && pct < 100 ? ' style="width:' + pct + '%"' : '') + '>'); continue;
       }
       if (tag === 'audio') {   // a call recording: only in a 1x1, and only that 1x1's own
         const src = (a.src || '').trim(), base = imgBase && /^\/api\/oneones\/\d+\/images\/$/.test(imgBase) ? imgBase.replace(/images\/$/, 'audio/') : null;
@@ -217,7 +218,7 @@ module.exports = function setupTeamNotes(x) {
   });
   route('GET', '/api/teams/:id/notes', ({ user, params, url }) => {
     const a = need(user, params.id, 'read'), t = a.team;
-    const board = q('SELECT blurb, logo_ver, logo IS NOT NULL AS has_logo, updated_at FROM team_board WHERE team_id=?').get(t.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
+    const board = q('SELECT blurb, logo_ver, logo_size, logo IS NOT NULL AS has_logo, updated_at FROM team_board WHERE team_id=?').get(t.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
     const today = localToday();
     const reminders = q('SELECT id, html, until, repeat, created_by FROM team_reminders WHERE team_id=? AND until>=? ORDER BY until, id').all(t.id, today)
       .filter((r) => a.write || remToday(r, today)).map((r) => ({ ...r, until: r.until === NO_END ? null : r.until, today: remToday(r, today), by: nameOf(r.created_by) }));   // writers see every one; the rest see today's
@@ -236,7 +237,7 @@ module.exports = function setupTeamNotes(x) {
     const older = notes.length ? !!q('SELECT 1 FROM team_notes WHERE team_id=? AND date<? AND html<>\'\'').get(t.id, notes[notes.length - 1].date) : false;
     const mem = members(t.id);
     return { team: { id: t.id, name: t.name }, access: { write: a.write, manage: a.manage, taker: a.taker, shareAdmin: ['owner', 'director'].includes(teamLevel(user, t.id)), shared: a.share ? { level: a.share.level, until: a.share.until, owner: nameOf((q('SELECT owner_id FROM teams WHERE id=?').get(t.id) || {}).owner_id) } : a.agentRead ? { readOnly: true, owner: nameOf((q('SELECT owner_id FROM teams WHERE id=?').get(t.id) || {}).owner_id) } : null }, today,
-      board: { blurb: board.blurb, logo: board.has_logo ? '/api/teams/' + t.id + '/logo?v=' + board.logo_ver : null },
+      board: { blurb: board.blurb, logo: board.has_logo ? '/api/teams/' + t.id + '/logo?v=' + board.logo_ver : null, logoSize: board.logo_size || 100 },
       reminders, notes: notes.map((n) => noteOut(n, user, a.manage)), older, reactions: REACTIONS,
       members: mem.map((m) => ({ id: m.id, name: m.name, username: m.username })), memberCount: mem.length,
       takers: a.manage ? q('SELECT user_id FROM team_note_takers WHERE team_id=?').all(t.id).map((r) => r.user_id) : undefined };
@@ -350,6 +351,7 @@ module.exports = function setupTeamNotes(x) {
     const a = need(user, params.id, 'manage'), t = a.team;
     q('INSERT INTO team_board(team_id) VALUES(?) ON CONFLICT(team_id) DO NOTHING').run(t.id);
     if (body.blurb != null) q('UPDATE team_board SET blurb=?, updated_by=?, updated_at=? WHERE team_id=?').run(sanitize(body.blurb, new Set(), '/api/teams/' + t.id + '/images/').html, user.id, now(), t.id);
+    if (body.logoSize != null) q('UPDATE team_board SET logo_size=? WHERE team_id=?').run(logoSize(body.logoSize), t.id);
     if (body.logo === null) q('UPDATE team_board SET logo=NULL, logo_type=NULL, logo_ver=logo_ver+1 WHERE team_id=?').run(t.id);
     else if (typeof body.logo === 'string') {
       const m = body.logo.match(/^data:(image\/(png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/); if (!m) bad('Upload a PNG, JPEG, WebP or GIF image.');
@@ -371,6 +373,9 @@ module.exports = function setupTeamNotes(x) {
   // pictures inside notes: stored here, served only to people who can read that team's notes or that 1x1
   // ----- picture storage: one file per distinct picture (named by its SHA-256), rows say who may see it -----
   // Files never change once written, so nightly backups can hard-link them instead of copying.
+  // the header picture's size, as a share of the full width (20 to 100; NULL = full): set in Edit header
+  if (!q('PRAGMA table_info(team_board)').all().some((c) => c.name === 'logo_size')) db.exec('ALTER TABLE team_board ADD COLUMN logo_size INTEGER');
+  const logoSize = (v) => { const n = Math.round(+v); return n >= 20 && n < 100 ? n : null; };
   const IMG_DIR = path.join(DATA_DIR, 'images'); fs.mkdirSync(IMG_DIR, { recursive: true });
   for (const [col, ddl] of [['file', 'TEXT'], ['size', 'INTEGER'], ['sha', 'TEXT']]) if (!q('PRAGMA table_info(note_images)').all().some((c) => c.name === col)) db.exec('ALTER TABLE note_images ADD COLUMN ' + col + ' ' + ddl);
   db.exec('CREATE INDEX IF NOT EXISTS note_images_sha ON note_images(scope, scope_id, sha)');
@@ -1039,6 +1044,7 @@ module.exports = function setupTeamNotes(x) {
     blurb TEXT NOT NULL DEFAULT '', logo BLOB, logo_type TEXT, logo_ver INTEGER NOT NULL DEFAULT 0, updated_by INTEGER, updated_at INTEGER);
   CREATE INDEX IF NOT EXISTS ${T.notes}_date ON ${T.notes}(department_id, date);
   `);
+  if (!q(`PRAGMA table_info(${T.board})`).all().some((c) => c.name === 'logo_size')) db.exec(`ALTER TABLE ${T.board} ADD COLUMN logo_size INTEGER`);
   function myDepts(user) {   // departments whose notes this person reads
     if (user.role === 'admin') return [];
     const ids = new Set();
@@ -1082,7 +1088,7 @@ module.exports = function setupTeamNotes(x) {
   }));
   route('GET', `${T.api}/:id/notes`, ({ user, params, url }) => {
     const a = dneed(user, params.id, 'read'), d = a.dept;
-    const board = q(`SELECT blurb, logo_ver, logo IS NOT NULL AS has_logo FROM ${T.board} WHERE department_id=?`).get(d.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
+    const board = q(`SELECT blurb, logo_ver, logo_size, logo IS NOT NULL AS has_logo FROM ${T.board} WHERE department_id=?`).get(d.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
     const s = (url.searchParams.get('q') || '').trim().slice(0, 100), before = url.searchParams.get('before'), around = url.searchParams.get('around');
     let notes;
     if (s) { const like = '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%'; notes = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60`).all(d.id, like); }
@@ -1093,7 +1099,7 @@ module.exports = function setupTeamNotes(x) {
     const older = notes.length ? !!q(`SELECT 1 FROM ${T.notes} WHERE department_id=? AND date<? AND html<>''`).get(d.id, notes[notes.length - 1].date) : false;
     const mem = deptMembers(d.id);
     return { dept: { id: d.id, name: d.name }, team: { id: d.id, name: d.name }, kind: T.scope, access: { write: a.write, manage: a.manage }, today: localToday(),
-      board: { blurb: board.blurb, logo: board.has_logo ? `${T.api}/` + d.id + '/logo?v=' + board.logo_ver : null },
+      board: { blurb: board.blurb, logo: board.has_logo ? `${T.api}/` + d.id + '/logo?v=' + board.logo_ver : null, logoSize: board.logo_size || 100 },
       reminders: [], notes: notes.map((n) => noteOut(n, user, a.manage, T)), older, reactions: REACTIONS,
       members: mem.map((m) => ({ id: m.id, name: m.name, username: m.username })), memberCount: mem.length };
   });
@@ -1178,6 +1184,7 @@ module.exports = function setupTeamNotes(x) {
     const a = dneed(user, params.id, 'manage'), d = a.dept;
     q(`INSERT INTO ${T.board}(department_id) VALUES(?) ON CONFLICT(department_id) DO NOTHING`).run(d.id);
     if (body.blurb != null) q(`UPDATE ${T.board} SET blurb=?, updated_by=?, updated_at=? WHERE department_id=?`).run(sanitize(body.blurb, new Set(), dimg(d.id)).html, user.id, now(), d.id);
+    if (body.logoSize != null) q(`UPDATE ${T.board} SET logo_size=? WHERE department_id=?`).run(logoSize(body.logoSize), d.id);
     if (body.logo === null) q(`UPDATE ${T.board} SET logo=NULL, logo_type=NULL, logo_ver=logo_ver+1 WHERE department_id=?`).run(d.id);
     else if (typeof body.logo === 'string') {
       const m = body.logo.match(/^data:(image\/(png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/); if (!m) bad('Upload a PNG, JPEG, WebP or GIF image.');

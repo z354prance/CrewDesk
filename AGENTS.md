@@ -251,7 +251,8 @@ anything structural; this file is the short list of rules.
   **kept 90 days** from upload (`pruneAudio()`, with the nightly picture cleanup; the notes keep a line where the player was; decided
   Nov 18, CARE days included) and are **not in backups**.
 - **A 1x1 counts as held** on the latest day with notes **or a finished CARE review** (`lastHeld()` in teamnotes.js; decided Nov 18).
-- **Notes headers** (team, department, Leadership): the picture runs across the top and the blurb sits under it (`.tn-head`, Nov 18).
+- **Notes headers** (team, department, Leadership): the picture runs across the top and the blurb sits under it (`.tn-head`, Nov 18). Its size is `logo_size` on the board tables (20 to 100 percent of the width; `PUT …/board { logoSize }`).
+- **Pictures in notes can be resized** (Nov 18): clicking a picture in the editor shows the `.rimg` bar (`edImgBar()`); the size is `style="width:N%"` on the `<img>`, and the sanitizer keeps exactly that (10 to 99 percent), nothing else from the style.
 - **Moving an agent** (`server/transfer.js`, table `person_moves`; decided Nov 18; plan in the project's `claude/agent-transfer-roadmap.md`): the team's
   **own manager** (owner; never a share, a shadow or an admin through these routes) moves an agent to another team in the department
   (`POST /api/people/:id/transfer { teamId, note }`) or sends them to another department (`{ deptId, note }`), where its director or a
