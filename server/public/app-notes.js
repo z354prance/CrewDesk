@@ -40,13 +40,14 @@ function editorHtml(id, opts) {
     '<div class="rtb" role="toolbar" aria-label="Formatting">' + b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + b('strikeThrough', '<s>S</s>', 'Strikethrough') + '<span class="tsep"></span>' +
       menu('color', '<span class="tcolor">A</span>', 'Text color', TXT_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="foreColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' text"></button>').join('')) +
       menu('hl', '<span class="thl">▮</span>', 'Highlight', HL_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' highlight"></button>').join('') + '<button type="button" class="tbtn sm2" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="transparent">None</button>') +
-      '<span class="tsep"></span>' + b('insertUnorderedList', ic('list'), 'Bulleted list') + b('insertOrderedList', ic('olist'), 'Numbered list') + b('h3', 'H', 'Heading') + b('blockquote', ic('quote'), 'Quote') + b('link', ic('link'), 'Link') + (S.nav.files ? '<button type="button" class="tbtn" data-act="edAttach" data-ed="' + id + '" title="Attach from Files" aria-label="Attach from Files">' + ic('clip') + '</button>' : '') + (opts.tables ? menu('table', ic('table') + ' Table', 'Table or chart', '<span class="tpoptitle">Add a table or chart</span>' + CH_KINDS.map(([v, l]) => '<button type="button" class="mlist" data-act="edTable" data-ed="' + id + '" data-v="' + v + '">' + ic(({ '': 'table', bar: 'chart', line: 'linechart', pie: 'pie' })[v]) + ' ' + (v ? l : 'Table') + '</button>').join('') + '<span class="tpophint">Charts start with sample numbers to type over. You can also copy cells from Excel or Google Sheets and paste them in.</span>') : '') + (opts.upload ? '<label class="tbtn tpic" title="Add a picture (or paste or drop one in)" aria-label="Add a picture">' + ic('image') + '<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="edImg" data-ed="' + id + '" hidden></label>' : '') + '<span class="tsep"></span>' +
+      '<span class="tsep"></span>' + b('insertUnorderedList', ic('list'), 'Bulleted list') + b('insertOrderedList', ic('olist'), 'Numbered list') + menu('head', 'H', 'Heading', '<span class="tpoptitle">Heading size</span>' + [['h2', 'Large heading'], ['h3', 'Medium heading'], ['h4', 'Small heading'], ['p', 'Normal text']].map(([t, n]) => '<button type="button" class="mlist hsz-' + t + '" data-act="edCmd" data-ed="' + id + '" data-cmd="head" data-v="' + t + '">' + n + '</button>').join('')) + b('blockquote', ic('quote'), 'Quote') + b('link', ic('link'), 'Link') + (S.nav.files ? '<button type="button" class="tbtn" data-act="edAttach" data-ed="' + id + '" title="Attach from Files" aria-label="Attach from Files">' + ic('clip') + '</button>' : '') + (opts.tables ? menu('table', ic('table') + ' Table', 'Table or chart', '<span class="tpoptitle">Add a table or chart</span>' + CH_KINDS.map(([v, l]) => '<button type="button" class="mlist" data-act="edTable" data-ed="' + id + '" data-v="' + v + '">' + ic(({ '': 'table', bar: 'chart', line: 'linechart', pie: 'pie' })[v]) + ' ' + (v ? l : 'Table') + '</button>').join('') + '<span class="tpophint">Charts start with sample numbers to type over. You can also copy cells from Excel or Google Sheets and paste them in.</span>') : '') + (opts.upload ? '<label class="tbtn tpic" title="Add a picture (or paste or drop one in)" aria-label="Add a picture">' + ic('image') + '<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="edImg" data-ed="' + id + '" hidden></label>' : '') + '<span class="tsep"></span>' +
       (opts.pills === false ? '' : menu('pill', ic('chart') + ' Stat', 'Stat pill', '<span class="tpoptitle">Stat pill color</span>' + PILL_COLORS.map(([c, n]) => '<button type="button" class="pillbtn stat' + (c ? ' stat-' + c : '') + '" data-act="edPill" data-ed="' + id + '" data-v="' + c + '">' + n + '</button>').join(''))) +
       menu('emoji', ic('smile'), 'Emoji', '<span class="emgrid">' + EMOJI.map((e) => '<button type="button" data-act="edEmoji" data-ed="' + id + '" data-v="' + e + '">' + e + '</button>').join('') + '</span>') +
       (opts.members && opts.members.length ? menu('mention', '@', 'Mention someone', opts.members.map((m) => '<button type="button" class="mlist" data-act="edMention" data-ed="' + id + '" data-id="' + m.id + '" data-u="' + esc(m.username) + '">' + esc(m.name) + ' <span class="muted">@' + esc(m.username) + '</span></button>').join('')) : '') +
       b('removeFormat', ic('close'), 'Clear formatting') + (opts.help === false ? '' : b('help', '?', 'How to format')) +
       (opts.care ? '<span class="tsep"></span>' + menu('care', ic('care') + ' CARE', 'CARE review', '<button type="button" class="mlist" data-act="careStart" data-v="call">Call review</button><button type="button" class="mlist" data-act="careStart" data-v="email">Email review</button>' + (opts.care.rubric ? '<span class="tpopsep"></span><a class="mlist muted" href="#/care/rubrics">Edit the rubric</a>' : '')) +
-        '<button type="button" class="tb pill" id="cpNumbers" data-act="careNumbers" title="Insert their latest week from Agent metrics" hidden>' + ic('chart') + ' Week’s numbers</button>' : '') + '</div>' +
+        '' : '') +
+      (opts.nums ? '<span class="tmenu" id="cpNumbers" hidden><button type="button" class="tbtn" data-act="edMenu" data-ed="' + id + '" data-menu="nums" title="Insert a week from Agent metrics" aria-label="Insert a week from Agent metrics" aria-haspopup="true">' + ic('chart') + ' Week’s numbers</button><span class="tpop" data-pop="nums" hidden></span></span>' : '') + '</div>' +
     (opts.tables ? '<div class="rtbl" role="toolbar" aria-label="Table" hidden></div>' : '') +
     (opts.help === false ? '' : '<div class="rhelp" data-help="' + id + '"' + (lsGet('at.edHelpHidden', '') ? ' hidden' : '') + '><b>How to make it pretty</b><ul>' +
       '<li><b>' + ic('chart') + ' Stat pills:</b> type something like <i>Answer rate 96%</i>, select it, then click <b>' + ic('chart') + ' Stat</b> and pick a color. Click ' + ic('chart') + ' with nothing selected to add an empty pill to type into. Bold the number inside with <b>B</b> to make it pop.</li>' +
@@ -57,6 +58,32 @@ function editorHtml(id, opts) {
       '<li><b>Emoji:</b> ' + ic('smile') + ' in the toolbar, or your keyboard’s emoji panel (Windows key + period).</li></ul><button type="button" class="linkbtn" data-act="edHelpHide" data-ed="' + id + '">Hide tips</button></div>') +
     '<div class="rbody" contenteditable="true" role="textbox" aria-multiline="true" aria-label="' + esc(opts.label || 'Notes') + '" data-ph="' + esc(opts.placeholder || 'Write here…') + '"></div></div>';
 }
+// ---------- Week's numbers: a week from Agent metrics, dropped into the notes as stat pills ----------
+// In a 1x1 it's the agent's own week; in team notes it's the team's totals. The button only shows when whoever is writing
+// can see Agent metrics for them and there's a week to use. Each channel's pill has its Agent metrics color.
+const WKN = { d: null };
+const WK_CH = { email: 'Email', sms: 'SMS', voicemail: 'Voicemail', outbound: 'Outbound call', inbound: 'Inbound call', livechat: 'Live chat', callback: 'Callback' };
+const wkRange = (w) => nice(parse(w.week)) + (w.to ? ' – ' + nice(parse(w.to)) : '');
+async function weekNumsCheck(sc) {
+  if (!$('#cpNumbers')) return;
+  const src = sc.care && sc.members && sc.members[0] ? 'user=' + sc.members[0].id : sc.metricsTeam ? 'team=' + sc.metricsTeam : ''; if (!src) return;
+  let d = null; try { d = await api('GET', '/api/metrics/weeks?' + src); } catch { d = null; }
+  const box = $('#cpNumbers'); if (!box || CP.scope !== sc) return;
+  WKN.d = d; const ws = (d && d.weeks) || []; box.hidden = !ws.length;
+  box.querySelector('.tpop').innerHTML = '<span class="tpoptitle">' + (d && d.kind === 'team' ? 'The team’s numbers for' : 'Their numbers for') + '</span>' + ws.map((w, i) => '<button type="button" class="mlist" data-act="weekNums" data-i="' + i + '">' + wkRange(w) + ' <span class="muted">' + (w.tasks == null ? '' : w.tasks + ' tasks') + '</span></button>').join('');
+}
+ACT.weekNums = (b) => {
+  const d = WKN.d, w = d && d.weeks[+b.dataset.i]; closeMenus(); if (!w || !ED.cpEd) return;
+  const pill = (cls, label, v, day) => '<span class="stat' + (cls ? ' stat-' + cls : '') + '">' + label + ' <b>' + v + '</b>' + (day == null ? '' : ' · ' + day + ' a day') + '</span>', r1 = (v) => Math.round(v * 10) / 10;
+  // a 1x1: every pill carries its average per day. The report gives the agent's tasks and tasks per day, so the days they
+  // worked are tasks ÷ per day, and each channel's share of a day follows from that.
+  const days = d.kind !== 'team' && w.tasks > 0 && w.perDay > 0 ? w.tasks / w.perDay : 0, perDay = (n) => (days ? r1(n / days) : null);
+  const ch = Object.entries(w.ch || {}).sort((x, y) => y[1] - x[1]).map(([k, n]) => pill('ch-' + k, WK_CH[k] || k, n, perDay(n))).join(' ');
+  const more = d.kind === 'team' || w.median == null ? '' : ' ' + pill('', 'Median', r1(w.median) + ' min');
+  restoreRange('cpEd');
+  document.execCommand('insertHTML', false, '<p><strong>' + (d.kind === 'team' ? esc(d.name) + ', week' : 'Week') + ' of ' + wkRange(w) + '</strong></p><p>' + pill('gray', 'Tasks', w.tasks == null ? '–' : w.tasks, d.kind === 'team' || w.perDay == null ? null : r1(w.perDay)) + (ch ? ' ' + ch : '') + more + '</p><p><br></p>');
+  ED.cpEd.body.dispatchEvent(new Event('input'));
+};
 function mountEditor(id, opts) {
   const root = $('#' + id), body = root.querySelector('.rbody');
   ED[id] = { root, body, opts, range: null };
@@ -259,7 +286,7 @@ ACT.edCmd = async (b) => {
   const id = b.dataset.ed, cmd = b.dataset.cmd; closeMenus();
   if (cmd === 'help') { const h = ED[id].root.querySelector('.rhelp'); h.hidden = !h.hidden; lsSet('at.edHelpHidden', h.hidden ? '1' : ''); return; }
   restoreRange(id);
-  if (cmd === 'h3') document.execCommand('formatBlock', false, document.queryCommandValue('formatBlock').toLowerCase() === 'h3' ? 'p' : 'h3');
+  if (cmd === 'head') document.execCommand('formatBlock', false, ['h2', 'h3', 'h4'].includes(b.dataset.v) ? b.dataset.v : 'p');
   else if (cmd === 'blockquote') document.execCommand('formatBlock', false, 'blockquote');
   else if (cmd === 'link') await edLink(id);
   else if (cmd === 'hiliteColor') { if (!document.execCommand('hiliteColor', false, b.dataset.v)) document.execCommand('backColor', false, b.dataset.v); }
@@ -362,7 +389,7 @@ async function openComposer(date) {
   el.innerHTML = '<header class="cph" data-drag="1">' + ic('pencil') + '<label class="sr" for="cpDate">Date</label><input type="date" id="cpDate" value="' + date + '" data-change="cpDate">' +
     '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.template ? '<button class="btn sm" data-act="cpTemplate" title="Start from the team’s daily template">Use template</button>' : '') + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + niceY(r.previous.date) + ' notes">Start from last notes</button>' : '') +
     '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
-    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, tables: true, care: sc.care ? { rubric: isMgr() && S.nav.leads && S.nav.leads.length } : null, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) + (sc.care ? '<div id="cpCare" class="cpcare" hidden></div>' : '') +
+    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, tables: true, nums: !!(sc.care || sc.metricsTeam), care: sc.care ? { rubric: isMgr() && S.nav.leads && S.nav.leads.length } : null, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) + (sc.care ? '<div id="cpCare" class="cpcare" hidden></div>' : '') +
     '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + niceY(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + niceY(date) + (r.template ? ', started from the team’s template' : '')) + '</span>' +
     (r.canTemplate && sc.tplBase ? '<button class="linkbtn" data-act="cpSaveTpl" title="New days start from what’s in the box">Save as template</button>' : '') + '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>' +
     '<span class="cpgrip l" data-resize="l" title="Drag to resize. Double-click for the normal size." aria-hidden="true"></span><span class="cpgrip r" data-resize="r" title="Drag to resize. Double-click for the normal size." aria-hidden="true"></span>';
@@ -376,6 +403,7 @@ async function openComposer(date) {
   cpSizeApply(el);
   el.hidden = false; cpPill(false); ED.cpEd.body.focus();
   if (sc.care) needJs('care').then(() => window.CDCARE.composer()).catch(() => {});   // this day's CARE review, if it has one
+  weekNumsCheck(sc);
 }
 function saveDraft() {
   if (!CP.scope || !CP.dirty || !ED.cpEd || !S.me || S.me.id !== CP.owner) return false;
@@ -400,7 +428,7 @@ CHANGE.cpDate = async (el) => {
       if (CP.scope !== sc || CP.date !== from) return;
       const old = lsGet(draftKey(from), ''); CP.date = to; CP.version = v; if (old) { lsSet(draftKey(to), old); lsSet(draftKey(from), ''); }
       if (CP.dirty) saveDraft();
-      if (sc.care && window.CDCARE) window.CDCARE.composer();
+      if (sc.care && window.CDCARE) window.CDCARE.composer(); weekNumsCheck(sc);
       const st = $('#cpState'); if (st) st.textContent = 'Editing the ' + niceY(to) + ' notes';
       toast('Moved to ' + niceY(to) + '.', { label: 'Undo', fn: async () => {
         try {
@@ -636,7 +664,7 @@ async function viewTeamNotes(teamId, extra) {
     '<div id="tnList">' + (d.notes.length ? d.notes.map((n) => noteCard(n, d)).join('') : '<div class="card pad emptyc"><span class="emptyart">' + ic('teamnotes') + '</span><p class="sub">' + (TN.q ? 'Nothing matches.' : 'No notes yet.' + (A.write ? ' Click <b>Add today’s notes</b> to post the first one.' : '')) + '</p></div>') + '</div>' +
     (d.older && !TN.q ? '<button class="btn noprint" data-act="tnOlder" style="align-self:flex-start">Load older notes</button>' : ''));
   paintBadges();
-  if (A.write) setComposerScope({ key: 'team' + team.id, tplBase: '/api/teams/' + team.id, upload: '/api/teams/' + team.id + '/images', title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
+  if (A.write) setComposerScope({ key: 'team' + team.id, metricsTeam: (S.nav.metrics || []).some((m) => m.id === team.id) ? team.id : null, tplBase: '/api/teams/' + team.id, upload: '/api/teams/' + team.id + '/images', title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
     load: (date) => api('GET', '/api/teams/' + team.id + '/notes/day?date=' + date),
     save: (date, html, version, force) => api('PUT', '/api/teams/' + team.id + '/notes/day', { date, html, version, force }),
     move: (from, to, version) => api('POST', '/api/teams/' + team.id + '/notes/move', { from, to, version }).then((r) => r.note.version),

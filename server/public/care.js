@@ -15,7 +15,6 @@ const refresh = () => { if ($('#cpCare')) composer(); if (/^#\/oneones/.test(loc
 // ---------- in the 1x1 editor: this day's review, once it has one ----------
 async function composer() {
   const sc = CP.scope, date = CP.date, box = $('#cpCare'); if (!sc || !sc.care || !box) return;
-  numbersCheck(sc);
   let r; try { r = await api('GET', base(sc.care) + '?date=' + date); } catch { box.hidden = true; return; }
   if (CP.scope !== sc || CP.date !== date || !$('#cpCare')) return;
   const c = r.review; box.hidden = !c; if (!c) { box.innerHTML = ''; return; }
@@ -25,22 +24,6 @@ async function composer() {
     (c.noted || c.account ? '<div class="caresub">' + [c.noted ? 'Note left on ' + niceY(c.noted) : '', c.account ? '<a href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">Open the account</a>' : ''].filter(Boolean).join(' · ') + '</div>' : '') +
     '<div class="careacts"><button type="button" class="btn sm" data-act="careEdit"' + at + '>' + (c.draft ? 'Finish the review' : 'Edit review') + '</button><button type="button" class="btn sm danger" data-act="careRemove"' + at + '>Remove</button></div>';
 }
-
-// ---------- the week's numbers from Agent metrics, dropped into the notes as a small table ----------
-// Shown only when Agent metrics has a week for this agent that the writer may see. Their own row only, never the average.
-const NUM = {};
-async function numbersCheck(sc) {
-  const b = $('#cpNumbers'); if (!b || !sc.members || !sc.members[0]) return;
-  const uid = sc.members[0].id; if (NUM.uid !== uid) { NUM.uid = uid; try { NUM.d = await api('GET', '/api/metrics/person/' + uid); } catch { NUM.d = null; } }
-  const now = $('#cpNumbers'); if (now && CP.scope === sc) now.hidden = !(NUM.d && NUM.d.week);
-}
-const mins = (v) => (v == null ? '' : (Math.round(v * 10) / 10) + ' min');
-ACT.careNumbers = () => {
-  const d = NUM.d; if (!d || !d.week || !ED.cpEd) return;
-  restoreRange('cpEd');
-  document.execCommand('insertHTML', false, tableHtml([['Week', 'Tasks', 'Tasks per day', 'Median time'], [nice(parse(d.week)) + (d.to ? ' – ' + nice(parse(d.to)) : ''), d.tasks == null ? '' : d.tasks, d.perDay == null ? '' : Math.round(d.perDay * 10) / 10, mins(d.median)]]) + '<p><br></p>');
-  ED.cpEd.body.dispatchEvent(new Event('input'));
-};
 
 // ---------- the guide ----------
 const G = { open: false };

@@ -95,7 +95,7 @@ module.exports = function setupTeamNotes(x) {
   }
 
   // ---------- safe HTML: keep formatting, drop everything else ----------
-  const TAGS = { img: 0, p: 1, div: 1, br: 0, b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, strike: 1, ul: 1, ol: 1, li: 1, h2: 1, h3: 1, blockquote: 1, a: 1, span: 1, mark: 1, font: 1, hr: 0, sub: 1, sup: 1, table: 1, caption: 1, thead: 1, tbody: 1, tr: 1, th: 1, td: 1 };
+  const TAGS = { img: 0, p: 1, div: 1, br: 0, b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, strike: 1, ul: 1, ol: 1, li: 1, h2: 1, h3: 1, h4: 1, blockquote: 1, a: 1, span: 1, mark: 1, font: 1, hr: 0, sub: 1, sup: 1, table: 1, caption: 1, thead: 1, tbody: 1, tr: 1, th: 1, td: 1 };
   const CSS_OK = { color: 1, 'background-color': 1, 'font-weight': 1, 'font-style': 1, 'text-decoration': 1, 'text-decoration-line': 1, 'text-align': 1 };
   const COLOR_VALUE = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|[a-z]{3,20})$/i;
   const decodeAttr = (v) => v.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -143,7 +143,7 @@ module.exports = function setupTeamNotes(x) {
         else if (/^\/api\/files\/node\/\d+\/download(\?inline=1)?$/.test(h)) keep += ' href="' + h + '" class="filelink"' + (h.endsWith('inline=1') ? ' target="_blank" rel="noopener"' : '');   // Attach from Files: opens only for people who can already see the file
       }
       if (tag === 'span' && a.class) {
-        const cls = a.class.split(/\s+/).filter((c) => ['stat', 'mention'].includes(c) || /^stat-(green|red|orange|blue|purple|gray)$/.test(c));
+        const cls = a.class.split(/\s+/).filter((c) => ['stat', 'mention'].includes(c) || /^stat-(green|red|orange|blue|purple|gray|ch-(email|sms|voicemail|outbound|inbound|livechat|callback))$/.test(c));   // stat pills; the ch- ones are Agent metrics channels (Week's numbers)
         if (cls.includes('mention')) { const uid = +a['data-user']; if (memberIds && memberIds.has(uid)) { keep += ' data-user="' + uid + '"'; mentions.add(uid); } else cls.splice(cls.indexOf('mention'), 1); }
         if (cls.length) keep += ' class="' + cls.join(' ') + '"';
       }

@@ -262,15 +262,24 @@ module.exports = function setupMetrics(x) {
     return out;
   });
 
-  // one agent's latest imported week, for their manager to drop into a 1x1 (the numbers that used to be typed by hand).
-  // Whoever can open Agent metrics for the agent's home team; only that agent's own row, never the report average.
-  route('GET', '/api/metrics/person/:id', ({ user, params }) => {
-    const u = q("SELECT person_id FROM users WHERE id=? AND role='agent'").get(+params.id), p = u && u.person_id && q('SELECT id, team_id FROM people WHERE id=? AND deleted=0').get(u.person_id);
-    if (!p || !p.team_id) deny();
-    const { team } = need(user, p.team_id, false);
-    const r = q('SELECT week, data FROM mx_rows WHERE team_id=? AND rkey=? ORDER BY week DESC LIMIT 1').get(team.id, 'p' + p.id); if (!r) return { week: null };
-    const d = JSON.parse(r.data), w = q("SELECT wto FROM mx_weeks WHERE team_id=? AND week=? AND kind='agents'").get(team.id, r.week);
-    return { week: r.week, to: w ? w.wto : null, tasks: d.tasks_completed ?? null, perDay: d.tasks_per_agent_per_day ?? null, median: d.median_minutes_to_complete ?? null };
+  // ---------- Week's numbers in the notes editors ----------
+  // The last 12 imported weeks, ready to drop into notes as pills: an agent's own row (?user=, for their 1x1) or a team's
+  // totals (?team=, for its team notes). Same access as the Agent metrics page. Tasks by channel only, plus the agent's own
+  // per-day and median; never the report average, and a team's totals name nobody.
+  const CH_KEYS = ['email', 'sms', 'voicemail', 'outbound_call', 'inbound_call', 'livechat', 'callback'];
+  const chSum = (rows) => { const o = {}; for (const k of CH_KEYS) { const n = rows.reduce((t, d) => t + (d['tasks_completed_' + k] || 0), 0); if (n) o[k.replace('_call', '')] = n; } return o; };
+  route('GET', '/api/metrics/weeks', ({ user, url }) => {
+    const uid = +url.searchParams.get('user'), tid = +url.searchParams.get('team');
+    if (uid) {
+      const u = q("SELECT person_id FROM users WHERE id=? AND role='agent'").get(uid), p = u && u.person_id && q('SELECT id, team_id FROM people WHERE id=? AND deleted=0').get(u.person_id);
+      if (!p || !p.team_id) deny();
+      const { team } = need(user, p.team_id, false), to = new Map(weeksOf(team.id).map((w) => [w.week, w.to]));
+      return { kind: 'agent', weeks: q('SELECT week, data FROM mx_rows WHERE team_id=? AND rkey=? ORDER BY week DESC LIMIT 12').all(team.id, 'p' + p.id).map((r) => { const d = JSON.parse(r.data);
+        return { week: r.week, to: to.get(r.week) || null, tasks: d.tasks_completed ?? null, perDay: d.tasks_per_agent_per_day ?? null, median: d.median_minutes_to_complete ?? null, ch: chSum([d]) }; }) };
+    }
+    const { team } = need(user, tid, false);
+    return { kind: 'team', name: team.name, weeks: weeksOf(team.id).slice(0, 12).map((w) => { const ppl = rowsOf(team.id, w.week).filter((r) => r.personId).map((r) => r.data);
+      return { week: w.week, to: w.to, tasks: ppl.reduce((t, d) => t + (d.tasks_completed || 0), 0), agents: ppl.length, ch: chSum(ppl) }; }) };
   });
 
   // ---------- upkeep, backups ----------

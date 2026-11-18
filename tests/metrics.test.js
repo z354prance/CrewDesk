@@ -110,14 +110,25 @@ test('agent metrics', async (t) => {
     assert.strictEqual(d[0].role, 'director');
   });
 
-  await t.test('one agent’s latest week, for their manager’s 1x1 notes', async () => {
-    const r = await W.tay.get('/api/metrics/person/' + W.ids.jake); assert.strictEqual(r.status, 200, r.text);
-    assert.ok(r.json.week && r.json.tasks != null && r.json.perDay != null && r.json.median != null, JSON.stringify(r.json));
-    assert.strictEqual(r.json.avg, undefined, 'never the report average');
-    assert.strictEqual((await W.dina.get('/api/metrics/person/' + W.ids.jake)).status, 200, 'the director reads');
-    for (const c of [W.jake, W.lani, W.max, W.admin]) assert.strictEqual((await c.get('/api/metrics/person/' + W.ids.jake)).status, 403);
-    assert.strictEqual((await W.tay.get('/api/metrics/person/' + W.ids.tay)).status, 403, 'agents only');
-    assert.strictEqual((await W.max.get('/api/metrics/person/' + W.ids.olive)).status, 403, 'Agent metrics is off for that team');
+  await t.test('Week’s numbers for the notes editors: an agent’s own weeks and a team’s totals', async () => {
+    const A = W.teams.A, r = await W.tay.get('/api/metrics/weeks?user=' + W.ids.jake); assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.json.kind, 'agent'); const w = r.json.weeks[0]; assert.ok(w.week && w.tasks != null && w.perDay != null && w.median != null, JSON.stringify(w));
+    assert.ok(Object.keys(w.ch).length && Object.keys(w.ch).every((k) => ['email', 'sms', 'voicemail', 'outbound', 'inbound', 'livechat', 'callback'].includes(k)), JSON.stringify(w.ch));
+    assert.ok(r.json.weeks.length >= 2 && r.json.weeks[0].week > r.json.weeks[1].week, 'newest first');
+    assert.ok(!/avg|average/i.test(JSON.stringify(r.json)), 'never the report average');
+    const tm = await W.tay.get('/api/metrics/weeks?team=' + A); assert.strictEqual(tm.status, 200, tm.text); assert.strictEqual(tm.json.kind, 'team'); assert.strictEqual(tm.json.name, 'Team A');
+    assert.strictEqual(tm.json.weeks[0].tasks, 111); assert.ok(tm.json.weeks[0].agents >= 2);
+    assert.strictEqual(Object.values(tm.json.weeks[0].ch).reduce((x, y) => x + y, 0) <= 111, true); assert.ok(!/Jake|Lani|perDay|median/.test(JSON.stringify(tm.json)), 'totals only: no names, nothing per agent');
+    for (const qs of ['user=' + W.ids.jake, 'team=' + A]) { assert.strictEqual((await W.dina.get('/api/metrics/weeks?' + qs)).status, 200, 'the director reads');
+      for (const c of [W.jake, W.lani, W.max, W.admin]) assert.strictEqual((await c.get('/api/metrics/weeks?' + qs)).status, 403, qs); }
+    assert.strictEqual((await W.tay.get('/api/metrics/weeks?user=' + W.ids.tay)).status, 403, 'agents only');
+    assert.strictEqual((await W.max.get('/api/metrics/weeks?user=' + W.ids.olive)).status, 403, 'Agent metrics is off for that team');
+    assert.strictEqual((await W.max.get('/api/metrics/weeks?team=' + W.teams.B)).status, 403); assert.strictEqual((await W.tay.get('/api/metrics/weeks')).status, 403);
+    // the pills survive the notes sanitizer, and nothing else sneaks through on their class
+    const html = '<h4>Small heading</h4><p><span class="stat stat-ch-email">Email <b>40</b></span> <span class="stat stat-ch-nope evil">x</span></p>';
+    const th = (await W.tay.post('/api/oneones', { agentId: W.ids.jake })).json.id; await W.tay.put('/api/oneones/' + th + '/day', { date: '2026-01-05', html, version: 0 });
+    const got = (await W.tay.get('/api/oneones/' + th)).json.entries.find((e) => e.date === '2026-01-05').html;
+    assert.ok(got.includes('<h4>Small heading</h4>') && got.includes('class="stat stat-ch-email"') && got.includes('class="stat"') && !/nope|evil/.test(got), got);
   });
 
   await t.test('My metrics: each agent sees only their own row, when the team turns it on', async () => {

@@ -2900,3 +2900,10 @@ button.fngmm{cursor:pointer;border-color:var(--accent)}button.fngmm:hover{border
 .mvlist{display:flex;flex-direction:column;margin:12px 0}.mvrow{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}
 .mvwho{display:flex;gap:10px;align-items:flex-start;min-width:0}.mvwho>span:last-child{display:flex;flex-direction:column;gap:2px}.mvwho .sub{font-size:13px}
 .mvrow form{display:flex;flex-direction:row;align-items:center;gap:8px;flex:none;margin:0}.mvrow form select{width:auto;min-width:150px}
+/* notes: heading sizes (the H menu) and the Agent metrics channel pills (Week's numbers) */
+.rich h2,.rbody h2{font-size:20px}.rich h3,.rbody h3{font-size:17px}.rich h4,.rbody h4{font-size:15px;margin:10px 0 6px}
+.tpop .hsz-h2{font-size:20px;font-weight:700}.tpop .hsz-h3{font-size:17px;font-weight:700}.tpop .hsz-h4{font-size:15px;font-weight:700}
+:is(.rich,.rbody,.rte,.cbubble) .stat-ch-email{--chc:var(--ch-email)}:is(.rich,.rbody,.rte,.cbubble) .stat-ch-sms{--chc:var(--ch-sms)}:is(.rich,.rbody,.rte,.cbubble) .stat-ch-voicemail{--chc:var(--ch-voicemail)}:is(.rich,.rbody,.rte,.cbubble) .stat-ch-outbound{--chc:var(--ch-outbound)}
+:is(.rich,.rbody,.rte,.cbubble) .stat-ch-inbound{--chc:var(--ch-inbound)}:is(.rich,.rbody,.rte,.cbubble) .stat-ch-livechat{--chc:var(--ch-livechat)}:is(.rich,.rbody,.rte,.cbubble) .stat-ch-callback{--chc:var(--ch-callback)}
+:is(.rich,.rbody,.rte,.cbubble) .stat[class*="stat-ch-"]{background:color-mix(in srgb,var(--chc) 13%,transparent);border:1px solid color-mix(in srgb,var(--chc) 38%,transparent);color:var(--chc)}
+:is(.rich,.rbody,.rte,.cbubble) .stat[class*="stat-ch-"] b{color:var(--ink)}
