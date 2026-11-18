@@ -368,7 +368,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let NB = null, SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null, PTO = null, OUTAGE = null;   // team notes module: picture storage and cleanup
+let NB = null, TRANSFER = null, SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null, PTO = null, OUTAGE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -506,10 +506,12 @@ function nameLike(x, y) {
   if (la && lb) { if (la === lb && sameFirst(fa, fb)) return 3; if (la === lb && fa[0] === fb[0]) return 2; if (editDist(a.join(' '), b.join(' ')) <= 2) return 2; return 0; }
   return sameFirst(fa, fb) ? 2 : 0;   // only a first name on one side
 }
+// sent to another department and not placed yet (transfer.js): theirs to place, so never offered as a sign-up to claim or link
+const waitingMove = (pid) => !!q('SELECT 1 FROM person_moves WHERE person_id=? AND to_team IS NULL AND placed_at IS NULL AND undone_at IS NULL').get(pid);
 route('GET', '/api/unassigned', ({ user }) => {
   if (user.role === 'agent') deny();
   const people = q(`SELECT p.id, p.name, p.created_at, u.username, u.id AS user_id FROM people p LEFT JOIN users u ON u.person_id=p.id AND u.disabled=0
-    WHERE p.team_id IS NULL AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.created_at DESC`).all();
+    WHERE p.team_id IS NULL AND p.deleted=0 AND (u.id IS NULL OR u.role='agent') ORDER BY p.created_at DESC`).all().filter((p) => !waitingMove(p.id));
   // records on this person's own teams with no sign-in yet: a sign-up that looks like one of them is probably that person
   const mine = q('SELECT id, name FROM teams').all().filter((t) => canManageTeam(teamLevel(user, t.id)));
   const roster = mine.length ? q(`SELECT p.id, p.name, p.team_id FROM people p WHERE p.deleted=0 AND p.team_id IN (${mine.map(() => '?').join(',')}) AND NOT EXISTS (SELECT 1 FROM users u WHERE u.person_id=p.id)`).all(...mine.map((t) => t.id)) : [];
@@ -526,6 +528,7 @@ route('POST', '/api/people/:id/link', ({ user, params, body }) => {
   if (!into || !from || into.id === from.id) bad('Choose the two records.');
   if (!into.team_id || !canManageTeam(teamLevel(user, into.team_id))) deny();
   if (from.team_id != null) bad('That person is already on a team.');
+  if (waitingMove(from.id)) bad('They’re waiting to be placed by another department.');
   const fu = q("SELECT id FROM users WHERE person_id=? AND role='agent' AND disabled=0").get(from.id); if (!fu) bad('That sign-up has no sign-in to link.');
   if (q('SELECT 1 FROM users WHERE person_id=?').get(into.id)) bad('That record already has its own sign-in.');
   const r = mergePeople(into, from);
@@ -537,6 +540,7 @@ route('POST', '/api/people/:id/claim', ({ user, params, body }) => {
   if (user.role === 'agent') deny();
   const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+params.id); if (!p) deny();
   if (p.team_id != null) bad('That person is already on a team.');
+  if (waitingMove(p.id)) bad('They’re waiting to be placed by another department.');
   const t = q('SELECT * FROM teams WHERE id=?').get(+body.teamId); if (!t) bad('Choose a team.');
   if (!canManageTeam(teamLevel(user, t.id))) deny();
   q('UPDATE people SET team_id=? WHERE id=?').run(t.id, p.id);
@@ -821,7 +825,7 @@ route('GET', '/api/people/:id', ({ user, params }) => {
   const team = a.p.team_id ? q('SELECT id, name FROM teams WHERE id=?').get(a.p.team_id) : null;
   const linked = q('SELECT id, username FROM users WHERE person_id=?').get(a.p.id);
   const home = team && q('SELECT * FROM teams WHERE id=?').get(team.id), canExtras = user.role !== 'admin' && extrasBy(user, home) && !(linked && q("SELECT 1 FROM users WHERE id=? AND role<>'agent'").get(linked.id));
-  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, extraTeams: extraTeamsOf(a.p.id), canExtras, extraOptions: canExtras ? extraOptions(a.p, home) : [], username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own, canShadow: a.lvl === 'owner' && !!linked && !a.own && !!q("SELECT 1 FROM users WHERE id=? AND role='agent' AND disabled=0").get(linked.id), shadowView: a.sh || null, canResetPassword: !!linked && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(linked.id)) },
+  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, extraTeams: extraTeamsOf(a.p.id), canExtras, extraOptions: canExtras ? extraOptions(a.p, home) : [], username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own, canShadow: a.lvl === 'owner' && !!linked && !a.own && !!q("SELECT 1 FROM users WHERE id=? AND role='agent' AND disabled=0").get(linked.id), shadowView: a.sh || null, canMove: user.role === 'manager' && a.lvl === 'owner' && !a.own && !!home && home.owner_id === user.id && !(linked && q("SELECT 1 FROM users WHERE id=? AND role<>'agent'").get(linked.id)), canResetPassword: !!linked && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(linked.id)) },
     entries: entriesFor([a.p.id], sinceDate(38)) };
 });
 route('PATCH', '/api/people/:id', ({ user, params, body }) => {
@@ -849,9 +853,12 @@ route('POST', '/api/people/:id/move', ({ user, params, body }) => {
     const from = p.team_id != null ? q('SELECT director_id FROM teams WHERE id=?').get(p.team_id) : null;
     if (user.role !== 'director' || (p.team_id != null && (!from || from.director_id !== user.id)) || (t && t.director_id !== user.id)) deny();
   }
+  const fromT = p.team_id != null ? q('SELECT * FROM teams WHERE id=?').get(p.team_id) : null;
   q('UPDATE people SET team_id=? WHERE id=?').run(t ? t.id : null, p.id);
   audit(user.id, 'person.moved', { person: p.id, team: t ? t.id : null, detail: { from: p.team_id, to: t ? t.id : null } });
-  return { ok: true, extrasRemoved: pruneExtras() };   // an extra team that's now their home team, or outside the new department, goes
+  const extrasRemoved = pruneExtras();
+  if (TRANSFER) tx(() => TRANSFER.afterMove(user, p, fromT, t));   // team to team: the same rules as a manager's move (who holds the 1x1, the schedule, builds)
+  return { ok: true, extrasRemoved };   // an extra team that's now their home team, or outside the new department, goes
 });
 // ---------- extra teams (cross-trained agents): set by the home team's manager or director, or an admin ----------
 // The home team itself only ever changes through a director or an admin. An extra team's own manager can take the agent off
@@ -2109,6 +2116,7 @@ MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, Http
 CARDS = require('./cards.js')({ db, q, now, route, personTeams, bad, deny, HttpError, audit, tx, MSG: () => MSG, TNX, userTz });   // Cards (birthdays and other occasions)
 BULL = require('./bulletin.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, teamLevel, canManageTeam, personTeams, isDate, today });   // Bulletin: announcements, polls, quick links; new-agent checklists
 OUTAGE = require('./outage.js')({ db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, userTz, getSetting });   // Outage board (a department module): services, outages, reports
+TRANSFER = require('./transfer.js')({ db, q, now, route, bad, deny, audit, tx, today, pruneExtras, TNX, STATUS: () => STATUS });   // moving an agent to another team or department
 FUN = require('./fun.js')({ db, q, now, route, bad, deny, today, MSG: () => MSG, readPrefs });   // Home break cards: daily trivia, the word puzzle, private badges
 pruneExtras();   // extra teams that stopped qualifying while the server was down
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });

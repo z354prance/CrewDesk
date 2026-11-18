@@ -341,7 +341,8 @@ function recMore(person) {
   const imp = (person.canEdit ? it('importMine', 'Import CSV') : '') + (person.canManage && !person.own ? it('coImport', 'Import company data') : '');
   const cardIt = person.canManage && person.userId && !person.own ? h('Cards') + it('cardStart', 'Start a card', ' data-user="' + person.userId + '"') : '';   // Cards: checked again by the server
   const shIt = person.canShadow && person.team ? h('Manager shadow') + it('shSetup', 'Manager shadow…', ' data-team="' + person.team.id + '" data-user="' + person.userId + '"') : '';
-  return dropMenu('Actions', (imp ? h('Import') + imp : '') + cardIt + shIt + h('Export and print') + it('exportCsv', 'Export CSV') + it('print', 'Print') +
+  const mvIt = person.canMove ? h('Team') + it('mvOpen', 'Move to another team…', ' data-id="' + person.id + '" data-name="' + esc(person.name) + '"') : '';
+  return dropMenu('Actions', (imp ? h('Import') + imp : '') + cardIt + shIt + mvIt + h('Export and print') + it('exportCsv', 'Export CSV') + it('print', 'Print') +
     (person.canResetPassword ? h('Account') + it('tmpPw', 'Temporary password', ' data-id="' + person.userId + '" data-name="' + esc(person.name) + '"') : ''));
 }
 async function viewPerson(id) {
@@ -867,3 +868,38 @@ function parseCsv(text, fallbackName) {
   return { people: [...map.values()], note: bad ? bad + ' row(s) couldn’t be read and will be skipped.' : '' };
 }
 
+
+// ---------- moving an agent (the team's own manager): to another team in the department, or to another department,
+// where its director or managers place them. Attendance follows; who keeps the 1x1 is spelled out before they click.
+const MV = { id: null, name: '', opts: null };
+const mvWhy = (v) => { const first = esc(MV.name.split(' ')[0]);
+  if (!v) return 'Pick where ' + first + ' is going.';
+  return String(v).startsWith('d') ? first + ' waits there until its director or one of its managers puts them on a team. Their attendance record follows. <b>Only ' + first + ' keeps reading your 1x1 with them</b>; you and the new manager won’t see it. You can take them back until they’re placed.'
+    : first + ' moves right away. Their attendance record and <b>your 1x1 with them, CARE reviews included, go to that team’s manager</b>, and you’ll no longer see them. Their shifts from today leave your schedule and their running builds go back to unassigned.'; };
+ACT.mvOpen = async (el) => {
+  let o; try { o = await api('GET', '/api/people/' + el.dataset.id + '/move-options'); } catch (e) { toast(e.message); return; }
+  Object.assign(MV, { id: +el.dataset.id, name: el.dataset.name, opts: o });
+  if (!o.teams.length && !o.depts.length) { modal('<h2>Move ' + esc(MV.name) + '</h2><p class="sub">There’s no other team or department to move them to yet.</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>'); return; }
+  modal('<form data-form="mvGo"><h2>Move ' + esc(MV.name) + '</h2><label class="f">Move to<select name="to" data-change="mvTo" required><option value="">Choose…</option>' +
+    (o.teams.length ? '<optgroup label="A team in this department">' + o.teams.map((t) => '<option value="t' + t.id + '">' + esc(t.name) + '</option>').join('') + '</optgroup>' : '') +
+    (o.depts.length ? '<optgroup label="Another department (they pick the team)">' + o.depts.map((d) => '<option value="d' + d.id + '">' + esc(d.name) + '</option>').join('') + '</optgroup>' : '') + '</select></label>' +
+    '<label class="f">A note for the new manager (optional)<input name="note" maxlength="300" placeholder="Anything they should know"></label>' +
+    '<div class="banner info" id="mvWhy">' + mvWhy('') + '</div><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Move</button></div></form>');
+};
+CHANGE.mvTo = (el) => { $('#mvWhy').innerHTML = mvWhy(el.value); };
+FORM.mvGo = async (fd) => {
+  const to = String(fd.to || ''), n = +to.slice(1); if (!n) throw new Error('Pick where they’re going.');
+  const r = await api('POST', '/api/people/' + MV.id + '/transfer', to[0] === 'd' ? { deptId: n, note: fd.note } : { teamId: n, note: fd.note }), name = MV.name, pid = MV.id;
+  closeModal(); location.hash = '#/attendance';
+  toast(name + (r.team ? ' is now on ' + r.team + '.' : ' is waiting to be placed in ' + r.department + '.'), { label: 'Undo', fn: async () => { try { await api('POST', '/api/moves/' + r.id + '/undo'); toast(name + ' is back on your team.'); location.hash = '#/person/' + pid; route(); } catch (e) { toast(e.message); } } });
+};
+// people sent to this department, waiting for a team (its director and the managers who own a team in it)
+ACT.mvWaiting = async () => {
+  let w; try { w = (await api('GET', '/api/moves/waiting')).waiting; } catch (e) { toast(e.message); return; }
+  modal('<h2>Waiting to be placed</h2><p class="sub">Sent to your department by another manager. Pick a team and they join it right away, with their attendance record.</p>' +
+    (w.length ? '<div class="mvlist">' + w.map((m) => '<div class="mvrow"><div class="mvwho">' + av(m.name, 'sm') + '<span><b>' + esc(m.name) + '</b><span class="sub">From ' + esc(m.from) + ' · ' + when(m.at) + (m.note ? '<br>“' + esc(m.note) + '”' : '') + '</span></span></div>' +
+      '<form data-form="mvPlace" class="row" style="gap:8px;flex:none"><input type="hidden" name="id" value="' + m.id + '"><select name="team" required aria-label="Team for ' + esc(m.name) + '"><option value="">Team…</option>' + m.teams.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select><button class="btn sm primary">Place</button></form></div>').join('') + '</div>'
+      : '<p class="empty">Nobody is waiting.</p>') + '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+};
+FORM.mvPlace = async (fd) => { const r = await api('POST', '/api/moves/' + fd.id + '/place', { teamId: +fd.team }); toast('Placed on ' + r.team + '.'); closeModal(); route(); };
+ACT.mvSeen = async (el) => { try { await api('POST', '/api/moves/' + el.dataset.id + '/seen'); } catch (e) { toast(e.message); } route(); };

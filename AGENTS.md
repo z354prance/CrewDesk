@@ -242,9 +242,29 @@ anything structural; this file is the short list of rules.
 - **Search** (`/api/search` in `server.js`, with `searchIn` in `teamnotes.js`, `searchShared` in `modules.js`, `searchNames` in
   `files.js`): each kind of result comes only from what the page itself would show that person (the same team, department,
   1x1 and Files rules); planner results are the person's own. Admins get no team data. Add new content types here too.
+- **Moving an agent** (`server/transfer.js`, table `person_moves`; decided Nov 18; plan in the project's `claude/agent-transfer-roadmap.md`): the team's
+  **own manager** (owner; never a share, a shadow or an admin through these routes) moves an agent to another team in the department
+  (`POST /api/people/:id/transfer { teamId, note }`) or sends them to another department (`{ deptId, note }`), where its director or a
+  manager who owns a team in it places them (`GET /api/moves/waiting`, `POST /api/moves/:id/place`). Immediate, no approval. The waiting
+  list shows name, origin and note only, and a waiting person is never offered as a sign-up to claim (`waitingMove()` in server.js).
+  - **Attendance follows the agent** (it sits on the person).
+  - **1x1s (a privacy rule):** same department → the receiving manager gets the history and the old manager no longer sees it; another
+    department → only the agent keeps reading it. Both are `ooHandover()` in teamnotes.js: the old manager's thread is emptied into
+    the target thread (the new manager's, or the agent's own archive where `manager_id = agent_id`: `isArchive()`, read by the agent
+    alone, written by nobody, never the director) and removed. Moved days and finished CARE reviews get `handed_at`: read-only from
+    then on (edit, move, remove, import, CARE changes and deleting the 1x1 are refused). CARE drafts, the 1x1's recycle bin and a
+    shadow's access don't move. Pictures follow (their URLs are rewritten to the new thread).
+  - Also: shifts from today on leave the old team's schedule (`sc_days`, `sc_repeat`, `sc_defaults`), running builds go back to
+    unassigned, a Manager shadow ends, extra teams that no longer fit go, Crosstrain levels are dropped when the department changes,
+    status goes Offline.
+  - **Undo** (`POST /api/moves/:id/undo`, the mover only): 10 minutes, or any time while the agent still waits to be placed; it restores
+    a snapshot kept on the move (`undo`, cleared afterwards).
+  - Notices on Home (`GET /api/moves/notices`): the receiving manager, the agent ("Your 1x1 history is now with …"), and a count for a
+    department's leads with people to place. The older director/admin route (`/api/people/:id/move`) runs the same effects for a
+    team-to-team move (`afterMove`), without Undo.
 - **Extra teams** (cross-trained agents; `team_members`, view `team_people`, `/api/people/:id/extra-teams`): an agent's home team
   (`people.team_id`) keeps their attendance, person record, 1x1s and schedule. They can also be on up to two extra teams (`MAX_EXTRA`) in
-  the home team's department, set by the home team's manager (its owner, never a share) or director, or an admin (who still never sees team data); an extra team's own manager can only take the agent off that one team. The home team itself changes only through a director or an admin (`/api/people/:id/move`). An extra team gives the
+  the home team's department, set by the home team's manager (its owner, never a share) or director, or an admin (who still never sees team data); an extra team's own manager can only take the agent off that one team. The home team changes through a director or an admin (`/api/people/:id/move`), or the home team's manager (see Moving an agent). An extra team gives the
   agent that team's notes, team channel, Files and Shared notes, through `personTeams()` and `team_people`; it never gives that team's
   manager `personAccess` (attendance stays on `people.team_id`). The view drops an extra row that no longer qualifies, and `pruneExtras()`
   deletes it after moves and department changes. `person.team_added` / `person.team_removed` hold the team only.

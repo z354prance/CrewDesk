@@ -191,6 +191,7 @@ async function viewDashboard() {
     outage: !isAdmin() && (S.nav.outage || []).length ? api('GET', '/api/outage').then((r) => { S.nav.outage = r.boards; paintBadges(); return r.boards.some((b) => b.active.length || b.planned.length) ? needJs('outage').then(() => window.CDOUTAGE.homeCard(r)) : null; }).catch(() => null) : null,   // Outage board: the card is only there while something is out
     bull: window.CDBULLETIN && !isAdmin() ? window.CDBULLETIN.homeData().catch(() => null) : null,   // announcements, polls, quick links, new-agent checklists   // Cards to sign, and a card that just opened for you
     nt: S.me.role === 'manager' ? api('GET', '/api/manager/new-team').catch(() => null) : null,
+    moves: !isAdmin() ? api('GET', '/api/moves/notices').catch(() => null) : null,   // someone joined your team, you moved, or people are waiting to be placed
     temps: isMgr() || isAdmin() ? api('GET', '/api/temp-passwords').catch(() => null) : null,   // temporary passwords about to run out, or already expired
     pto: isMgr() ? api('GET', '/api/pto/over').catch(() => null) : null,   // days over a team's or the department's time off limit   // a manager who doesn't run a team yet can start one
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
@@ -257,6 +258,12 @@ async function viewDashboard() {
     if (!A.backups.last || A.backups.last < iso(addDays(t, -2))) arow(aic('storage'), A.backups.last ? 'The last nightly backup was on <b>' + nice(parse(A.backups.last)) + '</b>' : '<b>No backups yet</b>', '<a class="btn sm" href="#/admin/storage">Storage</a>');
     if (A.storage.disk && A.storage.disk.free < A.storage.disk.total * 0.1) arow(aic('alert'), 'The drive is almost full: <b>' + bytesTxt(A.storage.disk.free) + '</b> free', '<a class="btn sm" href="#/admin/storage">Storage</a>');
   }
+  // an agent moved: the receiving manager, the agent, and a department's leads with people to place
+  for (const m of (R.moves && R.moves.items) || []) { const got = '<button class="linkbtn" data-act="mvSeen" data-id="' + m.id + '">Got it</button>';
+    if (m.kind === 'joined') arow(av(m.name, 'sm'), '<b>' + esc(m.name) + '</b> joined <b>' + esc(m.team) + '</b> from ' + esc(m.from) + '<span class="aprep">' + (m.note ? '“' + esc(m.note) + '” ' : '') + (m.history ? 'Their attendance record and 1x1 history are now with you.' : 'Their attendance record came with them.') + '</span>', '<a class="btn sm" href="#/person/' + m.person + '">Open</a>' + got);
+    else if (m.kind === 'moved') arow(aic('teams'), 'You’re now on <b>' + esc(m.team) + '</b>' + (m.manager ? ' with ' + esc(m.manager) : '') + '<span class="aprep">' + (m.oneone === 'manager' ? 'Your 1x1 history is now with ' + esc(m.manager || 'your new manager') + '.' : 'Your earlier 1x1s are still yours to read, under 1x1s. Nobody else sees them.') + '</span>', got);
+    else if (m.kind === 'placing') arow(aic('teams'), 'You’re moving to <b>' + esc(m.department) + '</b><span class="aprep">Someone there will put you on a team. Your earlier 1x1s are still yours to read, under 1x1s.</span>', '');
+    else if (m.kind === 'waiting') arow(aic('userplus'), '<b>' + m.count + ' ' + (m.count === 1 ? 'person is' : 'people are') + ' waiting</b> to be placed on a team in your department', '<button class="btn sm primary" data-act="mvWaiting">Place them</button>'); }
   // a temporary password nobody has used yet, about to run out or already expired
   if (R.temps) {
     R.temps.people.forEach((x) => arow(av(x.name, 'sm', x.id), '<b>' + esc(x.name) + '</b> ' + (x.never ? 'hasn’t signed in yet' : 'hasn’t signed in since getting a temporary password') + '<span class="aprep">' + (x.expired ? 'The temporary password expired ' : 'The temporary password expires ') + nice(zd(x.until)) + '</span>',

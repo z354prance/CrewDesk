@@ -23,6 +23,7 @@ module.exports = function setupCare(x) {
     kind TEXT NOT NULL, account_link TEXT NOT NULL DEFAULT '', noted_on TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}', final REAL, rubric_id INTEGER,
     state TEXT NOT NULL DEFAULT 'draft', by_shadow INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_at INTEGER NOT NULL, updated_by INTEGER, updated_at INTEGER NOT NULL,
     removed_at INTEGER, UNIQUE(thread_id, date));`);
+  if (!q('PRAGMA table_info(care_reviews)').all().some((c) => c.name === 'handed_at')) db.exec('ALTER TABLE care_reviews ADD COLUMN handed_at INTEGER');   // scored before the agent moved teams: read-only from then on
   const KINDS = ['call', 'email'], KEYS = ['c', 'a', 'r', 'e'], MAX_LINES = 15, MAX_LINE = 400, MAX_COMMENT = 2000;
   const line = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -71,7 +72,9 @@ module.exports = function setupCare(x) {
   const rowFor = (threadId, date) => q('SELECT * FROM care_reviews WHERE thread_id=? AND date=?').get(threadId, date);
   const liveFor = (threadId, date) => { const r = rowFor(threadId, date); return r && !r.removed_at ? r : null; };
   const reviewOut = (r) => ({ id: r.id, date: r.date, kind: r.kind, account: r.account_link, noted: r.noted_on, letters: (json(r.data, {}).letters || []), final: r.final, draft: r.state !== 'done',
-    rubric: r.rubric_id || null, by: r.updated_by ? nameOf(r.updated_by) : null, at: r.updated_at, ...(r.by_shadow ? { shadow: true } : {}) });
+    rubric: r.rubric_id || null, by: r.updated_by ? nameOf(r.updated_by) : null, at: r.updated_at, ...(r.by_shadow ? { shadow: true } : {}), ...(r.handed_at ? { handed: true } : {}) });
+  // a day from before the agent moved to this manager: its notes and its review stay as they were
+  const handedDay = (t, date) => { const r = rowFor(t.id, date), e = q('SELECT handed_at FROM oneone_entries WHERE thread_id=? AND date=?').get(t.id, date); if ((r && r.handed_at) || (e && e.handed_at)) bad('This day is from before the move to this team, so its review can’t be changed.'); };
   const average = (letters) => (letters.every((l) => l.level != null) ? Math.round(letters.reduce((s, l) => s + l.level, 0) / letters.length * 100) / 100 : null);
   // the rubric a review is scored with: the one it started with (same kind), else the department's rubric as it is now
   const rubricFor = (t, kind, cur) => { const own = cur && cur.kind === kind && cur.rubric_id ? q('SELECT * FROM care_rubrics WHERE id=?').get(cur.rubric_id) : null; return own || rubricNow(deptOfThread(t), kind); };
@@ -86,6 +89,7 @@ module.exports = function setupCare(x) {
   route('PUT', '/api/oneones/:id/care', ({ user, params, body }) => {
     const t = careThread(user, params.id, true), B = body || {};
     if (!isDate(B.date)) bad('Choose a date.');
+    handedDay(t, B.date);
     if (!KINDS.includes(B.kind)) bad('Choose Call or Email.');
     const account = String(B.account == null ? '' : B.account).trim();
     if (account && (account.length > 500 || !/^https?:\/\/[^\s<>"']+$/i.test(account))) bad('The account link should be a web address that starts with http:// or https://.');
@@ -115,12 +119,12 @@ module.exports = function setupCare(x) {
     return { review: reviewOut(rowFor(t.id, B.date)), entryVersion };
   });
   route('DELETE', '/api/oneones/:id/care', ({ user, params, url }) => {   // kept so Undo can put it back
-    const t = careThread(user, params.id, true), cur = liveFor(t.id, url.searchParams.get('date')); if (!cur) deny();
+    const t = careThread(user, params.id, true), cur = liveFor(t.id, url.searchParams.get('date')); if (!cur) deny(); handedDay(t, cur.date);
     q('UPDATE care_reviews SET removed_at=? WHERE id=?').run(now(), cur.id); audit(user.id, 'oneone.care_removed', { detail: { date: cur.date } });
     return { ok: true };
   });
   route('POST', '/api/oneones/:id/care/restore', ({ user, params, body }) => {
-    const t = careThread(user, params.id, true), cur = rowFor(t.id, body && body.date); if (!cur || !cur.removed_at) deny();
+    const t = careThread(user, params.id, true), cur = rowFor(t.id, body && body.date); if (!cur || !cur.removed_at) deny(); handedDay(t, cur.date);
     q('UPDATE care_reviews SET removed_at=NULL WHERE id=?').run(cur.id);
     return { review: reviewOut(rowFor(t.id, cur.date)) };
   });
