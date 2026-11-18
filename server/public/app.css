@@ -2907,3 +2907,8 @@ button.fngmm{cursor:pointer;border-color:var(--accent)}button.fngmm:hover{border
 :is(.rich,.rbody,.rte,.cbubble) .stat-ch-inbound{--chc:var(--ch-inbound)}:is(.rich,.rbody,.rte,.cbubble) .stat-ch-livechat{--chc:var(--ch-livechat)}:is(.rich,.rbody,.rte,.cbubble) .stat-ch-callback{--chc:var(--ch-callback)}
 :is(.rich,.rbody,.rte,.cbubble) .stat[class*="stat-ch-"]{background:color-mix(in srgb,var(--chc) 13%,transparent);border:1px solid color-mix(in srgb,var(--chc) 38%,transparent);color:var(--chc)}
 :is(.rich,.rbody,.rte,.cbubble) .stat[class*="stat-ch-"] b{color:var(--ink)}
+/* a call recording in a 1x1 */
+.rich audio,.rbody audio{display:block;width:100%;max-width:480px;height:40px;margin:6px 0}
+/* notes header (team, department, Leadership): the picture runs across the top, the blurb sits under it */
+.tn-head{grid-template-columns:1fr}
+.tn-head img{width:100%;height:auto;max-height:380px;object-fit:contain}

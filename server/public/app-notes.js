@@ -47,6 +47,7 @@ function editorHtml(id, opts) {
       b('removeFormat', ic('close'), 'Clear formatting') + (opts.help === false ? '' : b('help', '?', 'How to format')) +
       (opts.care ? '<span class="tsep"></span>' + menu('care', ic('care') + ' CARE', 'CARE review', '<button type="button" class="mlist" data-act="careStart" data-v="call">Call review</button><button type="button" class="mlist" data-act="careStart" data-v="email">Email review</button>' + (opts.care.rubric ? '<span class="tpopsep"></span><a class="mlist muted" href="#/care/rubrics">Edit the rubric</a>' : '')) +
         '' : '') +
+      (opts.audio ? '<button type="button" class="tbtn" data-act="edAudioPick" data-ed="' + id + '" title="Attach a call recording (kept 90 days)" aria-label="Attach a call recording">' + ic('play') + ' Recording</button><input type="file" class="edaudio" accept="audio/*,.mp3,.m4a,.wav,.ogg" data-change="edAudio" data-ed="' + id + '" hidden>' : '') +
       (opts.nums ? '<span class="tmenu" id="cpNumbers" hidden><button type="button" class="tbtn" data-act="edMenu" data-ed="' + id + '" data-menu="nums" title="Insert a week from Agent metrics" aria-label="Insert a week from Agent metrics" aria-haspopup="true">' + ic('chart') + ' Week’s numbers</button><span class="tpop" data-pop="nums" hidden></span></span>' : '') + '</div>' +
     (opts.tables ? '<div class="rtbl" role="toolbar" aria-label="Table" hidden></div>' : '') +
     (opts.help === false ? '' : '<div class="rhelp" data-help="' + id + '"' + (lsGet('at.edHelpHidden', '') ? ' hidden' : '') + '><b>How to make it pretty</b><ul>' +
@@ -58,6 +59,18 @@ function editorHtml(id, opts) {
       '<li><b>Emoji:</b> ' + ic('smile') + ' in the toolbar, or your keyboard’s emoji panel (Windows key + period).</li></ul><button type="button" class="linkbtn" data-act="edHelpHide" data-ed="' + id + '">Hide tips</button></div>') +
     '<div class="rbody" contenteditable="true" role="textbox" aria-multiline="true" aria-label="' + esc(opts.label || 'Notes') + '" data-ph="' + esc(opts.placeholder || 'Write here…') + '"></div></div>';
 }
+// ---------- a call recording in a 1x1: pick an audio file; it uploads and plays right in the notes ----------
+ACT.edAudioPick = (b) => { const ed = ED[b.dataset.ed]; if (ed) ed.root.querySelector('.edaudio').click(); };
+CHANGE.edAudio = async (el) => {
+  const id = el.dataset.ed, f = el.files[0], url = CP.scope && CP.scope.audio; el.value = ''; if (!f || !url || !ED[id]) return;
+  if (f.size > 50 * 1024 * 1024) return toast('That recording is larger than 50 MB, the most one can be.');
+  toast('Uploading the recording…');
+  let r, j = null; try { r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'AbsenceTracker', 'Content-Type': 'application/octet-stream' }, body: f }); j = await r.json().catch(() => null); } catch { r = null; }
+  if (!r || !r.ok || !j || !j.url) return toast((j && j.error) || 'The recording couldn’t be uploaded. Try again.');
+  if (!ED[id]) return;
+  restoreRange(id); document.execCommand('insertHTML', false, '<p><audio controls controlslist="nodownload" preload="none" src="' + esc(j.url) + '"></audio></p><p><br></p>');
+  ED[id].body.dispatchEvent(new Event('input')); toast('Recording added. It plays for you, ' + ((CP.scope.members && CP.scope.members[0] && CP.scope.members[0].name.split(' ')[0]) || 'the agent') + ' and your director, and is kept 90 days.');
+};
 // ---------- Week's numbers: a week from Agent metrics, dropped into the notes as stat pills ----------
 // In a 1x1 it's the agent's own week; in team notes it's the team's totals. The button only shows when whoever is writing
 // can see Agent metrics for them and there's a week to use. Each channel's pill has its Agent metrics color.
@@ -389,7 +402,7 @@ async function openComposer(date) {
   el.innerHTML = '<header class="cph" data-drag="1">' + ic('pencil') + '<label class="sr" for="cpDate">Date</label><input type="date" id="cpDate" value="' + date + '" data-change="cpDate">' +
     '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.template ? '<button class="btn sm" data-act="cpTemplate" title="Start from the team’s daily template">Use template</button>' : '') + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + niceY(r.previous.date) + ' notes">Start from last notes</button>' : '') +
     '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
-    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, tables: true, nums: !!(sc.care || sc.metricsTeam), care: sc.care ? { rubric: isMgr() && S.nav.leads && S.nav.leads.length } : null, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) + (sc.care ? '<div id="cpCare" class="cpcare" hidden></div>' : '') +
+    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, audio: sc.audio, tables: true, nums: !!(sc.care || sc.metricsTeam), care: sc.care ? { rubric: isMgr() && S.nav.leads && S.nav.leads.length } : null, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) + (sc.care ? '<div id="cpCare" class="cpcare" hidden></div>' : '') +
     '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + niceY(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + niceY(date) + (r.template ? ', started from the team’s template' : '')) + '</span>' +
     (r.canTemplate && sc.tplBase ? '<button class="linkbtn" data-act="cpSaveTpl" title="New days start from what’s in the box">Save as template</button>' : '') + '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>' +
     '<span class="cpgrip l" data-resize="l" title="Drag to resize. Double-click for the normal size." aria-hidden="true"></span><span class="cpgrip r" data-resize="r" title="Drag to resize. Double-click for the normal size." aria-hidden="true"></span>';
@@ -948,7 +961,7 @@ async function viewOneOnes(threadId) {
       : '<div class="card pad emptyc"><span class="emptyart">' + ic('oneones') + '</span><p class="sub">' + (L.canStart.length ? 'No 1x1s yet. Pick someone above to start one.' : 'No 1x1s yet. When your manager starts one with you, it shows up here.') + '</p></div>'));
   paintBadges();
   if (t && (t.role === 'manager' || t.role === 'shadow')) {   // a shadow writes in a teammate's 1x1 while the teammate lets them
-    setComposerScope({ key: 'oo' + t.id, upload: '/api/oneones/' + t.id + '/images', title: (t.role === 'shadow' ? '1x1: ' : '1x1 with ') + other.name, pill: '1x1 notes', today: th.today, members: [{ id: other.id, name: other.name, username: other.username }], care: t.peer ? null : t.id,
+    setComposerScope({ key: 'oo' + t.id, upload: '/api/oneones/' + t.id + '/images', audio: '/api/oneones/' + t.id + '/audio', title: (t.role === 'shadow' ? '1x1: ' : '1x1 with ') + other.name, pill: '1x1 notes', today: th.today, members: [{ id: other.id, name: other.name, username: other.username }], care: t.peer ? null : t.id,
       load: (date) => api('GET', '/api/oneones/' + t.id + '/day?date=' + date),
       save: (date, html, version, force) => api('PUT', '/api/oneones/' + t.id + '/day', { date, html, version, force }),
       move: (from, to, version) => api('POST', '/api/oneones/' + t.id + '/move', { from, to, version }).then((r) => r.entry.version), after: () => route() });

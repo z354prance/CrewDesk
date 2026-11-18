@@ -165,3 +165,18 @@ test('CARE reviews', async (t) => {
     assert.equal(n, 0);
   });
 });
+
+test('a finished CARE review counts as holding the 1x1', async (t) => {
+  const srv = await startServer(); t.after(() => srv.stop());
+  const W = await seed(srv.url), I = W.ids;
+  const th = (await W.tay.post('/api/oneones', { agentId: I.jake })).json.id, last = async (c) => ((await c.get('/api/oneones')).json.threads.find((x) => x.id === th) || {}).last;
+  const body = (date, done) => ({ date, kind: 'call', done, letters: { c: { level: 3 }, a: { level: 2 }, r: { level: 2 }, e: { level: 3 } } });
+  assert.equal(await last(W.tay), null);
+  await W.tay.put('/api/oneones/' + th + '/care', body(day(-2), false)); assert.equal(await last(W.tay), null, 'a draft doesn’t count');
+  await W.tay.put('/api/oneones/' + th + '/care', body(day(-2), true)); assert.equal(await last(W.tay), day(-2), 'a finished review does, with no notes that day');
+  assert.equal(await last(W.jake), day(-2)); assert.equal((await W.dina.get('/api/oneones')).status, 200);
+  await W.tay.put('/api/oneones/' + th + '/day', { date: day(-5), html: '<p>Older notes</p>', version: 0 }); assert.equal(await last(W.tay), day(-2), 'the later of the two');
+  await W.tay.put('/api/oneones/' + th + '/day', { date: day(-1), html: '<p>Newer notes</p>', version: 0 }); assert.equal(await last(W.tay), day(-1));
+  await W.tay.del('/api/oneones/' + th + '/care?date=' + day(-2)); const e = (await W.tay.get('/api/oneones/' + th)).json.entries.find((x) => x.date === day(-1)); await W.tay.del('/api/oneones/' + th + '/entries/' + e.id);
+  assert.equal(await last(W.tay), day(-5), 'a removed review stops counting');
+});

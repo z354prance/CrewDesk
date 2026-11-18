@@ -244,6 +244,14 @@ anything structural; this file is the short list of rules.
 - **Search** (`/api/search` in `server.js`, with `searchIn` in `teamnotes.js`, `searchShared` in `modules.js`, `searchNames` in
   `files.js`): each kind of result comes only from what the page itself would show that person (the same team, department,
   1x1 and Files rules); planner results are the person's own. Admins get no team data. Add new content types here too.
+- **Call recordings in 1x1s** (Nov 18): `POST /api/oneones/:id/audio` (a raw upload, 50 MB, mp3/m4a/wav/ogg by content; whoever can
+  write the day) stores the file next to the pictures (`note_images`, scope `oneone`, an `audio/*` mime); `GET …/audio/:aid` plays it,
+  with byte ranges, for exactly the people who can read that 1x1 (`threadFor`). The sanitizer keeps `<audio>` only in a 1x1 and only
+  with that 1x1's own audio URL. Recordings follow the 1x1 on a move, are cleaned up like pictures once nothing links to them, are
+  **kept 90 days** from upload (`pruneAudio()`, with the nightly picture cleanup; the notes keep a line where the player was; decided
+  Nov 18, CARE days included) and are **not in backups**.
+- **A 1x1 counts as held** on the latest day with notes **or a finished CARE review** (`lastHeld()` in teamnotes.js; decided Nov 18).
+- **Notes headers** (team, department, Leadership): the picture runs across the top and the blurb sits under it (`.tn-head`, Nov 18).
 - **Moving an agent** (`server/transfer.js`, table `person_moves`; decided Nov 18; plan in the project's `claude/agent-transfer-roadmap.md`): the team's
   **own manager** (owner; never a share, a shadow or an admin through these routes) moves an agent to another team in the department
   (`POST /api/people/:id/transfer { teamId, note }`) or sends them to another department (`{ deptId, note }`), where its director or a

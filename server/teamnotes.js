@@ -95,7 +95,7 @@ module.exports = function setupTeamNotes(x) {
   }
 
   // ---------- safe HTML: keep formatting, drop everything else ----------
-  const TAGS = { img: 0, p: 1, div: 1, br: 0, b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, strike: 1, ul: 1, ol: 1, li: 1, h2: 1, h3: 1, h4: 1, blockquote: 1, a: 1, span: 1, mark: 1, font: 1, hr: 0, sub: 1, sup: 1, table: 1, caption: 1, thead: 1, tbody: 1, tr: 1, th: 1, td: 1 };
+  const TAGS = { img: 0, audio: 0, p: 1, div: 1, br: 0, b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, strike: 1, ul: 1, ol: 1, li: 1, h2: 1, h3: 1, h4: 1, blockquote: 1, a: 1, span: 1, mark: 1, font: 1, hr: 0, sub: 1, sup: 1, table: 1, caption: 1, thead: 1, tbody: 1, tr: 1, th: 1, td: 1 };
   const CSS_OK = { color: 1, 'background-color': 1, 'font-weight': 1, 'font-style': 1, 'text-decoration': 1, 'text-decoration-line': 1, 'text-align': 1 };
   const COLOR_VALUE = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|[a-z]{3,20})$/i;
   const decodeAttr = (v) => v.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -134,6 +134,11 @@ module.exports = function setupTeamNotes(x) {
         const src = (a.src || '').trim();
         if (!imgBase || !src.startsWith(imgBase) || !/^\d+$/.test(src.slice(imgBase.length))) continue;
         out.push('<img src="' + escAttr(src) + '" alt="' + escAttr((a.alt || '').slice(0, 200)) + '">'); continue;
+      }
+      if (tag === 'audio') {   // a call recording: only in a 1x1, and only that 1x1's own
+        const src = (a.src || '').trim(), base = imgBase && /^\/api\/oneones\/\d+\/images\/$/.test(imgBase) ? imgBase.replace(/images\/$/, 'audio/') : null;
+        if (!base || !src.startsWith(base) || !/^\d+$/.test(src.slice(base.length))) continue;
+        out.push('<audio controls controlslist="nodownload" preload="none" src="' + escAttr(src) + '"></audio>'); continue;   // no Download in the player's menu
       }
       if (a.style) { const st = cleanStyle(a.style); if (st) keep += ' style="' + escAttr(st) + '"'; }
       if (tag === 'font' && a.color && COLOR_VALUE.test(a.color)) keep += ' style="color:' + escAttr(a.color) + '"';
@@ -369,7 +374,7 @@ module.exports = function setupTeamNotes(x) {
   const IMG_DIR = path.join(DATA_DIR, 'images'); fs.mkdirSync(IMG_DIR, { recursive: true });
   for (const [col, ddl] of [['file', 'TEXT'], ['size', 'INTEGER'], ['sha', 'TEXT']]) if (!q('PRAGMA table_info(note_images)').all().some((c) => c.name === col)) db.exec('ALTER TABLE note_images ADD COLUMN ' + col + ' ' + ddl);
   db.exec('CREATE INDEX IF NOT EXISTS note_images_sha ON note_images(scope, scope_id, sha)');
-  const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+  const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/wav': 'wav' };   // the audio ones are call recordings in 1x1s
   const writeImgFile = (buf, mime) => {
     const sha = crypto.createHash('sha256').update(buf).digest('hex'), file = sha + '.' + EXT[mime], full = path.join(IMG_DIR, file);
     if (!fs.existsSync(full)) { const tmp = full + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, full); }
@@ -389,8 +394,21 @@ module.exports = function setupTeamNotes(x) {
   }
   // pictures no post points to any more (removed while editing, skipped days on import...). A grace period keeps
   // pictures that are only in someone's unsaved draft.
+  // call recordings are kept 90 days from the upload (decided Nov 18: all of them, CARE days included), then removed; the
+  // day's notes stay, with a line where the player was. Runs with the nightly picture cleanup, which then clears the file.
+  const AUDIO_DAYS = 90, AUDIO_GONE = '<em>Call recording removed after ' + AUDIO_DAYS + ' days.</em>';
+  function pruneAudio() {
+    const old = q("SELECT id, scope_id FROM note_images WHERE scope='oneone' AND mime LIKE 'audio/%' AND created_at<?").all(now() - AUDIO_DAYS * 86400e3);
+    for (const r of old) {
+      const re = new RegExp('<audio\\b[^>]*\\ssrc="/api/oneones/' + r.scope_id + '/audio/' + r.id + '"[^>]*>(?:</audio>)?', 'g');
+      for (const e of q('SELECT id, html FROM oneone_entries WHERE thread_id=? AND html LIKE ?').all(r.scope_id, '%/audio/' + r.id + '"%')) q('UPDATE oneone_entries SET html=? WHERE id=?').run(e.html.replace(re, AUDIO_GONE), e.id);   // the version stays: nothing new to read
+      q('DELETE FROM note_images WHERE id=?').run(r.id);
+    }
+    return old.length;
+  }
   function cleanupImages(graceDays = 7, dryRun = false) {
-    const used = new Set(), cut = now() - graceDays * 86400e3, re = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/images|departments\/\d+\/images|leadnotes\/\d+\/images|notes\/images)\/(\d+)/g;
+    if (!dryRun) { try { pruneAudio(); } catch (e) { console.error('recording cleanup failed', e); } }
+    const used = new Set(), cut = now() - graceDays * 86400e3, re = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/(?:images|audio)|departments\/\d+\/images|leadnotes\/\d+\/images|notes\/images)\/(\d+)/g;
     for (const sql of ['SELECT data AS h FROM notes_removed', 'SELECT body AS h FROM notes', 'SELECT body AS h FROM snotes', 'SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT template AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT html AS h FROM team_reminders', 'SELECT html AS h FROM dept_notes', 'SELECT blurb AS h FROM dept_board', 'SELECT html AS h FROM lead_notes', 'SELECT blurb AS h FROM lead_board']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
     try { for (const r of q('SELECT pic FROM card_signs WHERE pic IS NOT NULL').all()) used.add(r.pic); } catch {}   // pictures on cards (cards.js)
     const gone = q('SELECT id, file, size FROM note_images WHERE created_at < ?').all(cut).filter((r) => !used.has(r.id));
@@ -440,6 +458,35 @@ module.exports = function setupTeamNotes(x) {
     const t = threadFor(user, params.id); if (!canWriteDay(user, t)) deny();
     const { buf, mime } = imgIn(body);
     return { url: '/api/oneones/' + t.id + '/images/' + saveImg('oneone', t.id, buf, mime, user.id) };
+  });
+  // ---------- call recordings in a 1x1 ----------
+  // The manager (or a shadow the agent let in) attaches an audio file to the day's notes; it plays right in the 1x1 for
+  // exactly the people who can read that 1x1: the agent, the manager, the director, never an admin. Stored next to the
+  // pictures (note_images, scope 'oneone'), so it follows the 1x1 when the agent moves and is cleaned up once nothing
+  // links to it. Kept 90 days (pruneAudio). Not in backups.
+  const AUDIO_MAX = 50 * 1024 * 1024;
+  const audioType = (b) => { const h = b.subarray(0, 4).toString('hex'), s = (x, y) => b.subarray(x, y).toString('latin1');
+    return s(0, 3) === 'ID3' || /^fff[23ab]/.test(h) ? 'audio/mpeg' : s(4, 8) === 'ftyp' ? 'audio/mp4' : s(0, 4) === 'OggS' ? 'audio/ogg' : s(0, 4) === 'RIFF' && s(8, 12) === 'WAVE' ? 'audio/wav' : null; };
+  route('POST', '/api/oneones/:id/audio', { stream: true }, async ({ user, params, req }) => {
+    const t = threadFor(user, params.id); if (!canWriteDay(user, t)) deny();
+    if (+req.headers['content-length'] > AUDIO_MAX) throw new HttpError(413, 'That recording is larger than 50 MB, the most one can be.');
+    const buf = await new Promise((ok, no) => { const parts = []; let n = 0;
+      req.on('data', (c) => { n += c.length; if (n > AUDIO_MAX) { req.destroy(); return no(new HttpError(413, 'That recording is larger than 50 MB, the most one can be.')); } parts.push(c); });
+      req.on('end', () => ok(Buffer.concat(parts))); req.on('error', no); });
+    const mime = audioType(buf); if (!mime) bad('Choose an audio file: .mp3, .m4a, .wav or .ogg.');
+    return { url: '/api/oneones/' + t.id + '/audio/' + saveImg('oneone', t.id, buf, mime, user.id) };
+  });
+  route('GET', '/api/oneones/:id/audio/:aid', { raw: true }, ({ user, params, req, res }) => {
+    const t = threadFor(user, params.id), row = q("SELECT mime, file FROM note_images WHERE id=? AND scope='oneone' AND scope_id=? AND mime LIKE 'audio/%'").get(+params.aid, t.id);
+    const f = row && row.file && path.join(IMG_DIR, row.file); let st; try { st = fs.statSync(f); } catch { throw new HttpError(404, 'Recording not found.'); }
+    const head = { 'Content-Type': row.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'bytes', 'Content-Security-Policy': "default-src 'none'; sandbox" };
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (m && (m[1] || m[2])) {   // skipping around in the recording
+      const a = m[1] ? +m[1] : st.size - +m[2], b = Math.min(m[1] && m[2] ? +m[2] : st.size - 1, st.size - 1);
+      if (!(a >= 0 && a <= b)) { res.writeHead(416, { 'Content-Range': 'bytes */' + st.size }); return res.end(); }
+      res.writeHead(206, { ...head, 'Content-Range': 'bytes ' + a + '-' + b + '/' + st.size, 'Content-Length': b - a + 1 }); return fs.createReadStream(f, { start: a, end: b }).pipe(res);
+    }
+    res.writeHead(200, { ...head, 'Content-Length': st.size }); fs.createReadStream(f).pipe(res);
   });
   route('GET', '/api/oneones/:id/images/:iid', { raw: true }, ({ user, params, res }) => {
     const t = threadFor(user, params.id);
@@ -563,21 +610,25 @@ module.exports = function setupTeamNotes(x) {
   const followupsOf = (threadId) => { const t = q('SELECT * FROM oneone_threads WHERE id=?').get(threadId), peer = !!t && isPeer(t);
     return q('SELECT id, text, created_at, created_by, done_at FROM oneone_followups WHERE thread_id=? AND deleted_at IS NULL AND (done_at IS NULL OR done_at>?) ORDER BY done_at IS NOT NULL, COALESCE(done_at, 0) DESC, created_at, id').all(threadId, now() - 30 * 86400e3)
       .map((f) => ({ id: f.id, text: f.text, at: f.created_at, done: f.done_at || null, ...(peer ? { by: f.created_by ? nameOf(f.created_by) : null, mine: f.created_by === t.agent_id ? 'manager' : 'director' } : {}) })); };
+  // the last day a 1x1 was held: the latest day with notes, or with a finished CARE review (decided Nov 18: saving a CARE
+  // review counts as holding the 1x1, even with no notes that day). Feeds "1x1 due" on Home, the lists and the director's view.
+  const lastHeld = (id) => { const e = q("SELECT MAX(date) d FROM oneone_entries WHERE thread_id=? AND html<>''").get(id).d, c = q("SELECT MAX(date) d FROM care_reviews WHERE thread_id=? AND state='done' AND removed_at IS NULL").get(id).d; return e && c ? (e > c ? e : c) : e || c || null; };
+  const lastRow = (id) => { const d = lastHeld(id); return d ? { date: d } : undefined; };
   function threadSummary(t, user) {
     if (isArchive(t)) { const last = q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id); return { id: t.id, role: 'agent', archive: true, with: { id: 0, name: 'Earlier 1x1s', username: '', role: 'manager' }, last: last ? last.date : null, unread: 0, followups: 0 }; }
     if (isDirectorFor(user, t)) {   // a director looking in: shown as the agent's 1x1 with their manager
       const ag = q('SELECT id, name, username FROM users WHERE id=?').get(t.agent_id), mg = q('SELECT id, name, username FROM users WHERE id=?').get(t.manager_id);
-      const last = q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id);
+      const last = lastRow(t.id);
       const pid = (q('SELECT person_id FROM users WHERE id=?').get(t.agent_id) || {}).person_id || null;
       return { id: t.id, role: 'director', with: ag, manager: mg, personId: pid, last: last ? last.date : null, unread: 0, followups: openFollowups(t.id) };
     }
     if (t.manager_id !== user.id && t.agent_id !== user.id) {   // a shadow the agent let in: shown as the agent's 1x1, with when it ends
-      const ag = q('SELECT id, name, username, role FROM users WHERE id=?').get(t.agent_id), g = shadowGrant(user, t), last = q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id);
+      const ag = q('SELECT id, name, username, role FROM users WHERE id=?').get(t.agent_id), g = shadowGrant(user, t), last = lastRow(t.id);
       const unread = q(`SELECT COUNT(*) c FROM oneone_entries e LEFT JOIN oneone_seen s ON s.entry_id=e.id AND s.user_id=? WHERE e.thread_id=? AND e.html<>'' AND e.updated_by<>? AND (s.version IS NULL OR s.version<e.version)`).get(user.id, t.id, user.id).c;
       return { id: t.id, role: 'shadow', with: ag, manager: q('SELECT id, name FROM users WHERE id=?').get(t.manager_id), last: last ? last.date : null, unread, followups: openFollowups(t.id), until: g ? g.ends_at : null };
     }
     const other = q('SELECT id, name, username, role FROM users WHERE id=?').get(t.manager_id === user.id ? t.agent_id : t.manager_id);
-    const last = q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id);
+    const last = lastRow(t.id);
     const unread = q(`SELECT COUNT(*) c FROM oneone_entries e LEFT JOIN oneone_seen s ON s.entry_id=e.id AND s.user_id=? WHERE e.thread_id=? AND e.html<>'' AND e.updated_by<>? AND (s.version IS NULL OR s.version<e.version)`).get(user.id, t.id, user.id).c;
     const prep = t.manager_id === user.id && last ? q("SELECT text FROM oneone_entries WHERE thread_id=? AND date=?").get(t.id, last.date) : null;
     const peer = isPeer(t), mlast = peer ? (q("SELECT date FROM oneone_mgrnotes WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(t.id) || {}).date : null;
@@ -615,7 +666,7 @@ module.exports = function setupTeamNotes(x) {
   route('GET', '/api/director/oneones', ({ user }) => {
     if (user.role !== 'director') deny();
     const today = localToday(), d0 = new Date(today + 'T12:00:00'), wk = (() => { const d = new Date(d0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); })();
-    const lastOf = (id) => (q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(id) || {}).date || null;
+    const lastOf = (id) => lastHeld(id);
     const teams = visibleTeams(user).filter((t) => t.level === 'director').map((t) => {
       const row = q('SELECT owner_id FROM teams WHERE id=?').get(t.id), mgr = row && row.owner_id && row.owner_id !== user.id ? q('SELECT id, name FROM users WHERE id=? AND disabled=0').get(row.owner_id) : null;
       const mine = mgr ? q('SELECT * FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, mgr.id) : null;
@@ -636,7 +687,7 @@ module.exports = function setupTeamNotes(x) {
     const teams = visibleTeams(user).filter((t) => t.level === 'director').map((t) => {
       const agents = q(`SELECT u.id, u.name, p.id AS person_id FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name`).all(t.id).map((a) => {
         const th = q('SELECT * FROM oneone_threads WHERE agent_id=? AND manager_id<>? ORDER BY (manager_id=?) DESC, id DESC').get(a.id, user.id, t.owner_id || 0);
-        const last = th ? (q("SELECT date FROM oneone_entries WHERE thread_id=? AND html<>'' ORDER BY date DESC LIMIT 1").get(th.id) || {}).date || null : null;
+        const last = th ? lastHeld(th.id) : null;
         const status = !th ? 'none' : last && last >= wk ? 'done' : th.skip_week === wk ? 'skipped' : 'due';
         return { id: a.id, name: a.name, personId: a.person_id, threadId: th ? th.id : null, last, status };
       });
@@ -701,7 +752,7 @@ module.exports = function setupTeamNotes(x) {
     try {
       for (const e of list) {
         if (seen.has(e.date)) { res.skipped++; continue; } seen.add(e.date);
-        const c = sanitize(e.html, pair, '/api/oneones/' + t.id + '/images/'); if (!c.text && !/<img/.test(c.html)) { res.skipped++; continue; }
+        const c = sanitize(e.html, pair, '/api/oneones/' + t.id + '/images/'); if (!c.text && !/<(img|audio)/.test(c.html)) { res.skipped++; continue; }
         const cur = q('SELECT * FROM oneone_entries WHERE thread_id=? AND date=?').get(t.id, e.date);
         if (cur && cur.handed_at) { res.skipped++; continue; }   // from before the move: left alone
         let id;
@@ -1320,7 +1371,7 @@ module.exports = function setupTeamNotes(x) {
     snap.rows.notes_removed = [].concat(...ids.map((id) => q("SELECT * FROM notes_removed WHERE scope='oneone' AND scope_id=?").all(id)));
     q('INSERT OR IGNORE INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(toUid, agentUid, now());
     const nt = q('SELECT * FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(toUid, agentUid), t = now(); if (!had) snap.made = nt.id;
-    const re = (html) => String(html || '').split('/api/oneones/' + old.id + '/images/').join('/api/oneones/' + nt.id + '/images/'), who = nameOf(fromUid);
+    const re = (html) => String(html || '').split('/api/oneones/' + old.id + '/images/').join('/api/oneones/' + nt.id + '/images/').split('/api/oneones/' + old.id + '/audio/').join('/api/oneones/' + nt.id + '/audio/'), who = nameOf(fromUid);
     for (const e of q('SELECT * FROM oneone_entries WHERE thread_id=?').all(old.id)) {
       const tg = q('SELECT * FROM oneone_entries WHERE thread_id=? AND date=?').get(nt.id, e.date);
       if (!tg) { q('UPDATE oneone_entries SET thread_id=?, html=?, handed_at=? WHERE id=?').run(nt.id, re(e.html), t, e.id); if (toUid !== agentUid) q('INSERT OR REPLACE INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?)').run(e.id, toUid, e.version, t); continue; }
