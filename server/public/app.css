@@ -2916,5 +2916,9 @@ button.fngmm{cursor:pointer;border-color:var(--accent)}button.fngmm:hover{border
 .rich img,.rbody img{object-fit:contain}.rich img[style*="width"],.rbody img[style*="width"]{max-height:none}
 .rbody img.sel{outline:2px solid var(--accent)}
 .rimg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--panel2)}.rimg[hidden]{display:none}
-.rimg .rimgr{width:140px}.logosize{margin-top:12px}.logosize input{width:100%;max-width:340px;display:block;margin-top:6px}
-.tn-head img[style*="width"]{margin:0 auto}
+.rimg .rimgtip{font-size:12px}
+.rte{position:relative}.rimgh{position:absolute;width:16px;height:16px;border-radius:50%;background:var(--accent);border:2px solid var(--panel);box-shadow:var(--shadow-sm, 0 1px 4px rgb(0 0 0 / .35));cursor:nwse-resize;z-index:3;touch-action:none}.rimgh[hidden]{display:none}
+/* the notes header picture: its height is set by dragging the bottom edge (whoever manages the notes) */
+.tn-head img[style*="height"]{max-height:none}
+.tn-grip{height:12px;margin-top:-12px;position:relative;cursor:ns-resize;display:flex;align-items:center;justify-content:center;touch-action:none}
+.tn-grip span{width:56px;height:4px;border-radius:2px;background:var(--muted);opacity:.45}.tn-grip:hover span,.tn-grip.on span{background:var(--accent);opacity:1}

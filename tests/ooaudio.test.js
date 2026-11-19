@@ -50,10 +50,12 @@ test('pictures in notes keep a size set in the editor; the header picture has a 
   assert.equal((await W.tay.put(base + '/notes/day', { date: day(0), html, version: 0 })).status, 200);
   const got = JSON.stringify((await W.lani.get(base + '/notes')).json);
   assert.equal((got.match(/style=\\"width:50%\\"/g) || []).length, 1, got); assert.equal((got.match(/<img/g) || []).length, 4); assert.ok(!/position|900px|onclick|sel|width:5%|400px|width:100%/.test(got), got);
-  // the header picture's size: whoever manages the notes; 20 to 100
-  assert.equal((await W.lani.put(base + '/board', { logoSize: 40 })).status, 403);
-  assert.equal((await W.lani.get(base + '/notes')).json.board.logoSize, 100);
-  await W.tay.put(base + '/board', { logoSize: 40 }); assert.equal((await W.lani.get(base + '/notes')).json.board.logoSize, 40);
-  await W.tay.put(base + '/board', { logoSize: 5 }); assert.equal((await W.lani.get(base + '/notes')).json.board.logoSize, 100, 'out of range goes back to full');
-  await W.dina.put('/api/departments/' + W.dept + '/board', { logoSize: 60 }); assert.equal((await W.tay.get('/api/departments/' + W.dept + '/notes')).json.board.logoSize, 60);
+  // the header picture's height: whoever manages the notes; 60 to 600 pixels, or automatic
+  assert.equal((await W.lani.put(base + '/board', { logoH: 200 })).status, 403);
+  assert.equal((await W.lani.get(base + '/notes')).json.board.logoH, null);
+  await W.tay.put(base + '/board', { logoH: 200 }); assert.equal((await W.lani.get(base + '/notes')).json.board.logoH, 200);
+  await W.tay.put(base + '/board', { blurb: '<p>Hi</p>' }); assert.equal((await W.lani.get(base + '/notes')).json.board.logoH, 200, 'other header changes leave it');
+  await W.tay.put(base + '/board', { logoH: 5000 }); assert.equal((await W.lani.get(base + '/notes')).json.board.logoH, null, 'out of range goes back to automatic');
+  await W.tay.put(base + '/board', { logoH: 300 }); await W.tay.put(base + '/board', { logoH: null }); assert.equal((await W.lani.get(base + '/notes')).json.board.logoH, null);
+  await W.dina.put('/api/departments/' + W.dept + '/board', { logoH: 160 }); assert.equal((await W.tay.get('/api/departments/' + W.dept + '/notes')).json.board.logoH, 160);
 });

@@ -150,6 +150,7 @@ test('CARE reviews', async (t) => {
   await t.test('a shadow the agent let in writes a review, labeled', async () => {
     await W.tay.put('/api/teams/' + A + '/shadow/' + I.lani, { on: true, mods: { oneones: { level: 'write' } } });
     assert.equal((await W.lani.put(base, all([1, 1, 1, 1], { date: day(-2) }))).status, 403, 'not until Jake says so');
+    assert.equal((await W.tay.post('/api/oneones/' + th + '/shadow-ask', { shadowId: I.lani })).status, 200);   // the manager asks; the agent says yes
     assert.equal((await W.jake.post('/api/oneones/' + th + '/shadow', { shadowId: I.lani, days: 7 })).status, 200);
     const r = await W.lani.put(base, all([2, 2, 2, 2], { date: day(-2) })); assert.equal(r.status, 200, r.text); assert.equal(r.json.review.shadow, true);
     assert.equal((await thread(W.jake)).entries.find((x) => x.date === day(-2)).care.shadow, true);

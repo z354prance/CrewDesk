@@ -196,7 +196,12 @@ anything structural; this file is the short list of rules.
   shadow writes is marked (`shadow_marks`) and labeled "shadow" for good. The manager sees `shadow_log` (what and when, never text). 1x1s:
   **decided Nov 12, the one widening of the 1x1 rule**: only while the manager has 1x1s on for that shadow, the *agent* may grant them their
   own 1x1 thread with that manager for 1–30 days (`oneone_grants`), and stops it any time; it also ends when 1x1s or shadowing is turned off.
+  **Decided Nov 18**: the offer isn't shown all the time. The thread's manager asks that agent (`oneone_asks`: open / yes / no / withdrawn);
+  the agent gets a notice (Home, 1x1s) and can only grant while a request is open (or change a live grant). After a no, a week before asking again.
   Practice 1x1s (`practice_1x1`) are read only by the shadow and, once sent for feedback, the team's manager; never the director or admins.
+  A practice 1x1 can hold one practice CARE review (`practice_care`, scored with the team's rubric through `CARE.practice`): the shadow's,
+  shown to the manager only when finished and sent; never the teammate, a real 1x1, the CARE average or the audit log. Week's numbers in a
+  practice editor go through `/api/metrics/weeks`, so only a shadow given Agent metrics gets them.
   The director sees who is shadowing (the chip). `shadow.*` and `oneone.shadow_*` audit entries hold no names or text.
 - **Notes recycle bin** (`server/notebin.js`, `note_bin`): deleting a Personal or Shared note moves it to a bin for 30 days instead of removing it (a note with no title and no text isn't kept). A personal bin is the owner's alone (never managers, directors or admins). A team's bin is for the people who can write its Shared notes: they see it and restore; only the team's manager deletes for good or empties it. Restore keeps the old id when it's free and the old folder only if it still exists. The audit log gets `snotes.restored` / `snotes.purged` with no titles or text (personal notes aren't audited at all). Bins aren't part of team or department backups. Deleting a note offers an Undo toast that restores from the bin. Folders too: deleting a folder that holds notes or folders keeps a bin entry (`item='f'`: the folder row plus the ids of its notes and subfolders); an empty folder isn't kept. Restore (`folderKit.revive`) puts the folder back under its old parent if it still exists (else the top; a name clash gets "(2)"), then re-attaches only notes/subfolders still sitting in the old parent. Deleting a folder has no confirm, just Undo.
 - **Crosstrain Matrix** (`server/crosstrain.js`, front end `public/crosstrain.js`, `xt_skills`/`xt_levels`; decided Nov 17; opened from a button on Team overview, not the sidebar): one list of
@@ -251,8 +256,8 @@ anything structural; this file is the short list of rules.
   **kept 90 days** from upload (`pruneAudio()`, with the nightly picture cleanup; the notes keep a line where the player was; decided
   Nov 18, CARE days included) and are **not in backups**.
 - **A 1x1 counts as held** on the latest day with notes **or a finished CARE review** (`lastHeld()` in teamnotes.js; decided Nov 18).
-- **Notes headers** (team, department, Leadership): the picture runs across the top and the blurb sits under it (`.tn-head`, Nov 18). Its size is `logo_size` on the board tables (20 to 100 percent of the width; `PUT …/board { logoSize }`).
-- **Pictures in notes can be resized** (Nov 18): clicking a picture in the editor shows the `.rimg` bar (`edImgBar()`); the size is `style="width:N%"` on the `<img>`, and the sanitizer keeps exactly that (10 to 99 percent), nothing else from the style.
+- **Notes headers** (team, department, Leadership): the picture runs across the top and the blurb sits under it (`.tn-head`, Nov 18). Its height is `logo_h` on the board tables (60 to 600 px, NULL = automatic; `PUT …/board { logoH }`), set by whoever manages the notes dragging the picture's bottom edge (`.tn-grip`); `logo_size` is a leftover column, not read.
+- **Pictures in notes can be resized** (Nov 18): clicking a picture in the editor shows a corner handle to drag (`.rimgh`, `edImgGrip()`) and the `.rimg` bar with presets (`edImgBar()`); the size is `style="width:N%"` on the `<img>`, and the sanitizer keeps exactly that (10 to 99 percent), nothing else from the style.
 - **Moving an agent** (`server/transfer.js`, table `person_moves`; decided Nov 18; plan in the project's `claude/agent-transfer-roadmap.md`): the team's
   **own manager** (owner; never a share, a shadow or an admin through these routes) moves an agent to another team in the department
   (`POST /api/people/:id/transfer { teamId, note }`) or sends them to another department (`{ deptId, note }`), where its director or a

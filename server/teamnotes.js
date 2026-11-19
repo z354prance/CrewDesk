@@ -218,7 +218,7 @@ module.exports = function setupTeamNotes(x) {
   });
   route('GET', '/api/teams/:id/notes', ({ user, params, url }) => {
     const a = need(user, params.id, 'read'), t = a.team;
-    const board = q('SELECT blurb, logo_ver, logo_size, logo IS NOT NULL AS has_logo, updated_at FROM team_board WHERE team_id=?').get(t.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
+    const board = q('SELECT blurb, logo_ver, logo_h, logo IS NOT NULL AS has_logo, updated_at FROM team_board WHERE team_id=?').get(t.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
     const today = localToday();
     const reminders = q('SELECT id, html, until, repeat, created_by FROM team_reminders WHERE team_id=? AND until>=? ORDER BY until, id').all(t.id, today)
       .filter((r) => a.write || remToday(r, today)).map((r) => ({ ...r, until: r.until === NO_END ? null : r.until, today: remToday(r, today), by: nameOf(r.created_by) }));   // writers see every one; the rest see today's
@@ -237,7 +237,7 @@ module.exports = function setupTeamNotes(x) {
     const older = notes.length ? !!q('SELECT 1 FROM team_notes WHERE team_id=? AND date<? AND html<>\'\'').get(t.id, notes[notes.length - 1].date) : false;
     const mem = members(t.id);
     return { team: { id: t.id, name: t.name }, access: { write: a.write, manage: a.manage, taker: a.taker, shareAdmin: ['owner', 'director'].includes(teamLevel(user, t.id)), shared: a.share ? { level: a.share.level, until: a.share.until, owner: nameOf((q('SELECT owner_id FROM teams WHERE id=?').get(t.id) || {}).owner_id) } : a.agentRead ? { readOnly: true, owner: nameOf((q('SELECT owner_id FROM teams WHERE id=?').get(t.id) || {}).owner_id) } : null }, today,
-      board: { blurb: board.blurb, logo: board.has_logo ? '/api/teams/' + t.id + '/logo?v=' + board.logo_ver : null, logoSize: board.logo_size || 100 },
+      board: { blurb: board.blurb, logo: board.has_logo ? '/api/teams/' + t.id + '/logo?v=' + board.logo_ver : null, logoH: board.logo_h || null },
       reminders, notes: notes.map((n) => noteOut(n, user, a.manage)), older, reactions: REACTIONS,
       members: mem.map((m) => ({ id: m.id, name: m.name, username: m.username })), memberCount: mem.length,
       takers: a.manage ? q('SELECT user_id FROM team_note_takers WHERE team_id=?').all(t.id).map((r) => r.user_id) : undefined };
@@ -351,7 +351,7 @@ module.exports = function setupTeamNotes(x) {
     const a = need(user, params.id, 'manage'), t = a.team;
     q('INSERT INTO team_board(team_id) VALUES(?) ON CONFLICT(team_id) DO NOTHING').run(t.id);
     if (body.blurb != null) q('UPDATE team_board SET blurb=?, updated_by=?, updated_at=? WHERE team_id=?').run(sanitize(body.blurb, new Set(), '/api/teams/' + t.id + '/images/').html, user.id, now(), t.id);
-    if (body.logoSize != null) q('UPDATE team_board SET logo_size=? WHERE team_id=?').run(logoSize(body.logoSize), t.id);
+    if (body.logoH !== undefined) q('UPDATE team_board SET logo_h=? WHERE team_id=?').run(logoH(body.logoH), t.id);
     if (body.logo === null) q('UPDATE team_board SET logo=NULL, logo_type=NULL, logo_ver=logo_ver+1 WHERE team_id=?').run(t.id);
     else if (typeof body.logo === 'string') {
       const m = body.logo.match(/^data:(image\/(png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/); if (!m) bad('Upload a PNG, JPEG, WebP or GIF image.');
@@ -373,9 +373,10 @@ module.exports = function setupTeamNotes(x) {
   // pictures inside notes: stored here, served only to people who can read that team's notes or that 1x1
   // ----- picture storage: one file per distinct picture (named by its SHA-256), rows say who may see it -----
   // Files never change once written, so nightly backups can hard-link them instead of copying.
-  // the header picture's size, as a share of the full width (20 to 100; NULL = full): set in Edit header
-  if (!q('PRAGMA table_info(team_board)').all().some((c) => c.name === 'logo_size')) db.exec('ALTER TABLE team_board ADD COLUMN logo_size INTEGER');
-  const logoSize = (v) => { const n = Math.round(+v); return n >= 20 && n < 100 ? n : null; };
+  // the header picture's height in pixels (60 to 600; NULL = automatic), set by dragging its bottom edge on the notes page.
+  // (logo_size, a width percent, was used for an hour on Nov 18 and is no longer read.)
+  for (const c of ['logo_size', 'logo_h']) if (!q('PRAGMA table_info(team_board)').all().some((x) => x.name === c)) db.exec('ALTER TABLE team_board ADD COLUMN ' + c + ' INTEGER');
+  const logoH = (v) => { const n = Math.round(+v); return n >= 60 && n <= 600 ? n : null; };
   const IMG_DIR = path.join(DATA_DIR, 'images'); fs.mkdirSync(IMG_DIR, { recursive: true });
   for (const [col, ddl] of [['file', 'TEXT'], ['size', 'INTEGER'], ['sha', 'TEXT']]) if (!q('PRAGMA table_info(note_images)').all().some((c) => c.name === col)) db.exec('ALTER TABLE note_images ADD COLUMN ' + col + ' ' + ddl);
   db.exec('CREATE INDEX IF NOT EXISTS note_images_sha ON note_images(scope, scope_id, sha)');
@@ -884,16 +885,51 @@ module.exports = function setupTeamNotes(x) {
   // ----- Manager shadow: the agent's choice to let a shadow help with this 1x1 -----
   const GRANT_DAYS = [1, 7, 14, 30];
   const grantOut = (g) => ({ id: g.id, shadow: { id: g.shadow_id, name: nameOf(g.shadow_id) }, until: g.ends_at, at: g.starts_at });
-  // the agent's 1x1 window: who they could let in (only while the manager has 1x1s on for that shadow), and who's in now
+  // Decided Nov 18: the offer isn't there all the time any more. The manager asks a particular agent to let the shadow
+  // into their 1x1 (oneone_asks); the agent gets a notice and says yes (for a set time) or no. It's still only the agent
+  // who lets anyone in, and they can stop it any time. After a no, the manager can ask again a week later.
+  db.exec(`CREATE TABLE IF NOT EXISTS oneone_asks(id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES oneone_threads(id) ON DELETE CASCADE, shadow_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    by_id INTEGER NOT NULL, at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'open', answered_at INTEGER);
+    CREATE INDEX IF NOT EXISTS oneone_asks_thread ON oneone_asks(thread_id, shadow_id);`);
+  const ASK_AGAIN_MS = 7 * 86400e3;
+  const lastAsk = (threadId, shadowId) => q('SELECT * FROM oneone_asks WHERE thread_id=? AND shadow_id=? ORDER BY id DESC LIMIT 1').get(threadId, shadowId);
+  const openAsk = (threadId, shadowId) => { const a = lastAsk(threadId, shadowId); return a && a.state === 'open' ? a : null; };
+  const shadowCands = (t) => { const team = homeOf(t.agent_id); return team && SH ? q("SELECT u.* FROM users u JOIN people p ON p.id=u.person_id AND p.deleted=0 AND p.team_id=? WHERE u.role='agent' AND u.disabled=0 AND u.id<>?").all(team, t.agent_id).filter((u) => shadowOk(u, t)) : []; };
+  // the agent's 1x1 window: who their manager has asked them to let in, and who's in now
   route('GET', '/api/oneones/:id/shadow', ({ user, params }) => {
     const t = threadFor(user, params.id); if (t.agent_id !== user.id || !SH) return { offer: [], grants: [] };
-    const team = homeOf(t.agent_id), cands = team ? q("SELECT u.* FROM users u JOIN people p ON p.id=u.person_id AND p.deleted=0 AND p.team_id=? WHERE u.role='agent' AND u.disabled=0 AND u.id<>?").all(team, user.id).filter((u) => shadowOk(u, t)) : [];
-    return { offer: cands.map((u) => ({ id: u.id, name: u.name })), grants: cands.map((u) => liveGrant(t.id, u.id)).filter(Boolean).map(grantOut), days: GRANT_DAYS };
+    const cands = shadowCands(t), grants = cands.map((u) => liveGrant(t.id, u.id)).filter(Boolean);
+    return { offer: cands.filter((u) => openAsk(t.id, u.id) || grants.some((g) => g.shadow_id === u.id)).map((u) => { const a = openAsk(t.id, u.id); return { id: u.id, name: u.name, ...(a ? { asked: a.at, by: nameOf(a.by_id) } : {}) }; }), grants: grants.map(grantOut), days: GRANT_DAYS };
+  });
+  // the agent's notices: requests waiting for their answer
+  route('GET', '/api/oneones/asks', ({ user }) => ({ asks: user.role !== 'agent' ? [] : q("SELECT a.* FROM oneone_asks a JOIN oneone_threads t ON t.id=a.thread_id WHERE t.agent_id=? AND a.state='open' ORDER BY a.at").all(user.id)
+    .filter((a) => { const t = q('SELECT * FROM oneone_threads WHERE id=?').get(a.thread_id), sh = q('SELECT * FROM users WHERE id=?').get(a.shadow_id); return t && openAsk(t.id, a.shadow_id) && shadowOk(sh, t); })
+    .map((a) => ({ id: a.id, thread: a.thread_id, by: nameOf(a.by_id), shadow: nameOf(a.shadow_id), at: a.at })) }));
+  route('POST', '/api/oneones/:id/shadow/decline', ({ user, params, body }) => {   // { shadowId }: the agent says no
+    const t = threadFor(user, params.id); if (t.agent_id !== user.id) deny();
+    const a = openAsk(t.id, +(body && body.shadowId)); if (!a) bad('There’s nothing to answer.');
+    q("UPDATE oneone_asks SET state='no', answered_at=? WHERE id=?").run(now(), a.id); audit(user.id, 'oneone.shadow_declined');
+    return { ok: true };
+  });
+  // the manager's side, in their 1x1 with the agent: who is shadowing with 1x1s on, and where each request stands
+  const askOut = (t, u) => { const g = liveGrant(t.id, u.id), a = lastAsk(t.id, u.id), wait = a && a.state === 'no' && now() - a.answered_at < ASK_AGAIN_MS ? a.answered_at + ASK_AGAIN_MS : null;
+    return { id: u.id, name: u.name, state: g ? 'in' : a && a.state === 'open' ? 'asked' : a && a.state === 'no' ? 'no' : 'none', ...(g ? { until: g.ends_at } : {}), ...(a && !g && a.state !== 'yes' ? { at: a.state === 'open' ? a.at : a.answered_at } : {}), canAsk: !g && !(a && a.state === 'open') && !wait, ...(wait ? { again: wait } : {}) }; };
+  route('GET', '/api/oneones/:id/shadow-ask', ({ user, params }) => { const t = threadFor(user, params.id); if (t.manager_id !== user.id || isPeer(t) || isArchive(t)) return { shadows: [] }; return { shadows: shadowCands(t).map((u) => askOut(t, u)) }; });
+  route('POST', '/api/oneones/:id/shadow-ask', ({ user, params, body }) => {   // { shadowId } or { shadowId, withdraw: true }
+    const t = threadFor(user, params.id); if (t.manager_id !== user.id || isPeer(t) || isArchive(t)) deny();
+    const sh = shadowCands(t).find((u) => u.id === +(body && body.shadowId)); if (!sh) bad('They can’t help with 1x1s right now.');
+    if (body.withdraw) { const a = openAsk(t.id, sh.id); if (a) q("UPDATE oneone_asks SET state='withdrawn', answered_at=? WHERE id=?").run(now(), a.id); return { shadow: askOut(t, sh) }; }
+    const o = askOut(t, sh); if (o.state === 'in') bad(nameOf(t.agent_id) + ' already lets them help.'); if (o.state === 'asked') return { shadow: o };
+    if (!o.canAsk) bad(nameOf(t.agent_id).split(' ')[0] + ' said no. You can ask again after a week.');
+    q('INSERT INTO oneone_asks(thread_id,shadow_id,by_id,at) VALUES(?,?,?,?)').run(t.id, sh.id, user.id, now()); audit(user.id, 'oneone.shadow_asked');   // no names, no content
+    return { shadow: askOut(t, sh) };
   });
   route('POST', '/api/oneones/:id/shadow', ({ user, params, body }) => {   // { shadowId, days }
     const t = threadFor(user, params.id); if (t.agent_id !== user.id) throw new HttpError(403, 'Only you choose who helps with your 1x1s.');
     const sh = q('SELECT * FROM users WHERE id=?').get(+(body && body.shadowId)); if (!sh || !shadowOk(sh, t)) bad('They can’t help with 1x1s right now.');
     const days = +(body && body.days); if (!GRANT_DAYS.includes(days)) bad('Pick how long: 1 day, 1 week, 2 weeks or 30 days.');
+    const asked = openAsk(t.id, sh.id); if (!asked && !liveGrant(t.id, sh.id)) bad('Your manager hasn’t asked for this.');   // only on the manager’s request (or to change how long)
+    if (asked) q("UPDATE oneone_asks SET state='yes', answered_at=? WHERE id=?").run(now(), asked.id);
     q('UPDATE oneone_grants SET stopped_at=? WHERE thread_id=? AND shadow_id=? AND stopped_at IS NULL').run(now(), t.id, sh.id);
     const id = q('INSERT INTO oneone_grants(thread_id,shadow_id,granted_by,starts_at,ends_at) VALUES(?,?,?,?,?)').run(t.id, sh.id, user.id, now(), now() + days * 864e5).lastInsertRowid;
     SH.log(homeOf(t.agent_id), sh.id, 'grant'); audit(user.id, 'oneone.shadow_granted');   // no names, no content
@@ -909,7 +945,7 @@ module.exports = function setupTeamNotes(x) {
   });
   if (SH) {
     // shadowing ends, or the manager turns 1x1s off for them: every grant to them on that team ends with it
-    SH.onEnd((teamId, shadowId) => q('UPDATE oneone_grants SET stopped_at=? WHERE shadow_id=? AND stopped_at IS NULL').run(now(), shadowId));
+    SH.onEnd((teamId, shadowId) => { q('UPDATE oneone_grants SET stopped_at=? WHERE shadow_id=? AND stopped_at IS NULL').run(now(), shadowId); q("UPDATE oneone_asks SET state='withdrawn', answered_at=? WHERE shadow_id=? AND state='open'").run(now(), shadowId); });
     SH.setGrants({ mine: (user) => q('SELECT * FROM oneone_grants WHERE shadow_id=? AND stopped_at IS NULL AND ends_at>? ORDER BY ends_at').all(user.id, now())
       .filter((g) => { const t = q('SELECT * FROM oneone_threads WHERE id=?').get(g.thread_id); return t && shadowOk(user, t); })
       .map((g) => ({ thread: g.thread_id, name: nameOf((q('SELECT agent_id FROM oneone_threads WHERE id=?').get(g.thread_id) || {}).agent_id), ends: new Date(g.ends_at).toLocaleDateString('en-CA') })) });
@@ -930,7 +966,7 @@ module.exports = function setupTeamNotes(x) {
   }
   const practiceOut = (p, user, full) => ({ id: p.id, title: p.title, about: p.about_id ? nameOf(p.about_id) : null, aboutId: p.about_id || null, by: nameOf(p.shadow_id), at: p.updated_at, created: p.created_at,
     submitted: p.submitted_at || null, feedback: p.feedback || null, feedbackBy: p.feedback_by ? nameOf(p.feedback_by) : null, feedbackAt: p.feedback_at || null, newFeedback: p.shadow_id === user.id && !!p.feedback && !p.feedback_seen,
-    snip: (p.text || '').replace(/\s+/g, ' ').trim().slice(0, 140), ...(full ? { html: p.html } : {}) });
+    snip: (p.text || '').replace(/\s+/g, ' ').trim().slice(0, 140), ...(full ? { html: p.html, care: CARE.practice.out(p.id, p.shadow_id === user.id) } : {}) });
   const practiceCan = (user) => { const t = SH && SH.teamFor(user, 'practice', 'write'); return t || null; };
   const teammates = (user, teamId) => q("SELECT u.id, u.name FROM users u JOIN people p ON p.id=u.person_id AND p.deleted=0 AND p.team_id=? WHERE u.role='agent' AND u.disabled=0 AND u.id<>? ORDER BY u.name COLLATE NOCASE").all(teamId, user.id);
   route('GET', '/api/practice', ({ user }) => {
@@ -963,6 +999,12 @@ module.exports = function setupTeamNotes(x) {
     q('UPDATE practice_1x1 SET about_id=?, title=?, html=?, text=?, updated_at=? WHERE id=?').run(about, title, c.html, c.text, now(), p.id);
     return { practice: practiceOut(q('SELECT * FROM practice_1x1 WHERE id=?').get(p.id), user, true) };
   });
+  // a practice CARE review: the shadow scores a call or an email with the team's rubric, for practice only
+  const practiceWrite = (user, id) => { const { p, mine } = practiceFor(user, id); if (!mine || !practiceCan(user)) deny(); return p; };
+  route('GET', '/api/practice/:id/care', ({ user, params }) => CARE.practice.get(practiceWrite(user, params.id)));
+  route('PUT', '/api/practice/:id/care', ({ user, params, body }) => CARE.practice.put(practiceWrite(user, params.id), user, body || {}));
+  route('DELETE', '/api/practice/:id/care', ({ user, params }) => { CARE.practice.remove(practiceWrite(user, params.id).id); return { ok: true }; });
+  route('POST', '/api/practice/:id/care/restore', ({ user, params }) => { const p = practiceWrite(user, params.id); CARE.practice.restore(p.id); return { review: CARE.practice.out(p.id, true) }; });
   route('POST', '/api/practice/:id/submit', ({ user, params }) => {
     const { p, mine } = practiceFor(user, params.id); if (!mine || !practiceCan(user)) deny();
     if (!p.text.trim()) bad('Write the practice 1x1 first.');
@@ -988,7 +1030,8 @@ module.exports = function setupTeamNotes(x) {
   if (SH) SH.setPractice({
     waiting: (user, teams) => q(`SELECT * FROM practice_1x1 WHERE team_id IN (${teams.map(() => '?').join(',')}) AND submitted_at IS NOT NULL AND removed_at IS NULL AND (feedback_at IS NULL OR feedback_at<submitted_at) ORDER BY submitted_at`).all(...teams).map((p) => practiceOut(p, user)),
     mine: (user) => ({ feedback: q('SELECT * FROM practice_1x1 WHERE shadow_id=? AND removed_at IS NULL AND feedback IS NOT NULL AND feedback_seen=0 ORDER BY feedback_at DESC').all(user.id).map((p) => ({ ...practiceOut(p, user), feedback: p.feedback })) }),
-    prune: () => q("DELETE FROM practice_1x1 WHERE (removed_at IS NOT NULL AND removed_at<?) OR (updated_at<? AND shadow_id NOT IN (SELECT user_id FROM shadow WHERE active=1))").run(now() - 864e5, now() - 90 * 864e5),
+    prune: () => { q("DELETE FROM practice_1x1 WHERE (removed_at IS NOT NULL AND removed_at<?) OR (updated_at<? AND shadow_id NOT IN (SELECT user_id FROM shadow WHERE active=1))").run(now() - 864e5, now() - 90 * 864e5);
+      q('DELETE FROM practice_care WHERE practice_id NOT IN (SELECT id FROM practice_1x1)').run(); },   // its practice CARE review goes with it
   });
 
   // ----- extra information for Home: reminders, shout-outs, and a catch-up after time off -----
@@ -1044,7 +1087,7 @@ module.exports = function setupTeamNotes(x) {
     blurb TEXT NOT NULL DEFAULT '', logo BLOB, logo_type TEXT, logo_ver INTEGER NOT NULL DEFAULT 0, updated_by INTEGER, updated_at INTEGER);
   CREATE INDEX IF NOT EXISTS ${T.notes}_date ON ${T.notes}(department_id, date);
   `);
-  if (!q(`PRAGMA table_info(${T.board})`).all().some((c) => c.name === 'logo_size')) db.exec(`ALTER TABLE ${T.board} ADD COLUMN logo_size INTEGER`);
+  if (!q(`PRAGMA table_info(${T.board})`).all().some((c) => c.name === 'logo_h')) db.exec(`ALTER TABLE ${T.board} ADD COLUMN logo_h INTEGER`);
   function myDepts(user) {   // departments whose notes this person reads
     if (user.role === 'admin') return [];
     const ids = new Set();
@@ -1088,7 +1131,7 @@ module.exports = function setupTeamNotes(x) {
   }));
   route('GET', `${T.api}/:id/notes`, ({ user, params, url }) => {
     const a = dneed(user, params.id, 'read'), d = a.dept;
-    const board = q(`SELECT blurb, logo_ver, logo_size, logo IS NOT NULL AS has_logo FROM ${T.board} WHERE department_id=?`).get(d.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
+    const board = q(`SELECT blurb, logo_ver, logo_h, logo IS NOT NULL AS has_logo FROM ${T.board} WHERE department_id=?`).get(d.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
     const s = (url.searchParams.get('q') || '').trim().slice(0, 100), before = url.searchParams.get('before'), around = url.searchParams.get('around');
     let notes;
     if (s) { const like = '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%'; notes = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND text LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT 60`).all(d.id, like); }
@@ -1099,7 +1142,7 @@ module.exports = function setupTeamNotes(x) {
     const older = notes.length ? !!q(`SELECT 1 FROM ${T.notes} WHERE department_id=? AND date<? AND html<>''`).get(d.id, notes[notes.length - 1].date) : false;
     const mem = deptMembers(d.id);
     return { dept: { id: d.id, name: d.name }, team: { id: d.id, name: d.name }, kind: T.scope, access: { write: a.write, manage: a.manage }, today: localToday(),
-      board: { blurb: board.blurb, logo: board.has_logo ? `${T.api}/` + d.id + '/logo?v=' + board.logo_ver : null, logoSize: board.logo_size || 100 },
+      board: { blurb: board.blurb, logo: board.has_logo ? `${T.api}/` + d.id + '/logo?v=' + board.logo_ver : null, logoH: board.logo_h || null },
       reminders: [], notes: notes.map((n) => noteOut(n, user, a.manage, T)), older, reactions: REACTIONS,
       members: mem.map((m) => ({ id: m.id, name: m.name, username: m.username })), memberCount: mem.length };
   });
@@ -1184,7 +1227,7 @@ module.exports = function setupTeamNotes(x) {
     const a = dneed(user, params.id, 'manage'), d = a.dept;
     q(`INSERT INTO ${T.board}(department_id) VALUES(?) ON CONFLICT(department_id) DO NOTHING`).run(d.id);
     if (body.blurb != null) q(`UPDATE ${T.board} SET blurb=?, updated_by=?, updated_at=? WHERE department_id=?`).run(sanitize(body.blurb, new Set(), dimg(d.id)).html, user.id, now(), d.id);
-    if (body.logoSize != null) q(`UPDATE ${T.board} SET logo_size=? WHERE department_id=?`).run(logoSize(body.logoSize), d.id);
+    if (body.logoH !== undefined) q(`UPDATE ${T.board} SET logo_h=? WHERE department_id=?`).run(logoH(body.logoH), d.id);
     if (body.logo === null) q(`UPDATE ${T.board} SET logo=NULL, logo_type=NULL, logo_ver=logo_ver+1 WHERE department_id=?`).run(d.id);
     else if (typeof body.logo === 'string') {
       const m = body.logo.match(/^data:(image\/(png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/); if (!m) bad('Upload a PNG, JPEG, WebP or GIF image.');
@@ -1369,7 +1412,7 @@ module.exports = function setupTeamNotes(x) {
   // old manager's thread is emptied into the other one and removed: its days, finished CARE reviews and follow-ups move
   // (earlier days and reviews are marked handed: read-only from then on), pictures follow, and what only the writer saw
   // (CARE drafts, the recycle bin, a shadow's access) is dropped. Returns what Undo needs: both threads as they were.
-  const OO_TABLES = [['oneone_threads', 'id'], ['oneone_entries', 'thread_id'], ['oneone_followups', 'thread_id'], ['care_reviews', 'thread_id'], ['oneone_grants', 'thread_id']];
+  const OO_TABLES = [['oneone_threads', 'id'], ['oneone_entries', 'thread_id'], ['oneone_followups', 'thread_id'], ['care_reviews', 'thread_id'], ['oneone_grants', 'thread_id'], ['oneone_asks', 'thread_id']];
   function ooHandover(agentUid, fromUid, toUid) {
     const old = q('SELECT * FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(fromUid, agentUid); if (!old || fromUid === toUid || fromUid === agentUid || isPeer(old)) return null;
     const had = q('SELECT * FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(toUid, agentUid), ids = [old.id].concat(had ? [had.id] : []), snap = { ids, made: null, rows: {}, imgs: q("SELECT id FROM note_images WHERE scope='oneone' AND scope_id=?").all(old.id).map((r) => r.id), old: old.id };
@@ -1393,7 +1436,7 @@ module.exports = function setupTeamNotes(x) {
     }
     q('UPDATE oneone_followups SET thread_id=? WHERE thread_id=?').run(nt.id, old.id);
     q("UPDATE note_images SET scope_id=? WHERE scope='oneone' AND scope_id=?").run(nt.id, old.id);
-    q("DELETE FROM notes_removed WHERE scope='oneone' AND scope_id=?").run(old.id); q('DELETE FROM oneone_grants WHERE thread_id=?').run(old.id); q('DELETE FROM oneone_mgrnotes WHERE thread_id=?').run(old.id);
+    q("DELETE FROM notes_removed WHERE scope='oneone' AND scope_id=?").run(old.id); q('DELETE FROM oneone_grants WHERE thread_id=?').run(old.id); q('DELETE FROM oneone_asks WHERE thread_id=?').run(old.id); q('DELETE FROM oneone_mgrnotes WHERE thread_id=?').run(old.id);
     q('DELETE FROM oneone_threads WHERE id=?').run(old.id);
     return snap;
   }
@@ -1404,7 +1447,7 @@ module.exports = function setupTeamNotes(x) {
       for (const [tb, col] of OO_TABLES.slice(1)) q('DELETE FROM ' + tb + ' WHERE ' + col + '=?').run(id);
       q("DELETE FROM notes_removed WHERE scope='oneone' AND scope_id=?").run(id); q('DELETE FROM oneone_threads WHERE id=?').run(id);
     }
-    for (const tb of ['oneone_threads', 'oneone_entries', 'oneone_seen', 'oneone_followups', 'care_reviews', 'oneone_grants', 'notes_removed']) for (const r of snap.rows[tb] || []) {
+    for (const tb of ['oneone_threads', 'oneone_entries', 'oneone_seen', 'oneone_followups', 'care_reviews', 'oneone_grants', 'oneone_asks', 'notes_removed']) for (const r of snap.rows[tb] || []) {
       const cols = Object.keys(r); q('INSERT OR REPLACE INTO ' + tb + '(' + cols.join(',') + ') VALUES(' + cols.map(() => '?').join(',') + ')').run(...cols.map((c) => r[c])); }
     for (const id of snap.imgs || []) q("UPDATE note_images SET scope_id=? WHERE id=? AND scope='oneone'").run(snap.old, id);
   }

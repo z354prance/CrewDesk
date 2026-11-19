@@ -211,7 +211,26 @@ test('manager shadow', async (t) => {
     assert.equal((await W.lani.get('/api/oneones/' + th)).status, 403);
     assert.deepEqual((await W.jake.get('/api/oneones/' + th + '/shadow')).json.offer, [], 'no offer while the manager has 1x1s off');
     await set({ oneones: { level: 'write' } });
-    const o = (await W.jake.get('/api/oneones/' + th + '/shadow')).json; assert.deepEqual(o.offer.map((x) => x.name), ['Lani K']);
+    // nothing is offered until the manager asks this agent
+    assert.deepEqual((await W.jake.get('/api/oneones/' + th + '/shadow')).json.offer, [], 'not visible all the time any more');
+    assert.equal((await W.jake.post('/api/oneones/' + th + '/shadow', { shadowId: W.ids.lani, days: 7 })).status, 400, 'not without a request');
+    for (const c of [W.jake, W.lani, W.dina, W.admin, W.max]) assert.ok([403, 200].includes((await c.post('/api/oneones/' + th + '/shadow-ask', { shadowId: W.ids.lani })).status) && (await W.jake.get('/api/oneones/' + th + '/shadow')).json.offer.length === 0, 'only the 1x1’s manager asks');
+    assert.deepEqual((await W.tay.get('/api/oneones/' + th + '/shadow-ask')).json.shadows.map((x) => [x.name, x.state, x.canAsk]), [['Lani K', 'none', true]]);
+    assert.equal((await W.tay.post('/api/oneones/' + th + '/shadow-ask', { shadowId: W.ids.olive })).status, 400);
+    assert.equal((await W.tay.post('/api/oneones/' + th + '/shadow-ask', { shadowId: W.ids.lani })).json.shadow.state, 'asked');
+    assert.deepEqual((await W.jake.get('/api/oneones/asks')).json.asks.map((x) => [x.thread, x.by, x.shadow]), [[th, 'Tay Rivers', 'Lani K']]); assert.deepEqual((await W.lani.get('/api/oneones/asks')).json.asks, []);
+    // the agent says no: nobody gets in, and the manager waits a week to ask again
+    assert.equal((await W.lani.post('/api/oneones/' + th + '/shadow/decline', { shadowId: W.ids.lani })).status, 403);
+    assert.equal((await W.jake.post('/api/oneones/' + th + '/shadow/decline', { shadowId: W.ids.lani })).status, 200);
+    assert.deepEqual((await W.jake.get('/api/oneones/' + th + '/shadow')).json.offer, []); assert.deepEqual((await W.jake.get('/api/oneones/asks')).json.asks, []);
+    const no = (await W.tay.get('/api/oneones/' + th + '/shadow-ask')).json.shadows[0]; assert.deepEqual([no.state, no.canAsk, !!no.again], ['no', false, true]);
+    assert.equal((await W.tay.post('/api/oneones/' + th + '/shadow-ask', { shadowId: W.ids.lani })).status, 400);
+    { const { DatabaseSync } = require('node:sqlite'), d = new DatabaseSync(require('node:path').join(srv.dir, 'absence.db')); d.prepare('UPDATE oneone_asks SET answered_at=answered_at-?').run(8 * 86400e3); d.close(); }
+    // a week on: ask, withdraw, ask again
+    assert.equal((await W.tay.post('/api/oneones/' + th + '/shadow-ask', { shadowId: W.ids.lani })).json.shadow.state, 'asked');
+    assert.equal((await W.tay.post('/api/oneones/' + th + '/shadow-ask', { shadowId: W.ids.lani, withdraw: true })).json.shadow.state, 'none'); assert.deepEqual((await W.jake.get('/api/oneones/asks')).json.asks, []);
+    await W.tay.post('/api/oneones/' + th + '/shadow-ask', { shadowId: W.ids.lani });
+    const o = (await W.jake.get('/api/oneones/' + th + '/shadow')).json; assert.deepEqual(o.offer.map((x) => [x.name, x.by]), [['Lani K', 'Tay Rivers']]);
     assert.equal((await W.lani.get('/api/oneones/' + th)).status, 403, 'still closed until Jake says so');
     assert.equal((await W.tay.post('/api/oneones/' + th + '/shadow', { shadowId: W.ids.lani, days: 7 })).status, 403, 'only the agent chooses');
     assert.equal((await W.lani.post('/api/oneones/' + th + '/shadow', { shadowId: W.ids.lani, days: 7 })).status, 403);
@@ -260,6 +279,29 @@ test('manager shadow', async (t) => {
     assert.equal((await W.lani.get('/api/shadow/mine')).json.practice.feedback.length, 0, 'seen');
     const log = JSON.stringify(auditRows());
     assert.ok(/shadow.practice_submitted/.test(log) && !/Practice goals|Good structure|Weekly/.test(log), 'never in the audit log');
+  });
+
+  await t.test('a practice 1x1 has its own CARE review: the shadow’s, then the manager’s to read; never the teammate’s, never an average', async () => {
+    const id = (await W.lani.post('/api/practice', { title: 'Call practice', html: '<p>Notes</p><p><span class="stat stat-ch-email">Email <b>12</b> · 2.4 a day</span></p>', aboutId: W.ids.jake })).json.id, care = '/api/practice/' + id + '/care';
+    assert.match((await W.lani.get('/api/practice/' + id)).json.practice.html, /stat-ch-email/, 'the Week’s numbers pills are kept');
+    const body = (lv, extra) => ({ kind: 'call', account: 'https://crm.example/acct/9', letters: Object.fromEntries(['c', 'a', 'r', 'e'].map((k, i) => [k, { level: lv[i], picked: [0], comment: 'Practice comment ' + k }])), ...extra });
+    for (const c of [W.tay, W.jake, W.dina, W.admin, W.max]) { assert.equal((await c.get(care)).status, 403); assert.equal((await c.put(care, body([3, 3, 3, 3], { done: true }))).status, 403); }
+    const g = (await W.lani.get(care)).json; assert.equal(g.review, null); assert.equal(g.rubrics.call.body.letters.length, 4); assert.ok(g.rubrics.email);
+    assert.equal((await W.lani.put(care, body([3, 2, null, 1], { done: true }))).status, 400, 'every letter first');
+    const d = (await W.lani.put(care, body([3, 2, null, 1]))).json.review; assert.equal(d.draft, true); assert.equal(d.final, null);
+    await W.lani.post('/api/practice/' + id + '/submit');
+    assert.equal((await W.tay.get('/api/practice/' + id)).json.practice.care, null, 'a draft review isn’t sent along');
+    const r = (await W.lani.put(care, body([3, 2, 2, 1], { done: true }))).json.review; assert.equal(r.final, 2); assert.equal(r.letters[0].comment, 'Practice comment c');
+    assert.equal((await W.tay.get('/api/practice/' + id)).json.practice.care.final, 2, 'the manager reads it with the practice 1x1');
+    assert.equal((await W.tay.put(care, body([0, 0, 0, 0], { done: true }))).status, 403, 'and can’t change it');
+    // it is practice: nothing in Jake's real 1x1, nothing in the team's CARE average
+    const th = (await W.tay.post('/api/oneones', { agentId: W.ids.jake })).json.id;
+    assert.ok(!JSON.stringify((await W.jake.get('/api/oneones/' + th)).json).includes('Practice comment'));
+    assert.deepEqual((await W.tay.get('/api/teams/' + W.teams.A + '/care')).json.avg, {});
+    assert.equal((await W.lani.del(care)).status, 200); assert.equal((await W.lani.get('/api/practice/' + id)).json.practice.care, null);
+    assert.equal((await W.lani.post(care + '/restore')).json.review.final, 2);
+    await set({ practice: { level: 'off' } }); assert.equal((await W.lani.put(care, body([1, 1, 1, 1], { done: true }))).status, 403, 'off with practice 1x1s'); await set({ practice: { level: 'write' } });
+    assert.ok(!/Practice comment|crm\.example/.test(JSON.stringify(auditRows())), 'never in the audit log');
   });
 
   await t.test('turning it off, and an end date, take effect at once; what they wrote stays labeled', async () => {

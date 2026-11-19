@@ -90,21 +90,7 @@ module.exports = function setupCare(x) {
     const t = careThread(user, params.id, true), B = body || {};
     if (!isDate(B.date)) bad('Choose a date.');
     handedDay(t, B.date);
-    if (!KINDS.includes(B.kind)) bad('Choose Call or Email.');
-    const account = String(B.account == null ? '' : B.account).trim();
-    if (account && (account.length > 500 || !/^https?:\/\/[^\s<>"']+$/i.test(account))) bad('The account link should be a web address that starts with http:// or https://.');
-    const noted = String(B.noted == null ? '' : B.noted).trim(); if (noted && !isDate(noted)) bad('Choose the date the note was left.');
-    const cur = rowFor(t.id, B.date), rub = rubricFor(t, B.kind, cur && !cur.removed_at ? cur : null), rb = json(rub.body, DEFAULTS[B.kind]);
-    const letters = KEYS.map((k, i) => {
-      const L = (B.letters && B.letters[k]) || {}, def = rb.letters[i], level = L.level === null || L.level === undefined || L.level === '' ? null : +L.level;
-      if (level !== null && ![0, 1, 2, 3].includes(level)) bad('Scores go from 0 to 3.');
-      const items = level === null ? [] : def.items[level] || [];
-      const picked = [...new Set((Array.isArray(L.picked) ? L.picked : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < items.length))].sort((a, b) => a - b).map((n) => items[n]);
-      const comment = String(L.comment == null ? '' : L.comment).replace(/\r\n?/g, '\n').trim(); if (comment.length > MAX_COMMENT) bad('Keep each comment under ' + MAX_COMMENT + ' characters.');
-      return { key: k, name: def.name, level, levelName: level === null ? '' : rb.levels[level], picked, comment };
-    });
-    const miss = letters.filter((l) => l.level === null).map((l) => l.key.toUpperCase());
-    if (B.done && miss.length) bad('Score every letter first. Still to do: ' + miss.join(', ') + '.');
+    const cur = rowFor(t.id, B.date), { account, noted, letters, rub } = scored(B, (kind) => rubricFor(t, kind, cur && !cur.removed_at ? cur : null));
     const shadow = t.manager_id !== user.id, state = B.done ? 'done' : 'draft', data = JSON.stringify({ letters }), final = average(letters);
     if (cur) q('UPDATE care_reviews SET kind=?, account_link=?, noted_on=?, data=?, final=?, rubric_id=?, state=?, by_shadow=?, updated_by=?, updated_at=?, removed_at=NULL WHERE id=?')
       .run(B.kind, account, noted, data, final, rub.id, state, cur.by_shadow && !cur.removed_at ? 1 : shadow ? 1 : 0, user.id, now(), cur.id);
@@ -118,6 +104,25 @@ module.exports = function setupCare(x) {
       q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(e.id, user.id, entryVersion, now()); }
     return { review: reviewOut(rowFor(t.id, B.date)), entryVersion };
   });
+  // what was sent for a review, checked and scored against the rubric (pick(kind) gives the rubric to use)
+  function scored(B, pick) {
+    if (!KINDS.includes(B.kind)) bad('Choose Call or Email.');
+    const account = String(B.account == null ? '' : B.account).trim();
+    if (account && (account.length > 500 || !/^https?:\/\/[^\s<>"']+$/i.test(account))) bad('The account link should be a web address that starts with http:// or https://.');
+    const noted = String(B.noted == null ? '' : B.noted).trim(); if (noted && !isDate(noted)) bad('Choose the date the note was left.');
+    const rub = pick(B.kind), rb = json(rub.body, DEFAULTS[B.kind]);
+    const letters = KEYS.map((k, i) => {
+      const L = (B.letters && B.letters[k]) || {}, def = rb.letters[i], level = L.level === null || L.level === undefined || L.level === '' ? null : +L.level;
+      if (level !== null && ![0, 1, 2, 3].includes(level)) bad('Scores go from 0 to 3.');
+      const items = level === null ? [] : def.items[level] || [];
+      const picked = [...new Set((Array.isArray(L.picked) ? L.picked : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < items.length))].sort((a, b) => a - b).map((n) => items[n]);
+      const comment = String(L.comment == null ? '' : L.comment).replace(/\r\n?/g, '\n').trim(); if (comment.length > MAX_COMMENT) bad('Keep each comment under ' + MAX_COMMENT + ' characters.');
+      return { key: k, name: def.name, level, levelName: level === null ? '' : rb.levels[level], picked, comment };
+    });
+    const miss = letters.filter((l) => l.level === null).map((l) => l.key.toUpperCase());
+    if (B.done && miss.length) bad('Score every letter first. Still to do: ' + miss.join(', ') + '.');
+    return { account, noted, letters, rub };
+  }
   route('DELETE', '/api/oneones/:id/care', ({ user, params, url }) => {   // kept so Undo can put it back
     const t = careThread(user, params.id, true), cur = liveFor(t.id, url.searchParams.get('date')); if (!cur) deny(); handedDay(t, cur.date);
     q('UPDATE care_reviews SET removed_at=? WHERE id=?').run(now(), cur.id); audit(user.id, 'oneone.care_removed', { detail: { date: cur.date } });
@@ -196,5 +201,23 @@ module.exports = function setupCare(x) {
     }
     return add;
   }
-  return { forThread, monthOf, takeDay, putRow, moved, dropDay, dropThread, exportThread, importThread, rubricNow };
+  // ---------- practice 1x1s (a manager's shadow): one practice CARE review each, scored with the team's real rubric ----------
+  // Practice only: it's kept with the practice 1x1 (practice_care), read by the shadow and, once it's sent for feedback, the
+  // manager. It never reaches the teammate it's about, a real 1x1, the CARE average or the audit log.
+  db.exec(`CREATE TABLE IF NOT EXISTS practice_care(practice_id INTEGER PRIMARY KEY, kind TEXT NOT NULL, account_link TEXT NOT NULL DEFAULT '', noted_on TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}',
+    final REAL, rubric_id INTEGER, state TEXT NOT NULL DEFAULT 'draft', updated_by INTEGER, updated_at INTEGER NOT NULL, removed_at INTEGER)`);
+  const practice = {
+    row: (pid) => { const r = q('SELECT * FROM practice_care WHERE practice_id=?').get(pid); return r && !r.removed_at ? r : null; },
+    rubric(teamId, kind, cur) { const own = cur && cur.kind === kind && cur.rubric_id ? q('SELECT * FROM care_rubrics WHERE id=?').get(cur.rubric_id) : null; return own || rubricNow(deptOfTeam(teamId) || (teamId ? -teamId : 0), kind); },
+    out(pid, mine) { const r = practice.row(pid); return r && (mine || r.state === 'done') ? reviewOut({ ...r, id: pid, date: '' }) : null; },
+    get(p) { const cur = practice.row(p.id); return { review: cur ? reviewOut({ ...cur, id: p.id, date: '' }) : null, rubrics: { call: rubricOut(practice.rubric(p.team_id, 'call', cur)), email: rubricOut(practice.rubric(p.team_id, 'email', cur)) }, canRubric: false }; },
+    put(p, user, B) { const cur = practice.row(p.id), { account, noted, letters, rub } = scored(B, (kind) => practice.rubric(p.team_id, kind, cur));
+      q(`INSERT INTO practice_care(practice_id,kind,account_link,noted_on,data,final,rubric_id,state,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(practice_id) DO UPDATE SET kind=excluded.kind, account_link=excluded.account_link, noted_on=excluded.noted_on, data=excluded.data, final=excluded.final, rubric_id=excluded.rubric_id, state=excluded.state, updated_by=excluded.updated_by, updated_at=excluded.updated_at, removed_at=NULL`)
+        .run(p.id, B.kind, account, noted, JSON.stringify({ letters }), average(letters), rub.id, B.done ? 'done' : 'draft', user.id, now());
+      return { review: practice.out(p.id, true) }; },
+    remove: (pid) => q('UPDATE practice_care SET removed_at=? WHERE practice_id=?').run(now(), pid),
+    restore: (pid) => q('UPDATE practice_care SET removed_at=NULL WHERE practice_id=?').run(pid),
+  };
+  return { forThread, monthOf, takeDay, putRow, moved, dropDay, dropThread, exportThread, importThread, rubricNow, practice };
 };

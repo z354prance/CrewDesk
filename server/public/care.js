@@ -7,10 +7,11 @@
 (() => {
 const { ACT, CHANGE, OO, $, modal, closeModal, toast, api, esc, route, shell, S, helpLink } = window.CD;
 const KIND = { call: 'Call', email: 'Email' }, KEYS = ['c', 'a', 'r', 'e'];
-const base = (id) => '/api/oneones/' + id + '/care';
+const isPr = (id) => String(id)[0] === 'p';   // 'p<id>': the practice CARE review of a practice 1x1 (Manager shadow)
+const base = (id) => (isPr(id) ? '/api/practice/' + String(id).slice(1) + '/care' : '/api/oneones/' + id + '/care');
 const leads = () => isMgr() && S.nav.leads && S.nav.leads.length;
 const fin = (v) => (v == null ? '–' : (Math.round(v * 10) / 10).toFixed(1));
-const refresh = () => { if ($('#cpCare')) composer(); if (/^#\/oneones/.test(location.hash)) route(); };
+const refresh = () => { if ($('#cpCare')) composer(); if ($('#prCare') && window.CDSHADOW) return window.CDSHADOW.practiceCare(); if (/^#\/oneones/.test(location.hash)) route(); };
 
 // ---------- in the 1x1 editor: this day's review, once it has one ----------
 async function composer() {
@@ -32,7 +33,7 @@ const blank = () => Object.fromEntries(KEYS.map((k) => [k, { level: null, picked
 async function openGuide(thread, date, kind) {
   let r; try { r = await api('GET', base(thread) + '?date=' + date); } catch (e) { return toast(e.message); }
   const c = r.review;
-  Object.assign(G, { thread: +thread, date, rubrics: r.rubrics, kind: c ? c.kind : kind || 'call', account: c ? c.account : '', noted: c ? c.noted : '', letters: blank(), step: 0, had: !!c, dirty: false, saving: false });
+  Object.assign(G, { thread: isPr(thread) ? String(thread) : +thread, date, rubrics: r.rubrics, kind: c ? c.kind : kind || 'call', account: c ? c.account : '', noted: c ? c.noted : '', letters: blank(), step: 0, had: !!c, dirty: false, saving: false });
   if (c) c.letters.forEach((l, i) => { const items = l.level == null ? [] : rub().letters[i].items[l.level] || [];
     G.letters[l.key] = { level: l.level, picked: new Set(items.map((t, n) => (l.picked.includes(t) ? n : -1)).filter((n) => n >= 0)), comment: l.comment || '' }; });
   modal('<div class="careg" id="careG"></div>', true); $('#modal').classList.add('caremodal'); G.open = true; paintGuide();
@@ -59,7 +60,7 @@ function paintGuide() {
     '<div class="caregsofar"><span class="muted">Score so far</span><b>' + sofar() + '</b></div></nav>';
   let head, body;
   if (n === 0) {
-    head = '<h2>Which ' + what + ' are you reviewing?</h2><p class="sub">This goes at the top of the review in the 1x1.</p>';
+    head = '<h2>Which ' + what + ' are you reviewing?</h2><p class="sub">This goes at the top of the review' + (isPr(G.thread) ? '.' : ' in the 1x1.') + '</p>';
     body = '<div class="caregf"><span class="caregl">Kind of review</span><div class="seg">' + ['call', 'email'].map((k) => '<button type="button" data-act="careKind" data-v="' + k + '"' + (k === G.kind ? ' class="on"' : '') + '>' + KIND[k] + '</button>').join('') + '</div></div>' +
       '<div class="caregf"><label class="caregl" for="careAcct">Account link</label><input id="careAcct" type="url" maxlength="500" placeholder="https://" value="' + esc(G.account) + '" autocomplete="off"><span class="muted">Paste the link to the client’s account. It shows as “Open the account” in the review.</span></div>' +
       '<div class="caregf"><label class="caregl" for="careNoted">Note left on</label><input id="careNoted" type="date" value="' + esc(G.noted) + '" style="width:200px"><span class="muted">The date of the ' + what + ' note in the account, so the agent can find it.</span></div>' +
@@ -74,7 +75,7 @@ function paintGuide() {
       '<label class="caregl" for="careCm">Your comments</label><textarea id="careCm" rows="3" maxlength="2000" placeholder="What went well, and what would make it better next time">' + esc(mine.comment) + '</textarea>';
   } else {
     const avg = average(), miss = KEYS.filter((k) => G.letters[k].level == null);
-    head = '<h2>Look it over</h2><p class="sub">' + (miss.length ? 'Still to score: ' + miss.map((k) => k.toUpperCase()).join(', ') + '. You can save it as a draft and finish later.' : 'This is what goes in the 1x1.') + '</p>';
+    head = '<h2>Look it over</h2><p class="sub">' + (miss.length ? 'Still to score: ' + miss.map((k) => k.toUpperCase()).join(', ') + '. You can save it as a draft and finish later.' : isPr(G.thread) ? 'This is what goes with your practice 1x1.' : 'This is what goes in the 1x1.') + '</p>';
     body = '<div class="caregsum"><div class="between" style="align-items:center"><div><b>CARE review · ' + KIND[G.kind] + '</b><div class="caresub">' + ([G.noted ? 'Note left on ' + niceY(G.noted) : '', G.account ? 'Account linked' : ''].filter(Boolean).join(' · ') || 'No account link or note date') + '</div></div><span class="carefinal"><b>' + fin(avg) + '</b><small>Final score</small></span></div>' +
       R.letters.map((l, i) => { const m = G.letters[l.key], its = m.level == null ? [] : l.items[m.level] || [];
         return '<div class="carel"><div class="carelh"><span class="careltr ck-' + l.key + '">' + l.key.toUpperCase() + '</span><b>' + esc(l.name) + '</b>' + (m.level == null ? '<button type="button" class="linkbtn" data-act="careStep" data-n="' + (i + 1) + '">Not scored yet</button>' : '<span class="pill ' + (['bad', 'hot', 'info', 'ok'][m.level] || '') + '">' + m.level + ' · ' + esc(R.levels[m.level]) + '</span>') + '</div>' +
@@ -102,11 +103,13 @@ async function save(done) {
   } catch (e) { toast(e.message); return false; } finally { G.saving = false; }
 }
 ACT.careDraft = async () => { if (await save(false)) { G.open = false; closeModal(); toast('Saved as a draft. Only you see it until it’s finished.'); refresh(); } };
-ACT.careDone = async () => { if (await save(true)) { G.open = false; closeModal(); toast('CARE review saved. It’s in the 1x1.'); refresh(); } };
+ACT.careDone = async () => { if (await save(true)) { G.open = false; closeModal(); toast(isPr(G.thread) ? 'Practice CARE review saved.' : 'CARE review saved. It’s in the 1x1.'); refresh(); } };
 // closed some other way (Escape, a click outside): what was done so far is kept as a draft
 document.addEventListener('modalclosed', async () => { if (!G.open) return; G.open = false; if (G.dirty && (await save(false))) { toast('Kept as a draft.'); refresh(); } });
 
-ACT.careStart = (b) => { const p = b.closest('.tpop'); if (p) p.hidden = true; if (CP.scope && CP.scope.care) openGuide(CP.scope.care, CP.date, b.dataset.v); };
+ACT.careStart = async (b) => { const p = b.closest('.tpop'); if (p) p.hidden = true;
+  if (b.closest('[data-form=prSave]')) { const id = await window.CDSHADOW.practiceId(); if (id) openGuide('p' + id, '', b.dataset.v); return; }   // in a practice 1x1
+  if (CP.scope && CP.scope.care) openGuide(CP.scope.care, CP.date, b.dataset.v); };
 ACT.careEdit = (b) => openGuide(b.dataset.id, b.dataset.date);
 ACT.careRemove = async (b) => {
   const id = b.dataset.id, date = b.dataset.date;

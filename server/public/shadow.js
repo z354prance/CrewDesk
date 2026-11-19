@@ -123,6 +123,10 @@ async function homeRows() {
     for (const p of r.practice || []) out.push({ icon: 'learn', text: '<b>' + esc(p.by) + '</b> sent a practice 1x1 for your feedback', acts: '<a class="btn sm primary" href="#/oneones/practice/' + p.id + '">Read</a>' });
     for (const e of r.ending) out.push({ icon: 'learn', text: '<b>' + esc(e.name) + '</b>’s shadowing ends ' + dayTxt(e.ends), acts: '<button class="btn sm" data-act="shSetup" data-team="' + e.team + '" data-user="' + e.userId + '">Change</button>' });
   }
+  if (S.me.role === 'agent') {   // your manager asked you to let their shadow help with your 1x1s
+    const r = await api('GET', '/api/oneones/asks').catch(() => ({ asks: [] }));
+    for (const a of r.asks) out.push({ icon: 'learn', text: '<b>' + esc(first(a.by)) + '</b> asked if <b>' + esc(a.shadow) + '</b> can help with your 1x1s<span class="aprep">It’s your choice. Nobody gets in unless you say so.</span>', acts: '<a class="btn sm primary" href="#/oneones">Answer</a>' });
+  }
   return out;
 }
 // the shadow's own card: what they've been given, their drafts, feedback, and 1x1s teammates opened to them
@@ -153,8 +157,8 @@ async function oneOnesPaint(M) {
     const days = o.r.days || [1, 7, 14, 30], DL = { 1: '1 day', 7: '1 week', 14: '2 weeks', 30: '30 days' };
     parts.push(o.r.offer.map((p) => { const g = o.r.grants.find((x) => x.shadow.id === p.id);
       return g ? '<div class="between shact"><span>' + ic('learn') + ' <b>' + esc(p.name) + '</b> can read and write in your 1x1 with ' + esc(o.t.with.name) + ' until ' + nice(new Date(g.until)) + '.</span><button class="btn sm" data-act="shGrantStop" data-t="' + o.t.id + '" data-g="' + g.id + '" data-name="' + esc(p.name) + '">Stop</button></div>'
-        : '<form class="between shact" data-form="shGrant" data-t="' + o.t.id + '" data-s="' + p.id + '" data-name="' + esc(p.name) + '"><span>' + ic('learn') + ' <b>' + esc(p.name) + '</b> is shadowing ' + esc(o.t.with.name) + '. Let them help with your 1x1s for a while? Nobody else gets in unless you say so.</span>' +
-          '<span class="row" style="gap:6px;flex:none"><label class="sr" for="shD' + p.id + '">For how long</label><select id="shD' + p.id + '" name="days" style="height:32px">' + days.map((d) => '<option value="' + d + '"' + (d === 7 ? ' selected' : '') + '>' + DL[d] + '</option>').join('') + '</select><button class="btn sm primary" type="submit">Let ' + esc(first(p.name)) + ' help</button></span></form>'; }).join(''));
+        : '<form class="between shact" data-form="shGrant" data-t="' + o.t.id + '" data-s="' + p.id + '" data-name="' + esc(p.name) + '"><span>' + ic('learn') + ' <b>' + esc(first(p.by || o.t.with.name)) + '</b> asked if <b>' + esc(p.name) + '</b>, who is shadowing them, can read and write in your 1x1s for a while. It’s your choice, and you can stop it any time.</span>' +
+          '<span class="row" style="gap:6px;flex:none"><label class="sr" for="shD' + p.id + '">For how long</label><select id="shD' + p.id + '" name="days" style="height:32px">' + days.map((d) => '<option value="' + d + '"' + (d === 7 ? ' selected' : '') + '>' + DL[d] + '</option>').join('') + '</select><button class="btn sm primary" type="submit">Let ' + esc(first(p.name)) + ' help</button><button class="btn sm" type="button" data-act="shGrantNo" data-t="' + o.t.id + '" data-s="' + p.id + '">No thanks</button></span></form>'; }).join(''));
   }
   const pr = shMod('practice') ? await api('GET', '/api/practice').catch(() => null) : null;
   box.innerHTML = (parts.length ? '<section class="card pad"><h3 style="margin:0 0 4px">Help with your 1x1s</h3>' + parts.join('') + '</section>' : '') +
@@ -162,6 +166,20 @@ async function oneOnesPaint(M) {
       (helping.length ? '<div class="list" style="margin-top:8px">' + helping.map((h) => '<a class="between shact" href="#/oneones/' + h.id + '" style="text-decoration:none;color:inherit"><span><b>' + esc(h.with.name) + '</b> let you help with their 1x1' + (h.unread ? ' <span class="nbadge">' + h.unread + '</span>' : '') + '</span><span class="muted">until ' + nice(new Date(h.until)) + '</span></a>').join('') + '</div>'
         : '<p class="sub" style="font-size:13px;margin:4px 0 0">Practice writing 1x1s and send them to ' + esc((pr && pr.manager) || 'your manager') + ' for feedback.</p>') + '</section>' : '');
 }
+ACT.shGrantNo = async (b) => { try { await api('POST', '/api/oneones/' + b.dataset.t + '/shadow/decline', { shadowId: +b.dataset.s }); toast('Okay. Nobody was let in.'); route(); } catch (e) { toast(e.message); } };
+// the manager, in their 1x1 with an agent: ask the agent to let a shadow help, and see where that stands
+async function askPaint(threadId, agentName) {
+  const r = await api('GET', '/api/oneones/' + threadId + '/shadow-ask'), box = $('#ooAsk'); if (!box) return;
+  const who = esc(first(agentName));
+  box.innerHTML = r.shadows.length ? '<section class="card pad shask">' + r.shadows.map((x) => { const at = ' data-t="' + threadId + '" data-s="' + x.id + '" data-name="' + esc(x.name) + '"';
+    return '<div class="between shact"><span>' + ic('learn') + ' ' + (x.state === 'in' ? who + ' lets <b>' + esc(x.name) + '</b> help with this 1x1 until ' + nice(new Date(x.until)) + '.'
+      : x.state === 'asked' ? 'You asked ' + who + ' to let <b>' + esc(x.name) + '</b> help with this 1x1. Waiting for their answer (asked ' + when(x.at).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase()) + ').'
+      : x.state === 'no' ? who + ' said no to letting <b>' + esc(x.name) + '</b> help.' + (x.again ? ' You can ask again ' + nice(new Date(x.again)) + '.' : '')
+      : '<b>' + esc(x.name) + '</b> is shadowing you. They only get into this 1x1 if ' + who + ' agrees.') + '</span>' +
+      (x.state === 'asked' ? '<button class="btn sm" data-act="shAskOff"' + at + '>Withdraw</button>' : x.canAsk ? '<button class="btn sm primary" data-act="shAsk"' + at + '>Ask ' + who + '</button>' : '') + '</div>'; }).join('') + '</section>' : '';
+}
+ACT.shAsk = async (b) => { try { await api('POST', '/api/oneones/' + b.dataset.t + '/shadow-ask', { shadowId: +b.dataset.s }); toast('Asked. They’ll see it on Home and in their 1x1s.'); route(); } catch (e) { toast(e.message); } };
+ACT.shAskOff = async (b) => { try { await api('POST', '/api/oneones/' + b.dataset.t + '/shadow-ask', { shadowId: +b.dataset.s, withdraw: true }); toast('Request withdrawn.'); route(); } catch (e) { toast(e.message); } };
 FORM.shGrant = async (d, f) => {
   await api('POST', '/api/oneones/' + f.dataset.t + '/shadow', { shadowId: +f.dataset.s, days: +d.days });
   toast(first(f.dataset.name) + ' can help with your 1x1s now.'); route();
@@ -188,7 +206,7 @@ async function viewPractice(id) {
   PR.cur = isNew ? null : p.id;
   if (r.lead) {   // the manager reading a practice 1x1 sent to them
     shell('oneones', '<a href="#/home" class="noprint" style="font-size:13px;text-decoration:none">← Home</a><header><h1>Practice 1x1 from ' + esc(p.by) + '</h1><p class="sub">' + esc(p.about ? 'About ' + p.about + ' (they never see this)' : 'A made-up situation') + ' · sent ' + when(p.submitted) + '</p></header>' +
-      '<section class="card pad">' + (p.title ? '<h2>' + esc(p.title) + '</h2>' : '') + '<div class="rich">' + p.html + '</div></section>' +
+      '<section class="card pad">' + (p.title ? '<h2>' + esc(p.title) + '</h2>' : '') + '<div class="rich">' + p.html + '</div></section>' + (p.care ? careBlock(p.care, 'p' + p.id, false) : '') +
       '<form class="card pad" data-form="prFeedback"><label class="f">Your feedback for ' + esc(first(p.by)) + '<textarea name="feedback" class="ta" rows="5" maxlength="4000" placeholder="What worked, what to try next time">' + esc(p.feedback || '') + '</textarea></label><div class="err"></div><div class="row end"><button class="btn primary">' + (p.feedback ? 'Update feedback' : 'Send feedback') + '</button></div></form>');
     return;
   }
@@ -196,14 +214,30 @@ async function viewPractice(id) {
   shell('oneones', head(isNew ? 'Write it the way you would a real 1x1. Save as you go, then send it for feedback.' : (p.submitted ? 'Sent for feedback ' + when(p.submitted) + '.' : 'A draft. Only you see it.'), '#/oneones/practice') +
     (p.feedback ? '<section class="card pad shfb"><h3 style="margin:0 0 4px">' + ic('chat') + ' Feedback from ' + esc(p.feedbackBy || 'your manager') + ' <span class="muted" style="font-weight:400;font-size:13px">' + when(p.feedbackAt) + '</span></h3><div>' + esc(p.feedback).replace(/\n/g, '<br>') + '</div></section>' : '') +
     (ed ? '<form class="card pad" data-form="prSave"><div class="grid2" style="gap:10px"><label class="f">Title (optional)<input name="title" maxlength="120" value="' + esc(p.title || '') + '" placeholder="Weekly check-in"></label>' +
-        '<label class="f">About<select name="aboutId"><option value="">A made-up situation</option>' + (r.teammates || []).map((x) => '<option value="' + x.id + '"' + (x.id === p.aboutId ? ' selected' : '') + '>' + esc(x.name) + ' (they never see this)</option>').join('') + '</select></label></div>' +
-        editorHtml('prEd', { label: 'Practice 1x1', placeholder: 'Goals, wins, things to work on, follow-ups…', pills: true, tables: true }) + '<div class="err"></div>' +
-        '<div class="row" style="justify-content:space-between;margin-top:12px"><span>' + (isNew ? '' : '<button type="button" class="btn danger" data-act="prDel">Delete</button>') + '</span><span class="row" style="gap:8px"><button class="btn" type="submit">Save</button>' + (isNew ? '' : '<button type="button" class="btn primary" data-act="prSubmit">' + (p.submitted ? 'Send again for feedback' : 'Send for feedback') + '</button>') + '</span></div></form>'
-      : '<section class="card pad">' + (p.title ? '<h2>' + esc(p.title) + '</h2>' : '') + '<div class="rich">' + p.html + '</div></section>'));
-  if (ed) mountEditor('prEd', { html: p.html || '', tables: true });
+        '<label class="f">About<select name="aboutId" data-change="prAbout"><option value="">A made-up situation</option>' + (r.teammates || []).map((x) => '<option value="' + x.id + '"' + (x.id === p.aboutId ? ' selected' : '') + '>' + esc(x.name) + ' (they never see this)</option>').join('') + '</select></label></div>' +
+        editorHtml('prEd', { label: 'Practice 1x1', placeholder: 'Goals, wins, things to work on, follow-ups…', pills: true, tables: true, nums: true, care: {} }) + '<div class="err"></div>' +
+        '<div class="row" style="justify-content:space-between;margin-top:12px"><span><button type="button" class="btn danger prsaved" data-act="prDel"' + (isNew ? ' hidden' : '') + '>Delete</button></span><span class="row" style="gap:8px"><button class="btn" type="submit">Save</button><button type="button" class="btn primary prsaved" data-act="prSubmit"' + (isNew ? ' hidden' : '') + '>' + (p.submitted ? 'Send again for feedback' : 'Send for feedback') + '</button></span></div></form><div id="prCare"></div>'
+      : '<section class="card pad">' + (p.title ? '<h2>' + esc(p.title) + '</h2>' : '') + '<div class="rich">' + p.html + '</div></section>' + (p.care ? careBlock(p.care, 'p' + p.id, false) : '')));
+  if (ed) { mountEditor('prEd', { html: p.html || '', tables: true }); practiceCare(p.care || null); weekNumsFill('prEd', p.aboutId ? 'user=' + p.aboutId : ''); }
 }
+// the practice CARE review under the editor (redrawn after it's saved or removed, without touching what's being typed)
+async function practiceCare(c) {
+  if (!$('#prCare')) return;
+  if (c === undefined) { if (!PR.cur) return; try { c = (await api('GET', '/api/practice/' + PR.cur)).practice.care; } catch { return; } }
+  if ($('#prCare')) $('#prCare').innerHTML = c ? careBlock(c, 'p' + PR.cur, true) : '';
+}
+const prBody = () => { const d = Object.fromEntries(new FormData(document.querySelector('[data-form=prSave]'))); return { title: d.title, aboutId: d.aboutId ? +d.aboutId : null, html: editorValue('prEd') }; };
+// a CARE review belongs to a saved practice 1x1: a new one is saved first, quietly, and the page stays as it is
+async function practiceId() {
+  if (PR.cur) return PR.cur;
+  try { PR.cur = (await api('POST', '/api/practice', prBody())).id; } catch (e) { toast(e.message); return null; }
+  history.replaceState(null, '', '#/oneones/practice/' + PR.cur); document.querySelectorAll('.prsaved').forEach((x) => { x.hidden = false; });
+  return PR.cur;
+}
+// the Week's numbers menu follows who the practice is about (their numbers, when you have Agent metrics)
+CHANGE.prAbout = (el) => weekNumsFill('prEd', el.value ? 'user=' + el.value : '');
 FORM.prSave = async (d) => {
-  const body = { title: d.title, aboutId: d.aboutId ? +d.aboutId : null, html: editorValue('prEd') };
+  const body = prBody();
   if (PR.cur) { await api('PUT', '/api/practice/' + PR.cur, body); toast('Saved.'); } else { const r = await api('POST', '/api/practice', body); toast('Saved. Send it for feedback when it’s ready.'); location.hash = '#/oneones/practice/' + r.id; }
 };
 ACT.prSubmit = async () => {
@@ -217,5 +251,5 @@ ACT.prDel = async () => {
 };
 FORM.prFeedback = async (d) => { await api('POST', '/api/practice/' + PR.cur + '/feedback', { feedback: d.feedback }); toast('Feedback sent. It’s on their Home.'); route(); };
 
-window.CDSHADOW = { personPaint, homeRows, homeCard, oneOnesPaint, viewPractice };
+window.CDSHADOW = { personPaint, homeRows, homeCard, oneOnesPaint, askPaint, viewPractice, practiceCare, practiceId };
 })();

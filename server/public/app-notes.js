@@ -48,9 +48,9 @@ function editorHtml(id, opts) {
       (opts.care ? '<span class="tsep"></span>' + menu('care', ic('care') + ' CARE', 'CARE review', '<button type="button" class="mlist" data-act="careStart" data-v="call">Call review</button><button type="button" class="mlist" data-act="careStart" data-v="email">Email review</button>' + (opts.care.rubric ? '<span class="tpopsep"></span><a class="mlist muted" href="#/care/rubrics">Edit the rubric</a>' : '')) +
         '' : '') +
       (opts.audio ? '<button type="button" class="tbtn" data-act="edAudioPick" data-ed="' + id + '" title="Attach a call recording (kept 90 days)" aria-label="Attach a call recording">' + ic('play') + ' Recording</button><input type="file" class="edaudio" accept="audio/*,.mp3,.m4a,.wav,.ogg" data-change="edAudio" data-ed="' + id + '" hidden>' : '') +
-      (opts.nums ? '<span class="tmenu" id="cpNumbers" hidden><button type="button" class="tbtn" data-act="edMenu" data-ed="' + id + '" data-menu="nums" title="Insert a week from Agent metrics" aria-label="Insert a week from Agent metrics" aria-haspopup="true">' + ic('chart') + ' Week’s numbers</button><span class="tpop" data-pop="nums" hidden></span></span>' : '') + '</div>' +
+      (opts.nums ? '<span class="tmenu" id="' + (id === 'cpEd' ? 'cpNumbers' : id + 'Numbers') + '" hidden><button type="button" class="tbtn" data-act="edMenu" data-ed="' + id + '" data-menu="nums" title="Insert a week from Agent metrics" aria-label="Insert a week from Agent metrics" aria-haspopup="true">' + ic('chart') + ' Week’s numbers</button><span class="tpop" data-pop="nums" hidden></span></span>' : '') + '</div>' +
     (opts.tables ? '<div class="rtbl" role="toolbar" aria-label="Table" hidden></div>' : '') +
-    '<div class="rimg" role="toolbar" aria-label="Picture" hidden></div>' +
+    '<div class="rimg" role="toolbar" aria-label="Picture" hidden></div><span class="rimgh" data-ed="' + id + '" title="Drag to resize" hidden></span>' +
     (opts.help === false ? '' : '<div class="rhelp" data-help="' + id + '"' + (lsGet('at.edHelpHidden', '') ? ' hidden' : '') + '><b>How to make it pretty</b><ul>' +
       '<li><b>' + ic('chart') + ' Stat pills:</b> type something like <i>Answer rate 96%</i>, select it, then click <b>' + ic('chart') + ' Stat</b> and pick a color. Click ' + ic('chart') + ' with nothing selected to add an empty pill to type into. Bold the number inside with <b>B</b> to make it pop.</li>' +
       '<li><b>Colors:</b> select text, then <span class="tcolor">A</span> for text color or <span class="thl">▮</span> to highlight it, like the colored boxes in the team header.</li>' +
@@ -81,22 +81,28 @@ const wkRange = (w) => nice(parse(w.week)) + (w.to ? ' – ' + nice(parse(w.to))
 async function weekNumsCheck(sc) {
   if (!$('#cpNumbers')) return;
   const src = sc.care && sc.members && sc.members[0] ? 'user=' + sc.members[0].id : sc.metricsTeam ? 'team=' + sc.metricsTeam : ''; if (!src) return;
-  let d = null; try { d = await api('GET', '/api/metrics/weeks?' + src); } catch { d = null; }
-  const box = $('#cpNumbers'); if (!box || CP.scope !== sc) return;
-  WKN.d = d; const ws = (d && d.weeks) || []; box.hidden = !ws.length;
+  await weekNumsFill('cpEd', src, () => CP.scope === sc);
+}
+// the Week's numbers menu of any editor (the floating one, or a practice 1x1's): src is 'user=<id>' or 'team=<id>', '' hides it
+async function weekNumsFill(ed, src, still) {
+  const boxId = '#' + (ed === 'cpEd' ? 'cpNumbers' : ed + 'Numbers'); if (!$(boxId)) return;
+  let d = null; if (src) try { d = await api('GET', '/api/metrics/weeks?' + src); } catch { d = null; }
+  const box = $(boxId); if (!box || (still && !still())) return;
+  WKN[ed] = d; const ws = (d && d.weeks) || []; box.hidden = !ws.length;
   box.querySelector('.tpop').innerHTML = '<span class="tpoptitle">' + (d && d.kind === 'team' ? 'The team’s numbers for' : 'Their numbers for') + '</span>' + ws.map((w, i) => '<button type="button" class="mlist" data-act="weekNums" data-i="' + i + '">' + wkRange(w) + ' <span class="muted">' + (w.tasks == null ? '' : w.tasks + ' tasks') + '</span></button>').join('');
 }
 ACT.weekNums = (b) => {
-  const d = WKN.d, w = d && d.weeks[+b.dataset.i]; closeMenus(); if (!w || !ED.cpEd) return;
+  const tm = b.closest('.tmenu'), ed = (tm && tm.querySelector('[data-ed]') || { dataset: {} }).dataset.ed || 'cpEd';
+  const d = WKN[ed], w = d && d.weeks[+b.dataset.i]; closeMenus(); if (!w || !ED[ed]) return;
   const pill = (cls, label, v, day) => '<span class="stat' + (cls ? ' stat-' + cls : '') + '">' + label + ' <b>' + v + '</b>' + (day == null ? '' : ' · ' + day + ' a day') + '</span>', r1 = (v) => Math.round(v * 10) / 10;
   // a 1x1: every pill carries its average per day. The report gives the agent's tasks and tasks per day, so the days they
   // worked are tasks ÷ per day, and each channel's share of a day follows from that.
   const days = d.kind !== 'team' && w.tasks > 0 && w.perDay > 0 ? w.tasks / w.perDay : 0, perDay = (n) => (days ? r1(n / days) : null);
   const ch = Object.entries(w.ch || {}).sort((x, y) => y[1] - x[1]).map(([k, n]) => pill('ch-' + k, WK_CH[k] || k, n, perDay(n))).join(' ');
   const more = d.kind === 'team' || w.median == null ? '' : ' ' + pill('', 'Median', r1(w.median) + ' min');
-  restoreRange('cpEd');
+  restoreRange(ed);
   document.execCommand('insertHTML', false, '<p><strong>' + (d.kind === 'team' ? esc(d.name) + ', week' : 'Week') + ' of ' + wkRange(w) + '</strong></p><p>' + pill('gray', 'Tasks', w.tasks == null ? '–' : w.tasks, d.kind === 'team' || w.perDay == null ? null : r1(w.perDay)) + (ch ? ' ' + ch : '') + more + '</p><p><br></p>');
-  ED.cpEd.body.dispatchEvent(new Event('input'));
+  ED[ed].body.dispatchEvent(new Event('input'));
 };
 function mountEditor(id, opts) {
   const root = $('#' + id), body = root.querySelector('.rbody');
@@ -106,7 +112,8 @@ function mountEditor(id, opts) {
   const saveRange = () => { const s = window.getSelection(); if (s.rangeCount && body.contains(s.anchorNode)) ED[id].range = s.getRangeAt(0).cloneRange(); };
   ['keyup', 'mouseup', 'input', 'focus'].forEach((t) => body.addEventListener(t, saveRange));
   body.addEventListener('click', (e) => edImgBar(id, e.target.tagName === 'IMG' ? e.target : null));   // a picture: its size bar
-  body.addEventListener('keyup', () => { if (ED[id] && ED[id].img && !body.contains(ED[id].img)) edImgBar(id, null); });
+  body.addEventListener('keyup', () => { if (ED[id] && ED[id].img && !body.contains(ED[id].img)) edImgBar(id, null); else edImgGrip(id); });
+  body.addEventListener('scroll', () => edImgGrip(id)); body.addEventListener('input', () => edImgGrip(id));
   body.addEventListener('input', () => { body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img,table')); if (opts.tables) { clearTimeout(ED[id].chT); ED[id].chT = setTimeout(() => drawCharts(body, true), 250); } opts.onChange && opts.onChange(); });
   body.addEventListener('paste', (e) => {
     const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain'), pics = [...e.clipboardData.files].filter((f) => /^image\//.test(f.type));
@@ -244,14 +251,29 @@ ACT.edTable = (b) => {
 function edImgBar(id, img) {
   const ed = ED[id], bar = ed && ed.root.querySelector('.rimg'); if (!bar) return;
   for (const x of ed.body.querySelectorAll('img.sel')) x.classList.remove('sel');
-  ed.img = img && ed.body.contains(img) ? img : null; if (!ed.img) { bar.hidden = true; return; }
-  ed.img.classList.add('sel'); const w = parseInt(ed.img.style.width, 10) || 100; bar.hidden = false;
+  ed.img = img && ed.body.contains(img) ? img : null; if (!ed.img) { bar.hidden = true; edImgGrip(id); return; }
+  ed.img.classList.add('sel'); const w = parseInt(ed.img.style.width, 10) || 100; bar.hidden = false; edImgGrip(id);
   bar.innerHTML = '<span class="rtl">Picture size</span>' + [[25, 'Small'], [50, 'Medium'], [75, 'Large'], [100, 'Full']].map(([v, l]) => '<button type="button" class="tbtn sm2' + (w === v ? ' on' : '') + '" data-act="edImgSize" data-ed="' + id + '" data-v="' + v + '">' + l + '</button>').join('') +
-    '<input type="range" class="rimgr" min="10" max="100" step="5" value="' + w + '" data-change="edImgSlide" data-ed="' + id + '" aria-label="Picture size"><span class="rtl" id="rimgv-' + id + '">' + w + '%</span><span class="tsep"></span><button type="button" class="tbtn sm2 danger" data-act="edImgDel" data-ed="' + id + '">Remove picture</button>';
+    '<span class="rtl rimgv">' + w + '%</span><span class="muted rimgtip">or drag the picture’s corner</span><span class="tsep"></span><button type="button" class="tbtn sm2 danger" data-act="edImgDel" data-ed="' + id + '">Remove picture</button>';
 }
 function edImgSet(id, v) { const ed = ED[id]; if (!ed || !ed.img) return; v = Math.max(10, Math.min(100, Math.round(+v) || 100)); ed.img.style.width = v < 100 ? v + '%' : ''; if (!ed.img.getAttribute('style')) ed.img.removeAttribute('style'); edImgBar(id, ed.img); ed.body.dispatchEvent(new Event('input')); }
 ACT.edImgSize = (b) => edImgSet(b.dataset.ed, b.dataset.v);
-CHANGE.edImgSlide = (el) => edImgSet(el.dataset.ed, el.value);
+// the corner handle on the picked picture: drag it to resize (a share of the editor's width, saved with the notes)
+function edImgGrip(id) {
+  const ed = ED[id], h = ed && ed.root.querySelector('.rimgh'); if (!h) return;
+  if (!ed.img || !ed.body.contains(ed.img)) { h.hidden = true; return; }
+  const r = ed.img.getBoundingClientRect(), b = ed.body.getBoundingClientRect(), o = ed.root.getBoundingClientRect();
+  if (r.bottom < b.top + 8 || r.top > b.bottom - 8) { h.hidden = true; return; }   // scrolled out of the box
+  h.hidden = false; h.style.left = (r.right - o.left - 9) + 'px'; h.style.top = (Math.min(r.bottom, b.bottom) - o.top - 9) + 'px';   // a tall picture: the handle rides the box's bottom edge
+}
+document.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest && e.target.closest('.rimgh'); if (!h || e.button) return; const id = h.dataset.ed, ed = ED[id]; if (!ed || !ed.img) return; e.preventDefault();
+  const img = ed.img, left = img.getBoundingClientRect().left, cs = getComputedStyle(ed.body), full = ed.body.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); let pct = parseInt(img.style.width, 10) || 100;
+  try { h.setPointerCapture(e.pointerId); } catch {}
+  const move = (ev) => { pct = Math.max(10, Math.min(100, Math.round((ev.clientX - left) / full * 100))); img.style.width = pct + '%'; edImgGrip(id); const v = ed.root.querySelector('.rimgv'); if (v) v.textContent = pct + '%'; };
+  const up = () => { h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up); edImgSet(id, pct); };
+  h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+});
 ACT.edImgDel = (b) => { const ed = ED[b.dataset.ed]; if (!ed || !ed.img) return; ed.img.remove(); edImgBar(b.dataset.ed, null); ed.body.dispatchEvent(new Event('input')); };
 function edCell(id) { const ed = ED[id], s = getSelection(); const n = s.rangeCount && s.anchorNode; const c = n && (n.nodeType === 1 ? n : n.parentElement).closest('td,th'); return c && ed.body.contains(c) ? c : null; }
 function edTables(id) {
@@ -747,7 +769,7 @@ async function markSeen(path, list) {
 }
 function teamHeader(d) {
   const b = d.board; if (!b.logo && !b.blurb) return d.access.manage ? '<div class="banner info noprint">' + (d.kind === 'lead' ? 'Add a logo and a short blurb with <b>Edit header</b>.' : d.kind === 'dept' ? 'Add the department’s logo and a welcome blurb with <b>Edit department header</b>.' : 'Add your team’s logo and a welcome blurb with <b>Manage › Edit team header</b>.') + ' It stays at the top of this page.</div>' : '';
-  return '<section class="card tn-head' + (b.logo ? '' : ' nologo') + '">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="' + esc(d.team.name) + ' logo"' + (b.logoSize && b.logoSize < 100 ? ' style="width:' + (+b.logoSize) + '%"' : '') + '>' : '') + '<div class="tn-blurb rich">' + b.blurb + '</div></section>';
+  return '<section class="card tn-head' + (b.logo ? '' : ' nologo') + '">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="' + esc(d.team.name) + ' logo"' + (b.logoH ? ' style="height:' + (+b.logoH) + 'px"' : '') + '>' + (d.access.manage ? '<div class="tn-grip noprint" data-grip="tnLogo" title="Drag to resize the picture. Double-click for the automatic size."><span></span></div>' : '') : '') + '<div class="tn-blurb rich">' + b.blurb + '</div></section>';
 }
 // when a reminder shows: until a date, or every weekday / every Monday (until a date, or for good)
 const REM_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -903,16 +925,28 @@ ACT.tnTakers = () => {
     '</div><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
 };
 FORM.tnTakers = async (d) => { const ids = Object.keys(d).filter((k) => k.startsWith('u') && d[k]).map((k) => +k.slice(1)); await api('PUT', TN.base + '/note-takers', { userIds: ids }); closeModal(); toast('Note takers saved.'); route(); };
-// the header picture's size: saved as soon as the slider is let go
-CHANGE.tnLogoSize = async (el) => { const v = +el.value; $('#logoSizeV').textContent = v < 100 ? v + '% of the width' : 'Full width';
-  try { await api('PUT', TN.base + '/board', { logoSize: v }); TN.data.board.logoSize = v; toast('Picture size saved.'); } catch (e) { toast(e.message); } };
+// the header picture: whoever manages the notes drags its bottom edge to make it taller or shorter (saved on release);
+// a double-click on the edge goes back to the automatic size
+document.addEventListener('pointerdown', (e) => {
+  const g = e.target.closest && e.target.closest('.tn-grip'); if (!g || e.button) return;
+  const img = g.parentElement.querySelector('img'); if (!img) return; e.preventDefault();
+  const y0 = e.clientY, h0 = img.getBoundingClientRect().height; let h = Math.round(h0), moved = false; g.classList.add('on'); try { g.setPointerCapture(e.pointerId); } catch {}
+  const move = (ev) => { h = Math.max(60, Math.min(600, Math.round(h0 + ev.clientY - y0))); if (Math.abs(ev.clientY - y0) > 2) moved = true; if (moved) img.style.height = h + 'px'; };
+  const up = async () => { g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); g.classList.remove('on'); if (!moved) return;
+    try { await api('PUT', TN.base + '/board', { logoH: h }); TN.data.board.logoH = h; toast('Picture size saved.'); } catch (err) { toast(err.message); } };
+  g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+});
+document.addEventListener('dblclick', async (e) => {
+  const g = e.target.closest && e.target.closest('.tn-grip'); if (!g) return; const img = g.parentElement.querySelector('img');
+  try { await api('PUT', TN.base + '/board', { logoH: null }); TN.data.board.logoH = null; if (img) img.style.height = ''; toast('Back to the automatic size.'); } catch (err) { toast(err.message); }
+});
 ACT.tnHeader = () => {
   const b = TN.data.board;
   modal('<h2>Team header</h2><p class="sub" style="margin-bottom:12px">Shown at the top of the notes page. Only managers can change it.</p>' +
     '<div class="logorow"><div class="logoprev" id="logoPrev">' + (b.logo ? '<img src="' + esc(b.logo) + '" alt="">' : '<span class="muted">No logo</span>') + '</div>' +
     '<div style="display:flex;flex-direction:column;gap:6px"><label class="btn sm" style="display:inline-flex;align-items:center;cursor:pointer">Upload logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-change="tnLogo" hidden></label>' +
     (b.logo ? '<button class="btn sm danger" data-act="tnLogoDel">Remove logo</button>' : '') + '<span class="muted" style="font-size:12px">PNG, JPEG, WebP or GIF. Large images are shrunk automatically.</span></div></div>' +
-    '<label class="f logosize">Picture size on the page <span class="muted" id="logoSizeV">' + (b.logoSize && b.logoSize < 100 ? b.logoSize + '% of the width' : 'Full width') + '</span><input type="range" min="20" max="100" step="5" value="' + (b.logoSize || 100) + '" data-change="tnLogoSize" aria-label="Picture size"></label>' +
+    '<p class="muted" style="font-size:12px;margin:10px 0 0">To resize the picture, close this and drag its bottom edge on the notes page. Double-click the edge to go back to the automatic size.</p>' +
     '<div style="margin-top:12px">' + editorHtml('hdrEd', { label: 'Team blurb', placeholder: 'Welcome message, contact info, break rules…', pills: true, tables: true, upload: TN.base + '/images' }) + '</div>' +
     '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnHeaderSave">Save header</button></div>', true);
   mountEditor('hdrEd', { html: b.blurb, tables: true, upload: TN.base + '/images' });
@@ -980,6 +1014,7 @@ async function viewOneOnes(threadId) {
       '<section class="oothread">' + ooThreadHtml(t, th, other) + '</section></div>'
       : '<div class="card pad emptyc"><span class="emptyart">' + ic('oneones') + '</span><p class="sub">' + (L.canStart.length ? 'No 1x1s yet. Pick someone above to start one.' : 'No 1x1s yet. When your manager starts one with you, it shows up here.') + '</p></div>'));
   paintBadges();
+  if (t && t.role === 'manager' && !t.peer && window.CDSHADOW) window.CDSHADOW.askPaint(t.id, other.name).catch(() => {});
   if (t && (t.role === 'manager' || t.role === 'shadow')) {   // a shadow writes in a teammate's 1x1 while the teammate lets them
     setComposerScope({ key: 'oo' + t.id, upload: '/api/oneones/' + t.id + '/images', audio: '/api/oneones/' + t.id + '/audio', title: (t.role === 'shadow' ? '1x1: ' : '1x1 with ') + other.name, pill: '1x1 notes', today: th.today, members: [{ id: other.id, name: other.name, username: other.username }], care: t.peer ? null : t.id,
       load: (date) => api('GET', '/api/oneones/' + t.id + '/day?date=' + date),
@@ -1031,21 +1066,23 @@ const CARE_KIND = { call: 'Call', email: 'Email' };
 const careMonth = (m, from) => (m ? '<p class="caremonth">' + ic('care') + ' CARE this month' + (from ? ' with ' + esc(from) : '') + ': <b>' + m.avg.toFixed(1) + '</b> average · ' + m.n + (m.n === 1 ? ' review' : ' reviews') + '</p>' : '');
 function careBlock(c, threadId, write, from) {
   if (!c) return '';
+  const pr = String(threadId)[0] === 'p';   // a practice 1x1's review (Manager shadow): no rubric page, no follow-ups
   const at = ' data-id="' + threadId + '" data-date="' + c.date + '"', fin = c.final == null ? '–' : c.final.toFixed(1);
   const chips = '<span class="carechips">' + c.letters.map((l) => '<span class="carechip ck-' + l.key + '"><b>' + l.key.toUpperCase() + '</b>' + (l.level == null ? '–' : l.level) + '</span>').join('') + '</span>';
-  if (c.draft) return '<article class="card careblk draft noprint"><div class="carehd"><div><b class="caret">' + ic('care') + ' CARE review · ' + CARE_KIND[c.kind] + ' <span class="pill warn">Draft</span></b><div class="caresub">Not finished yet. Only you see it until it is.</div></div>' + chips + '</div>' +
+  if (c.draft) return '<article class="card careblk draft noprint"><div class="carehd"><div><b class="caret">' + ic('care') + ' CARE review · ' + CARE_KIND[c.kind] + (pr ? ' <span class="pill">Practice</span>' : '') + ' <span class="pill warn">Draft</span></b><div class="caresub">' + (pr ? 'Not finished yet. It isn’t sent with the practice 1x1 until it is.' : 'Not finished yet. Only you see it until it is.') + '</div></div>' + chips + '</div>' +
     (write ? '<div class="careacts"><button class="btn sm" data-act="careEdit"' + at + '>Finish the review</button><button class="btn sm danger" data-act="careRemove"' + at + '>Remove</button></div>' : '') + '</article>';
   const low = c.letters.reduce((a, l) => (a == null || l.level < a.level ? l : a), null);
-  return '<article class="card careblk"><div class="carehd"><div><b class="caret">' + ic('care') + ' CARE review · ' + CARE_KIND[c.kind] + (from ? ' <span class="muted">from ' + esc(from) + '</span>' : '') + (c.shadow ? ' <span class="tag shchip" title="A manager’s shadow helped write this review">shadow</span>' : '') + '</b>' +
-    '<div class="caresub">' + [c.noted ? 'Note left on ' + niceY(c.noted) : '', c.account ? '<a href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">Open the account</a>' : '', '<a href="#/care/rubric/' + threadId + '/' + c.date + '">See the whole ' + CARE_KIND[c.kind] + ' rubric</a>'].filter(Boolean).join(' · ') + '</div></div>' +
+  return '<article class="card careblk"><div class="carehd"><div><b class="caret">' + ic('care') + ' CARE review · ' + CARE_KIND[c.kind] + (from ? ' <span class="muted">from ' + esc(from) + '</span>' : '') + (pr ? ' <span class="pill">Practice</span>' : '') + (c.shadow ? ' <span class="tag shchip" title="A manager’s shadow helped write this review">shadow</span>' : '') + '</b>' +
+    '<div class="caresub">' + [c.noted ? 'Note left on ' + niceY(c.noted) : '', c.account ? '<a href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">Open the account</a>' : '', pr ? '' : '<a href="#/care/rubric/' + threadId + '/' + c.date + '">See the whole ' + CARE_KIND[c.kind] + ' rubric</a>'].filter(Boolean).join(' · ') + '</div></div>' +
     '<div class="carescore">' + chips + '<span class="carefinal"><b>' + fin + '</b><small>Final score</small></span></div></div>' +
     c.letters.map((l) => '<div class="carel"><div class="carelh"><span class="careltr ck-' + l.key + '">' + l.key.toUpperCase() + '</span><b>' + esc(l.name) + '</b><span class="pill ' + (['bad', 'hot', 'info', 'ok'][l.level] || '') + '">' + l.level + ' · ' + esc(l.levelName) + '</span></div>' +
       (l.picked.length ? '<ul>' + l.picked.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') + (l.comment ? '<p class="carecm">' + esc(l.comment).replace(/\n/g, '<br>') + '</p>' : '') + '</div>').join('') +
-    (write ? '<div class="careacts noprint"><button class="btn sm" data-act="careEdit"' + at + '>Edit the review</button>' + (low && low.level < 3 ? '<button class="btn sm" data-act="careFollow"' + at + ' data-k="' + low.key + '">Make a follow-up from ' + low.key.toUpperCase() + '</button>' : '') + '<button class="btn sm danger" data-act="careRemove"' + at + ' style="margin-left:auto">Remove</button></div>' : '') + '</article>';
+    (write ? '<div class="careacts noprint"><button class="btn sm" data-act="careEdit"' + at + '>Edit the review</button>' + (low && low.level < 3 && !pr ? '<button class="btn sm" data-act="careFollow"' + at + ' data-k="' + low.key + '">Make a follow-up from ' + low.key.toUpperCase() + '</button>' : '') + '<button class="btn sm danger" data-act="careRemove"' + at + ' style="margin-left:auto">Remove</button></div>' : '') + '</article>';
 }
 function ooThreadHtml(t, th, other) {
   if (th) OO.th = th;
   return (t && t.role === 'director' && t.personId ? '<a href="#/person/' + t.personId + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(other.name) + '’s record</a>' : '') + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' || t.role === 'shadow' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn" data-act="nbin" data-base="/api/oneones/' + t.id + '" title="Days you deleted in the last 30 days">' + ic('archive') + ' Recycle bin</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'shadow' ? '<span class="pill info">' + ic('learn') + ' Helping until ' + nice(new Date(t.until)) + '</span><button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : t.role === 'director' ? '<span class="pill">Director view · read-only</span>' : t.peer ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today && e.notes) ? 'Edit your notes for today' : 'Add your notes') + '</button>' : '<span class="pill">Read-only</span>') + '</span></div>' +
+        (t.role === 'manager' && !t.peer && window.CDSHADOW ? '<div id="ooAsk" class="noprint"></div>' : '') +   // Manager shadow: ask this agent to let a shadow help
         (OO.q ? '' : ooFollowHtml(t, th.followups || [])) + careMonth(th.care) +
         (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen || (e.notes && e.notes.unseen) ? '<span class="new-flag">New</span>' : '') + '</div>' +
           (!e.html ? (t.peer && t.role === 'agent' ? '<p class="sub oonone">' + esc(other.name.split(' ')[0]) + ' hasn’t written notes for this day yet.</p>' : '') + ooMgrNotes(t, e, other) + careBlock(e.care, t.id, (t.role === 'manager' || t.role === 'shadow') && !(e.care && e.care.handed)) : '') + (!e.html ? '' :
