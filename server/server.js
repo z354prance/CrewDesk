@@ -534,6 +534,7 @@ route('POST', '/api/people/:id/link', ({ user, params, body }) => {
   if (q('SELECT 1 FROM users WHERE person_id=?').get(into.id)) bad('That record already has its own sign-in.');
   const r = mergePeople(into, from);
   q('UPDATE users SET name=? WHERE id=?').run(into.name, fu.id);
+  if (TRANSFER) tx(() => TRANSFER.joined(user, into, q('SELECT * FROM teams WHERE id=?').get(into.team_id), from.id));
   audit(user.id, 'person.linked', { person: into.id, team: into.team_id, detail: { from: from.name, fromId: from.id, moved: r.moved } });
   return r;
 });
@@ -545,6 +546,7 @@ route('POST', '/api/people/:id/claim', ({ user, params, body }) => {
   const t = q('SELECT * FROM teams WHERE id=?').get(+body.teamId); if (!t) bad('Choose a team.');
   if (!canManageTeam(teamLevel(user, t.id))) deny();
   q('UPDATE people SET team_id=? WHERE id=?').run(t.id, p.id);
+  if (TRANSFER) tx(() => TRANSFER.joined(user, p, t));   // someone taken off a team earlier: the 1x1 rule for a move applies now
   audit(user.id, 'person.assigned', { person: p.id, team: t.id, detail: { name: p.name, team: t.name } });
   return { ok: true };
 });
@@ -854,11 +856,19 @@ route('POST', '/api/people/:id/move', ({ user, params, body }) => {
     const from = p.team_id != null ? q('SELECT director_id FROM teams WHERE id=?').get(p.team_id) : null;
     if (user.role !== 'director' || (p.team_id != null && (!from || from.director_id !== user.id)) || (t && t.director_id !== user.id)) deny();
   }
+  // sent to another department and not placed yet: only that department's director (or an admin) puts them on a team, and only on one of its teams
+  const wm = TRANSFER ? TRANSFER.waitingOf(p.id) : null;
+  if (wm && user.role !== 'admin' && (!t || t.department_id !== wm.to_dept)) bad('They’re waiting to be placed by another department.');
   const fromT = p.team_id != null ? q('SELECT * FROM teams WHERE id=?').get(p.team_id) : null;
   q('UPDATE people SET team_id=? WHERE id=?').run(t ? t.id : null, p.id);
   audit(user.id, 'person.moved', { person: p.id, team: t ? t.id : null, detail: { from: p.team_id, to: t ? t.id : null } });
   const extrasRemoved = pruneExtras();
-  if (TRANSFER) tx(() => TRANSFER.afterMove(user, p, fromT, t));   // team to team: the same rules as a manager's move (who holds the 1x1, the schedule, builds)
+  if (TRANSFER) tx(() => {
+    if (wm && t) TRANSFER.placedBy(user, wm, t);   // what follows was settled when they were sent
+    else if (fromT && !t) TRANSFER.left(p, fromT);   // off a team: their 1x1 stays put until they're on a team again
+    else if (!fromT && t) TRANSFER.joined(user, p, t);   // back on a team: a move from the team they left
+    else TRANSFER.afterMove(user, p, fromT, t);   // team to team: the same rules as a manager's move (who holds the 1x1, the schedule, builds)
+  });
   return { ok: true, extrasRemoved };   // an extra team that's now their home team, or outside the new department, goes
 });
 // ---------- extra teams (cross-trained agents): set by the home team's manager or director, or an admin ----------
@@ -1033,6 +1043,13 @@ const personName = (v, label) => str(String(v ?? '').replace(/\s+/g, ' '), 40, l
 const nameToUsername = (first, last) => (String(first) + String(last)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 36);
 // the first free one: jsmith, then jsmith2, jsmith3...
 const freeUsername = (base) => { for (let n = 1; ; n++) { const u = n === 1 ? base : base + n; if (!q('SELECT 1 FROM users WHERE username=?').get(u)) return u; } };
+// linking a sign-in to an attendance record: never an admin's account (admins don't see attendance, and the record would
+// count as their own), and never a record that someone else already signs in to
+function recordFree(pid, role, userId) {
+  if (!pid) return;
+  if (role === 'admin') bad('An admin account can’t be linked to an attendance record.');
+  if (q('SELECT 1 FROM users WHERE person_id=? AND id<>?').get(pid, userId)) bad('That record already has its own sign-in.');
+}
 route('POST', '/api/admin/users', async ({ user, body, sess }) => {
   const role = ['agent', 'manager', 'director', 'admin'].includes(body.role) ? body.role : bad('Choose a role.');
   const teamId = body.teamId ? +body.teamId : null;
@@ -1051,6 +1068,7 @@ route('POST', '/api/admin/users', async ({ user, body, sess }) => {
   const id = tx(() => {
     let personId = body.personId ? +body.personId : null;
     if (personId && !personAccess(user, personId).p) bad('That person wasn’t found.');
+    recordFree(personId, role, 0);
     if (!personId && (role === 'agent' || body.createPerson)) personId = q('INSERT INTO people(team_id,name,settings,created_at) VALUES(?,?,?,?)').run(teamId, name, '{}', now()).lastInsertRowid;
     const r = q('INSERT INTO users(username,name,pass_hash,role,must_change,temp_until,person_id,created_at) VALUES(?,?,?,?,1,?,?,?)').run(username, name, passHash, role, tempUntil(), personId, now());
     audit(user.id, 'user.created', { person: personId, team: teamId, detail: { username, role } });
@@ -1080,6 +1098,7 @@ route('PATCH', '/api/admin/users/:id', ({ user, params, body }) => {
   if (body.personId !== undefined) {
     const pid = body.personId ? +body.personId : null;
     if (pid && !q('SELECT 1 FROM people WHERE id=? AND deleted=0').get(pid)) bad('That person wasn’t found.');
+    recordFree(pid, body.role != null ? body.role : u.role, u.id);
     q('UPDATE users SET person_id=? WHERE id=?').run(pid, u.id);
     audit(user.id, 'user.linked', { person: pid, detail: { user: u.username } });
   }
@@ -1194,6 +1213,7 @@ route('DELETE', '/api/admin/teams/:id', ({ user, params }) => {
   const n = tx(() => {
     const files = FILES.teamDeleted(t.id);   // its files go to the department's files, or a 30-day bin
     const moved = q('SELECT COUNT(*) c FROM people WHERE team_id=? AND deleted=0').get(t.id).c;
+    if (TRANSFER) for (const p of q('SELECT * FROM people WHERE team_id=? AND deleted=0').all(t.id)) TRANSFER.left(p, t);   // so the 1x1 rule applies when they join a team
     q('UPDATE people SET team_id=NULL WHERE team_id=?').run(t.id);
     q('DELETE FROM team_access WHERE team_id=?').run(t.id);
     q('DELETE FROM teams WHERE id=?').run(t.id);

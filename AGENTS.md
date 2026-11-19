@@ -279,8 +279,15 @@ anything structural; this file is the short list of rules.
   - Also: shifts from today on leave the old team's schedule (`sc_days`, `sc_repeat`, `sc_defaults`), running builds go back to
     unassigned, a Manager shadow ends, extra teams that no longer fit go, Crosstrain levels are dropped when the department changes,
     status goes Offline.
-  - **Undo** (`POST /api/moves/:id/undo`, the mover only): 10 minutes, or any time while the agent still waits to be placed; it restores
-    a snapshot kept on the move (`undo`, cleared afterwards).
+  - **Undo** (`POST /api/moves/:id/undo`, the mover only): 10 minutes, or 24 hours (`WAIT_MS`) while the agent still waits to be placed; it
+    restores a snapshot kept on the move (`undo`, cleared afterwards). What the receiving manager wrote in the 1x1 meanwhile goes with it (decided Nov 18).
+  - **Waiting to be placed** (`waitingOf()`): `/claim`, `/link` and a director's `/move` refuse them unless it's that department's own director
+    placing them on one of its teams; an admin may. Either way the open move is marked placed (`placedBy()`).
+  - **Taken off a team, put on one later** (decided Nov 18): nothing changes while they're on no team (`person_left` remembers the team, its
+    department and manager). When they join a team (`/move`, `/claim`, `/link`), `joined()` runs the move rules from the team they left: same
+    department, the new manager gets the 1x1; another department, only the agent keeps it; the same team, nothing. A deleted team counts too.
+  - **Linking a sign-in to an attendance record** (`recordFree()`): never an admin's account, never a record someone else signs in to.
+  - **Messages** (`pushMsg()`): a changed message is only pushed to members whose `since_id` is before it.
   - Notices on Home (`GET /api/moves/notices`): the receiving manager, the agent ("Your 1x1 history is now with …"), and a count for a
     department's leads with people to place. The older director/admin route (`/api/people/:id/move`) runs the same effects for a
     team-to-team move (`afterMove`), without Undo.

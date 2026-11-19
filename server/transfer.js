@@ -7,15 +7,16 @@
 //    the receiving manager and the old manager no longer sees it. Another department: only the agent keeps reading it.
 //  - What stays or ends: shifts from today on leave the old team's schedule; running builds go back to unassigned; a
 //    manager shadow ends; extra teams that no longer fit go; Crosstrain levels are dropped when the department changes.
-//  - Undo (10 minutes; any time while someone is still waiting to be placed) puts all of it back from a snapshot.
+//  - Undo (10 minutes; 24 hours while someone is still waiting to be placed) puts all of it back from a snapshot.
 //  - Admins see none of this: no names in the audit log beyond what person.moved already held, never a note's text.
 module.exports = function setupTransfer(x) {
   const { db, q, now, route, bad, deny, audit, tx, today, pruneExtras, TNX, STATUS } = x;
   db.exec(`CREATE TABLE IF NOT EXISTS person_moves(id INTEGER PRIMARY KEY, person_id INTEGER NOT NULL, user_id INTEGER, from_team INTEGER, to_team INTEGER, to_dept INTEGER,
     same_dept INTEGER NOT NULL DEFAULT 0, by_id INTEGER, at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', undo TEXT, undone_at INTEGER, placed_at INTEGER, placed_by INTEGER,
     seen_mgr INTEGER NOT NULL DEFAULT 0, seen_agent INTEGER NOT NULL DEFAULT 0);
-    CREATE INDEX IF NOT EXISTS person_moves_person ON person_moves(person_id, at);`);
-  const UNDO_MS = 10 * 60e3, NOTICE_MS = 14 * 86400e3;
+    CREATE INDEX IF NOT EXISTS person_moves_person ON person_moves(person_id, at);
+    CREATE TABLE IF NOT EXISTS person_left(person_id INTEGER PRIMARY KEY, team_id INTEGER, dept_id INTEGER, owner_id INTEGER, at INTEGER NOT NULL);`);
+  const UNDO_MS = 10 * 60e3, WAIT_MS = 24 * 3600e3, NOTICE_MS = 14 * 86400e3;   // Undo: 10 minutes; a day while they still wait to be placed (decided Nov 18)
   const team = (id) => (id ? q('SELECT * FROM teams WHERE id=?').get(id) : null), dept = (id) => (id ? q('SELECT * FROM departments WHERE id=?').get(id) : null);
   const nameOf = (id) => (q('SELECT name FROM users WHERE id=?').get(id) || {}).name || null;
   const agentOf = (p) => q('SELECT * FROM users WHERE person_id=?').get(p.id) || null;
@@ -78,7 +79,19 @@ module.exports = function setupTransfer(x) {
     const { same } = effects(p, u, F, T);
     q('INSERT INTO person_moves(person_id,user_id,from_team,to_team,to_dept,same_dept,by_id,at) VALUES(?,?,?,?,?,?,?,?)').run(p.id, u ? u.id : null, F.id, T.id, T.department_id, same ? 1 : 0, by.id, now());
   }
-  const sweep = () => q('UPDATE person_moves SET undo=NULL WHERE undo IS NOT NULL AND at<? AND (to_team IS NOT NULL OR undone_at IS NOT NULL)').run(now() - UNDO_MS);
+  // taken off a team (Teams & access, a director, a deleted team): nothing changes yet. Their 1x1 stays where it is until they're
+  // put on a team again; then it's a move from the team they left (decided Nov 18): same department, the new manager gets the
+  // 1x1 history; another department, only the agent keeps reading it. Back on the same team: nothing to do.
+  const left = (p, F) => { if (F) q('INSERT OR REPLACE INTO person_left(person_id,team_id,dept_id,owner_id,at) VALUES(?,?,?,?,?)').run(p.id, F.id, F.department_id == null ? null : F.department_id, F.owner_id || null, now()); };
+  function joined(by, p, T, leftId) {
+    const L = q('SELECT * FROM person_left WHERE person_id=?').get(leftId || p.id); if (!L) return;
+    q('DELETE FROM person_left WHERE person_id=?').run(L.person_id);
+    if (T) afterMove(by, p, { id: L.team_id, department_id: L.dept_id, owner_id: L.owner_id }, T);   // the team as it was when they left it
+  }
+  // waiting to be placed in another department: the open move, and marking it placed when a director or an admin puts them on a team
+  const waitingOf = (pid) => q('SELECT * FROM person_moves WHERE person_id=? AND to_team IS NULL AND placed_at IS NULL AND undone_at IS NULL ORDER BY id DESC LIMIT 1').get(pid) || null;
+  const placedBy = (by, m, T) => q('UPDATE person_moves SET to_team=?, placed_at=?, placed_by=?, undo=NULL, seen_agent=0, seen_mgr=? WHERE id=?').run(T.id, now(), by.id, T.owner_id === by.id ? 1 : 0, m.id);
+  const sweep = () => q('UPDATE person_moves SET undo=NULL WHERE undo IS NOT NULL AND ((at<? AND (to_team IS NOT NULL OR undone_at IS NOT NULL)) OR at<?)').run(now() - UNDO_MS, now() - WAIT_MS);
 
   route('GET', '/api/people/:id/move-options', ({ user, params }) => { const { F } = mine(user, params.id); return options(F); });
   route('POST', '/api/people/:id/transfer', ({ user, params, body }) => {   // { teamId, note } or { deptId, note }
@@ -88,11 +101,11 @@ module.exports = function setupTransfer(x) {
     const D = O.depts.some((d) => d.id === +B.deptId) && dept(+B.deptId); if (!D) bad('Choose a department.');
     return { id: move(user, p, u, F, null, D, note), department: D.name };
   });
-  // Undo, by whoever made the move: within 10 minutes, or any time while the agent is still waiting to be placed
+  // Undo, by whoever made the move: within 10 minutes, or within 24 hours while the agent is still waiting to be placed
   route('POST', '/api/moves/:id/undo', ({ user, params }) => {
     const m = q('SELECT * FROM person_moves WHERE id=?').get(+params.id); if (!m || m.by_id !== user.id || m.undone_at) deny();
     const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(m.person_id), waiting = m.to_team == null && !m.placed_at;
-    if (!p || !m.undo || (!waiting && now() - m.at > UNDO_MS)) bad('It’s too late to undo this move.');
+    if (!p || !m.undo || now() - m.at > (waiting ? WAIT_MS : UNDO_MS)) bad('It’s too late to undo this move.');
     if ((p.team_id || null) !== (m.to_team || null) || (m.placed_at && !waiting)) bad('They’ve been moved again since, so this can’t be undone.');
     if (!team(m.from_team)) bad('That team is gone.');
     tx(() => { q('UPDATE people SET team_id=? WHERE id=?').run(m.from_team, p.id); undoEffects(JSON.parse(m.undo)); pruneExtras();
@@ -134,5 +147,5 @@ module.exports = function setupTransfer(x) {
     else deny();
     return { ok: true };
   });
-  return { afterMove, options, _test: { sweep } };
+  return { afterMove, left, joined, waitingOf, placedBy, options, _test: { sweep } };
 };

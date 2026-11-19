@@ -200,7 +200,8 @@ module.exports = function setupMessages(x) {
   const streams = new Map();   // user id -> Set of open responses
   const send = (res, ev, data) => { try { res.write('event: ' + ev + '\ndata: ' + JSON.stringify(data) + '\n\n'); } catch {} };
   function push(userIds, ev, data) { for (const id of new Set(userIds)) for (const res of streams.get(id) || []) send(res, ev, typeof data === 'function' ? data(id) : data); }
-  const pushMsg = (convId, row, nonce) => { const ids = activeIds(convId); push(ids, 'msg', (uid) => ({ rev: row.rev, nonce: nonce || null, message: msgsOut([row], userById(uid) || { id: uid })[0] })); };
+  // only to people who can see the message: someone who joined after it was written never gets it (a reaction, an edit or a pin sends it again)
+  const pushMsg = (convId, row, nonce) => { const ids = q('SELECT user_id FROM msg_members WHERE conv_id=? AND left_at IS NULL AND since_id<?').all(convId, row.id).map((r) => r.user_id); push(ids, 'msg', (uid) => ({ rev: row.rev, nonce: nonce || null, message: msgsOut([row], userById(uid) || { id: uid })[0] })); };
   const pushConv = (convId, extra = []) => push(activeIds(convId).concat(extra), 'conv', { id: convId, rev: curRev() });
   route('GET', '/api/messages/stream', { raw: true }, ({ user, req, res, sess }) => {
     need(user);
