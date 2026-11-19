@@ -177,6 +177,7 @@ async function viewDashboard() {
     builds: window.CDBUILDS ? window.CDBUILDS.homeRows().catch(() => []) : null,
     sh: window.CDSHADOW && !isAdmin() ? window.CDSHADOW.homeRows().catch(() => []) : null,   // Manager shadow: drafts to review, practice 1x1s, shadowing that ends soon
     shc: window.CDSHADOW && S.me.shadow ? window.CDSHADOW.homeCard().catch(() => null) : null,   // the shadow's own Shadow tasks card
+    lists: window.CDLISTS ? window.CDLISTS.homeCard().catch(() => null) : null,   // Checklists: today's lists and the next thing to tick
     status: window.CDSTATUS ? window.CDSTATUS.homeCard().catch(() => '') : null,
     stl: window.CDSTATUS && window.CDSTATUS.homeRows && isMgr() ? window.CDSTATUS.homeRows().catch(() => []) : null,
     sched: window.CDSCHED ? window.CDSCHED.homeRows().catch(() => []) : null,
@@ -428,6 +429,7 @@ async function viewDashboard() {
   me.push({ k: 'checklist', label: 'My checklist', empty: !todo.length, html: card('My checklist', link('#/notes', 'Open notes'), '<div class="dchk">' + todo.slice(0, 10).map((x) =>
     '<label class="dchkrow"><input type="checkbox" data-change="chkTick" data-id="' + x.id + '" data-line="' + x.line + '"><span>' + esc(x.text.replace(/\*\*|~~|`/g, '')) + '<small class="muted">' + esc(x.title) + '</small></span></label>').join('') + '</div>' +
     (todo.length > 10 ? '<p class="muted" style="font-size:13px;margin:6px 0 0">And ' + (todo.length - 10) + ' more in your notes.</p>' : ''), 'dchkcard') });
+  if (R.lists) me.push({ k: 'lists', label: 'Checklists', html: card('Checklists', link('#/checklists', 'Open checklists'), R.lists.html, 'clcard-home') });
   me.push({ k: 'pins', label: 'Pinned notes', empty: !R.pins.length, html: card('Pinned notes', link('#/notes', 'Open notes'), !R.pins.length ? '<p class="sub">No pinned notes yet. Pin one in <a href="#/notes">Personal notes</a> to keep it here.</p>' : R.pins.slice(0, 3).map((n) => { const lines = n.body.split('\n').filter((l) => l.trim()); const title = n.title || plain(lines[0] || 'Untitled');
     return '<a class="dpinn" href="#/notes" data-act="dOpenNote" data-id="' + n.id + '"><b>' + esc(title.slice(0, 60)) + '</b><span>' + esc((n.title ? lines : lines.slice(1)).map(plain).filter(Boolean).join(' · ').slice(0, 140)) + '</span></a>'; }).join('')) });
   sections.push(...me);
@@ -552,6 +554,7 @@ const HOME_CARDS = {
   myatt: ['agent manager director', 'you', 'Your percentage and how much room you have', 'attendance'],
   timehol: ['agent manager director', 'you', 'Your time off and the next company holidays', 'holidays'],
   myshout: ['agent manager director', 'you', 'When you were mentioned in team notes this week', 'sparkle'],
+  lists: ['agent manager director admin', 'planner', 'Your checklists that are due today: how far along each one is, and the next thing to tick', 'checkc'],
   checklist: ['agent manager director admin', 'planner', 'Unticked checklist items from your personal notes, ticked off right from Home', 'checkc'],
   pins: ['agent manager director admin', 'planner', 'Personal notes you pinned', 'notes'],
   upnext: ['agent manager director admin', 'planner', 'The next things on your calendar', 'calendar'],

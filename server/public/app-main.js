@@ -404,6 +404,7 @@ async function route() {
     else if ((r = m(/^#\/search(?:\/(.*))?$/))) await viewSearch(r[1] ? decodeURIComponent(r[1]) : '');
     else if (h === '#/calendar') await viewCalendar();
     else if (h === '#/notes') await viewNotes();
+    else if (h === '#/checklists') await window.CDLISTS.view();   // Checklists: your own lists, any time or on a schedule
     else if (isMgr() && h === '#/modules') await viewModules();
     else if ((r = m(/^#\/files(?:\/(\d+|shared)(?:\/f\/(\d+)|\/(bin))?)?$/))) await window.CDFILES.viewFiles(r[1], r[2], r[3]);
     else if ((r = m(/^#\/today(?:\/(\d+))?(?:\/(wall|history|settings))?$/))) await window.CDSCHED.viewToday(r[1], r[2] === 'wall', r[2] === 'wall' ? null : r[2]);

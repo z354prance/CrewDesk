@@ -368,7 +368,7 @@ function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] 
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
 const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let NB = null, TRANSFER = null, SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null, PTO = null, OUTAGE = null;   // team notes module: picture storage and cleanup
+let LISTS = null, NB = null, TRANSFER = null, SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null, PTO = null, OUTAGE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -408,6 +408,7 @@ function nightly() {
   // compact only when there's real space to win back (a whole rewrite of the database otherwise); the backup itself is always compact
   const pg = (k) => db.prepare('PRAGMA ' + k).get()[k], free = pg('freelist_count'), pages = pg('page_count');
   if (SH) { try { SH.nightly(); } catch (e) { console.error('shadow nightly failed', e); } }
+  if (LISTS) { try { LISTS.prune(); } catch (e) { console.error('checklists trim failed', e); } }
   if (NB) { try { const n = NB.prune(); if (n) console.log('Notes: removed ' + n + ' from recycle bins after ' + NB.KEEP + ' days'); } catch (e) { console.error('notes recycle bin trim failed', e); } }
   if (OUTAGE) { try { const n = OUTAGE.prune(); if (n) console.log('Outage board: removed ' + n + ' old items'); } catch (e) { console.error('outage board trim failed', e); } }
   if (METRICS) { try { const n = METRICS.prune(); if (n) console.log('Agent metrics: removed ' + n + ' weeks older than a year'); } catch (e) { console.error('agent metrics trim failed', e); } }
@@ -1689,6 +1690,7 @@ route('GET', '/api/me/export', { raw: true }, ({ user, res }) => {
     events: q('SELECT * FROM cal_events WHERE user_id=? ORDER BY date, id').all(user.id).map((r) => { const e = eventOut(r); return { uid: e.uid, category: name.get(e.category_id) || cats[0].name, ...Object.fromEntries(EV_COLS.filter((k) => k !== 'category_id').map((k) => [k, e[k]])), created_at: e.created_at, updated_at: e.updated_at }; }),
     notes: q('SELECT title, body, date, pinned, created_at, updated_at, folder_id FROM notes WHERE user_id=? ORDER BY id').all(user.id).map(({ folder_id, ...n }) => ({ ...n, body: PICS.pack(n.body, pics), pinned: !!n.pinned, folder: NF.pathOf(user.id, folder_id) || undefined })),   // a folder as its path; pictures go inside the file
     absences: user.person_id ? q('SELECT date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 ORDER BY date, id').all(user.person_id) : [],
+    checklists: LISTS ? LISTS.exportFor(user.id) : [],
 
   };
   out.pictures = pics;
@@ -2117,6 +2119,7 @@ CARDS = require('./cards.js')({ db, q, now, route, personTeams, bad, deny, HttpE
 BULL = require('./bulletin.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, teamLevel, canManageTeam, personTeams, isDate, today });   // Bulletin: announcements, polls, quick links; new-agent checklists
 OUTAGE = require('./outage.js')({ db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, userTz, getSetting });   // Outage board (a department module): services, outages, reports
 TRANSFER = require('./transfer.js')({ db, q, now, route, bad, deny, audit, tx, today, pruneExtras, TNX, STATUS: () => STATUS });   // moving an agent to another team or department
+LISTS = require('./checklists.js')({ db, q, now, route, bad, deny, tx, HttpError, userTz, wallZ });   // Checklists: everyone's own, under Planner (owner-only)
 FUN = require('./fun.js')({ db, q, now, route, bad, deny, today, MSG: () => MSG, readPrefs });   // Home break cards: daily trivia, the word puzzle, private badges
 pruneExtras();   // extra teams that stopped qualifying while the server was down
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });

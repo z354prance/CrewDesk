@@ -2922,3 +2922,29 @@ button.fngmm{cursor:pointer;border-color:var(--accent)}button.fngmm:hover{border
 .tn-head img[style*="height"]{max-height:none}
 .tn-grip{height:12px;margin-top:-12px;position:relative;cursor:ns-resize;display:flex;align-items:center;justify-content:center;touch-action:none}
 .tn-grip span{width:56px;height:4px;border-radius:2px;background:var(--muted);opacity:.45}.tn-grip:hover span,.tn-grip.on span{background:var(--accent);opacity:1}
+
+/* Checklists (Planner): your own lists, any time or on a schedule */
+.clwrap{display:flex;flex-direction:column;gap:12px;max-width:820px}.clgrp{margin:14px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.clcard h2{margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.clcard .sub{margin:2px 0 0}.clhead{align-items:flex-start;gap:12px}
+.clacts{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.clprog{display:flex;align-items:center;gap:10px;margin:12px 0 6px;font-size:13px}
+.clbar{display:inline-block;flex:1;max-width:260px;height:8px;border-radius:var(--r-pill);background:var(--panel2);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line2)}
+.clbar i{display:block;height:100%;border-radius:var(--r-pill);background:var(--accent);transition:width .2s}.clbar.full i{background:var(--teal)}
+.clhist{display:inline-flex;gap:3px;align-items:center}.clhist i{width:9px;height:9px;border-radius:2px;background:var(--panel2);box-shadow:inset 0 0 0 1px var(--line2)}
+.clhist i.some{background:color-mix(in srgb,var(--accent) 45%,var(--panel2))}.clhist i.all{background:var(--teal);box-shadow:none}.clstreak{font-size:12px;white-space:nowrap}
+.clitems{display:flex;flex-direction:column}
+.clrow{display:flex;align-items:center;gap:10px;padding:9px 8px;border-radius:var(--r-md);cursor:pointer;font-size:14px}.clrow+.clrow{border-top:1px solid var(--line2)}
+.clrow input{width:17px;height:17px;accent-color:var(--accent);flex:none}.clrow span{flex:1;min-width:0;overflow-wrap:anywhere}
+.clrow.done span{color:var(--muted);text-decoration:line-through}
+.clrow.next{background:color-mix(in srgb,var(--accent) 9%,transparent);border-top-color:transparent;font-weight:600}.clrow.next+.clrow{border-top-color:transparent}
+.clrow em{font-style:normal;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--accent);flex:none}
+.clnote{margin:10px 0 0;color:var(--teal)}.clnote svg{vertical-align:-3px}
+.clrest{padding:10px 14px}.clrest>.between{gap:12px}.clname{all:unset;cursor:pointer;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;flex:1;min-width:0;font-size:14px}.clname .muted{font-size:13px}
+.clpeek{margin:8px 0 2px;padding-left:20px;font-size:14px;color:var(--ink)}.clpeek li{padding:2px 0}
+.clform .clk[hidden]{display:none}.cldays{display:flex;gap:6px;flex-wrap:wrap}.cldays label{cursor:pointer}.cldays input{position:absolute;opacity:0;pointer-events:none}
+.cldays span{display:inline-block;padding:6px 11px;border-radius:var(--r-pill);border:1px solid var(--input);font-size:13px;font-weight:600;color:var(--muted)}
+.cldays input:checked+span{background:var(--accent);border-color:var(--accent);color:#fff}
+.clquick{gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap}.clev{font-size:13px;display:flex;align-items:center;gap:6px;margin-left:auto}
+.clgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.clform .sub{margin:4px 0 0;font-size:13px}
+.clhome{display:flex;flex-direction:column;gap:12px}.clh>a{color:inherit;text-decoration:none;font-size:14px;gap:8px}.clh>a .muted{font-size:13px;white-space:nowrap}
+.clh .clbar{display:block;max-width:none;margin:5px 0 2px;height:6px}.clh .clrow{padding:6px 6px;margin-top:4px;font-weight:500}.clh.done b{color:var(--muted)}

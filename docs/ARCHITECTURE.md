@@ -19,6 +19,7 @@ server/schedules.js    Schedules (a team module, keeps status on): sc_days draft
 server/metrics.js      Agent metrics (a team module): the weekly report's By Agent CSV, a week at a time; Who's who, Undo, a year kept;
                        My metrics (team module mymetrics): an agent's own row only
 server/transfer.js     moving an agent to another team or department: what follows, who holds the 1x1, Undo, notices
+server/checklists.js   Checklists: each person's own lists with a schedule (owner-only planner data)
 server/games.js        quick game cards: lights out, minesweeper, sliding tiles, make the number (daily boards), typing sprint, memory match; private scores
 server/sudoku.js       the mini sudoku's daily 6×6 grid, made from the date (one solution, same for everyone)
 server/fun.js          Home break cards: daily trivia (department board, card holders only), the daily word puzzle, private badges
@@ -116,6 +117,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `team_board` (header, logo and the daily `template`), `team_notes`, `team_note_takers`, `team_note_seen`, `team_note_reacts`, `team_note_mentions`, `team_reminders` | team notes |
 | `oneone_threads`, `oneone_entries`, `oneone_seen`, `oneone_followups` | 1x1s (a thread is one manager + one agent, or a director + one of their managers); follow-ups are the thread's to-dos (soft-removed for Undo) |
 | `note_images` | pictures in team notes and 1x1s (files in `data/images/`, named by SHA-256, stored once) |
+| `cl_lists`, `cl_items`, `cl_ticks` | Checklists: a person's lists (`sched` JSON, `paused`, `run`), their items, and ticks per item and period (a day, `once`, or `r<run>`) |
 | `cal_events`, `cal_categories`, `notes` | the personal planner. `notes.pos` (and `snotes.pos` for shared notes) is the order someone arranged the list in by dragging (`folderKit().arrange`, `ORDER`): pinned first, never-arranged notes newest first, then by `pos` |
 | `msg_convs`, `msg_members`, `msg_msgs`, `msg_rev`, `msg_mentions` | Messages: a chat (`direct` with a unique `pair`, `group` with an `owner_id` who removes people, or `team` with a unique `team_id`, its members kept in step with the team by `syncTeam()`); `msg_mentions` holds who a message @mentions (and the text matched); `msg_reacts` the icon reactions; `msg_msgs.files` the Files node ids attached (shown by name only through `FILES.canOpen()`); `msg_members.muted`; members with `since_id` (what they can see), `read_id`, `hidden` and a soft `left_at` for Undo; messages with a `rev` from the one counter in `msg_rev`, so `/changes?since=` catches a tab up |
 | `cards`, `card_signs`, `birthdays` | Cards: one row per card (`recipient_id`, `occasion`, `cover`, optional `title` (required for `custom`, with `occ_label` naming the occasion), `effect` (the opening animation; empty means the occasion's own), `deliver_on` date in the recipient's zone, `created_by`, `opened_at` for the confetti once); one note per signer (`body`, `sticker` or `pic`, a `note_images` id with scope `card`); an optional month-day birthday per user. |
