@@ -595,11 +595,30 @@ module.exports = function setupTeamNotes(x) {
   }
   const liveGrant = (threadId, shadowId) => q('SELECT * FROM oneone_grants WHERE thread_id=? AND shadow_id=? AND stopped_at IS NULL AND ends_at>? ORDER BY id DESC LIMIT 1').get(threadId, shadowId, now());
   const shadowGrant = (user, t) => (user.role === 'agent' && t.agent_id !== user.id ? (() => { const g = liveGrant(t.id, user.id); return g && shadowOk(user, t) ? g : null; })() : null);
-  const threadFor = (user, id) => { if (user.role === 'admin') deny(); const t = q('SELECT * FROM oneone_threads WHERE id=?').get(+id); if (!t || (t.manager_id !== user.id && t.agent_id !== user.id && !isDirectorFor(user, t) && !shadowGrant(user, t))) deny(); return t; };
-  const personalThreads = (user) => user.role === 'admin' ? [] : q('SELECT * FROM oneone_threads WHERE manager_id=? OR agent_id=?').all(user.id, user.id)
+  // A held 1x1 (decided Nov 18): the agent moved inside the department to a team that has no manager yet. The manager who wrote
+  // it no longer sees it and nobody writes in it; the agent (and the director) still read it. held_dept is that department.
+  // As soon as the agent's home team in that department has a manager, it's handed to them like any move (earlier days
+  // read-only); if that manager is the one who wrote it, it's simply theirs again. If the agent ends up in another
+  // department instead, it becomes the agent's own Earlier 1x1s. heldSweep() settles this before anyone opens a 1x1.
+  if (!q('PRAGMA table_info(oneone_threads)').all().some((c) => c.name === 'held_dept')) db.exec('ALTER TABLE oneone_threads ADD COLUMN held_dept INTEGER');
+  const isHeld = (t) => t.held_dept != null;
+  function heldSettle(t, T) {   // T: the agent's home team now. Returns what Undo needs, or null when nothing changed.
+    if (!T) return null;
+    if ((T.department_id == null ? null : T.department_id) !== t.held_dept) return { oo: ooHandover(t.agent_id, t.manager_id, t.agent_id) };
+    if (!T.owner_id) return null;
+    if (T.owner_id === t.manager_id) { q('UPDATE oneone_threads SET held_dept=NULL WHERE id=?').run(t.id); return { held: { id: t.id, was: t.held_dept } }; }
+    return { oo: ooHandover(t.agent_id, t.manager_id, T.owner_id) };
+  }
+  function heldSweep() {
+    const rows = q('SELECT * FROM oneone_threads WHERE held_dept IS NOT NULL').all(); if (!rows.length) return;
+    const run = () => { for (const t of rows) { const home = homeOf(t.agent_id); heldSettle(t, home ? q('SELECT * FROM teams WHERE id=?').get(home) : null); } };
+    if (db.isTransaction) run(); else tx2(run);
+  }
+  const threadFor = (user, id) => { if (user.role === 'admin') deny(); heldSweep(); const t = q('SELECT * FROM oneone_threads WHERE id=?').get(+id); if (!t || (isHeld(t) && t.manager_id === user.id) || (t.manager_id !== user.id && t.agent_id !== user.id && !isDirectorFor(user, t) && !shadowGrant(user, t))) deny(); return t; };
+  const personalThreads = (user) => user.role === 'admin' ? [] : (heldSweep(), q('SELECT * FROM oneone_threads WHERE (manager_id=? AND held_dept IS NULL) OR agent_id=?').all(user.id, user.id))
     .concat(user.role === 'agent' ? q('SELECT DISTINCT t.* FROM oneone_grants g JOIN oneone_threads t ON t.id=g.thread_id WHERE g.shadow_id=? AND g.stopped_at IS NULL AND g.ends_at>?').all(user.id, now()).filter((t) => shadowGrant(user, t)) : []);
-  const canWriteThread = (user, t) => t.manager_id === user.id && !isArchive(t);   // only the manager writes; the agent and the director read
-  const canWriteDay = (user, t) => (t.manager_id === user.id && !isArchive(t)) || !!shadowGrant(user, t);
+  const canWriteThread = (user, t) => t.manager_id === user.id && !isArchive(t) && !isHeld(t);   // only the manager writes; the agent and the director read
+  const canWriteDay = (user, t) => !isHeld(t) && ((t.manager_id === user.id && !isArchive(t)) || !!shadowGrant(user, t));
   const HANDED = 'These notes are from before the move to this team, so they can’t be changed.';   // the day's entry and follow-ups: also a shadow the agent let in
   // a director's 1x1 with one of their managers: the manager adds their own notes to each session and works the follow-ups too.
   // Never manager/agent 1x1s, and never a level above directors.
@@ -706,7 +725,7 @@ module.exports = function setupTeamNotes(x) {
   });
   route('GET', '/api/oneones/with/:uid', ({ user, params }) => {
     if (user.role === 'admin') return { threads: [] };
-    const rows = q('SELECT * FROM oneone_threads WHERE agent_id=?').all(+params.uid).filter((t) => t.manager_id === user.id || isDirectorFor(user, t));
+    heldSweep(); const rows = q('SELECT * FROM oneone_threads WHERE agent_id=?').all(+params.uid).filter((t) => (t.manager_id === user.id && !isHeld(t)) || isDirectorFor(user, t));
     return { threads: rows.map((t) => threadSummary(t, user)) };
   });
   route('POST', '/api/oneones', ({ user, body }) => {
@@ -1064,7 +1083,7 @@ module.exports = function setupTeamNotes(x) {
       let files = 0; try { files = q("SELECT COUNT(*) c FROM file_nodes n JOIN file_spaces s ON s.id=n.space_id WHERE s.team_id=? AND n.kind='file' AND n.deleted_at IS NULL AND n.created_at>=? AND n.created_at<?").get(t.id, t0, t1).c; } catch {}
       return { id: t.id, name: t.name, notes, files };
     });
-    const oneones = q('SELECT t.id, u.name, (SELECT MAX(date) FROM oneone_entries e WHERE e.thread_id=t.id) AS last, (SELECT COUNT(*) FROM oneone_entries e WHERE e.thread_id=t.id AND e.date BETWEEN ? AND ?) AS week, t.skip_week, (SELECT COUNT(*) FROM oneone_followups f WHERE f.thread_id=t.id AND f.done_at IS NULL AND f.deleted_at IS NULL AND f.created_at<?) AS oldfu FROM oneone_threads t JOIN users u ON u.id=t.agent_id WHERE t.manager_id=? AND u.disabled=0 ORDER BY u.name')
+    const oneones = q('SELECT t.id, u.name, (SELECT MAX(date) FROM oneone_entries e WHERE e.thread_id=t.id) AS last, (SELECT COUNT(*) FROM oneone_entries e WHERE e.thread_id=t.id AND e.date BETWEEN ? AND ?) AS week, t.skip_week, (SELECT COUNT(*) FROM oneone_followups f WHERE f.thread_id=t.id AND f.done_at IS NULL AND f.deleted_at IS NULL AND f.created_at<?) AS oldfu FROM oneone_threads t JOIN users u ON u.id=t.agent_id WHERE t.manager_id=? AND t.held_dept IS NULL AND u.disabled=0 ORDER BY u.name')
       .all(from, to, now() - 14 * 86400e3, user.id).map((r) => ({ name: r.name, last: r.last, met: r.week > 0, skipped: r.skip_week === from, oldFollowups: r.oldfu }));   // follow-ups open 2+ weeks: a count only
     return { from, to, teams, oneones };
   });
@@ -1440,6 +1459,15 @@ module.exports = function setupTeamNotes(x) {
     q('DELETE FROM oneone_threads WHERE id=?').run(old.id);
     return snap;
   }
+  // moved inside the department to a team with no manager: held for the agent (see heldSweep). A shadow's access ends.
+  function ooHold(agentUid, fromUid, deptId) {
+    const t = q('SELECT * FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(fromUid, agentUid); if (!t || deptId == null || fromUid === agentUid || isPeer(t)) return null;
+    q('UPDATE oneone_threads SET held_dept=? WHERE id=?').run(deptId, t.id); q('UPDATE oneone_grants SET stopped_at=? WHERE thread_id=? AND stopped_at IS NULL').run(now(), t.id); q('DELETE FROM oneone_asks WHERE thread_id=?').run(t.id);
+    return { id: t.id, was: t.held_dept };
+  }
+  const ooUnhold = (snap) => { if (snap) q('UPDATE oneone_threads SET held_dept=? WHERE id=?').run(snap.was, snap.id); };
+  // the agent's held 1x1s, settled for the team they're on now (a move): what Undo needs
+  const ooHeldMove = (agentUid, T) => q('SELECT * FROM oneone_threads WHERE agent_id=? AND held_dept IS NOT NULL').all(agentUid).map((t) => heldSettle(t, T)).filter(Boolean);
   function ooHandback(snap) {   // Undo: both threads go back to how they were
     if (!snap) return;
     for (const id of snap.ids.concat(snap.made ? [snap.made] : [])) {
@@ -1451,5 +1479,5 @@ module.exports = function setupTeamNotes(x) {
       const cols = Object.keys(r); q('INSERT OR REPLACE INTO ' + tb + '(' + cols.join(',') + ') VALUES(' + cols.map(() => '?').join(',') + ')').run(...cols.map((c) => r[c])); }
     for (const id of snap.imgs || []) q("UPDATE note_images SET scope_id=? WHERE id=? AND scope='oneone'").run(snap.old, id);
   }
-  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn, leadMembers: LEAD_SPACE.deptMembers, CARE, ooHandover, ooHandback };
+  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn, leadMembers: LEAD_SPACE.deptMembers, CARE, ooHandover, ooHandback, ooHold, ooUnhold, ooHeldMove };
 };

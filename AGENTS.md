@@ -286,6 +286,12 @@ anything structural; this file is the short list of rules.
   - **Taken off a team, put on one later** (decided Nov 18): nothing changes while they're on no team (`person_left` remembers the team, its
     department and manager). When they join a team (`/move`, `/claim`, `/link`), `joined()` runs the move rules from the team they left: same
     department, the new manager gets the 1x1; another department, only the agent keeps it; the same team, nothing. A deleted team counts too.
+  - **A team with no manager** (decided Nov 18): a same-department move to one holds the 1x1 (`oneone_threads.held_dept`, `ooHold()`): the manager who
+    wrote it no longer sees it, nobody writes, the agent and the director read. `heldSweep()` (before any 1x1 is opened) and `ooHeldMove()` (on a
+    move) hand it to the home team's manager once there is one in that department, or make it the agent's own when they leave the department.
+  - **My files shares** (`stillWith()` in files.js): a share only works while the owner could still share with that person, and never for an admin.
+  - **The caller's address** (`clientIp()`): the entry the nearest proxy added to `X-Forwarded-For` (`TRUST_PROXY_HOPS`, default 1), never the first.
+  - **An empty single sign-on account** (`strayOf()`) also has no files, checklists, messages or cards.
   - **Linking a sign-in to an attendance record** (`recordFree()`): never an admin's account, never a record someone else signs in to.
   - **Messages** (`pushMsg()`): a changed message is only pushed to members whose `since_id` is before it.
   - Notices on Home (`GET /api/moves/notices`): the receiving manager, the agent ("Your 1x1 history is now with …"), and a count for a

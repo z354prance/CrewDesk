@@ -37,7 +37,7 @@ module.exports = function setupTransfer(x) {
   }
   // everything a move changes besides the team itself; returns what Undo needs
   function effects(p, u, F, T) {
-    const S = { rows: [], builds: [], oo: [] }, same = !!(T && F.department_id != null && F.department_id === T.department_id);
+    const S = { rows: [], builds: [], oo: [], held: [] }, same = !!(T && F.department_id != null && F.department_id === T.department_id);
     const take = (tb, where, ...args) => { const rows = q('SELECT * FROM ' + tb + ' WHERE ' + where).all(...args); if (rows.length) { S.rows.push({ tb, rows }); q('DELETE FROM ' + tb + ' WHERE ' + where).run(...args); } };
     const before = q('SELECT * FROM team_members WHERE person_id=?').all(p.id);
     pruneExtras();
@@ -50,14 +50,20 @@ module.exports = function setupTransfer(x) {
     S.builds = q("SELECT id FROM wb_builds WHERE team_id=? AND agent_id=? AND status='active'").all(F.id, u.id).map((b) => b.id);
     for (const id of S.builds) q('UPDATE wb_builds SET agent_id=NULL, updated_at=? WHERE id=?').run(now(), id);
     for (const sh of q('SELECT id FROM shadow WHERE team_id=? AND user_id=?').all(F.id, u.id)) { take('shadow_mod', 'shadow_id=?', sh.id); take('shadow', 'id=?', sh.id); }
-    if (same) { if (F.owner_id && T.owner_id && F.owner_id !== T.owner_id) S.oo.push(TNX.ooHandover(u.id, F.owner_id, T.owner_id)); }
+    // a 1x1 held from an earlier move to a team with no manager: settled for the team they're on now
+    if (T) for (const r of TNX.ooHeldMove(u.id, T)) { if (r.oo) S.oo.push(r.oo); if (r.held) S.held.push(r.held); }
+    if (same) {
+      if (F.owner_id && T.owner_id && F.owner_id !== T.owner_id) S.oo.push(TNX.ooHandover(u.id, F.owner_id, T.owner_id));
+      else if (F.owner_id && !T.owner_id) S.held.push(TNX.ooHold(u.id, F.owner_id, T.department_id));   // no manager there yet: held for the agent until there is one
+    }
     else for (const t of q("SELECT t.manager_id FROM oneone_threads t JOIN users m ON m.id=t.manager_id WHERE t.agent_id=? AND t.manager_id<>? AND m.role='manager'").all(u.id, u.id))
       if (!T || t.manager_id !== T.owner_id) S.oo.push(TNX.ooHandover(u.id, t.manager_id, u.id));   // another department: only the agent keeps reading them
-    S.oo = S.oo.filter(Boolean);
+    S.oo = S.oo.filter(Boolean); S.held = S.held.filter(Boolean);
     return { S, same };
   }
   function undoEffects(S) {
     for (const snap of (S.oo || []).slice().reverse()) TNX.ooHandback(snap);
+    for (const h of (S.held || []).slice().reverse()) TNX.ooUnhold(h);
     for (const { tb, rows } of (S.rows || []).slice().reverse()) for (const r of rows) { const cols = Object.keys(r); q('INSERT OR IGNORE INTO ' + tb + '(' + cols.join(',') + ') VALUES(' + cols.map(() => '?').join(',') + ')').run(...cols.map((c) => r[c])); }
     for (const id of S.builds || []) q('UPDATE wb_builds SET agent_id=? WHERE id=? AND agent_id IS NULL').run(S.user, id);
   }
@@ -135,7 +141,7 @@ module.exports = function setupTransfer(x) {
       items.push({ id: m.id, kind: 'joined', person: m.person_id, name: m.name, team: team(m.to_team).name, from: fromText(m), note: m.note, history: !!m.same_dept });
     if (user.person_id) { const m = q('SELECT * FROM person_moves WHERE person_id=? AND undone_at IS NULL ORDER BY at DESC, id DESC LIMIT 1').get(user.person_id), p = q('SELECT team_id FROM people WHERE id=?').get(user.person_id);
       if (m && !m.seen_agent && Math.max(m.at, m.placed_at || 0) > since && (p.team_id || null) === (m.to_team || null)) { const T = team(m.to_team), D = dept(m.to_dept);
-        items.push(T ? { id: m.id, kind: 'moved', team: T.name, manager: T.owner_id ? nameOf(T.owner_id) : null, oneone: m.same_dept ? 'manager' : 'you' } : { id: m.id, kind: 'placing', department: D ? D.name : '' }); } }
+        items.push(T ? { id: m.id, kind: 'moved', team: T.name, manager: T.owner_id ? nameOf(T.owner_id) : null, oneone: m.same_dept ? (T.owner_id ? 'manager' : 'held') : 'you' } : { id: m.id, kind: 'placing', department: D ? D.name : '' }); } }
     const w = waitingRows(user).length; if (w) items.push({ kind: 'waiting', count: w });
     return { items };
   });

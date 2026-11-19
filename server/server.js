@@ -360,7 +360,13 @@ function baseUrl(req) {
   const fwd = (h) => (TRUST_PROXY && String(req.headers[h] || '').split(',')[0].trim()) || '';
   return (fwd('x-forwarded-proto') || (req.socket.encrypted || COOKIE_SECURE ? 'https' : 'http')) + '://' + (fwd('x-forwarded-host') || req.headers.host);
 }
-function clientIp(req) { return (TRUST_PROXY && (req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?'; }
+// The caller's address: the one the nearest proxy added to X-Forwarded-For (the last one), never one the caller sent along
+// themselves. TRUST_PROXY_HOPS is how many proxies are in front of CrewDesk (1; 2 for, say, Cloudflare in front of the proxy).
+const PROXY_HOPS = Math.max(1, Math.floor(+process.env.TRUST_PROXY_HOPS) || 1);
+function clientIp(req) {
+  const list = TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean) : [];
+  return list[Math.max(0, list.length - PROXY_HOPS)] || req.socket.remoteAddress || '?';
+}
 
 // ---------- backups ----------
 // Every night: data/backups/YYYY-MM-DD/ holds a copy of the database plus the pictures folder. Pictures are

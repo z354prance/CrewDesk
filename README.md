@@ -90,6 +90,7 @@ The first visit creates the admin account. Data lives in `data/` (ignored by git
 | `DATA_DIR` | `/data` | Database and backups |
 | `COOKIE_SECURE` | true | Set false only for plain-http testing |
 | `TRUST_PROXY` | true | Trust X-Forwarded-* from the reverse proxy |
+| `TRUST_PROXY_HOPS` | 1 | How many proxies are in front of CrewDesk (2 with Cloudflare in front of your proxy) |
 | `BACKUP_KEEP_DAILY` | 7 | Days of nightly backups to keep |
 | `BACKUP_KEEP_WEEKLY` | 4 | Weeks to keep one backup for |
 | `BACKUP_KEEP_MONTHLY` | 6 | Months to keep one backup for |

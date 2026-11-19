@@ -150,7 +150,7 @@ module.exports = function setupFiles(x) {
     return user.role === 'agent' && onTeam(user, s.team_id) ? 'member' : null;
   }
   const chain = (node) => { const out = []; let n = node; for (let i = 0; n && i < 64; i++) { out.push(n); n = n.parent_id ? q('SELECT * FROM file_nodes WHERE id=?').get(n.parent_id) : null; } return out; };   // the node, its folder, that folder's folder...
-  const shareOf = (user, nodes) => { for (const n of nodes) { const p = q('SELECT can FROM file_people WHERE node_id=? AND user_id=?').get(n.id, user.id); if (p) return { can: p.can, at: n.id }; } return null; };
+  const shareOf = (user, nodes) => { if (!nodes.length || !stillWith(user, spaceById(nodes[0].space_id))) return null; for (const n of nodes) { const p = q('SELECT can FROM file_people WHERE node_id=? AND user_id=?').get(n.id, user.id); if (p) return { can: p.can, at: n.id }; } return null; };
   // folder settings (team and department files): the nearest folder with its own setting decides.
   //   view: 'team' (everyone in the team or department), 'managers' (team: its managers; department: its managers),
   //         'people' (the people chosen on that folder);  adds: 'team' (everyone who can see it) or 'lead' (only who runs it)
@@ -323,7 +323,7 @@ module.exports = function setupFiles(x) {
 
   // what other people have shared with me from their My files
   const sharedWithMe = (user) => q(`SELECT n.*, p.can AS share FROM file_people p JOIN file_nodes n ON n.id=p.node_id JOIN file_spaces s ON s.id=n.space_id
-      WHERE p.user_id=? AND n.deleted_at IS NULL AND s.kind='user' AND s.enabled=1 AND s.user_id<>? ORDER BY n.updated_at DESC`).all(user.id, user.id);
+      WHERE p.user_id=? AND n.deleted_at IS NULL AND s.kind='user' AND s.enabled=1 AND s.user_id<>? ORDER BY n.updated_at DESC`).all(user.id, user.id).filter((n) => stillWith(user, spaceById(n.space_id)));
   route('GET', '/api/files/shared', ({ user }) => {
     if (!cfg().on) deny();
     return { items: sharedWithMe(user).map((n) => { const sp = spaceById(n.space_id); return { ...out(n, access(user, sp, n)), space: sp.id, from: nameOf(sp.user_id), share: n.share }; }) };
@@ -348,6 +348,13 @@ module.exports = function setupFiles(x) {
     }
     ids.delete(user.id); for (const [k, v] of ids) if (v.role === 'admin') ids.delete(k);
     return [...ids.values()].map((v) => ({ id: v.id, name: v.name })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  // a share from someone's My files holds only while the two still work together (the same people the owner could share
+  // with today), and never for an admin. It isn't removed: it works again if they're coworkers again.
+  function stillWith(user, s) {
+    if (!user || !s || s.kind !== 'user' || user.role === 'admin') return false;
+    const owner = q('SELECT * FROM users WHERE id=? AND disabled=0').get(s.user_id);
+    return !!owner && owner.role !== 'admin' && colleagues(owner).some((p) => p.id === user.id);
   }
   function mayManageAccess(user, n, s) { return s.kind === 'user' ? role(user, s) === 'owner' : role(user, s) === 'manage' && n.kind === 'folder'; }
   route('GET', '/api/files/node/:id/access', ({ user, params }) => {

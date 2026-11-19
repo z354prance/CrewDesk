@@ -103,3 +103,73 @@ test('moves in two steps, waiting people, admin links and late joiners', async (
     assert.ok(/before Sam joined, edited/.test(early.got.join('')), 'people who were there still get the change');
   });
 });
+
+test('a team with no manager, the caller’s address and old shares', async (t) => {
+  const srv = await startServer({ TRUST_PROXY_HOPS: '1' }); t.after(() => srv.stop());
+  const W = await seed(srv.url), A = W.teams.A, D = W.dept, PW = W.PW, I = W.ids;
+  const mkUser = async (name, username, role, teamId) => {
+    const c = (await W.admin.post('/api/admin/users', { name, username, role, teamId, createPerson: role === 'agent' })).json;
+    const s = await new Client(srv.url).login(username, c.tempPassword); await s.post('/api/me/password', { current: c.tempPassword, password: PW });
+    return { id: c.id, s };
+  };
+  const cora = await mkUser('Cora Coach', 'cora', 'manager'), erin = await mkUser('Erin East', 'erin', 'manager'), drew = await mkUser('Drew Dale', 'drew', 'director');
+  const N = (await W.admin.post('/api/admin/teams', { name: 'Team N', departmentId: D })).json.id;   // no manager yet
+  const D2 = (await W.admin.post('/api/admin/departments', { name: 'Sales', directorId: drew.id })).json.id;
+  const E = (await W.admin.post('/api/admin/teams', { name: 'Team E', ownerId: erin.id, departmentId: D2 })).json.id;
+  const start = async (agentId, text) => { const id = (await W.tay.post('/api/oneones', { agentId })).json.id; await W.tay.put('/api/oneones/' + id + '/day', { date: day(-7), html: '<p>' + text + '</p>', version: 0 }); return id; };
+  const jp = I.jakePerson, lp = I.laniPerson, thJ = await start(I.jake, 'Jake goals'), thL = await start(I.lani, 'Lani goals');
+
+  await t.test('moved to a team with no manager: the agent holds the 1x1, nobody writes', async () => {
+    const mv = (await W.tay.post('/api/people/' + jp + '/transfer', { teamId: N })).json.id; assert.ok(mv);
+    assert.equal((await W.tay.get('/api/oneones/' + thJ)).status, 403, 'the old manager no longer sees it');
+    assert.ok(!(await W.tay.get('/api/oneones')).json.threads.some((x) => x.with.id === I.jake));
+    assert.deepEqual((await W.tay.get('/api/oneones/with/' + I.jake)).json.threads, []);
+    assert.equal((await W.tay.put('/api/oneones/' + thJ + '/day', { date: day(0), html: '<p>More</p>', version: 0 })).status, 403);
+    assert.ok((await W.jake.get('/api/oneones/mine')).json.entries.some((e) => /Jake goals/.test(e.html)), 'the agent reads it');
+    assert.equal((await W.dina.get('/api/oneones/' + thJ)).status, 200, 'the director still reads'); assert.equal((await W.admin.get('/api/oneones/' + thJ)).status, 403);
+    assert.equal((await W.jake.get('/api/moves/notices')).json.items.find((x) => x.kind === 'moved').oneone, 'held');
+    // Undo puts it back with the manager; then move again for the rest
+    assert.equal((await W.tay.post('/api/moves/' + mv + '/undo')).status, 200); assert.equal((await W.tay.get('/api/oneones/' + thJ)).status, 200);
+    assert.equal((await W.tay.post('/api/people/' + jp + '/transfer', { teamId: N })).status, 200);
+  });
+  await t.test('when that team gets a manager, the history reaches them', async () => {
+    assert.equal((await W.admin.patch('/api/teams/' + N, { ownerId: cora.id })).status, 200);
+    const got = (await cora.s.get('/api/oneones')).json.threads.find((x) => x.with.id === I.jake); assert.ok(got, 'the new manager has it');
+    const e = (await cora.s.get('/api/oneones/' + got.id)).json.entries.find((x) => x.date === day(-7)); assert.ok(e && e.handed && /Jake goals/.test(e.html));
+    assert.equal((await cora.s.put('/api/oneones/' + got.id + '/day', { date: day(0), html: '<p>Welcome</p>', version: 0 })).status, 200);
+    assert.equal((await W.tay.get('/api/oneones/' + got.id)).status, 403);
+  });
+  await t.test('held, then on to another department: only the agent keeps it', async () => {
+    const N2 = (await W.admin.post('/api/admin/teams', { name: 'Team N2', departmentId: D })).json.id;
+    assert.equal((await W.tay.post('/api/people/' + lp + '/transfer', { teamId: N2 })).status, 200);
+    assert.equal((await W.admin.post('/api/people/' + lp + '/move', { teamId: E })).status, 200);
+    assert.equal((await W.tay.get('/api/oneones/' + thL)).status, 403);
+    for (const c of [erin.s, cora.s]) assert.ok(!(await c.get('/api/oneones')).json.threads.some((x) => x.with.id === I.lani));
+    const mine = (await W.lani.get('/api/oneones/mine')).json; assert.ok(mine.threads.some((x) => x.archive)); assert.ok(mine.entries.some((e) => /Lani goals/.test(e.html)));
+    const arch = mine.threads.find((x) => x.archive); for (const c of [drew.s, W.dina]) assert.equal((await c.get('/api/oneones/' + arch.id)).status, 403);
+  });
+
+  await t.test('the caller’s address is the one the proxy added, not one they sent', async () => {
+    // 100 wrong sign-ins from one network are the limit. Each try claims a different address first; the proxy's own entry is last.
+    const tryIt = (n) => new Client(srv.url).req('POST', '/api/login', { username: 'nobody' + n, password: 'wrong-password-' + n }, { 'X-Forwarded-For': '203.0.113.' + (n % 250) + ', 198.51.100.7' });
+    for (let i = 0; i < 100; i++) assert.equal((await tryIt(i)).status, 401);
+    assert.equal((await tryIt(999)).status, 429, 'counted as one network, whatever address they claimed');
+    assert.equal((await new Client(srv.url).req('POST', '/api/login', { username: 'nobody', password: 'wrong-password' }, { 'X-Forwarded-For': '198.51.100.8' })).status, 401, 'another network is not affected');
+  });
+  await t.test('a My files share stops when the two no longer work together', async () => {
+    const olive = W.olive;   // on Team B, outside the department
+    const ann = await mkUser('Ann Ash', 'ann', 'agent', A), bo = await mkUser('Bo Birch', 'bo', 'agent', A), bp = (await bo.s.get('/api/me')).json.user.personId;
+    assert.equal((await ann.s.post('/api/files/me/enable', { on: true })).status, 200);
+    const space = (await ann.s.get('/api/files')).json.me.id;
+    const f = (await ann.s.post('/api/files/space/' + space + '/folder', { name: 'Shared stuff' })).json.item.id;
+    assert.equal((await ann.s.put('/api/files/node/' + f + '/access', { people: [{ id: bo.id, can: 'view' }] })).status, 200);
+    assert.equal((await bo.s.get('/api/files/shared')).json.items.length, 1); assert.equal((await bo.s.get('/api/files/space/' + space + '?folder=' + f)).status, 200);
+    assert.equal((await W.admin.post('/api/people/' + bp + '/move', { teamId: E })).status, 200);   // another department
+    assert.deepEqual((await bo.s.get('/api/files/shared')).json.items, []); assert.equal((await bo.s.get('/api/files/space/' + space + '?folder=' + f)).status, 403);
+    assert.equal((await W.admin.post('/api/people/' + bp + '/move', { teamId: A })).status, 200);   // coworkers again: it works again
+    assert.equal((await bo.s.get('/api/files/shared')).json.items.length, 1);
+    assert.equal((await W.admin.patch('/api/admin/users/' + bo.id, { role: 'admin' })).status, 200);
+    assert.equal((await bo.s.get('/api/files/space/' + space + '?folder=' + f)).status, 403, 'never an admin');
+    assert.ok(olive);
+  });
+});

@@ -215,6 +215,7 @@ Set these under `environment:` in `docker-compose.yml`:
 |---|---|---|
 | `COOKIE_SECURE` | `true` | Keep `true` behind HTTPS. Set `"false"` only for local plain-http testing. |
 | `TRUST_PROXY` | `true` | Trust `X-Forwarded-*` headers from your reverse proxy. Set `"false"` if the app is exposed directly. |
+| `TRUST_PROXY_HOPS` | `1` | How many proxies sit in front of CrewDesk. It takes each caller's address from that many places back in `X-Forwarded-For`, so a caller can't choose their own. Use `2` when, say, Cloudflare is in front of your proxy. |
 | `BACKUP_KEEP_DAILY` | `7` | Days of nightly backups to keep. |
 | `BACKUP_KEEP_WEEKLY` | `4` | Weeks to keep one backup for. |
 | `BACKUP_KEEP_MONTHLY` | `6` | Months to keep one backup for. |

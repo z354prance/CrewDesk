@@ -154,6 +154,9 @@ module.exports = function setupSso(x) {
     const has = (sql, ...a) => !!q(sql).get(...a);
     if (has('SELECT 1 FROM entries WHERE person_id=?', p.id) || has('SELECT 1 FROM team_members WHERE person_id=?', p.id) || has('SELECT 1 FROM notes WHERE user_id=?', u.id) || has('SELECT 1 FROM cal_events WHERE user_id=?', u.id) ||
       has('SELECT 1 FROM oneone_threads WHERE agent_id=? OR manager_id=?', u.id, u.id)) return null;
+    // and nothing made anywhere else: files, checklists, messages, cards
+    for (const sql of ['SELECT 1 FROM file_nodes WHERE created_by=?', 'SELECT 1 FROM file_nodes n JOIN file_spaces s ON s.id=n.space_id WHERE s.user_id=?', 'SELECT 1 FROM cl_lists WHERE user_id=?', 'SELECT 1 FROM msg_msgs WHERE user_id=?',
+      'SELECT 1 FROM msg_members WHERE user_id=?', 'SELECT 1 FROM card_signs WHERE user_id=?', 'SELECT 1 FROM cards WHERE recipient_id=?']) { try { if (has(sql, u.id)) return null; } catch { return null; } }   // can't tell: keep the account
     return u;
   }
 

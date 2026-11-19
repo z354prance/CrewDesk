@@ -219,6 +219,10 @@ test('single sign-on', async (t) => {
     const note = await busy.post('/api/notes', { title: 'Mine', body: 'x' }); assert.ok(note.status < 300, note.text);
     assert.strictEqual((await sso({ sub: 'kc-busy' }, { as: W.dina, link: true })).landed, '/?sso=taken#/account');
     assert.strictEqual((await sso({ sub: 'kc-tay' }, { as: W.dina, link: true })).landed, '/?sso=taken#/account', 'never a real account');
+    // nor one with something made outside the planner: a checklist
+    const lists = await fresh({ sub: 'kc-lists', preferred_username: 'lists.lee', name: 'Lists Lee' }); assert.strictEqual((await answer(lists, 'new')).status, 200);
+    const cl = await lists.post('/api/checklists', { name: 'Opening' }); assert.ok(cl.status < 300, cl.text);
+    assert.strictEqual((await sso({ sub: 'kc-lists' }, { as: W.dina, link: true })).landed, '/?sso=taken#/account');
   });
 
   await t.test('turning it off hides the button and stops new sign-ins', async () => {
