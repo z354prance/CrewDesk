@@ -645,7 +645,7 @@ module.exports = function setupTeamNotes(x) {
       const ag = q('SELECT id, name, username FROM users WHERE id=?').get(t.agent_id), mg = q('SELECT id, name, username FROM users WHERE id=?').get(t.manager_id);
       const last = lastRow(t.id);
       const pid = (q('SELECT person_id FROM users WHERE id=?').get(t.agent_id) || {}).person_id || null;
-      return { id: t.id, role: 'director', with: ag, manager: mg, personId: pid, last: last ? last.date : null, unread: 0, followups: openFollowups(t.id) };
+      return { id: t.id, role: 'director', with: ag, manager: mg, personId: pid, last: last ? last.date : null, unread: 0, followups: openFollowups(t.id), ...(isHeld(t) ? { held: true } : {}) };
     }
     if (t.manager_id !== user.id && t.agent_id !== user.id) {   // a shadow the agent let in: shown as the agent's 1x1, with when it ends
       const ag = q('SELECT id, name, username, role FROM users WHERE id=?').get(t.agent_id), g = shadowGrant(user, t), last = lastRow(t.id);
@@ -683,7 +683,8 @@ module.exports = function setupTeamNotes(x) {
       if (e) e.care = r; else if (!sq) entries.push({ id: null, date: d, html: '', contributors: [], updated_at: r.at, thread: x.t.id, care: r });
     }
     entries.sort((a, b) => b.date.localeCompare(a.date) || b.updated_at - a.updated_at);
-    return { today: localToday(), threads: threads.map((x) => ({ id: x.t.id, with: x.with, ...(isArchive(x.t) ? { archive: true } : {}), team: x.team, home: x.home, last: x.sum.last, unread: x.sum.unread, followups: isArchive(x.t) ? [] : followupsOf(x.t.id), goals: isPeer(x.t) ? [] : goalsOf(x.t.id, user), care: isArchive(x.t) ? null : CARE.monthOf(x.t) })).sort((a, b) => (b.home - a.home) || a.with.name.localeCompare(b.with.name)),
+    return { today: localToday(), threads: threads.map((x) => ({ id: x.t.id, with: x.with, ...(isArchive(x.t) ? { archive: true } : {}), ...(isHeld(x.t) ? { held: true } : {}),   // held: waiting for the new team to get a manager
+       team: x.team, home: x.home, last: x.sum.last, unread: x.sum.unread, followups: isArchive(x.t) ? [] : followupsOf(x.t.id), goals: isPeer(x.t) ? [] : goalsOf(x.t.id, user), care: isArchive(x.t) ? null : CARE.monthOf(x.t) })).sort((a, b) => (b.home - a.home) || a.with.name.localeCompare(b.with.name)),
       entries: entries.slice(0, 120) };
   });
   // A director's 1x1 tab, nested so a big department stays short: each team, its manager (the director's own 1x1 with them) and,

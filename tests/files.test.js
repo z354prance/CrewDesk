@@ -153,8 +153,8 @@ test('a director turns modules on and off one team at a time', async (t) => {
   const D = (await W.dina.get('/api/files')).json.depts.find((d) => d.department === W.dept).id;
   await W.dina.put('/api/teams/' + A + '/modules', { files: false, sharednotes: false, deptfiles: false });
   const on = async (id) => Object.fromEntries((await W.dina.get('/api/teams/' + id + '/modules')).json.modules.map((m) => [m.id, m.on]));
-  assert.deepStrictEqual(await on(A), { sharednotes: false, files: false, deptfiles: false, status: false, schedules: false, metrics: false, builds: false });
-  assert.deepStrictEqual(await on(B), { sharednotes: true, files: true, deptfiles: true, status: false, schedules: false, metrics: false, builds: false }, 'the other team is untouched');
+  assert.deepStrictEqual(await on(A), { sharednotes: false, files: false, deptfiles: false, status: false, schedules: false, metrics: false, games: false, builds: false });
+  assert.deepStrictEqual(await on(B), { sharednotes: true, files: true, deptfiles: true, status: false, schedules: false, metrics: false, games: false, builds: false }, 'the other team is untouched');
   assert.strictEqual((await W.lani.get('/api/files/space/' + D)).status, 403, 'team A no longer sees department files');
   assert.strictEqual((await W.olive.get('/api/files/space/' + D)).status, 200, 'team B still does');
   assert.strictEqual((await W.dina.get('/api/files/space/' + D)).status, 200, 'the director always does');

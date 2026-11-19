@@ -107,13 +107,13 @@ module.exports = function setupHealth(x) {
   }
   const adminBits = () => ({ version: VERSION, alerts: alerts() });   // added to /api/me for admins only
 
-  route('GET', '/api/admin/health', ({ user }) => {
+  route('GET', '/api/admin/health', ({ user, req }) => {
     requireAdmin(user);
     const bk = listBackups(), FS = x.FILES && x.FILES.FS, SIDE = x.SIDE;
     let files = null; try { if (FS) { const s = FS.status(); files = { backend: s.backend, total: s.total, onNextcloud: s.onNextcloud, local: s.local, waiting: s.waiting, failed: (s.failed || []).reduce((n, f) => n + f.c, 0) }; } } catch {}
     const helper = (i) => (i ? { state: i.state, msg: i.msg || '', installed: !!i.installed } : null);
     return {
-      version: VERSION, started: x.STARTED, now: now(), disk: disk(), alerts: alerts(),
+      version: VERSION, started: x.STARTED, now: now(), disk: disk(), alerts: alerts(), seen: x.seenBy ? x.seenBy(req) : null,
       data: { db: dbBytes(), images: dirBytes(path.join(DATA_DIR, 'images')), files: x.FILES ? dirBytes(x.FILES.FILE_DIR) : 0, backups: dirBytes(BACKUP_DIR) },
       backups: { count: bk.length, last: bk.length ? bk[0].date : null, status: readJson('backup_status'), check: readJson('backup_check'), nightly: '2:15am' },
       files, offsite: x.OFFSITE ? x.OFFSITE.info() : null,

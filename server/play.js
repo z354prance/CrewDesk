@@ -1,0 +1,439 @@
+'use strict';
+// Games (team module "games", agreed Nov 19; front end public/play.js): games a team plays together, on their own page.
+// Nothing to do with Messages (which Zulip may replace) and nothing like the one-person game cards (games.js).
+//
+//  - A team's manager turns the module on. Anyone on a team with it on (its agents, home or extra, and its manager) opens
+//    a room for that team and picks a game. The room shows under Open games for that team.
+//  - Visitors: someone outside the team who has the room's link asks to join, and the opener lets them in or not. An
+//    outsider learns nothing about a room but that it exists, until they're in. Never admins.
+//  - The opener can remove a player, skip the round, end the game early and close the room. If the opener leaves, the
+//    room passes to the next player.
+//  - ROOMS LIVE IN MEMORY ONLY. Nothing anyone writes in a game is stored, backed up or logged, and scores are gone when
+//    the room closes (after two idle hours at the latest, or a restart). The log gets "a room was opened" and no more.
+//  - Live: one server-sent stream per open room tab (/api/play/stream?room=N). An event only says "the room changed";
+//    the tab then reads its own view of the room, so nobody is ever sent what they shouldn't see yet (other guesses,
+//    the rest of a story).
+//  - Each game is an entry in GAMES: start(room, opts), act(room, uid, body), skip(room), view(room, uid).
+//    Stage 1: Closest guess and Story chain (play-data.js). Stage 2: Trivia (play-trivia-1.js, -2.js), Bluff the answer
+//    and Word grid (play-words.js). Stage 3: Draw and guess and Sketch chain (play-draw.js); a drawing is a list of strokes.
+const crypto = require('node:crypto');
+const { CLOSEST, STARTERS } = require('./play-data.js');
+const { BLUFF, WORDS } = require('./play-words.js');
+const { DRAW, SKETCH } = require('./play-draw.js');
+const TRIVIA = { ...require('./play-trivia-1.js'), ...require('./play-trivia-2.js') };   // ten categories, sixty questions each
+module.exports = function setupPlay(x) {
+  const { q, now, route, bad, deny, HttpError, audit, personTeams, MODS } = x;
+  const IDLE_MS = 2 * 3600e3, MAX_PLAYERS = 30, MAX_ROOMS_TEAM = 12, LINE_MAX = 240;
+  const rooms = new Map();   // id -> room
+  const userRow = (id) => q('SELECT id, name, role, person_id, demo, disabled FROM users WHERE id=?').get(+id);
+  const teamRow = (id) => q('SELECT id, name, owner_id FROM teams WHERE id=?').get(+id);
+  const onTeam = (user, t) => !!t && user.role !== 'admin' && (t.owner_id === user.id || personTeams(user.person_id).includes(t.id));
+  // the teams I can open a room for: mine (as an agent) or the ones I manage, with Games on
+  const myTeams = (user) => (user.role === 'admin' ? [] : [...new Set(personTeams(user.person_id).concat(q('SELECT id FROM teams WHERE owner_id=?').all(user.id).map((r) => r.id)))]
+    .filter((id) => MODS.isOn(id, 'games')).map(teamRow).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)));
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const nameOf = (room, uid) => (room.players.get(uid) || room.gone.get(uid) || {}).name || 'Someone';
+
+  // a drawing: strokes of { c: pen color 0-5, w: pen width 0-2, p: [x, y, x, y...] } on a 1000 by 625 board
+  const noRead = () => bad('That drawing couldn’t be read.');
+  const cleanStroke = (s) => {
+    if (!s || typeof s !== 'object' || !Array.isArray(s.p) || s.p.length < 2 || s.p.length > 2000 || s.p.length % 2) noRead();
+    const c = +s.c, w = +s.w; if (!Number.isInteger(c) || c < 0 || c > 5 || !Number.isInteger(w) || w < 0 || w > 2) noRead();
+    return { c, w, p: s.p.map((n) => { const v = Math.round(+n); if (!(v >= 0 && v <= 1000)) noRead(); return v; }) };
+  };
+  const cleanDrawing = (list) => { if (!Array.isArray(list) || list.length > 500) noRead(); const out = list.map(cleanStroke); if (out.reduce((n, s) => n + s.p.length, 0) > 120000) bad('That drawing is too detailed to send. Clear some of it.'); return out; };
+  // ---------- the games ----------
+  const GAMES = {
+    closest: {
+      name: 'Closest guess', about: 'A number question comes up and everyone guesses. The closest guess wins the round.', min: 2,
+      options: [{ id: 'rounds', label: 'Questions', choices: [5, 8, 12], def: 8 }],
+      start(room, o) {
+        const n = [5, 8, 12].includes(+o.rounds) ? +o.rounds : 8;
+        room.g = { qs: shuffle(CLOSEST.slice()).slice(0, n), i: 0, phase: 'guess', guesses: new Map(), scores: new Map(), last: null };
+      },
+      act(room, uid, b) {
+        const g = room.g;
+        if (b.next) { if (uid !== room.host) deny(); if (g.phase !== 'reveal') bad('Wait for the answer first.'); this.next(room); return; }
+        if (g.phase !== 'guess') bad('That question is closed.');
+        const v = typeof b.guess === 'number' ? b.guess : parseFloat(String(b.guess == null ? '' : b.guess).replace(/,/g, ''));
+        if (!isFinite(v) || Math.abs(v) > 1e12) bad('Type a number.');
+        g.guesses.set(uid, v);
+        if ([...room.players.keys()].every((id) => g.guesses.has(id))) this.reveal(room);
+      },
+      reveal(room) {
+        const g = room.g, Q = g.qs[g.i], rows = [...g.guesses].filter(([id]) => room.players.has(id)).map(([id, v]) => ({ id, name: nameOf(room, id), guess: v, off: Math.abs(v - Q[1]) }));
+        const best = rows.length ? Math.min(...rows.map((r) => r.off)) : null;
+        for (const r of rows) if (r.off === best) { r.won = true; g.scores.set(r.id, (g.scores.get(r.id) || 0) + 1); }
+        g.last = { rows: rows.sort((a, b) => a.off - b.off || a.name.localeCompare(b.name)) }; g.phase = 'reveal';
+      },
+      next(room) { const g = room.g; if (g.i + 1 >= g.qs.length) { room.state = 'done'; return; } g.i++; g.phase = 'guess'; g.guesses = new Map(); g.last = null; },
+      skip(room) { const g = room.g; if (g.phase === 'guess') this.reveal(room); else this.next(room); },
+      left(room) { const g = room.g; if (g.phase === 'guess' && [...room.players.keys()].some((id) => g.guesses.has(id)) && [...room.players.keys()].every((id) => g.guesses.has(id))) this.reveal(room); },
+      view(room, uid) {
+        const g = room.g, Q = g.qs[g.i], shown = g.phase === 'reveal' || room.state === 'done';
+        return { round: g.i + 1, rounds: g.qs.length, phase: g.phase, question: Q[0], unit: Q[2], ...(shown ? { answer: Q[1], rows: g.last ? g.last.rows.map((r) => ({ name: r.name, guess: r.guess, won: !!r.won, me: r.id === uid })) : [] } : {}),
+          mine: g.guesses.has(uid) ? g.guesses.get(uid) : null, answered: [...g.guesses.keys()].filter((id) => room.players.has(id)),
+          scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
+      },
+    },
+    story: {
+      name: 'Story chain', about: 'Everyone starts a story, then passes it on. You only see the line before yours. At the end the stories are read out whole.', min: 3,
+      options: [{ id: 'lines', label: 'Lines in each story', choices: [4, 6, 8], def: 6 }],
+      start(room, o) {
+        const n = [4, 6, 8].includes(+o.lines) ? +o.lines : 6, order = shuffle([...room.players.keys()]);
+        room.g = { order, n, r: 0, phase: 'write', stories: order.map(() => []), wrote: new Map(), show: 0, starters: shuffle(STARTERS.slice()) };
+      },
+      // in round r, the person at seat s writes on story (s + r) mod seats: everyone writes at once, each on a different story
+      storyOf(g, uid) { const s = g.order.indexOf(uid); return s < 0 ? -1 : (s + g.r) % g.order.length; },
+      act(room, uid, b) {
+        const g = room.g;
+        if (b.next) { if (uid !== room.host) deny(); if (g.phase !== 'reveal') bad('The stories aren’t finished yet.'); if (g.show + 1 >= g.stories.length) room.state = 'done'; else g.show++; return; }
+        if (g.phase !== 'write') bad('The writing is over.');
+        const k = this.storyOf(g, uid); if (k < 0) bad('You joined after this game started. You’re in for the next one.');
+        const text = String(b.line == null ? '' : b.line).replace(/\s+/g, ' ').trim(); if (!text) bad('Write a line first.'); if (text.length > LINE_MAX) bad('Keep it under ' + LINE_MAX + ' characters.');
+        g.wrote.set(uid, { k, text });
+        if (g.order.every((id) => g.wrote.has(id) || !room.players.has(id))) this.round(room);
+      },
+      round(room) {   // close the round: lines go onto their stories; whoever didn't write is skipped
+        const g = room.g;
+        for (const [uid, w] of g.wrote) g.stories[w.k].push({ by: nameOf(room, uid), text: w.text });
+        g.wrote = new Map(); g.r++;
+        if (g.r >= g.n) { g.phase = 'reveal'; g.show = 0; }
+      },
+      finish(room) { const g = room.g; if (g.phase === 'write') { this.round(room); g.phase = 'reveal'; g.show = 0; } else room.state = 'done'; },
+      skip(room) { const g = room.g; if (g.phase === 'write') this.round(room); else if (g.show + 1 >= g.stories.length) room.state = 'done'; else g.show++; },
+      left(room) { const g = room.g; if (g.phase === 'write' && g.order.some((id) => room.players.has(id)) && g.order.every((id) => g.wrote.has(id) || !room.players.has(id))) this.round(room); },
+      view(room, uid) {
+        const g = room.g, k = this.storyOf(g, uid), done = room.state === 'done';
+        if (done) return { phase: 'done', stories: g.stories.filter((s) => s.length) };
+        if (g.phase === 'reveal') return { phase: 'reveal', show: g.show + 1, of: g.stories.length, story: g.stories[g.show] };
+        const prev = k >= 0 && g.stories[k].length ? g.stories[k][g.stories[k].length - 1].text : null;   // only the line before yours, never who wrote it
+        return { phase: 'write', round: g.r + 1, rounds: g.n, playing: k >= 0, prev, first: g.r === 0, last: g.r === g.n - 1, mine: g.wrote.has(uid) ? g.wrote.get(uid).text : null,
+          starter: g.r === 0 && k >= 0 ? g.starters[k % g.starters.length] : null, answered: [...g.wrote.keys()].filter((id) => room.players.has(id)), waiting: g.order.filter((id) => room.players.has(id)).length };
+      },
+    },
+    trivia: {
+      name: 'Trivia', about: 'Multiple-choice questions from ten categories. Everyone picks an answer; each right one is a point.', min: 2,
+      options: [{ id: 'rounds', label: 'Questions', choices: [10, 15, 20], def: 10 }, { id: 'category', label: 'Category', choices: ['A mix of everything'].concat(Object.keys(TRIVIA)), def: 'A mix of everything' }],
+      start(room, o) {
+        const n = [10, 15, 20].includes(+o.rounds) ? +o.rounds : 10, cat = Object.prototype.hasOwnProperty.call(TRIVIA, o.category) ? o.category : null;
+        const pool = Object.entries(TRIVIA).filter(([c]) => !cat || c === cat).flatMap(([c, rows]) => rows.map((r) => ({ cat: c, q: r[0], a: r[1], choices: r.slice(1) })));
+        room.g = { qs: shuffle(pool).slice(0, n).map((x) => ({ ...x, choices: shuffle(x.choices.slice()) })), i: 0, phase: 'pick', picks: new Map(), scores: new Map(), last: null };
+      },
+      act(room, uid, b) {
+        const g = room.g;
+        if (b.next) { if (uid !== room.host) deny(); if (g.phase !== 'reveal') bad('Wait for the answer first.'); this.next(room); return; }
+        if (g.phase !== 'pick') bad('That question is closed.');
+        const k = +b.pick; if (!Number.isInteger(k) || k < 0 || k > 3) bad('Pick one of the answers.');
+        g.picks.set(uid, k);
+        if ([...room.players.keys()].every((id) => g.picks.has(id))) this.reveal(room);
+      },
+      reveal(room) {
+        const g = room.g, Q = g.qs[g.i], right = Q.choices.indexOf(Q.a);
+        const rows = [...g.picks].filter(([id]) => room.players.has(id)).map(([id, k]) => ({ id, name: nameOf(room, id), pick: k, won: k === right }));
+        for (const r of rows) if (r.won) g.scores.set(r.id, (g.scores.get(r.id) || 0) + 1);
+        g.last = { right, rows }; g.phase = 'reveal';
+      },
+      next(room) { const g = room.g; if (g.i + 1 >= g.qs.length) { room.state = 'done'; return; } g.i++; g.phase = 'pick'; g.picks = new Map(); g.last = null; },
+      skip(room) { if (room.g.phase === 'pick') this.reveal(room); else this.next(room); },
+      left(room) { const g = room.g, ids = [...room.players.keys()]; if (g.phase === 'pick' && ids.some((id) => g.picks.has(id)) && ids.every((id) => g.picks.has(id))) this.reveal(room); },
+      view(room, uid) {
+        const g = room.g, Q = g.qs[g.i], shown = g.phase === 'reveal' || room.state === 'done';
+        return { round: g.i + 1, rounds: g.qs.length, phase: g.phase, category: Q.cat, question: Q.q, choices: Q.choices, mine: g.picks.has(uid) ? g.picks.get(uid) : null, answered: [...g.picks.keys()].filter((id) => room.players.has(id)),
+          ...(shown && g.last ? { right: g.last.right, rows: g.last.rows.map((r) => ({ name: r.name, pick: r.pick, won: r.won, me: r.id === uid })) } : {}),
+          scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
+      },
+    },
+    bluff: {
+      name: 'Bluff the answer', about: 'A question hardly anyone can answer. Everyone makes up an answer, then votes for the one they think is real. Two points for finding the real one, one for each person your fake fools.', min: 3,
+      options: [{ id: 'rounds', label: 'Questions', choices: [5, 8, 10], def: 5 }],
+      norm: (s) => String(s).toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/^(a|an|the) /, '').replace(/\s+/g, ' ').trim(),
+      start(room, o) {
+        const n = [5, 8, 10].includes(+o.rounds) ? +o.rounds : 5;
+        room.g = { qs: shuffle(BLUFF.slice()).slice(0, n), i: 0, phase: 'write', fakes: new Map(), votes: new Map(), list: null, scores: new Map(), last: null };
+      },
+      act(room, uid, b) {
+        const g = room.g, Q = g.qs[g.i], ids = [...room.players.keys()];
+        if (b.next) { if (uid !== room.host) deny(); if (g.phase !== 'reveal') bad('Wait for the answer first.'); this.next(room); return; }
+        if (g.phase === 'write') {
+          const text = String(b.answer == null ? '' : b.answer).replace(/\s+/g, ' ').trim(); if (!text) bad('Make up an answer first.'); if (text.length > 60) bad('Keep it under 60 characters.');
+          if (this.norm(text) === this.norm(Q[1])) bad('That’s the real answer, or too close to it. Make one up.');
+          g.fakes.set(uid, text[0].toUpperCase() + text.slice(1));   // a capital like the real one, so the typing doesn't give it away
+          if (ids.every((id) => g.fakes.has(id))) this.toVote(room);
+        } else if (g.phase === 'vote') {
+          const item = g.list[+b.vote]; if (!item) bad('Pick one of the answers.'); if (item.owners.includes(uid)) bad('That one is yours. Pick another.');
+          g.votes.set(uid, +b.vote);
+          if (ids.every((id) => g.votes.has(id))) this.reveal(room);
+        } else bad('That question is closed.');
+      },
+      toVote(room) {   // the same made-up answer from two people shows once and counts for both
+        const g = room.g, Q = g.qs[g.i], by = new Map();
+        for (const [uid, text] of g.fakes) { if (!room.players.has(uid)) continue; const k = this.norm(text); if (!by.has(k)) by.set(k, { text, owners: [] }); by.get(k).owners.push(uid); }
+        g.list = shuffle([...by.values()].concat([{ text: Q[1], owners: [], real: true }])); g.votes = new Map(); g.phase = 'vote';
+        if (g.list.length < 2) this.reveal(room);
+      },
+      reveal(room) {
+        const g = room.g; if (!g.list) g.list = [{ text: g.qs[g.i][1], owners: [], real: true }];
+        const add = (id, n) => g.scores.set(id, (g.scores.get(id) || 0) + n);
+        for (const [uid, k] of g.votes) { if (!room.players.has(uid)) continue; const it = g.list[k]; if (it.real) add(uid, 2); else for (const o of it.owners) add(o, 1); }
+        g.last = g.list.map((it, k) => ({ text: it.text, real: !!it.real, by: it.owners.map((o) => nameOf(room, o)), votes: [...g.votes].filter(([id, v]) => v === k && room.players.has(id)).map(([id]) => nameOf(room, id)) }));
+        g.phase = 'reveal';
+      },
+      next(room) { const g = room.g; if (g.i + 1 >= g.qs.length) { room.state = 'done'; return; } g.i++; g.phase = 'write'; g.fakes = new Map(); g.votes = new Map(); g.list = null; g.last = null; },
+      skip(room) { const g = room.g; if (g.phase === 'write') this.toVote(room); else if (g.phase === 'vote') this.reveal(room); else this.next(room); },
+      left(room) { const g = room.g, ids = [...room.players.keys()]; if (g.phase === 'write' && ids.every((id) => g.fakes.has(id))) this.toVote(room); else if (g.phase === 'vote' && ids.every((id) => g.votes.has(id))) this.reveal(room); },
+      view(room, uid) {
+        const g = room.g, Q = g.qs[g.i], shown = g.phase === 'reveal' || room.state === 'done', inRoom = (m) => [...m.keys()].filter((id) => room.players.has(id));
+        return { round: g.i + 1, rounds: g.qs.length, phase: g.phase, question: Q[0], mine: g.fakes.get(uid) || null, answered: g.phase === 'vote' ? inRoom(g.votes) : inRoom(g.fakes),
+          ...(g.phase === 'vote' ? { list: g.list.map((it) => ({ text: it.text, ...(it.owners.includes(uid) ? { mine: true } : {}) })), voted: g.votes.has(uid) ? g.votes.get(uid) : null } : {}),
+          ...(shown && g.last ? { answer: Q[1], list: g.last } : {}),
+          scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
+      },
+    },
+    grid: {
+      name: 'Word grid', about: 'Two teams and 25 words. Each team’s clue-giver knows which words are theirs and gives one-word clues; their team finds them. First team to find all of theirs wins. Pick the trap and you lose.', min: 4, options: [],
+      start(room) {
+        const ids = shuffle([...room.players.keys()]), team = new Map(ids.map((id, i) => [id, i % 2])), first = crypto.randomInt(2);
+        const key = shuffle([].concat(Array(9).fill(first), Array(8).fill(1 - first), Array(7).fill('n'), ['x']));
+        room.g = { words: shuffle(WORDS.slice()).slice(0, 25), key, open: Array(25).fill(false), team, giver: [ids[0], ids[1]], turn: first, phase: 'clue', clue: null, left: 0, log: [], winner: null };
+      },
+      remaining: (g, t) => g.key.filter((k, i) => k === t && !g.open[i]).length,
+      pass(room) { const g = room.g; g.turn = 1 - g.turn; g.phase = 'clue'; g.clue = null; g.left = 0; },
+      win(room, t) { room.g.winner = t; room.state = 'done'; },
+      act(room, uid, b) {
+        const g = room.g, t = g.team.get(uid), isGiver = g.giver[g.turn] === uid;
+        // until the first clue, whoever opened the room can draw the teams again. The clue-givers have seen the key, so the board is drawn again too.
+        if (b.reshuffle) { if (uid !== room.host) deny(); if (g.log.length || g.phase !== 'clue') bad('The game is under way. End it to draw new teams.'); this.start(room); return; }
+        if (b.clue != null) {
+          if (!isGiver || g.phase !== 'clue') bad('It isn’t your turn to give a clue.');
+          const word = String(b.clue).trim(), count = +b.count;
+          if (!/^[A-Za-z][A-Za-z'’-]{0,23}$/.test(word)) bad('A clue is one word.'); if (!Number.isInteger(count) || count < 0 || count > 9) bad('Say how many words it points to, 0 to 9.');
+          if (g.words.some((w, i) => !g.open[i] && w.toLowerCase() === word.toLowerCase())) bad('A clue can’t be a word that’s still on the board.');
+          g.clue = { word, count }; g.left = count === 0 ? 25 : count + 1; g.phase = 'guess'; g.log.push({ team: g.turn, clue: word, count, picks: [] });
+          return;
+        }
+        if (g.phase !== 'guess' || t !== g.turn || isGiver) bad(isGiver ? 'The clue-giver doesn’t pick.' : 'It isn’t your team’s turn to pick.');
+        if (b.pass) { this.pass(room); return; }
+        const i = +b.card; if (!Number.isInteger(i) || i < 0 || i > 24 || g.open[i]) bad('Pick a word that’s still covered.');
+        g.open[i] = true; const k = g.key[i]; g.log[g.log.length - 1].picks.push({ word: g.words[i], k, by: nameOf(room, uid) });
+        if (k === 'x') return this.win(room, 1 - g.turn);
+        for (const side of [g.turn, 1 - g.turn]) if (!this.remaining(g, side)) return this.win(room, side);
+        if (k !== g.turn || --g.left <= 0) this.pass(room);
+      },
+      skip(room) { this.pass(room); },
+      left(room) {   // a clue-giver who leaves is replaced by a teammate; a team down to one person can't play on
+        const g = room.g;
+        for (const side of [0, 1]) {
+          const mem = [...g.team].filter(([id, tm]) => tm === side && room.players.has(id)).map(([id]) => id);
+          if (mem.length < 2) { g.winner = null; room.state = 'done'; return; }
+          if (!mem.includes(g.giver[side])) g.giver[side] = mem[0];
+        }
+      },
+      view(room, uid) {
+        const g = room.g, done = room.state === 'done', t = g.team.has(uid) ? g.team.get(uid) : null, giver = t != null && g.giver[t] === uid;
+        return { words: g.words, open: g.open.map((o, i) => (o ? g.key[i] : null)), ...(giver || done ? { key: g.key } : {}), turn: g.turn, phase: g.phase, fresh: !done && !g.log.length && g.phase === 'clue', clue: g.clue, left: g.clue && g.clue.count === 0 ? null : g.left,
+          you: { team: t, giver }, winner: g.winner, log: g.log.slice(-8),
+          teams: [0, 1].map((side) => ({ left: this.remaining(g, side), members: [...g.team].filter(([id, tm]) => tm === side && room.players.has(id)).map(([id]) => ({ id, name: nameOf(room, id), giver: g.giver[side] === id })) })) };
+      },
+    },
+    draw: {
+      name: 'Draw and guess', about: 'One person draws a word while everyone else races to guess it. Two points for a right guess, three for the first, and one to the artist for each person who gets it.', min: 3,
+      options: [{ id: 'turns', label: 'Drawings each', choices: [1, 2], def: 1 }, { id: 'seconds', label: 'Seconds to draw', choices: [60, 90, 120], def: 90 }],
+      norm: (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, ''),
+      start(room, o) {
+        const turns = +o.turns === 2 ? 2 : 1, secs = +process.env.PLAY_DRAW_SECONDS || ([60, 90, 120].includes(+o.seconds) ? +o.seconds : 90),   // the env is for the tests
+          order = shuffle([...room.players.keys()]);
+        room.g = { queue: turns === 2 ? order.concat(order) : order, t: 0, secs, words: shuffle(DRAW.slice()), wi: 0, phase: 'choose', picks: [], word: null, strokes: [], got: new Map(), feed: [], until: 0, scores: new Map() };
+        this.begin(room);
+      },
+      begin(room) {   // the next artist who is still in the room gets three words to choose from
+        const g = room.g; while (g.t < g.queue.length && !room.players.has(g.queue[g.t])) g.t++;
+        if (g.t >= g.queue.length) { room.state = 'done'; return; }
+        if (g.wi + 3 > g.words.length) g.wi = 0;
+        g.phase = 'choose'; g.picks = g.words.slice(g.wi, g.wi + 3); g.wi += 3; g.word = null; g.strokes = []; g.got = new Map(); g.feed = [];
+      },
+      guessers: (room) => [...room.players.keys()].filter((id) => id !== room.g.queue[room.g.t]),
+      act(room, uid, b) {
+        const g = room.g, artist = g.queue[g.t] === uid;
+        if (b.next) { if (uid !== room.host) deny(); if (g.phase !== 'reveal') bad('Wait for this drawing to finish.'); g.t++; this.begin(room); return; }
+        if (b.word != null) { if (!artist || g.phase !== 'choose') bad('It isn’t your turn to draw.'); const w = g.picks[+b.word]; if (!w) bad('Pick one of the words.'); g.word = w; g.phase = 'draw'; g.until = now() + g.secs * 1000; return; }
+        if (g.phase !== 'draw') bad('That drawing is finished.');
+        if (b.stroke != null || b.undo || b.clear) {
+          if (!artist) bad('Only the artist draws.');
+          if (b.clear) g.strokes = []; else if (b.undo) g.strokes.pop(); else { if (g.strokes.length >= 500) bad('That’s a lot of lines. Clear the board to draw more.'); g.strokes.push(cleanStroke(b.stroke)); }
+          return;
+        }
+        if (artist) bad('The artist doesn’t guess.'); if (g.got.has(uid)) bad('You already got it.');
+        const text = String(b.guess == null ? '' : b.guess).replace(/\s+/g, ' ').trim().slice(0, 40); if (!text) bad('Type a guess.');
+        if (this.norm(text) === this.norm(g.word)) {
+          const add = (id, n) => g.scores.set(id, (g.scores.get(id) || 0) + n);
+          add(uid, g.got.size ? 2 : 3); add(g.queue[g.t], 1); g.got.set(uid, true); g.feed.push({ name: nameOf(room, uid), ok: true });
+          if (this.guessers(room).every((id) => g.got.has(id))) g.phase = 'reveal';
+        } else g.feed.push({ name: nameOf(room, uid), text });
+        if (g.feed.length > 40) g.feed.splice(0, g.feed.length - 40);
+      },
+      sync(room) { const g = room.g; if (g.phase === 'draw' && now() > g.until) { g.phase = 'reveal'; return true; } return false; },   // time's up
+      skip(room) { const g = room.g; if (g.phase === 'draw') g.phase = 'reveal'; else { g.t++; this.begin(room); } },
+      left(room, uid) { const g = room.g; if (g.queue[g.t] === uid && g.phase !== 'reveal') { g.t++; this.begin(room); } else if (g.phase === 'draw' && this.guessers(room).length && this.guessers(room).every((id) => g.got.has(id))) g.phase = 'reveal'; },
+      view(room, uid) {
+        const g = room.g, done = room.state === 'done', scores = [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+        if (done) return { phase: 'done', scores };
+        const aid = g.queue[g.t], artist = aid === uid, shown = g.phase === 'reveal' || artist || g.got.has(uid);
+        return { phase: g.phase, turn: g.t + 1, turns: g.queue.length, artist: { id: aid, name: nameOf(room, aid) }, you: { artist, got: g.got.has(uid) }, ...(artist && g.phase === 'choose' ? { picks: g.picks } : {}),
+          ...(g.word ? (shown ? { word: g.word } : { hint: g.word.replace(/[A-Za-z0-9]/g, '_') }) : {}), strokes: g.strokes, feed: g.feed.slice(-12), answered: [...g.got.keys()].filter((id) => room.players.has(id)),
+          left: g.phase === 'draw' ? Math.max(0, g.until - now()) : null, seconds: g.secs, scores };
+      },
+    },
+    sketch: {
+      name: 'Sketch chain', about: 'Everyone writes a phrase. The next person draws it, the next describes the drawing, and so on. You only see the step before yours. At the end, watch each chain fall apart.', min: 3,
+      options: [{ id: 'steps', label: 'Steps in each chain', choices: [4, 6], def: 4 }],
+      start(room, o) {
+        const n = +o.steps === 6 ? 6 : 4, order = shuffle([...room.players.keys()]);
+        room.g = { order, n, r: 0, phase: 'play', chains: order.map(() => []), wrote: new Map(), show: 0, starters: shuffle(SKETCH.slice()) };
+      },
+      chainOf(g, uid) { const s = g.order.indexOf(uid); return s < 0 ? -1 : (s + g.r) % g.order.length; },
+      // what you do depends on what's in front of you: words to draw, or a drawing (or nothing yet) to put into words
+      kind(g, k) { const c = g.chains[k], last = c[c.length - 1]; return last && last.text != null ? 'draw' : 'write'; },
+      act(room, uid, b) {
+        const g = room.g;
+        if (b.next) { if (uid !== room.host) deny(); if (g.phase !== 'reveal') bad('The chains aren’t finished yet.'); if (g.show + 1 >= g.chains.length) room.state = 'done'; else g.show++; return; }
+        if (g.phase !== 'play') bad('The game is over.');
+        const k = this.chainOf(g, uid); if (k < 0) bad('You joined after this game started. You’re in for the next one.');
+        if (this.kind(g, k) === 'draw') { const strokes = cleanDrawing(b.strokes); if (!strokes.length) bad('Draw something first.'); g.wrote.set(uid, { k, strokes }); }
+        else { const text = String(b.line == null ? '' : b.line).replace(/\s+/g, ' ').trim(); if (!text) bad('Write something first.'); if (text.length > 120) bad('Keep it under 120 characters.'); g.wrote.set(uid, { k, text }); }
+        if (g.order.every((id) => g.wrote.has(id) || !room.players.has(id))) this.round(room);
+      },
+      round(room) {
+        const g = room.g;
+        for (const [uid, w] of g.wrote) g.chains[w.k].push(w.text != null ? { by: nameOf(room, uid), text: w.text } : { by: nameOf(room, uid), strokes: w.strokes });
+        g.wrote = new Map(); g.r++;
+        if (g.r >= g.n) { g.phase = 'reveal'; g.show = 0; }
+      },
+      finish(room) { const g = room.g; if (g.phase === 'play') { this.round(room); g.phase = 'reveal'; g.show = 0; } else room.state = 'done'; },
+      skip(room) { const g = room.g; if (g.phase === 'play') this.round(room); else if (g.show + 1 >= g.chains.length) room.state = 'done'; else g.show++; },
+      left(room) { const g = room.g; if (g.phase === 'play' && g.order.some((id) => room.players.has(id)) && g.order.every((id) => g.wrote.has(id) || !room.players.has(id))) this.round(room); },
+      view(room, uid) {
+        const g = room.g, k = this.chainOf(g, uid);
+        if (room.state === 'done') return { phase: 'done', chains: g.chains.filter((c) => c.length) };
+        if (g.phase === 'reveal') return { phase: 'reveal', show: g.show + 1, of: g.chains.length, chain: g.chains[g.show] };
+        const c = k >= 0 ? g.chains[k] : [], last = c[c.length - 1] || null, w = g.wrote.get(uid);
+        return { phase: 'play', round: g.r + 1, rounds: g.n, playing: k >= 0, kind: k >= 0 ? this.kind(g, k) : null, prev: last ? (last.text != null ? { text: last.text } : { strokes: last.strokes }) : null,   // only the step before yours, never who made it
+          sent: !!w, mine: w ? (w.text != null ? { text: w.text } : { strokes: w.strokes }) : null, starter: !last && k >= 0 ? g.starters[k % g.starters.length] : null,
+          answered: [...g.wrote.keys()].filter((id) => room.players.has(id)), waiting: g.order.filter((id) => room.players.has(id)).length };
+      },
+    },
+  };
+  const gameList = () => Object.entries(GAMES).map(([id, G]) => ({ id, name: G.name, about: G.about, min: G.min, options: G.options }));
+
+  // ---------- rooms ----------
+  const streams = new Map();   // room id -> Set of { res, uid }
+  function changed(room) { room.rev++; room.at = now(); for (const s of streams.get(room.id) || []) { try { s.res.write('event: room\ndata: ' + room.rev + '\n\n'); } catch {} } }
+  function close(room) { rooms.delete(room.id); for (const s of streams.get(room.id) || []) { try { s.res.write('event: closed\ndata: 1\n\n'); s.res.end(); } catch {} } streams.delete(room.id); }
+  function roomFor(id) { const r = rooms.get(+id); if (!r) throw new HttpError(404, 'That game room is closed.'); return r; }
+  function inRoom(user, id) { const r = roomFor(id); if (user.role === 'admin' || !r.players.has(user.id)) deny(); return r; }
+  function addPlayer(room, u) { if (room.players.size >= MAX_PLAYERS) bad('That room is full.'); room.asks.delete(u.id); room.gone.delete(u.id); room.players.set(u.id, { id: u.id, name: u.name, visitor: !onTeam(u, teamRow(room.team)) }); }
+  function dropPlayer(room, uid) {
+    const p = room.players.get(uid); if (!p) return; room.players.delete(uid); room.gone.set(uid, p);
+    if (!room.players.size) { close(room); return; }
+    if (room.host === uid) room.host = room.players.keys().next().value;   // the room passes to the next player
+    if (room.state === 'play') { GAMES[room.game].left(room, uid); if (room.players.size < 2) room.state = 'done'; }
+    for (const s of [...(streams.get(room.id) || [])]) if (s.uid === uid) { try { s.res.write('event: closed\ndata: 1\n\n'); s.res.end(); } catch {} streams.get(room.id).delete(s); }
+    changed(room);
+  }
+  // what one person sees of a room. Outside it: nothing but whether they've asked.
+  function view(room, user) {
+    const me = room.players.get(user.id);
+    if (!me) return { id: room.id, outside: true, asked: room.asks.has(user.id), canJoin: onTeam(user, teamRow(room.team)) };
+    const G = GAMES[room.game], host = room.host === user.id, t = teamRow(room.team);
+    return { id: room.id, rev: room.rev, game: room.game, gameName: G.name, about: G.about, min: G.min, options: G.options, team: t ? { id: t.id, name: t.name } : null, state: room.state, host,
+      hostName: nameOf(room, room.host), players: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, host: p.id === room.host, me: p.id === user.id, ...(p.visitor ? { visitor: true } : {}) })),
+      ...(host ? { asks: [...room.asks.values()] } : {}), games: gameList(), ...(room.state !== 'lobby' ? { g: G.view(room, user.id) } : {}) };
+  }
+
+  // the Games page: my teams with Games on, and their open rooms (who opened it, the game, how many are in)
+  route('GET', '/api/play', ({ user }) => {
+    const teams = myTeams(user), ids = new Set(teams.map((t) => t.id));
+    return { teams: teams.map((t) => ({ id: t.id, name: t.name })), games: gameList(),
+      rooms: [...rooms.values()].filter((r) => ids.has(r.team) || r.players.has(user.id)).sort((a, b) => b.opened - a.opened)
+        .map((r) => ({ id: r.id, game: r.game, gameName: GAMES[r.game].name, team: (teamRow(r.team) || {}).name || '', host: nameOf(r, r.host), players: r.players.size, state: r.state, mine: r.players.has(user.id) })) };
+  });
+  route('POST', '/api/play/rooms', ({ user, body }) => {   // { teamId, game }
+    const t = myTeams(user).find((m) => m.id === +(body && body.teamId)); if (!t) deny();
+    const game = body && body.game; if (!Object.prototype.hasOwnProperty.call(GAMES, game)) bad('Pick a game.');
+    if ([...rooms.values()].some((r) => r.host === user.id)) bad('You already have a room open. Close it first.');
+    if ([...rooms.values()].filter((r) => r.team === t.id).length >= MAX_ROOMS_TEAM) bad('That team has a lot of rooms open already.');
+    let id; do { id = crypto.randomInt(100000000, 999999999); } while (rooms.has(id));   // the link: not guessable
+    const room = { id, team: t.id, game, host: user.id, state: 'lobby', players: new Map(), gone: new Map(), asks: new Map(), g: null, rev: 0, opened: now(), at: now() };
+    rooms.set(id, room); addPlayer(room, user);
+    audit(user.id, 'play.opened', { team: t.id });   // that a room was opened, and nothing else, ever
+    return { id };
+  });
+  // a game on a clock (Draw and guess) moves itself on when someone looks after time is up
+  const sync = (room) => { const G = GAMES[room.game]; if (room.state === 'play' && G.sync && G.sync(room)) changed(room); return room; };
+  route('GET', '/api/play/rooms/:id', ({ user, params }) => { if (user.role === 'admin') deny(); return { room: view(sync(roomFor(params.id)), user) }; });
+  // join: someone on the room's team walks in; anyone else asks, and the opener decides
+  route('POST', '/api/play/rooms/:id/join', ({ user, params }) => {
+    if (user.role === 'admin') deny(); const room = roomFor(params.id), opener = userRow(room.host);
+    if (room.players.has(user.id)) return { room: view(room, user) };
+    if (!!user.demo !== !!(opener && opener.demo)) deny();   // the demo department stays walled off
+    if (onTeam(user, teamRow(room.team))) addPlayer(room, user);
+    else { if (room.asks.size >= 20) bad('A lot of people are waiting to get in. Try again in a minute.'); room.asks.set(user.id, { id: user.id, name: user.name }); }
+    changed(room);
+    return { room: view(room, user) };
+  });
+  route('POST', '/api/play/rooms/:id/admit', ({ user, params, body }) => {   // { userId, ok }: the opener lets a visitor in, or not
+    const room = inRoom(user, params.id); if (room.host !== user.id) deny();
+    const a = room.asks.get(+(body && body.userId)); if (!a) bad('They’re no longer waiting.');
+    const u = userRow(a.id); room.asks.delete(a.id);
+    if (body.ok && u && !u.disabled && u.role !== 'admin') addPlayer(room, u);
+    changed(room);
+    return { room: view(room, user) };
+  });
+  route('POST', '/api/play/rooms/:id/leave', ({ user, params }) => { const room = roomFor(params.id); room.asks.delete(user.id); dropPlayer(room, user.id); return { ok: true }; });
+  // the opener: { game } picks another game in the lobby, { start, options } starts, { kick: userId }, { skip }, { end }
+  // (the game stops and shows what there is), { again } (back to the lobby), { close }
+  route('POST', '/api/play/rooms/:id/host', ({ user, params, body }) => {
+    const room = inRoom(user, params.id), b = body || {}; if (room.host !== user.id) deny();
+    const G = GAMES[room.game];
+    if (b.close) { close(room); return { ok: true }; }
+    if (b.kick != null) { if (+b.kick === user.id) bad('To leave, close the room or leave it.'); dropPlayer(room, +b.kick); return rooms.has(room.id) ? { room: view(room, user) } : { ok: true }; }
+    if (b.game != null) { if (room.state === 'play') bad('Finish this game first.'); if (!Object.prototype.hasOwnProperty.call(GAMES, b.game)) bad('Pick a game.'); room.game = b.game; room.state = 'lobby'; room.g = null; }
+    else if (b.start) { if (room.state === 'play') bad('The game is already going.'); if (room.players.size < G.min) bad(G.name + ' needs at least ' + G.min + ' players.'); G.start(room, b.options || {}); room.state = 'play'; }
+    else if (b.skip) { if (room.state !== 'play') bad('No game is going.'); G.skip(room); }
+    else if (b.end) { if (room.state !== 'play') bad('No game is going.'); if (G.finish) G.finish(room); else { if (G.reveal && room.g.phase !== 'reveal' && room.game !== 'closest') G.reveal(room); room.state = 'done'; } }
+    else if (b.again) { if (room.state === 'play') bad('Finish this game first.'); room.state = 'lobby'; room.g = null; }
+    else bad('Nothing to do.');
+    changed(room);
+    return { room: view(room, user) };
+  });
+  route('POST', '/api/play/rooms/:id/act', ({ user, params, body }) => {   // a move in the game: a guess, a line, the opener's Next
+    const room = sync(inRoom(user, params.id)); if (room.state !== 'play') bad('No game is going.');
+    GAMES[room.game].act(room, user.id, body || {});
+    changed(room);
+    return { room: view(room, user) };
+  });
+  // live: only "the room changed". Only for people in the room.
+  route('GET', '/api/play/stream', { raw: true }, ({ user, req, res, sess, url }) => {
+    if (!user) throw new HttpError(401, 'Please sign in.');
+    const room = inRoom(user, url.searchParams.get('room'));
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff', Connection: 'keep-alive' });
+    res.write('retry: 3000\n\nevent: room\ndata: ' + room.rev + '\n\n');
+    let set = streams.get(room.id); if (!set) streams.set(room.id, (set = new Set()));
+    const s = { res, uid: user.id, sess: sess.s.token_hash }; set.add(s);
+    if ([...set].filter((y) => y.uid === user.id).length > 4) { const old = [...set].find((y) => y.uid === user.id); set.delete(old); try { old.res.end(); } catch {} }
+    req.on('close', () => { set.delete(s); });
+  });
+  // every 25 seconds: keep streams open through proxies, drop a stream whose sign-in ended, and close rooms left idle
+  const tick = () => {
+    for (const room of [...rooms.values()]) {
+      if (now() - room.at > IDLE_MS || !MODS.isOn(room.team, 'games')) { close(room); continue; }   // idle for two hours, or Games was turned off
+      for (const s of [...(streams.get(room.id) || [])]) {
+        const ok = q('SELECT expires FROM sessions WHERE token_hash=?').get(s.sess), u = userRow(s.uid);
+        if (!ok || ok.expires < now() || !u || u.disabled) { streams.get(room.id).delete(s); try { s.res.end(); } catch {} if (u && (u.disabled || !ok)) dropPlayer(room, s.uid); continue; }
+        try { s.res.write(': ping\n\n'); } catch {}
+      }
+    }
+  };
+  setInterval(tick, +process.env.MSG_PING_MS || 25e3).unref();
+  return { _test: { rooms, tick, GAMES }, open: () => rooms.size };
+};

@@ -66,6 +66,24 @@ module.exports = function setupExtCal(x) {
     const resp = qop ? md5([ha1, p.nonce, ncs, cnonce, qop, ha2].join(':')) : md5([ha1, p.nonce, ha2].join(':'));
     return 'Digest username="' + user + '", realm="' + p.realm + '", nonce="' + p.nonce + '", uri="' + uri + '", response="' + resp + '"' + (p.opaque ? ', opaque="' + p.opaque + '"' : '') + (qop ? ', qop=auth, nc=' + ncs + ', cnonce="' + cnonce + '"' : '') + (p.algorithm ? ', algorithm=' + p.algorithm : '');
   }
+  // A redirect is followed with the username and password only to the same server: the same host name, or one under the same
+  // site (cal.example.com to p12.example.com), and never from https down to http. Anything else would hand the calendar
+  // password to whatever server the first one names.
+  const siteOf = (host) => { if (net.isIP(host.replace(/^\[|\]$/g, ''))) return host; const p = host.toLowerCase().split('.'), n = p.length >= 3 && p[p.length - 1].length === 2 && p[p.length - 2].length <= 3 ? 3 : 2; return p.slice(-n).join('.'); };
+  function nextHop(from, location) {
+    const a = new URL(from), b = new URL(location, from);
+    if (a.protocol === 'https:' && b.protocol !== 'https:') throw new HttpError(502, 'The calendar server tried to send CrewDesk to an address that isn’t secure (' + b.host + '), so CrewDesk stopped.');
+    if (a.hostname !== b.hostname && (siteOf(a.hostname) !== siteOf(b.hostname) || b.hostname.split('.').length < 2)) throw new HttpError(502, 'The calendar server sent CrewDesk on to a different server (' + b.host + '). CrewDesk doesn’t pass your password along. If that’s the right server, enter its address instead.');
+    return b.href;
+  }
+  const MAX_REPLY = 30 * 1024 * 1024;   // a calendar server's answer, at most
+  async function replyText(r) {
+    if (+r.headers.get('content-length') > MAX_REPLY) throw new HttpError(502, 'The calendar server’s answer is too big to read.');
+    if (!r.body) return '';
+    const parts = []; let n = 0;
+    for await (const chunk of r.body) { n += chunk.length; if (n > MAX_REPLY) throw new HttpError(502, 'The calendar server’s answer is too big to read.'); parts.push(chunk); }
+    return Buffer.concat(parts).toString('utf8');
+  }
   async function dav(method, url, { user, pass, depth, body }) {
     for (let hop = 0; hop < 4; hop++) {
       await checkAddress(url);
@@ -81,10 +99,10 @@ module.exports = function setupExtCal(x) {
         const why = e.name === 'TimeoutError' ? 'it didn’t answer within 20 seconds' : /certificate|self.signed|CERT/i.test(String(e.cause && e.cause.code || e.cause || e)) ? 'its security certificate isn’t trusted by this server (see NODE_EXTRA_CA_CERTS in DEPLOY.md)' : 'it couldn’t be reached (' + ((e.cause && e.cause.code) || e.message) + ')';
         throw new HttpError(502, 'The calendar server didn’t respond: ' + why + '.');
       }
-      if ([301, 302, 303, 307, 308].includes(r.status) && r.headers.get('location')) { url = new URL(r.headers.get('location'), url).href; continue; }
+      if ([301, 302, 303, 307, 308].includes(r.status) && r.headers.get('location')) { await r.arrayBuffer().catch(() => {}); url = nextHop(url, r.headers.get('location')); continue; }
       if (r.status === 401 || r.status === 403) throw new HttpError(400, 'The calendar server didn’t accept that username and password.');
-      const text = await r.text();
-      if (r.status >= 400) throw new HttpError(502, 'The calendar server answered with an error (' + r.status + ').');
+      if (r.status >= 400) { await r.body?.cancel().catch(() => {}); throw new HttpError(502, 'The calendar server answered with an error (' + r.status + ').'); }
+      const text = await replyText(r);
       return { status: r.status, text, url };
     }
     throw new HttpError(502, 'The calendar server redirected too many times.');

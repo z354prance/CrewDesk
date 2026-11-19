@@ -345,7 +345,7 @@ const GUIDE = () => window.CREWDESK_GUIDE || { areas: [], topics: [], news: [] }
 const helpLink = (id) => '<a class="helpq noprint" href="#/guide/' + id + '" title="Help with this page" aria-label="Help with this page">?</a>';
 const gMd = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((#\/guide\/[a-z0-9-]+)\)/g, '<a href="$2">$1</a>');
 function guideFits(x, role) {
-  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length), 'module:builds': !!(S.nav.builds && S.nav.builds.length), 'module:metrics': !!(S.nav.metrics && S.nav.metrics.length), 'module:mymetrics': !!(S.nav.mymx && S.nav.mymx.length), 'module:status': !!(S.nav.status && S.nav.status.length), 'module:schedules': !!(S.nav.schedules && S.nav.schedules.length), 'module:messages': !!S.nav.msg, 'module:outage': !!(S.nav.outage && S.nav.outage.length), feedback: !!S.me.feedback };
+  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length), 'module:builds': !!(S.nav.builds && S.nav.builds.length), 'module:metrics': !!(S.nav.metrics && S.nav.metrics.length), 'module:mymetrics': !!(S.nav.mymx && S.nav.mymx.length), 'module:games': !!(S.nav.games && S.nav.games.length), 'module:status': !!(S.nav.status && S.nav.status.length), 'module:schedules': !!(S.nav.schedules && S.nav.schedules.length), 'module:messages': !!S.nav.msg, 'module:outage': !!(S.nav.outage && S.nav.outage.length), feedback: !!S.me.feedback };
   return x.roles.includes(role) && (x.needs || []).every((n) => have[n]);
 }
 const guideRole = () => (S.guideAs && isMgr() ? 'agent' : S.me.role);
@@ -418,6 +418,7 @@ async function route() {
     else if ((r = m(/^#\/care\/rubrics(?:\/(\d+))?(?:\/(call|email))?$/)) && isMgr()) { await needJs('care'); await window.CDCARE.viewEdit(r[1], r[2]); }   // a department's leads edit its CARE rubrics
     else if ((r = m(/^#\/outage(?:\/(\d+))?$/)) && !isAdmin()) { await needJs('outage'); await window.CDOUTAGE.view(r[1]); }   // Outage board (department module)
     else if ((r = m(/^#\/metrics(?:\/(\d+|dept))?(?:\/(\d{4}-\d{2}-\d{2}))?$/))) { await needJs('metrics'); await window.CDMETRICS.viewMetrics(r[1], r[2]); }
+    else if ((r = m(/^#\/games(?:\/(\d+))?$/))) { await needJs('play'); await (r[1] ? window.CDPLAY.viewRoom(r[1]) : window.CDPLAY.viewGames()); }   // Games: the page, or one room (a visitor arrives by its link)
     else if ((r = m(/^#\/my-metrics(?:\/(\d+))?(?:\/(\d{4}-\d{2}-\d{2}))?$/))) { await needJs('metrics'); await window.CDMETRICS.viewMine(r[1], r[2]); }   // an agent's own numbers
     else if ((r = m(/^#\/builds(?:\/(\d+))?(?:\/(active|done|dash|settings))?(?:\/b\/(\d+))?$/))) await window.CDBUILDS.viewBuilds(r[1], r[2], r[3]);
     else if ((r = m(/^#\/shared-notes(?:\/(\d+))?(?:\/n\/(\d+))?$/))) await viewSharedNotes(r[1], r[2]);

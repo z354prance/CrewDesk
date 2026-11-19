@@ -145,8 +145,25 @@ module.exports = function setupTransfer(x) {
     // the manager who sent someone to another department: Take back, for 24 hours or until they're placed
     if (user.role === 'manager') for (const m of q('SELECT m.*, p.name FROM person_moves m JOIN people p ON p.id=m.person_id AND p.deleted=0 AND p.team_id IS NULL WHERE m.by_id=? AND m.to_team IS NULL AND m.placed_at IS NULL AND m.undone_at IS NULL AND m.undo IS NOT NULL AND m.at>? ORDER BY m.at').all(user.id, now() - WAIT_MS)) {
       const D = dept(m.to_dept); if (team(m.from_team)) items.push({ id: m.id, kind: 'sent', name: m.name, department: D ? D.name : '', until: m.at + WAIT_MS }); }
-    const w = waitingRows(user).length; if (w) items.push({ kind: 'waiting', count: w });
+    const w = waitingRows(user); if (w.length) items.push({ kind: 'waiting', count: w.length, since: w[0].at });   // since: the one waiting longest
     return { items };
+  });
+  // Moves history, for a department's director only: who moved where, when and by whom over the last six months, take-backs
+  // included. Never a note. A move out of the department names the department it went to, not the team they were placed on there.
+  const HISTORY_MS = 183 * 86400e3;
+  route('GET', '/api/moves/history', ({ user }) => {
+    if (user.role !== 'director') deny();
+    const mine = new Set(q('SELECT id FROM departments WHERE director_id=?').all(user.id).map((d) => d.id)), inMine = (T) => !!T && T.department_id != null && mine.has(T.department_id);
+    const moves = [];
+    for (const m of q('SELECT m.*, p.name FROM person_moves m JOIN people p ON p.id=m.person_id AND p.deleted=0 WHERE m.at>? ORDER BY m.at DESC, m.id DESC').all(now() - HISTORY_MS)) {
+      const F = team(m.from_team), T = team(m.to_team), D = dept(m.to_dept), toMine = inMine(T) || (m.to_dept != null && mine.has(m.to_dept));
+      if (!inMine(F) && !toMine) continue;
+      moves.push({ id: m.id, name: m.name, at: m.at, by: nameOf(m.by_id) || 'Someone', from: inMine(F) ? F.name : fromText(m),
+        to: toMine ? (T ? T.name : null) : (D ? D.name : T && dept(T.department_id) ? dept(T.department_id).name : 'Another department'), out: !toMine,
+        waiting: toMine && !T && !m.undone_at, ...(toMine && m.placed_at ? { placedAt: m.placed_at, placedBy: nameOf(m.placed_by) || 'Someone' } : {}), ...(m.undone_at ? { undoneAt: m.undone_at } : {}) });
+      if (moves.length >= 300) break;
+    }
+    return { moves };
   });
   route('POST', '/api/moves/:id/seen', ({ user, params }) => {
     const m = q('SELECT * FROM person_moves WHERE id=?').get(+params.id); if (!m) deny();

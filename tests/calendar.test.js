@@ -71,3 +71,21 @@ test('connected calendars only rewrite their events when something changed', asy
   assert.strictEqual((await ev())[0].title, 'Standup (moved)');
   db.close();
 });
+
+test('connected calendars: a redirect to another server never gets the password', async (t) => {
+  const seen = { other: [], hops: 0 };
+  const other = http.createServer((req, res) => { seen.other.push(req.headers.authorization || 'none'); res.writeHead(207); res.end('<x/>'); });
+  await new Promise((ok) => other.listen(0, '127.0.0.1', ok)); t.after(() => other.close());
+  const cal = http.createServer((req, res) => {
+    if (req.url.startsWith('/away')) { res.writeHead(302, { Location: 'http://localhost:' + other.address().port + '/dav/' }); return res.end(); }   // another host name
+    if (req.url.startsWith('/moved')) { seen.hops++; res.writeHead(301, { Location: '/cal/' }); return res.end(); }   // the same server
+    res.writeHead(207, { 'Content-Type': 'application/xml' }); res.end('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"></d:multistatus>');
+  });
+  await new Promise((ok) => cal.listen(0, '127.0.0.1', ok)); t.after(() => cal.close());
+  const srv = await startServer({ CALDAV_ALLOW_LOCAL: 'true' }); t.after(() => srv.stop());
+  const W = await seed(srv.url), base = 'http://127.0.0.1:' + cal.address().port;
+  const away = await W.lani.post('/api/extcal', { username: 'x', password: 'y', calendars: [{ url: base + '/away/', name: 'Away', color: '#2F5BEA' }] });
+  assert.match(JSON.stringify(away.json), /different server/); assert.deepStrictEqual(seen.other, [], 'the other server was never contacted');
+  const moved = await W.lani.post('/api/extcal', { username: 'x', password: 'y', calendars: [{ url: base + '/moved/', name: 'Moved', color: '#2F5BEA' }] });
+  assert.strictEqual(moved.status, 200, moved.text); assert.ok(moved.json.results[0].id, 'a redirect on the same server is followed'); assert.ok(seen.hops >= 1);
+});

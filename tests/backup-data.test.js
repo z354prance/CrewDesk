@@ -3,7 +3,8 @@
 // (roster, attendance, team notes, their 1x1s, pictures). Importing adds what's missing and never changes anything.
 const test = require('node:test');
 const assert = require('node:assert');
-const { startServer, seed } = require('./helpers');
+const { startServer, seed, day } = require('./helpers');
+const GOAL_DUE = day(200);   // a goal's target date has to be ahead, whatever day the tests run as
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const upload = (c, p, text) => c.req('POST', p, text, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -75,7 +76,7 @@ test('backup & restore', async (t) => {
   await A.tay.post('/api/teams/' + TA + '/people', { name: 'Nora NoLogin' });
   await A.tay.post('/api/people/' + A.ids.jakePerson + '/entries', { date: '2026-10-14', hours: 4, cat: 'planned', type: 'Vacation' });
   await A.admin.post('/api/people/' + A.ids.olivePerson + '/move', { teamId: TA });   // on team A here, on team B on the other server
-  { const th = (await A.tay.get('/api/oneones')).json.threads[0].id, g = (await A.tay.post('/api/oneones/' + th + '/goals', { title: 'Own the refunds queue', due: '2027-06-30' })).json.goals[0].id;   // a goal rides with the 1x1
+  { const th = (await A.tay.get('/api/oneones')).json.threads[0].id, g = (await A.tay.post('/api/oneones/' + th + '/goals', { title: 'Own the refunds queue', due: GOAL_DUE })).json.goals[0].id;   // a goal rides with the 1x1
     await A.tay.post('/api/oneones/' + th + '/goals/' + g + '/notes', { text: 'Started on it' }); }
   let teamFile;
 
@@ -114,7 +115,7 @@ test('backup & restore', async (t) => {
     assert.deepStrictEqual([e.care.kind, e.care.final, e.care.letters[0].comment, e.care.letters[0].levelName], ['email', 2.5, 'Warm reply', 'Definitely'], 'the CARE review came with the 1x1');
     assert.strictEqual((await B.lani.get(e.html.match(/src="([^"]+)"/)[1])).status, 200);
     const goals = async () => (await B.lani.get('/api/oneones/' + mine[0].id)).json.goals.map((g) => [g.title, g.due, g.state, g.notes.map((n) => n.text).join()]);
-    assert.deepStrictEqual(await goals(), [['Own the refunds queue', '2027-06-30', 'open', 'Started on it']], 'the goal and its progress note came with the 1x1');
+    assert.deepStrictEqual(await goals(), [['Own the refunds queue', GOAL_DUE, 'open', 'Started on it']], 'the goal and its progress note came with the 1x1');
 
     const again = (await upload(B.tay, '/api/teams/' + TB + '/backup?dry=0', text)).json;
     assert.deepStrictEqual([again.attendance.add, again.notes.add, again.oneones.add, again.people.created], [0, 0, 0, 0], 'nothing twice');

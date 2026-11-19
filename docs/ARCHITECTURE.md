@@ -16,6 +16,11 @@ server/files.js        Files (a module): team, department, leadership and person
 server/builds.js       Website builds (a team module an admin or the director turns on): builds, timeline, working hours, library, dashboard; zips via files.js
 server/status.js       Team status (a team module): statuses, the board, history (st_log), automatic Offline, pauses/resumes builds
 server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub (an overnight shift is stored on its start day with end past 1440, up to 16h), publish → notices + Work schedule calendar events, adherence, floating breaks
+server/play.js         Games (a team module): rooms a team plays in together, kept in memory only; visitors ask to join; a small live stream per room
+server/play-data.js    the built-in libraries for Games: number questions for Closest guess, opening lines for Story chain
+server/play-trivia-1.js, play-trivia-2.js   Trivia: ten categories of sixty multiple-choice questions
+server/play-words.js   Bluff the answer's questions and Word grid's words
+server/play-draw.js    things to draw for Draw and guess, opening phrases for Sketch chain
 server/metrics.js      Agent metrics (a team module): the weekly report's By Agent CSV, a week at a time; Who's who, Undo, a year kept;
                        My metrics (team module mymetrics): an agent's own row only
 server/transfer.js     moving an agent to another team or department: what follows, who holds the 1x1, Undo, notices
@@ -49,6 +54,7 @@ server/public/
   companyimport.js     reads the company's Time Off Requests file for the company data import (lazy-loaded)
   noteimport.js        reads .docx/.doc/.htm/.txt notes for the team-notes and 1x1 importers
   messages.js          Messages page, sidebar badge and the live stream (wrapped, window.CDMSG)
+  play.js              Games: the page, a room and its games, the drawing board, a finished story or sketch chain as a picture (wrapped, window.CDPLAY; lazy-loaded)
   metrics.js           Agent metrics page, import preview and Who's who, the department view and Home card; My metrics page and Home card (wrapped, window.CDMETRICS; lazy-loaded)
   fun.js, fun-data.js  Home break cards and This month (agents), with the built-in words, history, riddles, facts and stretches (wrapped, window.CDFUN; lazy-loaded only when one is on Home)
   shadow.js            Manager shadow: the setup on an agent's record, Shadow activity, reviewing drafts, the Shadow tasks card, 1x1 grants and Practice 1x1s (wrapped, window.CDSHADOW)

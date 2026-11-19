@@ -33,6 +33,8 @@ module.exports = function setupModules(x) {
     // agents see their own row of Agent metrics, never anyone else's or the team's average (Nov 13). Its switch lives inside
     // Agent metrics (on that page, for the team's manager or director), not in the Modules list; Agent metrics off turns it off.
     { id: 'mymetrics', inside: 'metrics', name: 'My metrics', about: 'Lets each agent see their own Agent metrics numbers, week by week: tasks per day, times and channels. Never anyone else’s, and not the team’s average.' },
+    // games a team plays together in rooms on their own page (server/play.js); nothing a game holds is ever stored
+    { id: 'games', name: 'Games', about: 'Games the team plays together, like in a team meeting: Closest guess, Story chain, Trivia, Bluff the answer, Word grid, Draw and guess and Sketch chain. Anyone on the team opens a room; visitors ask to join with its link. Nothing from a game is kept.' },
     // a department module (its own switch lives in server/outage.js and on Choose modules): never in a team's list, but an admin can turn it off for everyone
     { id: 'outage', name: 'Outage board', deptMod: true, about: 'A status board of the services your department tracks (Hosting, Email, Phone...). Leads and the Outage team mark a service Degraded, Down or in Maintenance with a reason and instructions; everyone in the department sees it, and a card on Home shows while something is out.' },
     { id: 'builds', name: 'Website builds', about: 'Track the websites the team builds: timed builds, a library of finished ones, and a dashboard.', gate: true }];

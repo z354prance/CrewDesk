@@ -1426,7 +1426,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT LIKE 'shadow.%' AND a.action NOT LIKE 'crosstrain.%' AND a.action NOT LIKE 'care.%' AND a.action NOT LIKE 'bulletin.%' AND a.action NOT LIKE 'onboarding.%' AND a.action NOT LIKE 'pto.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'play.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT LIKE 'shadow.%' AND a.action NOT LIKE 'crosstrain.%' AND a.action NOT LIKE 'care.%' AND a.action NOT LIKE 'bulletin.%' AND a.action NOT LIKE 'onboarding.%' AND a.action NOT LIKE 'pto.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -2032,7 +2032,7 @@ function folderKit(table, ownerCol, notesTable, notesOwnerCol, withBy) {
   // the order notes are listed in: pinned first, then notes nobody has arranged yet (newest first), then the arranged
   // ones in their order (pos). Arranging (drag a note in the list) sets every note's pos, so a new note starts at the top.
   if (!q('PRAGMA table_info(' + notesTable + ')').all().some((c) => c.name === 'pos')) db.exec('ALTER TABLE ' + notesTable + ' ADD COLUMN pos REAL');
-  const NEW = withBy ? 'created_at' : 'updated_at', ORDER = 'pinned DESC, pos IS NOT NULL, CASE WHEN pos IS NULL THEN ' + NEW + ' END DESC, pos, id';
+  const NEW = withBy ? 'created_at' : 'updated_at', ORDER = 'pinned DESC, pos IS NOT NULL, CASE WHEN pos IS NULL THEN ' + NEW + ' END DESC, pos, id DESC';   // id DESC: notes made in the same millisecond (an import) still show newest first
   function arrange(owner, ids) {
     if (!Array.isArray(ids) || !ids.length || ids.length > 20000) bad('Drag a note to where you want it.');
     const all = q('SELECT id FROM ' + notesTable + ' WHERE ' + notesOwnerCol + '=? ORDER BY ' + ORDER).all(owner).map((r) => r.id), have = new Set(all);
@@ -2127,7 +2127,9 @@ route('GET', '/api/search', ({ user, url }) => {
   return { q: term, groups };
 });
 const HX = { FILES, SIDE, STARTED: Date.now() };   // the Health page (admins): disk, backups and their restore check, helpers, version
-HEALTH = require('./health.js')(Object.assign(HX, { db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
+// Health's "What CrewDesk sees": the admin's own request, so an installer can check TRUST_PROXY and TRUST_PROXY_HOPS
+const seenBy = (req) => ({ address: clientIp(req), socket: req.socket.remoteAddress || '', forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 300), proto: String(req.headers['x-forwarded-proto'] || '').slice(0, 20), host: String(req.headers['x-forwarded-host'] || req.headers.host || '').slice(0, 200), trust: TRUST_PROXY, hops: PROXY_HOPS });
+HEALTH = require('./health.js')(Object.assign(HX, { seenBy, db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
 OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE, MODS });   // the website snapshot helper (Website builds)
 BUILDS = require('./builds.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
@@ -2140,6 +2142,7 @@ const XT = require('./crosstrain.js')({ SH, db, q, now, route, bad, deny, HttpEr
 SCHED = require('./schedules.js')({ XT, holidaysIn, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
 PTO = require('./pto.js')({ db, q, now, route, bad, deny, audit, isDate, personAccess, teamLevel, MODS });   // PTO limits and the department time-off calendar
 METRICS = require('./metrics.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
+require('./play.js')({ q, now, route, bad, deny, HttpError, audit, personTeams, MODS });   // Games (a team module): rooms a team plays in together; they live in memory only
 MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)
 CARDS = require('./cards.js')({ db, q, now, route, personTeams, bad, deny, HttpError, audit, tx, MSG: () => MSG, TNX, userTz });   // Cards (birthdays and other occasions)
 BULL = require('./bulletin.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, teamLevel, canManageTeam, personTeams, isDate, today });   // Bulletin: announcements, polls, quick links; new-agent checklists

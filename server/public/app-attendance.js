@@ -83,7 +83,7 @@ async function viewHome(teamId, peekId) {
 function dirActions(teams) {
   const it = (act, label, attr) => '<button class="flmi" data-act="' + act + '" ' + attr + '>' + label + '</button>', h = (t) => '<span class="flmh">' + t + '</span>';
   return dropMenu('Actions', h('Modules') + '<a class="flmi" href="#/modules">Every team’s modules</a>' + teams.map((t) => it('teamModules', 'Modules: ' + esc(t.name), 'data-team="' + t.id + '"')).join('') +
-    h('Monthly report') + teams.map((t) => '<a class="flmi" href="#/report/' + t.id + '">' + esc(t.name) + '</a>').join(''));
+    h('Monthly report') + teams.map((t) => '<a class="flmi" href="#/report/' + t.id + '">' + esc(t.name) + '</a>').join('') + (S.me.role === 'director' ? h('People') + it('mvHistory', 'Moves history', '') : ''));
 }
 // Team overview's less-used actions under one Actions menu; each item shows only to whoever could use it before
 function teamActions(team, canManage) {
@@ -900,6 +900,16 @@ ACT.mvWaiting = async () => {
     (w.length ? '<div class="mvlist">' + w.map((m) => '<div class="mvrow"><div class="mvwho">' + av(m.name, 'sm') + '<span><b>' + esc(m.name) + '</b><span class="sub">From ' + esc(m.from) + ' · ' + when(m.at) + (m.note ? '<br>“' + esc(m.note) + '”' : '') + '</span></span></div>' +
       '<form data-form="mvPlace" class="row" style="gap:8px;flex:none"><input type="hidden" name="id" value="' + m.id + '"><select name="team" required aria-label="Team for ' + esc(m.name) + '"><option value="">Team…</option>' + m.teams.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('') + '</select><button class="btn sm primary">Place</button></form></div>').join('') + '</div>'
       : '<p class="empty">Nobody is waiting.</p>') + '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
+};
+// the director's Moves history: who moved where, when and by whom, for six months
+ACT.mvHistory = async () => {
+  let w; try { w = (await api('GET', '/api/moves/history')).moves; } catch (e) { toast(e.message); return; }
+  const day = (t) => nice(zd(t)) + ', ' + timeOf(zd(t));
+  modal('<h2>Moves history</h2><p class="sub">Everyone moved into, out of or inside your department in the last six months, newest first.</p>' +
+    (w.length ? '<div class="mvlist">' + w.map((m) => '<div class="mvrow"><div class="mvwho">' + av(m.name, 'sm') + '<span><b>' + esc(m.name) + '</b><span class="sub">' + esc(m.from) + ' → ' + (m.to ? esc(m.to) : 'your department, not placed yet') + (m.out ? ' (another department)' : '') +
+      '<br>' + day(m.at) + ' · moved by ' + esc(m.by) + (m.placedAt ? '<br>Placed ' + day(m.placedAt) + ' by ' + esc(m.placedBy) : '') + (m.undoneAt ? '<br>Taken back ' + day(m.undoneAt) : '') + '</span></span></div>' +
+      (m.undoneAt ? '<span class="pill">Taken back</span>' : m.waiting ? '<span class="pill warn">Waiting to be placed</span>' : '') + '</div>').join('') + '</div>'
+      : '<div class="emptyc"><span class="emptyart">' + ic('userplus') + '</span><p class="sub">Nobody has been moved in the last six months.</p></div>') + '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
 };
 FORM.mvPlace = async (fd) => { const r = await api('POST', '/api/moves/' + fd.id + '/place', { teamId: +fd.team }); toast('Placed on ' + r.team + '.'); closeModal(); route(); };
 // the sending manager's Take back on Home (24 hours, or until they're placed)
