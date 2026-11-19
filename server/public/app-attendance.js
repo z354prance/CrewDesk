@@ -874,7 +874,7 @@ function parseCsv(text, fallbackName) {
 const MV = { id: null, name: '', opts: null };
 const mvWhy = (v) => { const first = esc(MV.name.split(' ')[0]);
   if (!v) return 'Pick where ' + first + ' is going.';
-  return String(v).startsWith('d') ? first + ' waits there until its director or one of its managers puts them on a team. Their attendance record follows. <b>Only ' + first + ' keeps reading your 1x1 with them</b>; you and the new manager won’t see it. You can take them back until they’re placed.'
+  return String(v).startsWith('d') ? first + ' waits there until its director or one of its managers puts them on a team. Their attendance record follows. <b>Only ' + first + ' keeps reading your 1x1 with them</b>; you and the new manager won’t see it. You can take them back from Home for 24 hours, unless they’re placed first.'
     : first + ' moves right away. Their attendance record and <b>your 1x1 with them, CARE reviews included, go to that team’s manager</b>, and you’ll no longer see them. Their shifts from today leave your schedule and their running builds go back to unassigned.'; };
 ACT.mvOpen = async (el) => {
   let o; try { o = await api('GET', '/api/people/' + el.dataset.id + '/move-options'); } catch (e) { toast(e.message); return; }
@@ -902,4 +902,7 @@ ACT.mvWaiting = async () => {
       : '<p class="empty">Nobody is waiting.</p>') + '<div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
 };
 FORM.mvPlace = async (fd) => { const r = await api('POST', '/api/moves/' + fd.id + '/place', { teamId: +fd.team }); toast('Placed on ' + r.team + '.'); closeModal(); route(); };
+// the sending manager's Take back on Home (24 hours, or until they're placed)
+const mvUntil = (t) => { const d = zd(t), td = todayD(); return (d < addDays(td, 1) ? 'today' : d < addDays(td, 2) ? 'tomorrow' : MON[d.getMonth()] + ' ' + d.getDate()) + ' at ' + timeOf(d); };
+ACT.mvBack = async (el) => { try { await api('POST', '/api/moves/' + el.dataset.id + '/undo'); toast(el.dataset.name + ' is back on your team.'); } catch (e) { toast(e.message); } route(); };
 ACT.mvSeen = async (el) => { try { await api('POST', '/api/moves/' + el.dataset.id + '/seen'); } catch (e) { toast(e.message); } route(); };

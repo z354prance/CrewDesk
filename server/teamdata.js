@@ -76,7 +76,7 @@ module.exports = function setupTeamData(x) {
     if (want.has('oneones') && user.role === 'manager') {   // a manager's own 1x1s with the team's agents
       const byUid = new Map(people.filter((p) => p.uid).map((p) => [p.uid, 'p' + p.id]));
       out.oneones = q('SELECT * FROM oneone_threads WHERE manager_id=? ORDER BY id').all(user.id).filter((th) => byUid.has(th.agent_id))
-        .map((th) => { const care = TN.CARE.exportThread(th.id); return { person: byUid.get(th.agent_id), entries: oneEntries(th.id), followups: oneFollow(th.id), ...(care.length ? { care } : {}) }; });   // CARE reviews ride with the 1x1
+        .map((th) => { const care = TN.CARE.exportThread(th.id), goals = TN.goalsExport(th.id); return { person: byUid.get(th.agent_id), entries: oneEntries(th.id), followups: oneFollow(th.id), ...(care.length ? { care } : {}), ...(goals.length ? { goals } : {}) }; });   // CARE reviews ride with the 1x1
     }
     audit(user.id, 'team.data_exported', { team: t.id, detail: { parts: [...want], people: out.people.length, notes: (out.notes || []).length, oneones: (out.oneones || []).length, builds: out.builds ? out.builds.builds.length : 0 } });   // counts only
     return out;
@@ -163,6 +163,7 @@ module.exports = function setupTeamData(x) {
       }
       for (const f of Array.isArray(th.followups) ? th.followups : []) if (f && typeof f.text === 'string' && f.text.trim()) fuPlan.push({ uid: m.uid, f });
       if (!isLead && Array.isArray(th.care) && th.care.length) carePlan.push({ uid: m.uid, list: th.care });
+      if (!isLead && Array.isArray(th.goals) && th.goals.length) carePlan.push({ uid: m.uid, goals: th.goals });   // goals ride with the 1x1 too
       if (isLead) for (const e of Array.isArray(th.managerNotes) ? th.managerNotes : []) if (e && /^\d{4}-\d{2}-\d{2}$/.test(e.date) && typeof e.html === 'string') mnPlan.push({ uid: m.uid, e });
       if (any) res.oneones.people++;
     }
@@ -248,10 +249,10 @@ module.exports = function setupTeamData(x) {
         const v = q('SELECT version FROM oneone_entries WHERE id=?').get(id).version;
         for (const u of [user.id, uid]) q('INSERT INTO oneone_seen(entry_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(entry_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, u, v, now());
       }
-      for (const { uid, list } of carePlan) {   // CARE reviews: only on days that have none
+      for (const { uid, list, goals } of carePlan) {   // CARE reviews: only on days that have none
         let th = q('SELECT id FROM oneone_threads WHERE manager_id=? AND agent_id=?').get(user.id, uid);
         if (!th) th = { id: q('INSERT INTO oneone_threads(manager_id,agent_id,created_at) VALUES(?,?,?)').run(user.id, uid, now()).lastInsertRowid };
-        TN.CARE.importThread(Number(th.id), list, user.id);
+        if (goals) TN.goalsImport(Number(th.id), goals, user.id); else TN.CARE.importThread(Number(th.id), list, user.id);
       }
     });
     audit(user.id, 'team.data_imported', { team: t.id, detail: { people: sum, attendance: res.attendance.add, notes: res.notes.add, sharedNotes: res.sharedNotes.add, oneones: res.oneones.add, builds: res.builds.add } });   // counts only

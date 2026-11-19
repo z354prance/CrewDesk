@@ -279,13 +279,19 @@ anything structural; this file is the short list of rules.
   - Also: shifts from today on leave the old team's schedule (`sc_days`, `sc_repeat`, `sc_defaults`), running builds go back to
     unassigned, a Manager shadow ends, extra teams that no longer fit go, Crosstrain levels are dropped when the department changes,
     status goes Offline.
-  - **Undo** (`POST /api/moves/:id/undo`, the mover only): 10 minutes, or 24 hours (`WAIT_MS`) while the agent still waits to be placed; it
+  - **Undo** (`POST /api/moves/:id/undo`, the mover only): 10 minutes, or 24 hours (`WAIT_MS`) while the agent still waits to be placed (the sending
+    manager's **Take back** on Home: a `sent` item in `/api/moves/notices`); it
     restores a snapshot kept on the move (`undo`, cleared afterwards). What the receiving manager wrote in the 1x1 meanwhile goes with it (decided Nov 18).
   - **Waiting to be placed** (`waitingOf()`): `/claim`, `/link` and a director's `/move` refuse them unless it's that department's own director
     placing them on one of its teams; an admin may. Either way the open move is marked placed (`placedBy()`).
   - **Taken off a team, put on one later** (decided Nov 18): nothing changes while they're on no team (`person_left` remembers the team, its
     department and manager). When they join a team (`/move`, `/claim`, `/link`), `joined()` runs the move rules from the team they left: same
     department, the new manager gets the 1x1; another department, only the agent keeps it; the same team, nothing. A deleted team counts too.
+  - **Goals in a 1x1** (agreed Nov 19; `oneone_goals`, `oneone_goal_notes` in teamnotes.js, `/api/oneones/:id/goals`): only in an agent's 1x1, never a
+    director's with a manager. The thread's manager sets (five open at most), changes, finishes, drops and reopens goals and writes progress notes; the
+    agent and the director read; a shadow the agent let in reads and adds progress notes only (`by_shadow`, labeled). Nothing shows until a goal exists.
+    They're in `OO_TABLES`, so they go with the 1x1 on a move, a hold and Undo. Never on Home (decided Nov 19): goals stay on the 1x1s page, where `goalsDue` on the manager's
+    thread summary (within a week or past) puts a pill on the agent's card. The audit log gets the action only (`oneone.goal_*`). Decided against: agents writing goals or notes.
   - **A team with no manager** (decided Nov 18): a same-department move to one holds the 1x1 (`oneone_threads.held_dept`, `ooHold()`): the manager who
     wrote it no longer sees it, nobody writes, the agent and the director read. `heldSweep()` (before any 1x1 is opened) and `ooHeldMove()` (on a
     move) hand it to the home team's manager once there is one in that department, or make it the agent's own when they leave the department.

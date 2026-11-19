@@ -159,14 +159,14 @@ test('fun: the quick game cards', async (t) => {
     assert.equal(typeof r.cells[M.first], 'number', 'starts with a safe patch open'); assert.ok(!r.cells.includes('m') && !r.cells.includes('x'), 'mines stay hidden');
     const mine = [...M.mines][0]; r = (await s.lani.post('/api/fun/mines', { flag: mine })).json; assert.equal(r.cells[mine], 'f'); assert.equal(r.flags, 1);
     r = (await s.lani.post('/api/fun/mines', { open: mine })).json; assert.equal(r.lost, false, 'a flagged square doesn’t open');
-    for (let i = 0; i < 36; i++) if (!M.mines.has(i)) r = (await s.lani.post('/api/fun/mines', { open: i })).json;
+    for (let i = 0; i < 36 && !r.done; i++) if (!M.mines.has(i)) r = (await s.lani.post('/api/fun/mines', { open: i })).json;   // a patch that opens the rest ends the game early
     assert.equal(r.done, true); assert.equal(r.cells.filter((c) => c === 'm').length, 6); assert.equal(r.stats.wins, 1);
     r = (await s.jake.post('/api/fun/mines', { open: mine })).json; assert.equal(r.lost, true); assert.equal(r.cells[mine], 'x'); assert.equal(r.stats.wins, 0);
     assert.equal((await s.jake.post('/api/fun/mines', { open: 0 })).status, 400); assert.equal((await s.lani.post('/api/fun/mines', { open: 36 })).status, 400);
   });
   await t.test('sliding tiles', async () => {
     const T = B.tilesOf(day), seen = new Map([[T.start, null]]), todo = [T.start]; let end = null;   // find a way home
-    while (todo.length && !end) { const c = todo.shift(); for (let i = 0; i < 9; i++) { const n = B.tilesMove(c, i); if (n && !seen.has(n)) { seen.set(n, [c, i]); if (n === '123456780') { end = n; break; } todo.push(n); } } }
+    for (let h = 0; h < todo.length && !end; h++) { const c = todo[h]; for (let i = 0; i < 9; i++) { const n = B.tilesMove(c, i); if (n && !seen.has(n)) { seen.set(n, [c, i]); if (n === '123456780') { end = n; break; } todo.push(n); } } }
     const path = []; for (let c = end; seen.get(c); c = seen.get(c)[0]) path.unshift(seen.get(c)[1]);
     const far = [...T.start].findIndex((ch, i) => ch !== '0' && !B.tilesMove(T.start, i)); assert.equal((await s.lani.post('/api/fun/tiles', { move: far })).status, 400, 'not next to the gap');
     let r; for (const i of path) r = (await s.lani.post('/api/fun/tiles', { move: i })).json;

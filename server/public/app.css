@@ -1579,6 +1579,12 @@ body.wall .content{padding:28px 36px}body.wall .page{max-width:none}
 .oofut{flex:1;min-width:0;line-height:1.45}.oofu.done .oofut{color:var(--faint);text-decoration:line-through}.oofu.done .oofut small{text-decoration:none}
 .oofu .ibtn{opacity:0}.oofu:hover .ibtn,.oofu .ibtn:focus{opacity:1}
 .oofuadd{gap:8px;margin-top:10px}.oofuadd input{flex:1;height:36px}
+.ooggta{width:100%;min-height:76px;resize:vertical;font:inherit;font-weight:400;font-size:14px;line-height:1.45;padding:9px 10px;border:1px solid var(--input);border-radius:var(--r-md);background:var(--panel);color:var(--ink)}
+.tnpick-stats .pill{align-self:flex-start}.oogadd{margin:0 0 12px;display:flex;justify-content:flex-end}.ooglist{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}
+.oogoal{padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm)}.ooghead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ooghead b{font-size:15px}.oogacts{margin-left:auto;display:flex;gap:12px}
+.oogdetail{margin:6px 0 0;color:var(--muted);font-size:14px;line-height:1.45}.oognotes{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;font-size:14px}
+.oognotes li{display:flex;gap:10px;align-items:flex-start;padding:3px 4px;border-radius:var(--r-sm)}.oognotes li:hover{background:var(--line2)}.oogwhen{flex:none;width:92px;color:var(--muted);font-size:13px;padding-top:1px}.oogtext{flex:1;min-width:0;line-height:1.45}
+.oognotes .ibtn{opacity:0}.oognotes li:hover .ibtn,.oognotes .ibtn:focus{opacity:1}.oogoal .oofuadd{margin-top:8px;flex-wrap:wrap}.oogoal .oofuadd .err{flex-basis:100%}
 .oofudone{margin-top:10px;font-size:14px}.oofudone summary{cursor:pointer;color:var(--muted);font-weight:600}
 
 /* ---------- Messages (public/messages.js): chats on the left, the open chat on the right ---------- */

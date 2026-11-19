@@ -142,6 +142,9 @@ module.exports = function setupTransfer(x) {
     if (user.person_id) { const m = q('SELECT * FROM person_moves WHERE person_id=? AND undone_at IS NULL ORDER BY at DESC, id DESC LIMIT 1').get(user.person_id), p = q('SELECT team_id FROM people WHERE id=?').get(user.person_id);
       if (m && !m.seen_agent && Math.max(m.at, m.placed_at || 0) > since && (p.team_id || null) === (m.to_team || null)) { const T = team(m.to_team), D = dept(m.to_dept);
         items.push(T ? { id: m.id, kind: 'moved', team: T.name, manager: T.owner_id ? nameOf(T.owner_id) : null, oneone: m.same_dept ? (T.owner_id ? 'manager' : 'held') : 'you' } : { id: m.id, kind: 'placing', department: D ? D.name : '' }); } }
+    // the manager who sent someone to another department: Take back, for 24 hours or until they're placed
+    if (user.role === 'manager') for (const m of q('SELECT m.*, p.name FROM person_moves m JOIN people p ON p.id=m.person_id AND p.deleted=0 AND p.team_id IS NULL WHERE m.by_id=? AND m.to_team IS NULL AND m.placed_at IS NULL AND m.undone_at IS NULL AND m.undo IS NOT NULL AND m.at>? ORDER BY m.at').all(user.id, now() - WAIT_MS)) {
+      const D = dept(m.to_dept); if (team(m.from_team)) items.push({ id: m.id, kind: 'sent', name: m.name, department: D ? D.name : '', until: m.at + WAIT_MS }); }
     const w = waitingRows(user).length; if (w) items.push({ kind: 'waiting', count: w });
     return { items };
   });

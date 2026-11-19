@@ -75,6 +75,8 @@ test('backup & restore', async (t) => {
   await A.tay.post('/api/teams/' + TA + '/people', { name: 'Nora NoLogin' });
   await A.tay.post('/api/people/' + A.ids.jakePerson + '/entries', { date: '2026-10-14', hours: 4, cat: 'planned', type: 'Vacation' });
   await A.admin.post('/api/people/' + A.ids.olivePerson + '/move', { teamId: TA });   // on team A here, on team B on the other server
+  { const th = (await A.tay.get('/api/oneones')).json.threads[0].id, g = (await A.tay.post('/api/oneones/' + th + '/goals', { title: 'Own the refunds queue', due: '2027-06-30' })).json.goals[0].id;   // a goal rides with the 1x1
+    await A.tay.post('/api/oneones/' + th + '/goals/' + g + '/notes', { text: 'Started on it' }); }
   let teamFile;
 
   await t.test('only someone who manages the team can download it; never admins', async () => {
@@ -111,9 +113,12 @@ test('backup & restore', async (t) => {
     assert.match(e.html, /Private goal talk/);
     assert.deepStrictEqual([e.care.kind, e.care.final, e.care.letters[0].comment, e.care.letters[0].levelName], ['email', 2.5, 'Warm reply', 'Definitely'], 'the CARE review came with the 1x1');
     assert.strictEqual((await B.lani.get(e.html.match(/src="([^"]+)"/)[1])).status, 200);
+    const goals = async () => (await B.lani.get('/api/oneones/' + mine[0].id)).json.goals.map((g) => [g.title, g.due, g.state, g.notes.map((n) => n.text).join()]);
+    assert.deepStrictEqual(await goals(), [['Own the refunds queue', '2027-06-30', 'open', 'Started on it']], 'the goal and its progress note came with the 1x1');
 
     const again = (await upload(B.tay, '/api/teams/' + TB + '/backup?dry=0', text)).json;
     assert.deepStrictEqual([again.attendance.add, again.notes.add, again.oneones.add, again.people.created], [0, 0, 0, 0], 'nothing twice');
+    assert.strictEqual((await goals()).length, 1, 'the goal isn’t added twice');
   });
 
   await t.test('importing never overwrites a day that already has notes', async () => {

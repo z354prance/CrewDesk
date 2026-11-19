@@ -69,12 +69,18 @@ test('moves in two steps, waiting people, admin links and late joiners', async (
   await t.test('Undo while waiting to be placed: 24 hours', async () => {
     const pat = await mkUser('Pat Pine', 'pat', 'agent', A), pp = (await pat.s.get('/api/me')).json.user.personId;
     const id = (await W.tay.post('/api/people/' + pp + '/transfer', { deptId: D2 })).json.id;
+    // Take back on the sending manager's Home, and nobody else's
+    const sent = async (c) => (await c.get('/api/moves/notices')).json.items.filter((x) => x.kind === 'sent');
+    const mine = await sent(W.tay); assert.equal(mine.length, 1); assert.equal(mine[0].id, id); assert.equal(mine[0].name, 'Pat Pine'); assert.equal(mine[0].department, 'Sales'); assert.ok(mine[0].until > Date.now() - 86400e3);
+    for (const c of [cora.s, erin.s, drew.s, W.dina, pat.s, W.admin]) assert.deepEqual(await sent(c), []);
     const { DatabaseSync } = require('node:sqlite'), path = require('node:path'), db = new DatabaseSync(path.join(srv.dir, 'absence.db'));
     db.prepare('UPDATE person_moves SET at=at-? WHERE id=?').run(23 * 3600e3, id);
     assert.equal((await W.tay.post('/api/moves/' + id + '/undo')).status, 200, 'inside a day');
+    assert.deepEqual(await sent(W.tay), [], 'taken back: nothing left to take back');
     const id2 = (await W.tay.post('/api/people/' + pp + '/transfer', { deptId: D2 })).json.id;
     db.prepare('UPDATE person_moves SET at=at-? WHERE id=?').run(25 * 3600e3, id2); db.close();
     assert.equal((await W.tay.post('/api/moves/' + id2 + '/undo')).status, 400, 'after a day it’s the other department’s to place');
+    assert.deepEqual(await sent(W.tay), [], 'no Take back after a day');
     assert.equal((await drew.s.get('/api/moves/waiting')).json.waiting.length, 1);
   });
 

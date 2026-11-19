@@ -1052,6 +1052,51 @@ ACT.ooFuDel = async (b) => {
   const id = b.dataset.id, tid = OO.th.thread.id;
   try { const r = await api('PATCH', '/api/oneones/' + tid + '/followups/' + id, { removed: true }); ooFuPaint(r.followups); toast('Follow-up removed.', { label: 'Undo', fn: async () => { const x = await api('PATCH', '/api/oneones/' + tid + '/followups/' + id, { removed: false }); ooFuPaint(x.followups); } }); } catch (e) { toast(e.message); }
 };
+// goals: longer-running than a follow-up. The manager sets them (five open at most) with a target date and adds progress
+// notes; a shadow the agent let in may add progress notes too. Nothing shows until the manager has set one.
+const ooGoalDue = (g) => { const n = Math.round((parse(g.due) - todayD()) / 86400e3), d = nice(parse(g.due));
+  return n < 0 ? '<span class="pill bad">Past its date · ' + d + '</span>' : n <= 7 ? '<span class="pill warn">By ' + d + ' · ' + (n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + n + ' days') + '</span>' : '<span class="pill">By ' + d + '</span>'; };
+// on the manager's 1x1s page: an agent's card says when a goal is within a week of its date, or past it
+const ooGoalPill = (th) => { const g = th && th.goalsDue; if (!g || !g.length) return ''; const late = g.filter((x) => x.late).length;
+  return '<span class="pill ' + (late ? 'bad' : 'warn') + '">' + (late ? (late === 1 ? 'A goal is' : late + ' goals are') + ' past the date' : (g.length === 1 ? 'A goal is' : g.length + ' goals are') + ' due by ' + nice(parse(g[g.length - 1].due)).split(', ')[1]) + '</span>'; };
+function ooGoalsHtml(t, goals, o) {   // o.live: the 1x1 being worked in (gets the id that repaints); o.from: whose goals, for an agent with several managers
+  o = o || {}; if (!t || t.peer) return '';
+  const W = !!o.live && t.role === 'manager', N = !!o.live && (W || t.role === 'shadow'), open = goals.filter((g) => g.state === 'open'), ended = goals.filter((g) => g.state !== 'open'), idAt = o.live ? ' id="ooGoals"' : '';
+  if (!goals.length) return W ? '<div' + idAt + ' class="oogadd noprint"><button class="btn sm" data-act="ooGoalNew">' + ic('plus') + ' Add a goal</button></div>' : '';
+  const note = (g, n) => '<li><span class="oogwhen">' + nice(zd(n.at)) + '</span><span class="oogtext">' + esc(n.text) + (n.by ? ' <small class="muted">· ' + esc(n.by) + '</small>' : '') + (n.shadow ? '<span class="shtag" title="Wrote this as a manager’s shadow">shadow</span>' : '') + '</span>' +
+    (g.state === 'open' && (W || (N && n.mine)) ? '<button class="ibtn del noprint" data-act="ooGoalNoteDel" data-g="' + g.id + '" data-id="' + n.id + '" aria-label="Remove this progress note" title="Remove">' + ic('close') + '</button>' : '') + '</li>';
+  const goal = (g) => '<li class="oogoal"><div class="ooghead"><b>' + esc(g.title) + '</b>' + (g.state === 'open' ? ooGoalDue(g) : '<span class="pill' + (g.state === 'done' ? ' ok' : '') + '">' + (g.state === 'done' ? 'Done ' : 'Dropped ') + nice(zd(g.ended)) + '</span>') +
+    (W ? '<span class="oogacts noprint">' + (g.state === 'open' ? '<button class="linkbtn" data-act="ooGoalState" data-id="' + g.id + '" data-state="done">Mark done</button><button class="linkbtn" data-act="ooGoalState" data-id="' + g.id + '" data-state="dropped">Drop</button><button class="linkbtn" data-act="ooGoalEdit" data-id="' + g.id + '">Edit</button>'
+      : '<button class="linkbtn" data-act="ooGoalState" data-id="' + g.id + '" data-state="open">Reopen</button>') + '</span>' : '') + '</div>' +
+    (g.detail ? '<p class="oogdetail">' + esc(g.detail) + '</p>' : '') + (g.notes.length ? '<ul class="oognotes">' + g.notes.map((n) => note(g, n)).join('') + '</ul>' : '') +
+    (N && g.state === 'open' ? '<form data-form="ooGoalNote" class="row noprint oofuadd"><input type="hidden" name="g" value="' + g.id + '"><input name="text" maxlength="300" placeholder="Add a progress note…" autocomplete="off" aria-label="Progress note for ' + esc(g.title) + '"><button class="btn sm" type="submit">Add</button><div class="err"></div></form>' : '') + '</li>';
+  return '<section class="card pad oofus oogoals"' + idAt + '><div class="between" style="align-items:baseline"><h3>' + ic('linechart') + ' Goals' + (o.from ? ' from ' + esc(o.from) : '') + (open.length ? ' <span class="muted">' + open.length + ' open</span>' : '') + '</h3><span class="row" style="gap:10px"><span class="muted" style="font-size:12px">' +
+      (W ? 'Up to five open at a time' : N ? 'Set by their manager. You can add progress notes' : t.role === 'agent' ? 'From your manager, read-only' : 'Set by their manager, read-only') + '</span>' + (W && open.length < 5 ? '<button class="btn sm noprint" data-act="ooGoalNew">' + ic('plus') + ' Add a goal</button>' : '') + '</span></div>' +
+    (open.length ? '<ul class="ooglist">' + open.map(goal).join('') + '</ul>' : '<p class="sub" style="margin:6px 0 0;font-size:13px">No open goals.</p>') +
+    (ended.length ? '<details class="oofudone"><summary>Earlier goals (' + ended.length + ')</summary><ul class="ooglist">' + ended.map(goal).join('') + '</ul></details>' : '') + '</section>';
+}
+function ooGoalPaint(list) { if (!OO.th) return; OO.th.goals = list; const el = $('#ooGoals'); if (el) { const open = el.querySelector('details[open]'); el.outerHTML = ooGoalsHtml(OO.th.thread, list, { live: true }) || '<div id="ooGoals"></div>'; if (open) { const d = $('#ooGoals details'); if (d) d.open = true; } } }
+const ooGoalUrl = (id) => '/api/oneones/' + OO.th.thread.id + '/goals' + (id ? '/' + id : '');
+function ooGoalForm(g) {
+  modal('<form data-form="ooGoalSave"><h2>' + (g ? 'Edit the goal' : 'Add a goal') + '</h2><input type="hidden" name="id" value="' + (g ? g.id : '') + '">' +
+    '<label class="f">Goal<input name="title" maxlength="120" required value="' + esc(g ? g.title : '') + '" placeholder="A short title"></label>' +
+    '<label class="f">Target date<input name="due" type="date" required value="' + esc(g ? g.due : iso(addDays(todayD(), 30))) + '"' + (g ? '' : ' min="' + iso(todayD()) + '"') + '></label>' +
+    '<label class="f">What it looks like when it’s done (optional)<textarea name="detail" class="ooggta" maxlength="600" rows="3">' + esc(g ? g.detail : '') + '</textarea></label>' +
+    '<p class="sub" style="font-size:13px">' + esc(OO.th.thread.with.name.split(' ')[0]) + ' and your director can read it. It stays at the top of this 1x1 until you mark it done or drop it.</p><div class="err"></div>' +
+    '<div class="acts">' + (g ? '<button type="button" class="btn danger" data-act="ooGoalRemove" data-id="' + g.id + '" style="margin-right:auto">Remove</button>' : '') + '<button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">' + (g ? 'Save' : 'Add the goal') + '</button></div></form>');
+}
+ACT.ooGoalNew = () => ooGoalForm(null);
+ACT.ooGoalEdit = (b) => { const g = (OO.th.goals || []).find((x) => x.id === +b.dataset.id); if (g) ooGoalForm(g); };
+FORM.ooGoalSave = async (d) => { const body = { title: d.title, due: d.due, detail: d.detail }, r = d.id ? await api('PATCH', ooGoalUrl(d.id), body) : await api('POST', ooGoalUrl(), body); closeModal(); ooGoalPaint(r.goals); };
+ACT.ooGoalState = async (b) => {
+  const id = b.dataset.id, st = b.dataset.state, url = ooGoalUrl(id), was = ((OO.th.goals || []).find((x) => x.id === +id) || {}).state || 'open';
+  try { ooGoalPaint((await api('PATCH', url, { state: st })).goals); toast(st === 'done' ? 'Marked done.' : st === 'dropped' ? 'Goal dropped.' : 'Goal reopened.', { label: 'Undo', fn: async () => { try { ooGoalPaint((await api('PATCH', url, { state: was })).goals); } catch (e) { toast(e.message); } } }); } catch (e) { toast(e.message); }
+};
+ACT.ooGoalRemove = async (b) => { const url = ooGoalUrl(b.dataset.id);
+  try { const r = await api('PATCH', url, { removed: true }); closeModal(); ooGoalPaint(r.goals); toast('Goal removed.', { label: 'Undo', fn: async () => { try { ooGoalPaint((await api('PATCH', url, { removed: false })).goals); } catch (e) { toast(e.message); } } }); } catch (e) { toast(e.message); } };
+FORM.ooGoalNote = async (d) => { ooGoalPaint((await api('POST', ooGoalUrl(d.g) + '/notes', { text: d.text })).goals); const i = $('#ooGoals input[name=g][value="' + d.g + '"]'); if (i && i.nextElementSibling) i.nextElementSibling.focus(); };
+ACT.ooGoalNoteDel = async (b) => { const url = ooGoalUrl(b.dataset.g) + '/notes/' + b.dataset.id;
+  try { ooGoalPaint((await api('PATCH', url, { removed: true })).goals); toast('Progress note removed.', { label: 'Undo', fn: async () => { try { ooGoalPaint((await api('PATCH', url, { removed: false })).goals); } catch (e) { toast(e.message); } } }); } catch (e) { toast(e.message); } };
 // a director's 1x1 with a manager: the manager's own notes on the session, under the director's
 function ooMgrNotes(t, e, other) {
   const n = e.notes; if (!t.peer || !n) return '';
@@ -1083,7 +1128,7 @@ function ooThreadHtml(t, th, other) {
   if (th) OO.th = th;
   return (t && t.role === 'director' && t.personId ? '<a href="#/person/' + t.personId + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(other.name) + '’s record</a>' : '') + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' || t.role === 'shadow' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn" data-act="nbin" data-base="/api/oneones/' + t.id + '" title="Days you deleted in the last 30 days">' + ic('archive') + ' Recycle bin</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'shadow' ? '<span class="pill info">' + ic('learn') + ' Helping until ' + nice(new Date(t.until)) + '</span><button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : t.role === 'director' ? '<span class="pill">Director view · read-only</span>' : t.peer ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today && e.notes) ? 'Edit your notes for today' : 'Add your notes') + '</button>' : '<span class="pill">Read-only</span>') + '</span></div>' +
         (t.role === 'manager' && !t.peer && window.CDSHADOW ? '<div id="ooAsk" class="noprint"></div>' : '') +   // Manager shadow: ask this agent to let a shadow help
-        (OO.q ? '' : ooFollowHtml(t, th.followups || [])) + careMonth(th.care) +
+        (OO.q ? '' : ooGoalsHtml(t, th.goals || [], { live: true }) + ooFollowHtml(t, th.followups || [])) + careMonth(th.care) +
         (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen || (e.notes && e.notes.unseen) ? '<span class="new-flag">New</span>' : '') + '</div>' +
           (!e.html ? (t.peer && t.role === 'agent' ? '<p class="sub oonone">' + esc(other.name.split(' ')[0]) + ' hasn’t written notes for this day yet.</p>' : '') + ooMgrNotes(t, e, other) + careBlock(e.care, t.id, (t.role === 'manager' || t.role === 'shadow') && !(e.care && e.care.handed)) : '') + (!e.html ? '' :
           '<article class="card tn-post"><div class="tn-meta"><span class="whoav">' + av(e.contributors[0] || '?', 'sm') + '<span><b>' + e.contributors.map((c) => shName(c, e.shadows)).join(' &amp; ') + '</b>' + (e.updated_by ? ' · last edited by ' + shName(e.updated_by, e.shadows) + ' ' + when(e.updated_at) : '') + '</span></span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">' + ic('checkc') + ' Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
@@ -1099,7 +1144,7 @@ async function viewOneOnesPicker() {
     return '<button class="tnpick card oopick" data-act="ooPick"' + (th ? ' data-id="' + th.id + '"' : ' data-uid="' + p.id + '"') + '>' +
       '<span class="tnpick-top">' + av(p.name, 'lg') + '<span><b>' + esc(p.name) + '</b><span class="muted" style="display:block;font-size:13px">' + esc(sub || '') + '</span></span>' +
       (th && th.unread ? '<span class="nbadge" title="Unread">' + th.unread + '</span>' : '') + '</span>' +
-      '<span class="tnpick-stats"><span class="' + st[0] + '">' + st[1] + '</span>' + (th && th.followups ? '<span class="muted">' + th.followups + ' follow-up' + (th.followups === 1 ? '' : 's') + ' open</span>' : '') + '<span class="muted">' + (th && th.last ? 'Last 1x1 ' + (th.last === iso(td) ? 'today' : nice(parse(th.last))) : th ? 'No notes yet' : 'Click to start one') + '</span></span></button>';
+      '<span class="tnpick-stats"><span class="' + st[0] + '">' + st[1] + '</span>' + (th && th.followups ? '<span class="muted">' + th.followups + ' follow-up' + (th.followups === 1 ? '' : 's') + ' open</span>' : '') + ooGoalPill(th) + '<span class="muted">' + (th && th.last ? 'Last 1x1 ' + (th.last === iso(td) ? 'today' : nice(parse(th.last))) : th ? 'No notes yet' : 'Click to start one') + '</span></span></button>';
   };
   // the people I hold 1x1s with, grouped by team (for a director: their managers)
   const groups = {};
@@ -1157,6 +1202,7 @@ async function viewOneOnesMine() {
     (!M.threads.length ? '<div class="card pad emptyc"><span class="emptyart">' + ic('oneones') + '</span><p class="sub">No 1x1s yet. When your manager starts one with you, it shows up here.</p></div>' :
       '<div class="oosolo"><section class="oothread">' +
       (OO.q ? '' : M.threads.filter((t) => !OO.who || t.id === OO.who).map((t) => careMonth(t.care, many ? t.with.name : '')).join('')) +
+      (OO.q ? '' : M.threads.filter((t) => !OO.who || t.id === OO.who).map((t) => ooGoalsHtml({ role: 'agent' }, t.goals || [], { from: t.archive ? 'before you moved' : many ? t.with.name : '' })).join('')) +
       (OO.q ? '' : fus.map((t) => { const open = t.followups.filter((f) => !f.done), done = t.followups.filter((f) => f.done);
         return '<section class="card pad oofus"><div class="between" style="align-items:baseline"><h3>' + ic('checkc') + ' Follow-ups' + (many ? ' from ' + esc(t.with.name) : '') + (open.length ? ' <span class="muted">' + open.length + ' open</span>' : '') + '</h3><span class="muted" style="font-size:12px">From your manager, read-only</span></div>' +
           (open.length ? '<ul class="oofulist">' + open.map(fuRow).join('') + '</ul>' : '<p class="sub" style="margin:6px 0 0;font-size:13px">Nothing open.</p>') + (done.length ? '<details class="oofudone"><summary>Done in the last 30 days (' + done.length + ')</summary><ul class="oofulist">' + done.map(fuRow).join('') + '</ul></details>' : '') + '</section>'; }).join('')) +
