@@ -583,16 +583,17 @@ function viewSetup() {
 }
 // ---------- restore from a backup: first-run setup (empty install) or Admin > Storage & backups ----------
 ACT.restoreOpen = () => {
-  modal('<h2>Import from a backup</h2><p class="sub" style="margin-bottom:12px">Use the <b>.tar</b> file from <b>Download a backup</b> on the other CrewDesk (a <b>.db</b> file works too, without pictures). Everything comes over: accounts and passwords, teams, attendance, team notes, 1x1s, calendars and pictures.</p>' +
+  modal('<h2>Import from a backup</h2><p class="sub" style="margin-bottom:12px">Use the <b>.tar</b> file from <b>Download a backup</b> on the other CrewDesk (<b>.tar.enc</b> when its encryption is on; a <b>.db</b> file works too, without pictures). Everything comes over: accounts and passwords, teams, attendance, team notes, 1x1s, calendars and pictures.</p>' +
     '<ul class="restlist"><li><b>All data here is replaced</b> by the backup’s. What’s here now is kept in <code>data/backups</code> on the server.</li><li>Your account <b>' + esc(S.me.username) + '</b> stays an admin and you stay signed in' + ' (if the backup has a <b>' + esc(S.me.username) + '</b> too, yours takes it over).</li><li>Everyone else signs in with their usual username and password.</li></ul>' +
-    '<form data-form="restore" class="restform"><label class="f">Backup file<input type="file" name="file" accept=".tar,.db" required style="height:auto;padding:8px"></label>' +
+    '<form data-form="restore" class="restform"><label class="f">Backup file<input type="file" name="file" accept=".tar,.db,.enc" required style="height:auto;padding:8px"></label>' +
+    '<label class="f">Recovery key <span class="muted" style="font-weight:400">(only for an encrypted backup, a .tar.enc file)</span><input name="recoveryKey" placeholder="CDK1-…" autocomplete="off" spellcheck="false" class="mono"></label>' +
     '<label class="f">Your password<input type="password" name="password" required autocomplete="current-password"></label>' +
     '<div class="restprog" id="restProg" hidden><div class="sbar"><i class="s-db" id="restBar" style="width:0%"></i></div><span id="restTxt"></span></div><div class="err"></div>' +
     '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn danger solid" type="submit">Replace all data</button></div></form>');
 };
 FORM.restore = async (d, form) => {
   const f = (form || $('.restform')).querySelector('input[type=file]').files[0]; if (!f) throw new Error('Choose the backup file.');
-  if (!/\.(tar|db)$/i.test(f.name)) throw new Error('Choose the .tar (or .db) file from “Download a backup” or the off-site copy.');
+  if (!/\.(tar|db|tar\.enc)$/i.test(f.name)) throw new Error('Choose the .tar or .tar.enc file (or a .db file) from “Download a backup” or the off-site copy.');
   const prog = $('#restProg'), bar = $('#restBar'), txt = $('#restTxt'); prog.hidden = false;
   document.querySelectorAll('.restform button').forEach((x) => { x.disabled = true; });
   try {
@@ -600,6 +601,7 @@ FORM.restore = async (d, form) => {
       const x = new XMLHttpRequest(); x.open('POST', '/api/admin/restore');
       x.setRequestHeader('X-Requested-With', 'AbsenceTracker'); x.setRequestHeader('Content-Type', 'application/octet-stream');
       x.setRequestHeader('X-Confirm-Password', btoa(unescape(encodeURIComponent(d.password || ''))));
+      if (d.recoveryKey) x.setRequestHeader('X-Recovery-Key', btoa(unescape(encodeURIComponent(d.recoveryKey))));
       x.upload.onprogress = (e) => { if (e.lengthComputable) { const p = Math.round((e.loaded / e.total) * 100); bar.style.width = p + '%'; txt.textContent = p < 100 ? 'Uploading… ' + p + '% of ' + bytesTxt(e.total) : 'Checking the backup…'; } };
       x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 200) ok(j); else no(new Error(j.error || (x.status === 413 ? 'That file is too large for the server or the proxy in front of it.' : 'The restore didn’t work (' + x.status + ').'))); };
       x.onerror = () => no(new Error('The upload was interrupted. Check the connection and try again.'));

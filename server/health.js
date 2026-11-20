@@ -103,6 +103,7 @@ module.exports = function setupHealth(x) {
     else if (bk ? bk.date < new Date(Date.now() - 2 * 86400e3).toLocaleDateString('en-CA') : now() - (q('SELECT MIN(created_at) t FROM users').get().t || now()) > 26 * 3600e3) out.push({ level: 'warn', text: bk ? 'The last backup is from ' + bk.date + '.' : 'There are no backups yet.' });
     // (a brand-new install isn't warned before its first night)
     if (ck && !ck.ok && ck.backup) out.push({ level: 'bad', text: 'The newest backup didn’t pass its restore check.' });
+    if (x.CRYPT) out.push(...x.CRYPT.alerts());
     return out;
   }
   const adminBits = () => ({ version: VERSION, alerts: alerts() });   // added to /api/me for admins only
@@ -116,7 +117,7 @@ module.exports = function setupHealth(x) {
       version: VERSION, started: x.STARTED, now: now(), disk: disk(), alerts: alerts(), seen: x.seenBy ? x.seenBy(req) : null,
       data: { db: dbBytes(), images: dirBytes(path.join(DATA_DIR, 'images')), files: x.FILES ? dirBytes(x.FILES.FILE_DIR) : 0, backups: dirBytes(BACKUP_DIR) },
       backups: { count: bk.length, last: bk.length ? bk[0].date : null, status: readJson('backup_status'), check: readJson('backup_check'), nightly: '2:15am' },
-      files, offsite: x.OFFSITE ? x.OFFSITE.info() : null,
+      files, offsite: x.OFFSITE ? x.OFFSITE.info() : null, encryption: x.CRYPT ? x.CRYPT.info() : null,
       helpers: SIDE ? { scanning: getSetting('files_clamav_builtin', '0') === '1' ? helper(SIDE.avInfo()) : { state: 'off' }, snapshots: getSetting('snapshot_on', '0') === '1' ? helper(SIDE.snapshotInfo()) : { state: 'off' } } : null,
     };
   });

@@ -1475,6 +1475,9 @@ route('GET', '/api/admin/overview', ({ user }) => {
 });
 route('GET', '/api/admin/backup', { raw: true }, async ({ user, res }) => {
   requireAdmin(user);
+  // with encryption on, the download is encrypted too (Import asks for the recovery key); never plain while its key is missing
+  if (CRYPT.on() && !CRYPT.active()) throw new HttpError(409, 'Encryption is on, but CrewDesk can’t find its key, so a backup can’t be downloaded. Put the key back first (Storage & backups › Encryption).');
+  const key = CRYPT.active();
   const dir = backupNow(path.join(BACKUP_DIR, '.download-' + crypto.randomBytes(6).toString('hex')));
   audit(user.id, 'admin.backup_downloaded');
   try {
@@ -1489,8 +1492,9 @@ route('GET', '/api/admin/backup', { raw: true }, async ({ user, res }) => {
       metadata = { appVersion: HEALTH ? HEALTH.VERSION : 'development copy', createdAt: now(), counts, dependencies: { encryptionKeyIncluded: false, encryptionKeyEnvironment: 'CALDAV_SECRET_KEY', remoteFiles: tables.has('file_blobs') ? snap.prepare('SELECT COUNT(*) n FROM file_blobs WHERE local=0 AND remote=1').get().n : 0 } };
     } finally { snap.close(); }
     try { await BACKUP_INTEGRITY.writeManifest(dir, files, metadata); } catch { throw new HttpError(409, 'Backup integrity could not be verified. Check storage and run the Health restore check before downloading again.'); }
-    res.writeHead(200, { 'Content-Type': 'application/x-tar', 'Content-Disposition': 'attachment; filename="crewdesk-' + today() + '.tar"', 'Cache-Control': 'no-store' });
-    await sendTar(res, dir, files.concat('manifest.json'));
+    res.writeHead(200, { 'Content-Type': key ? 'application/octet-stream' : 'application/x-tar', 'Content-Disposition': 'attachment; filename="crewdesk-' + today() + '.tar' + (key ? '.enc' : '') + '"', 'Cache-Control': 'no-store' });
+    if (key) { const e = new (require('./cde.js').Encrypt)(key); e.pipe(res); await sendTar(e, dir, files.concat('manifest.json')); await new Promise((ok) => (res.writableFinished ? ok() : res.once('finish', ok).once('close', ok))); }
+    else await sendTar(res, dir, files.concat('manifest.json'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 route('GET', '/api/admin/storage', ({ user }) => {
@@ -2121,7 +2125,8 @@ NB = require('./notebin.js')({ db, q, now, route, bad, deny, tx });
 MODS = require('./modules.js')({ NB: () => NB,  db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX, SIDE: () => SIDE });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });
 SIDE.setSnapNeed(() => MODS.buildsInUse());   // the website snapshot helper runs while any team uses Website builds   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
-FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
+const CRYPT = require('./encryption.js')({ q, now, route, requireAdmin, HttpError, getSetting, setSetting, audit, DATA_DIR, checkPassword });   // encryption of what CrewDesk sends away (Storage & backups › Encryption)
+FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, CRYPT, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
 require('./devdemo.js')({ QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS, port: () => server.address().port });   // the dev environment (admins only)
 PICS = require('./teamdata.js')({ XT: () => XT, OUTAGE: () => OUTAGE, METRICS: () => METRICS, BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
@@ -2150,12 +2155,12 @@ route('GET', '/api/search', ({ user, url }) => {
   add('builds', 'Website builds', BUILDS.searchBuilds(user, like, TAKE).map((x) => ({ team: x.team, id: x.id, name: x.name, type: x.type, status: x.status, where: x.where, snippet: x.note && x.note.toLowerCase().includes(low) ? snip(x.note) : '' })));
   return { q: term, groups };
 });
-const HX = { FILES, SIDE, STARTED: Date.now() };   // the Health page (admins): disk, backups and their restore check, helpers, version
+const HX = { FILES, SIDE, CRYPT, STARTED: Date.now() };   // the Health page (admins): disk, backups and their restore check, helpers, version
 // Health's "What CrewDesk sees": the admin's own request, so an installer can check TRUST_PROXY and TRUST_PROXY_HOPS
 const seenBy = (req) => ({ address: clientIp(req), socket: req.socket.remoteAddress || '', forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 300), proto: String(req.headers['x-forwarded-proto'] || '').slice(0, 20), host: String(req.headers['x-forwarded-host'] || req.headers.host || '').slice(0, 200), trust: TRUST_PROXY, hops: proxyHops() });
 HEALTH = require('./health.js')(Object.assign(HX, { seenBy, db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
 require('./hostsettings.js')({ route, requireAdmin, getSetting, setSetting, audit, bad, validZone, setHomeTz, homeTz: () => HOME_TZ, tzHost: TZ_HOST, seenUrl, proxyHops, hopsChanged: () => { hopsSaved = null; } });   // Health > Server settings
-OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES });   // copies of the backups on Nextcloud
+OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES, CRYPT });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE, MODS });   // the website snapshot helper (Website builds)
 BUILDS = require('./builds.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
 STATUS = require('./status.js')({ SH, MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
@@ -2299,11 +2304,19 @@ function carryAdmin(file, user, sessRow) {
     return { id, how, added: !same };
   } finally { x.close(); }
 }
-async function restoreUpload(req, who, keep) {
+async function restoreUpload(req, who, keep, recovery) {
   fs.rmSync(RESTORE_DIR, { recursive: true, force: true }); fs.mkdirSync(RESTORE_DIR, { recursive: true });
   const up = path.join(RESTORE_DIR, 'upload'), pending = path.join(RESTORE_DIR, 'pending.db'), IMG = path.join(DATA_DIR, 'images');
   try {
     await saveUpload(req, up, 64 * 1024 ** 3);   // room for Files too
+    // an encrypted backup (Download a backup or the off-site copy, with encryption on): opened with this server's key,
+    // or the recovery key the admin typed in, which then becomes this server's key once the import finishes
+    let useKey = null; const CDE = require('./cde.js');
+    { const h = CDE.headOfFile(up); if (CDE.isEncrypted(h)) {
+      const k = CRYPT.keyForCopy(CDE.idOf(h), recovery), plain = up + '.plain';
+      try { await CDE.decryptStreamToFile(k.key, fs.createReadStream(up), plain); } catch (e) { fs.rmSync(plain, { force: true }); throw new HttpError(400, e.code === 'damaged' ? 'That encrypted backup is damaged or incomplete.' : e.message); }
+      fs.renameSync(plain, up); if (k.fromRecovery) useKey = k.key;
+    } }
     const head = Buffer.alloc(16), fd = fs.openSync(up, 'r'); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
     let pics = 0;
     if (head.toString('latin1') === 'SQLite format 3\0') fs.renameSync(up, pending);   // a bare database file
@@ -2323,6 +2336,7 @@ async function restoreUpload(req, who, keep) {
     }
     const summary = { ...checkRestoreDb(pending), pictures: pics, at: now(), by: who };
     if (keep) { const c = carryAdmin(pending, keep.user, keep.sess); summary.keepUser = c.id; summary.you = c.how; if (c.added) { summary.users++; summary.admins++; } }
+    if (useKey) { CRYPT.install(useKey); summary.keyInstalled = true; }   // last: only once everything else checked out
     fs.writeFileSync(path.join(RESTORE_DIR, 'pending.json'), JSON.stringify(summary));
     return summary;
   } catch (e) { fs.rmSync(RESTORE_DIR, { recursive: true, force: true }); throw e; }
@@ -2344,7 +2358,8 @@ route('POST', '/api/admin/restore', { stream: true }, async ({ req, res, user, s
   restoring = true;
   try {
     const me = q('SELECT * FROM users WHERE id=?').get(user.id), s0 = q('SELECT * FROM sessions WHERE token_hash=?').get(sess.s.token_hash);
-    const summary = await restoreUpload(req, user.username, { user: me, sess: s0 });
+    let recovery = ''; try { recovery = Buffer.from(String(req.headers['x-recovery-key'] || ''), 'base64').toString('utf8'); } catch {}
+    const summary = await restoreUpload(req, user.username, { user: me, sess: s0 }, recovery);
     restartForRestore(res); return { ok: true, summary };
   } finally { restoring = false; }
 });

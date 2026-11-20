@@ -7,11 +7,13 @@ ARG EXTRAS=yes
 RUN if [ "$EXTRAS" = "yes" ]; then \
       apk add --no-cache chromium nss freetype harfbuzz ttf-freefont font-noto-emoji clamav clamav-daemon freshclam ; \
     fi
-ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
+ENV NODE_ENV=production PORT=8080 DATA_DIR=/data KEY_DIR=/keys
 WORKDIR /app
 COPY server/ ./server/
 COPY helper/ ./helper/
-RUN mkdir -p /data && chown node:node /data
+# /keys holds the encryption key (Storage & backups › Encryption). It must be a volume of its own, apart from /data;
+# CrewDesk refuses to make a key there otherwise, so it's not declared a VOLUME here (an unnamed one is easy to lose).
+RUN mkdir -p /data /keys && chown node:node /data /keys && chmod 700 /keys
 USER node
 EXPOSE 8080
 VOLUME ["/data"]

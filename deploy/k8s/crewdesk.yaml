@@ -35,8 +35,10 @@ spec:
           env:
             - { name: PORT, value: "8080" }
             - { name: DATA_DIR, value: /data }
+            - { name: KEY_DIR, value: /keys }
           volumeMounts:
             - { name: data, mountPath: /data }
+            - { name: keys, mountPath: /keys }      # the encryption key, on a volume of its own (Storage & backups › Encryption)
           startupProbe:                      # up to 2 minutes to open the database and upgrade it after an update
             httpGet: { path: /healthz, port: http }
             periodSeconds: 5
@@ -60,6 +62,13 @@ spec:
         resources:
           requests:
             storage: 10Gi                    # CHANGE: the database, pictures, Files and the nightly backups live here
+    - metadata:
+        name: keys                           # the encryption key only (a few bytes), apart from data, so a copy of the
+      spec:                                  # data volume alone can't open encrypted copies. Back it up separately,
+        accessModes: [ReadWriteOnce]         # or keep the recovery key CrewDesk shows (or both).
+        resources:
+          requests:
+            storage: 64Mi
 ---
 apiVersion: v1
 kind: Service

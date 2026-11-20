@@ -8,6 +8,7 @@ services:
       - "127.0.0.1:8087:8080"   # only reachable on this machine; put a reverse proxy in front of it
     volumes:
       - ./data:/data            # database, pictures and nightly backups live here
+      - ./keys:/keys            # the encryption key, kept apart from the data (Storage & backups › Encryption); owned by uid 1000
       - /etc/localtime:/etc/localtime:ro   # use the host's time zone for "today" and the 2:15 AM backup
       # - ./company-ca.pem:/certs/company-ca.pem:ro
     environment:

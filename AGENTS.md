@@ -129,6 +129,11 @@ anything structural; this file is the short list of rules.
   `proxyHops()` and `KEEP`, never `process.env` directly. The audit row names which settings changed, never values.
   A new per-address limit (`rateLimit` / `rateFull` keyed by `clientIp`) wraps its number in `perAddr()`, so
   **Everyone reaches CrewDesk from the same address** raises it; per-account limits don't.
+- **Encryption** (`server/encryption.js`, format in `server/cde.js`): anything that sends stored bytes away from the
+  server (Nextcloud storage, off-site copies, Download a backup) encrypts with `CRYPT.active()` when it's on, and sends
+  nothing at all while `CRYPT.on()` but the key is missing (never plain). Encrypted copies are read with `CRYPT.need()`.
+  A plain copy is only removed after its encrypted one was read back and matched by SHA-256. The key lives in `KEY_DIR`,
+  never in the data folder, the database, a backup or the audit log; nothing ever deletes a key.
 - **Health and off-site copies** (`server/health.js`, `server/offsite.js`): admins only. Health shows sizes, dates and
   states, never names or contents; the version (`server/version.txt`, written by the deploy script) goes to admins only
   (`/api/me` adds `admin` for admins, nothing for anyone else). The weekly restore check opens a throwaway copy of the

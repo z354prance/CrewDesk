@@ -1,5 +1,8 @@
 # Never commit the database, backups or local data
 data/
+keys/
+*.key
+!tests/fixtures/tls/server.key
 *.db
 *.db-wal
 *.db-shm

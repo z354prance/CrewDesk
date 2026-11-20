@@ -76,7 +76,7 @@ module.exports = function setupFiles(x) {
   const FILE_DIR = path.join(DATA_DIR, 'files'), TMP_DIR = path.join(DATA_DIR, 'files-tmp');
   fs.mkdirSync(FILE_DIR, { recursive: true }); fs.mkdirSync(TMP_DIR, { recursive: true });
   // where the bytes live (CrewDesk's disk or Nextcloud) and virus scanning: server/filestore.js
-  const FS = require('./filestore.js')({ db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc: (t) => x.enc(t), dec: (t) => x.dec(t), SIDE: x.SIDE });
+  const FS = require('./filestore.js')({ db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc: (t) => x.enc(t), dec: (t) => x.dec(t), SIDE: x.SIDE, CRYPT: x.CRYPT });
   // an upload, streamed to a temporary file while counting and hashing
   function receive(req, max) {
     return new Promise((ok, no) => {

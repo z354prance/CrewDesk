@@ -17,13 +17,14 @@ cd absence-tracker
 
 (For a private repository, sign in with a GitHub personal access token when Git asks for a password, or clone over SSH.)
 
-## 3. Create the data folder and start it
+## 3. Create the data and keys folders and start it
 
-The app runs as an unprivileged user (uid 1000) inside the container, so the data folder must be writable by that user:
+The app runs as an unprivileged user (uid 1000) inside the container, so both folders must be writable by that user.
+`keys` holds the encryption key (see *Encryption* below), kept apart from the data on purpose:
 
 ```sh
-sudo mkdir -p data
-sudo chown 1000:1000 data
+sudo mkdir -p data keys
+sudo chown 1000:1000 data keys && sudo chmod 700 keys
 sudo docker compose up -d --build
 ```
 
@@ -145,6 +146,27 @@ Files (a module: team, department and personal folders) keeps each file's conten
 
 Under *Admin* → **Storage & backups** → **Off-site copy**, CrewDesk can copy each nightly backup to Nextcloud after it's made: the database and pictures as one `crewdesk-<date>.tar` (the same file **Download a backup** gives), and each file in Files once (`files/<sha256>`), kept by the same 7 days / 4 weeks / 6 months rule. It can use the same Nextcloud Files is connected to, or another one. To restore on a new machine: install CrewDesk, create your admin account, **Import from a backup** with the newest `crewdesk-<date>.tar` from that folder, then **Bring back files** under *Restoring from the off-site copy* (each file is checked by its SHA-256).
 
+### Encryption
+
+Under *Admin* → **Storage & backups** → **Encryption**, CrewDesk encrypts what it sends away: Files kept on Nextcloud,
+the off-site copies (`crewdesk-<date>.tar.enc`, `files/<sha256>.enc`) and **Download a backup** (a `.tar.enc`). It's off
+until an admin turns it on (with their password). Copies already on Nextcloud are converted in the background, each one
+read back and checked before the plain one is removed; turning it off turns them back the same way. The database and
+the files on CrewDesk's own disk stay as they are (encrypt the machine's disk for those).
+
+- **The key** is 32 random bytes in `keys/crewdesk.key` (`/keys` in the container, `KEY_DIR` to change it). It is never
+  in the data folder, the database or a backup, so none of those can be opened on their own. CrewDesk refuses to make a
+  key inside the data folder, or, in a container, on a folder that isn't its own volume.
+- **The recovery key** (`CDK1-…`) is the same key written out. CrewDesk shows it when it makes the key, and again under
+  Encryption with the admin's password. Print it or keep it in a password manager, away from the backups. Without the
+  key or the recovery key, encrypted copies can't be opened by anyone.
+- **Moving or handing over:** give the backup and the recovery key separately. On the new CrewDesk, **Import from a
+  backup** asks for the recovery key and saves it in that server's `keys` folder. The new server needs a `keys` volume.
+- **If the key goes missing** (the `keys` folder was lost, or a different key is there): Health raises an alert, encrypted
+  copies say they can't be opened, nothing new is sent away (it would be sent plain) and nothing is deleted. **Use this
+  recovery key** under Encryption puts it back. A key that's replaced is kept beside it as `crewdesk.key.replaced-<time>`.
+- The older `data/secret.key` (it encrypts saved passwords for calendars, Nextcloud and single sign-on) stays where it is.
+
 *Admin* → **Health** shows the last backup, the weekly restore check (a throwaway copy of the newest backup is opened and checked), the off-site copy, drive space and the version running.
 
 ## Moving to a new machine (or handing the data to someone else)
@@ -252,7 +274,7 @@ sudo docker compose up -d            # start again
 
 ## Running on Kubernetes
 
-`deploy/k8s/crewdesk.yaml` runs CrewDesk as one copy with its own lasting disk (a StatefulSet with `replicas: 1`, a Service and an Ingress). If its node fails, Kubernetes starts it on another node with the same disk. It must never run as two copies at once. `deploy/k8s/README.md` has the steps and what the cluster has to provide.
+`deploy/k8s/crewdesk.yaml` runs CrewDesk as one copy with its own lasting disk (a StatefulSet with `replicas: 1`, a Service and an Ingress), plus a small volume of its own for the encryption key. If its node fails, Kubernetes starts it on another node with the same disk. It must never run as two copies at once. `deploy/k8s/README.md` has the steps and what the cluster has to provide.
 
 CrewDesk stops cleanly when asked (`docker stop`, an update): it stops taking requests, closes the database and exits.
 

@@ -11,7 +11,7 @@ Install
     sudo mkdir -p /srv/apps && cd /srv/apps
     sudo git clone <your-repo-url> absence-tracker
     cd absence-tracker
-    sudo mkdir -p data && sudo chown 1000:1000 data
+    sudo mkdir -p data keys && sudo chown 1000:1000 data keys && sudo chmod 700 keys
     sudo docker compose up -d --build
   Check it:  curl http://127.0.0.1:8087/healthz   (answers "ok")
 

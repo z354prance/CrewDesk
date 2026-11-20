@@ -17,6 +17,8 @@ CrewDesk is one program with one SQLite database, so it must never run as two co
 
 ## What the cluster must provide
 - A storage class with real disk volumes (block storage, `ReadWriteOnce`). SQLite is unreliable on network file shares.
+- Two volumes: `data` and a small `keys` one for the encryption key (Storage & backups › Encryption). Keeping them apart
+  means a copy of the data volume alone can't open encrypted copies. Back up `keys` separately, or keep the recovery key.
 - An ingress that ends HTTPS and passes the original `Host` header and `X-Forwarded-For` / `X-Forwarded-Proto`.
 - A way to copy the disk, or the nightly backups on it, somewhere else. CrewDesk's own backups live on the same disk;
   an admin can also turn on the off-site copy to Nextcloud under Storage & backups.

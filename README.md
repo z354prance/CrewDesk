@@ -74,7 +74,7 @@ Quick start:
 
 ```sh
 git clone <your-repo-url> CrewDesk && cd CrewDesk
-mkdir -p data && sudo chown 1000:1000 data
+mkdir -p data keys && sudo chown 1000:1000 data keys && sudo chmod 700 keys   # keys: the encryption key, kept apart
 docker compose up -d --build      # serves on 127.0.0.1:8087
 ```
 

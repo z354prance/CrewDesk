@@ -6,12 +6,15 @@
 // Switching to Nextcloud moves everything there in the background (each copy checked by its size, local copies kept
 // 30 more days); switching back brings everything home (each copy checked by its SHA-256). Nothing waits on it:
 // new uploads land on CrewDesk's disk first and follow within seconds, and reads come from wherever a copy is.
+// Encryption (crewdesk270, server/encryption.js): while it's on, copies go to Nextcloud encrypted (<sha>.enc), and the
+// ones already there are turned into encrypted ones in the background, each checked before the plain one is removed;
+// turning it off turns them back the same way. file_blobs.enc says which kind is there. Reads work for both.
 // Optional virus scanning: ClamAV's clamd, which ships inside CrewDesk's Docker image (server/sidecars.js runs it);
 // anything it flags is set aside, never saved as a file.
 module.exports = function setupFileStore(x) {
-  const { db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc, dec } = x;
+  const { db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc, dec } = x, C = x.CRYPT, CDE = require('./cde.js');
   const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), net = require('node:net'), dns = require('node:dns').promises, zlib = require('node:zlib');
-  const { Readable } = require('node:stream');
+  const { Readable, pipeline } = require('node:stream');
   const FILE_DIR = path.join(DATA_DIR, 'files'), QUAR_DIR = path.join(DATA_DIR, 'files-quarantine');
   fs.mkdirSync(FILE_DIR, { recursive: true }); fs.mkdirSync(QUAR_DIR, { recursive: true });
   db.exec(`
@@ -19,7 +22,9 @@ module.exports = function setupFileStore(x) {
     local_until INTEGER, tries INTEGER NOT NULL DEFAULT 0, error TEXT, at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS file_quarantine(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, user_id INTEGER, space_id INTEGER, size INTEGER NOT NULL, finding TEXT NOT NULL, file TEXT NOT NULL);
   `);
+  if (!q('PRAGMA table_info(file_blobs)').all().some((c) => c.name === 'enc')) db.exec('ALTER TABLE file_blobs ADD COLUMN enc INTEGER NOT NULL DEFAULT 0');   // the copy on Nextcloud is encrypted
   const GRACE = 30 * 864e5, MAX_TRIES = 5;
+  const encWanted = () => !!(C && C.on()), encKey = () => (C ? C.active() : null);
   const lp = (sha) => path.join(FILE_DIR, sha);
   const hasLocal = (sha) => fs.existsSync(lp(sha));
   const blob = (sha) => q('SELECT * FROM file_blobs WHERE sha=?').get(sha);
@@ -60,30 +65,57 @@ module.exports = function setupFileStore(x) {
       made.add(u);
     }
   }
-  const remotePath = (sha) => sha.slice(0, 2) + '/' + sha;
-  async function remoteSize(c, sha) {
-    const r = await dav(c, 'PROPFIND', remotePath(sha), { headers: { Depth: '0', 'Content-Type': 'application/xml' }, body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>' });
+  const remotePath = (sha, encd) => sha.slice(0, 2) + '/' + sha + (encd ? '.enc' : '');
+  async function remoteSize(c, rel) {
+    const r = await dav(c, 'PROPFIND', rel, { headers: { Depth: '0', 'Content-Type': 'application/xml' }, body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>' });
     const t = await r.text(); if (r.status !== 207) return null;
     const m = t.match(/getcontentlength[^>]*>\s*(\d+)\s*</); return m ? +m[1] : null;
   }
-  async function upload(c, sha) {
-    const b = blob(sha); if (!b || !hasLocal(sha)) throw new Error('The local copy is missing.');
+  // a copy up to Nextcloud from a plain file here: encrypted when a key is given; checked by its size there
+  async function putTo(c, sha, size, file, key) {
     await ensureDir(c, sha.slice(0, 2));
-    const r = await dav(c, 'PUT', remotePath(sha), { body: Readable.toWeb(fs.createReadStream(lp(sha))), headers: { 'Content-Length': String(b.size), 'Content-Type': 'application/octet-stream', 'OC-Checksum': 'SHA256:' + sha }, timeout: 30 * 60e3 });
+    const rel = remotePath(sha, !!key), want = key ? CDE.encSize(size) : size, src = fs.createReadStream(file);
+    const r = await dav(c, 'PUT', rel, { body: Readable.toWeb(key ? src.pipe(new CDE.Encrypt(key)) : src), headers: { 'Content-Length': String(want), 'Content-Type': 'application/octet-stream', ...(key ? {} : { 'OC-Checksum': 'SHA256:' + sha }) }, timeout: 30 * 60e3 });
     await r.arrayBuffer().catch(() => {});
     if (![200, 201, 204].includes(r.status)) throw new Error('Nextcloud didn’t take the file (' + r.status + ').');
-    const got = await remoteSize(c, sha);
-    if (got !== b.size) throw new Error('The copy on Nextcloud is the wrong size (' + got + ' of ' + b.size + ' bytes).');
+    const got = await remoteSize(c, rel);
+    if (got !== want) throw new Error('The copy on Nextcloud is the wrong size (' + got + ' of ' + want + ' bytes).');
+  }
+  async function upload(c, sha) {   // returns 1 when the copy there is encrypted
+    const b = blob(sha); if (!b || !hasLocal(sha)) throw new Error('The local copy is missing.');
+    const key = encKey(); await putTo(c, sha, b.size, lp(sha), key); return key ? 1 : 0;
+  }
+  // a copy from Nextcloud into a file here (or just checked, with dest null), decrypted when it's encrypted, and checked
+  // by its SHA-256 either way
+  async function fetchTo(c, sha, encd, dest) {
+    const r = await dav(c, 'GET', remotePath(sha, encd), { timeout: 30 * 60e3 });
+    if (r.status !== 200) { await r.arrayBuffer().catch(() => {}); throw new Error('Nextcloud didn’t send the file (' + r.status + ').'); }
+    let got;
+    try {
+      if (encd) got = await CDE.decryptStreamToFile(C.need(), Readable.fromWeb(r.body), dest);
+      else { const h = crypto.createHash('sha256'); await new Promise((ok, no) => { const out = dest ? fs.createWriteStream(dest) : null, src = Readable.fromWeb(r.body); src.on('data', (d) => h.update(d)); src.on('error', no); if (out) { out.on('error', no); out.on('finish', ok); src.pipe(out); } else { src.on('end', ok); src.resume(); } }); got = { sha: h.digest('hex') }; }
+    } catch (e) { if (dest) fs.rmSync(dest, { force: true }); throw e.code === 'damaged' || e.code === 'wrong_key' ? new Error('The encrypted copy on Nextcloud couldn’t be opened (' + e.message + ')') : e; }
+    if (got.sha !== sha) { if (dest) fs.rmSync(dest, { force: true }); throw new Error('The copy from Nextcloud didn’t match (it may be damaged there).'); }
   }
   async function download(c, sha) {   // brings a copy home, checked by its SHA-256
-    const tmp = lp(sha) + '.part-' + crypto.randomBytes(4).toString('hex'), h = crypto.createHash('sha256');
-    const r = await dav(c, 'GET', remotePath(sha), { timeout: 30 * 60e3 });
-    if (r.status !== 200) { await r.arrayBuffer().catch(() => {}); throw new Error('Nextcloud didn’t send the file (' + r.status + ').'); }
-    await new Promise((ok, no) => { const out = fs.createWriteStream(tmp), src = Readable.fromWeb(r.body); src.on('data', (d) => h.update(d)); src.on('error', no); out.on('error', no); out.on('finish', ok); src.pipe(out); });
-    if (h.digest('hex') !== sha) { fs.rmSync(tmp, { force: true }); throw new Error('The copy from Nextcloud didn’t match (it may be damaged there).'); }
+    const tmp = lp(sha) + '.part-' + crypto.randomBytes(4).toString('hex');
+    await fetchTo(c, sha, (blob(sha) || {}).enc, tmp);
     fs.renameSync(tmp, lp(sha));
   }
-  async function removeRemote(c, sha) { try { const r = await dav(c, 'DELETE', remotePath(sha)); await r.arrayBuffer().catch(() => {}); } catch {} }
+  async function removeRemote(c, sha, encd) { try { const r = await dav(c, 'DELETE', remotePath(sha, encd)); await r.arrayBuffer().catch(() => {}); } catch {} }
+  // encryption turned on: the plain copy there becomes an encrypted one; turned off: back again. The new copy is checked
+  // (an encrypted one is fetched, opened and matched by its SHA-256) before the old one is removed.
+  async function convert(c, b, toEnc) {
+    const tmp = lp(b.sha) + '.part-' + crypto.randomBytes(4).toString('hex');
+    try {
+      let src = lp(b.sha);
+      if (!hasLocal(b.sha)) { await fetchTo(c, b.sha, !toEnc, tmp); src = tmp; }
+      if (toEnc) { const key = encKey(); if (!key) throw new Error('The key isn’t here.'); await putTo(c, b.sha, b.size, src, key); await fetchTo(c, b.sha, true, null); }
+      else await putTo(c, b.sha, b.size, src, null);
+      await removeRemote(c, b.sha, !toEnc);
+      q('UPDATE file_blobs SET enc=?, error=NULL, tries=0 WHERE sha=?').run(toEnc ? 1 : 0, b.sha);
+    } finally { fs.rmSync(tmp, { force: true }); }
+  }
 
   // ---------- the calls Files uses ----------
   function put(tmp, sha, size, crc) {   // a new upload, already hashed and checked
@@ -96,10 +128,22 @@ module.exports = function setupFileStore(x) {
   // a readable stream of the contents (or part of them), from CrewDesk's disk when there's a copy, else from Nextcloud
   async function open(sha, range) {
     if (hasLocal(sha)) return fs.createReadStream(lp(sha), range || {});
-    const c = ncCfg(); if (!c || !(blob(sha) || {}).remote) throw new HttpError(404, 'That file’s contents are missing. Restore it from a backup.');
-    const r = await dav(c, 'GET', remotePath(sha), { headers: range ? { Range: 'bytes=' + range.start + '-' + range.end } : {}, timeout: 30 * 60e3 });
-    if (![200, 206].includes(r.status)) { await r.arrayBuffer().catch(() => {}); throw new HttpError(502, 'Nextcloud didn’t send that file just now. Try again in a minute.'); }
-    return Readable.fromWeb(r.body);
+    const c = ncCfg(), b = blob(sha) || {}; if (!c || !b.remote) throw new HttpError(404, 'That file’s contents are missing. Restore it from a backup.');
+    const get = async (rel, a, z) => {
+      const r = await dav(c, 'GET', rel, { headers: a != null ? { Range: 'bytes=' + a + '-' + z } : {}, timeout: 30 * 60e3 });
+      if (![200, 206].includes(r.status)) { await r.arrayBuffer().catch(() => {}); throw new HttpError(502, 'Nextcloud didn’t send that file just now. Try again in a minute.'); }
+      const s = Readable.fromWeb(r.body);
+      return a && r.status === 200 ? pipeline(s, new CDE.Skip(a), () => {}) : s;   // it sent everything: skip to the asked part
+    };
+    if (!b.enc) return get(remotePath(sha), range ? range.start : null, range ? range.end : null);
+    const key = C.need(), rel = remotePath(sha, true);
+    if (!range) return pipeline(await get(rel), new CDE.Decrypt(key), () => {});
+    // part of an encrypted copy (seeking in a video): its header, then just the pieces that hold the asked bytes
+    const hs = await get(rel, 0, CDE.HEAD - 1), hb = []; let n = 0;
+    for await (const d of hs) { hb.push(d); n += d.length; if (n >= CDE.HEAD) { hs.destroy(); break; } }
+    let k; try { k = CDE.readHeader(Buffer.concat(hb).subarray(0, CDE.HEAD), key); } catch (e) { throw new HttpError(502, 'The encrypted copy on Nextcloud couldn’t be opened (' + e.message + ')'); }
+    const p = CDE.rangePlan(b.size, range.start, range.end);
+    return pipeline(await get(rel, p.from, p.to), new CDE.RangeDecrypt(k, b.size, range.start, range.end), () => {});
   }
   async function crcOf(sha) {
     const b = blob(sha); if (b && b.crc != null) return b.crc >>> 0;
@@ -109,7 +153,7 @@ module.exports = function setupFileStore(x) {
   function forget(sha) {   // nothing points at these bytes any more
     if (hasLocal(sha)) fs.rmSync(lp(sha), { force: true });
     const b = blob(sha); q('DELETE FROM file_blobs WHERE sha=?').run(sha);
-    if (b && b.remote) { const c = ncCfg(); if (c) removeRemote(c, sha); }
+    if (b && b.remote) { const c = ncCfg(); if (c) removeRemote(c, sha, b.enc); }
   }
   const allShas = () => q('SELECT sha FROM file_blobs').all().map((r) => r.sha);
 
@@ -120,10 +164,17 @@ module.exports = function setupFileStore(x) {
     if (running) return; running = true;
     try {
       const c = ncCfg(), mode = backend();
-      if (mode === 'nc') {
+      // encryption on but its key missing: nothing new goes up (it would go up plain) and nothing is converted
+      const paused = encWanted() && !encKey(), key = C ? C.keyFor() : null;
+      if (mode === 'nc' && !paused) {
         for (const b of q('SELECT sha FROM file_blobs WHERE remote=0 AND tries<? ORDER BY at LIMIT 20').all(MAX_TRIES)) {
-          try { await upload(c, b.sha); q('UPDATE file_blobs SET remote=1, local_until=?, error=NULL, tries=0 WHERE sha=?').run(now() + GRACE, b.sha); }
+          try { const e = await upload(c, b.sha); q('UPDATE file_blobs SET remote=1, enc=?, local_until=?, error=NULL, tries=0 WHERE sha=?').run(e, now() + GRACE, b.sha); }
           catch (e) { q('UPDATE file_blobs SET tries=tries+1, error=? WHERE sha=?').run(String(e.message).slice(0, 300), b.sha); }
+        }
+        // a few at a time: each is checked (an encrypted copy is read back whole) before the old one goes
+        if (key) for (const b of q('SELECT sha, size FROM file_blobs WHERE remote=1 AND enc=? AND tries<? ORDER BY at LIMIT 5').all(encWanted() ? 0 : 1, MAX_TRIES)) {
+          try { await convert(c, b, encWanted()); }
+          catch (e) { q('UPDATE file_blobs SET tries=tries+1, error=? WHERE sha=?').run(String((encWanted() ? 'Encrypting the copy on Nextcloud: ' : 'Turning the copy on Nextcloud back: ') + e.message).slice(0, 300), b.sha); }
         }
         for (const b of q('SELECT sha FROM file_blobs WHERE remote=1 AND local=1 AND local_until<?').all(now())) { if (hasLocal(b.sha)) fs.rmSync(lp(b.sha), { force: true }); q('UPDATE file_blobs SET local=0 WHERE sha=?').run(b.sha); }
       } else if (c) {   // back to CrewDesk's disk: bring home anything that's only on Nextcloud
@@ -133,7 +184,7 @@ module.exports = function setupFileStore(x) {
         }
       }
       last = now();
-      const more = mode === 'nc' ? q('SELECT 1 FROM file_blobs WHERE remote=0 AND tries<? LIMIT 1').get(MAX_TRIES) : c && q('SELECT 1 FROM file_blobs WHERE local=0 AND remote=1 AND tries<? LIMIT 1').get(MAX_TRIES);
+      const more = mode === 'nc' ? !paused && (q('SELECT 1 FROM file_blobs WHERE remote=0 AND tries<? LIMIT 1').get(MAX_TRIES) || (key && q('SELECT 1 FROM file_blobs WHERE remote=1 AND enc=? AND tries<? LIMIT 1').get(encWanted() ? 0 : 1, MAX_TRIES))) : c && q('SELECT 1 FROM file_blobs WHERE local=0 AND remote=1 AND tries<? LIMIT 1').get(MAX_TRIES);
       if (more) kick();
     } finally { running = false; }
   }
@@ -146,7 +197,8 @@ module.exports = function setupFileStore(x) {
       waiting: mode === 'nc' ? n('SELECT COUNT(*) c FROM file_blobs WHERE remote=0 AND tries<?', MAX_TRIES) : n('SELECT COUNT(*) c FROM file_blobs WHERE local=0 AND remote=1 AND tries<?', MAX_TRIES),
       waitingBytes: mode === 'nc' ? bytes('SELECT SUM(size) b FROM file_blobs WHERE remote=0') : bytes('SELECT SUM(size) b FROM file_blobs WHERE local=0 AND remote=1'),
       failed: q('SELECT error, COUNT(*) c FROM file_blobs WHERE error IS NOT NULL AND tries>=? GROUP BY error').all(MAX_TRIES), retrying: n('SELECT COUNT(*) c FROM file_blobs WHERE error IS NOT NULL AND tries<?', MAX_TRIES),
-      graceUntil: q('SELECT MAX(local_until) t FROM file_blobs WHERE local=1 AND remote=1').get().t || null, lastRun: last };
+      graceUntil: q('SELECT MAX(local_until) t FROM file_blobs WHERE local=1 AND remote=1').get().t || null, lastRun: last,
+      encrypted: n('SELECT COUNT(*) c FROM file_blobs WHERE remote=1 AND enc=1'), plainThere: n('SELECT COUNT(*) c FROM file_blobs WHERE remote=1 AND enc=0'), encryptionPaused: mode === 'nc' && encWanted() && !encKey() };
   }
   async function connect(b) {   // test, then save; the move starts on its own
     const url = String(b.url || '').trim().replace(/\/+$/, ''), username = String(b.username || '').trim(), folder = String(b.folder || 'Crewdesk').trim().replace(/^\/+|\/+$/g, '') || 'Crewdesk';
@@ -208,5 +260,6 @@ module.exports = function setupFileStore(x) {
   const quarantine = () => q('SELECT id, at, size, finding, space_id FROM file_quarantine ORDER BY at DESC LIMIT 200').all();
   function dropQuarantine(id) { const r = q('SELECT file FROM file_quarantine WHERE id=?').get(+id); if (r) { fs.rmSync(path.join(QUAR_DIR, r.file), { force: true }); q('DELETE FROM file_quarantine WHERE id=?').run(+id); } }
 
+  if (C) C.onChange(() => { q('UPDATE file_blobs SET tries=0, error=NULL WHERE error IS NOT NULL'); kick(); });
   return { checkAddress, ncCfg, FILE_DIR, put, has, sizeOf, open, crcOf, forget, allShas, hasLocal, lp, backend, status, connect, disconnect, forgetNextcloud, retry, step, scan, scanStatus, quarantine, dropQuarantine, scanCfg };
 };

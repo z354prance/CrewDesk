@@ -379,6 +379,8 @@ async function viewHealth() {
   const ckRow = hRow('Restore check', !ck ? hState('warn', 'Not checked yet') : ck.ok ? hState('ok', 'Passed') : hState('bad', 'Found a problem'),
     (ck ? (ck.backup ? 'Checked the backup from <b>' + nice(parse(ck.backup)) + '</b> ' + ago(ck.at) + '. ' : '') + (ck.ok ? 'Its database opens, passes SQLite’s integrity check, and has ' + (ck.counts.users || 0) + ' accounts, ' + (ck.counts.entries || 0) + ' attendance entries, ' + (ck.counts.pictures || 0) + ' pictures' + (ck.counts.files != null ? ' and ' + ck.counts.files + ' files' : '') + ' in it.' + (ck.counts.onNextcloud ? ' ' + ck.counts.onNextcloud + ' files are kept on Nextcloud, not in the nightly backup.' : '') : esc(ck.problems.join(' '))) + ' ' : '') +
     'CrewDesk checks the newest backup once a week by opening a throwaway copy of it. ' + '<button class="btn sm" data-act="healthCheck">Check now</button>');
+  const X = H.encryption, encRow = X ? hRow('Encryption', X.state === 'off' ? hState('off', 'Off') : X.state === 'on' ? hState('ok', 'On') : hState('bad', X.state === 'missing' ? 'Key missing' : 'Wrong key'),
+    X.state === 'off' ? 'What CrewDesk sends away (Files on Nextcloud, the off-site copy, downloaded backups) isn’t encrypted. Turn it on under <a href="#/admin/storage">Storage &amp; backups</a>.' : X.state === 'on' ? 'Files on Nextcloud, the off-site copy and downloaded backups are encrypted. The key is in ' + esc(X.keyDir) + '.' : 'Put the key back with the recovery key under <a href="#/admin/storage">Storage &amp; backups</a>.') : '';
   const offRow = O ? hRow('Off-site copy', !O.on ? hState('off', 'Off') : O.last && O.last.ok ? hState('ok', 'Up to date') : O.last ? hState('bad', 'Last copy failed') : hState('warn', 'Waiting for tonight'), O.text) : '';
   const fRow = F ? hRow('Files storage', F.failed ? hState('bad', F.failed + ' need a look') : F.waiting ? hState('warn', 'Moving ' + F.waiting) : hState('ok', F.backend === 'nc' ? 'On Nextcloud' : 'On this server'),
     F.total + ' stored files.' + (F.backend === 'nc' ? ' ' + F.onNextcloud + ' on Nextcloud.' : '') + ' Details under <a href="#/admin/storage">Storage &amp; backups</a>.') : '';
@@ -395,7 +397,7 @@ async function viewHealth() {
   shell('health', '<header class="between"><div><h1>Health' + helpLink('admin-health') + '</h1><p class="sub">Everything that keeps CrewDesk running, at a glance. Sizes and dates only, never anyone’s data.</p></div><button class="btn noprint" data-act="healthRefresh">Refresh</button></header>' +
     (H.alerts.length ? '<div class="banner ' + (H.alerts.some((x) => x.level === 'bad') ? 'err' : 'warn') + '">' + H.alerts.map((x) => esc(x.text)).join(' ') + '</div>' : '<div class="banner ok">All good.</div>') +
     '<section class="card pad"><h2>Space</h2><div class="hrows">' + diskRow + hRow('CrewDesk’s data', '<span>' + bytesTxt(used.db + used.images + used.files) + '</span>', 'Database ' + bytesTxt(used.db) + ' · pictures ' + bytesTxt(used.images) + ' · files ' + bytesTxt(used.files) + ' · backups ' + bytesTxt(used.backups) + ' (unchanged pictures and files cost nothing extra in backups).') + '</div></section>' +
-    '<section class="card pad"><h2>Backups</h2><div class="hrows">' + bkRow + ckRow + offRow + '</div></section>' +
+    '<section class="card pad"><h2>Backups</h2><div class="hrows">' + bkRow + ckRow + offRow + encRow + '</div></section>' +
     '<section class="card pad"><h2>Running</h2><div class="hrows">' + fRow + hl(hp.scanning, 'Virus scanning') + hl(hp.snapshots, 'Website snapshots') +
       hRow('Version', '<span>' + esc(H.version) + '</span>', 'Running since ' + when(H.started).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + '. Only admins see this.') + snRow + '</div></section>' + srvSetCard(V));
 }
@@ -427,8 +429,8 @@ async function viewStorage() {
         '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
         '<table class="stbl"><tbody>' + bk.slice(0, 20).map((b) => '<tr><td>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</td><td class="num">' + bytesTxt(b.extra) + '</td></tr>').join('') + '</tbody></table>' +
         (bk.some((b) => b.old) ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Older-format backups hold a full copy of everything, pictures included. They age out on the new schedule.</p>' : '') + '</section>' +
-    '</div><section class="card pad" id="offsiteAdmin"></section><section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section><section class="card pad" id="snapAdmin"></section>');
-  offsitePaint(); filesAdminPaint(); filesStorePaint(); filesScanPaint(); snapPaint();
+    '</div><section class="card pad" id="encAdmin"></section><section class="card pad" id="offsiteAdmin"></section><section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section><section class="card pad" id="snapAdmin"></section>');
+  encPaint(); offsitePaint(); filesAdminPaint(); filesStorePaint(); filesScanPaint(); snapPaint();
 }
 // Files: limits, blocked file types and how much each space uses (sizes only, never names or contents)
 async function filesAdminPaint() {
@@ -443,7 +445,47 @@ async function filesAdminPaint() {
     (r.spaces.length ? '<table class="stbl" style="margin-top:16px"><thead><tr><th>Space</th><th class="num">Used</th><th class="num">Limit</th><th></th></tr></thead><tbody>' + r.spaces.map((x) => '<tr><td>' + esc(x.name) + (x.on ? '' : ' <span class="muted">(off)</span>') + '</td><td class="num">' + fileSize(x.used) + '</td><td class="num">' + fileSize(x.quota) + (x.custom ? ' <span class="muted">(custom)</span>' : '') + '</td><td><button class="btn sm" data-act="filesQuota" data-id="' + x.id + '" data-gb="' + +(x.quota / G).toFixed(2) + '" data-custom="' + (x.custom ? 1 : '') + '">Change limit</button></td></tr>').join('') + '</tbody></table>' : '');
   S.filesStd = r.blockedDefault;
 }
-// off-site copies: each nightly backup, encrypted, on Nextcloud
+// Encryption of what CrewDesk sends away (Files on Nextcloud, the off-site copy, Download a backup). The key lives in its
+// own folder on the server; the recovery key is shown here, behind the admin's password, to print and keep.
+let ENCTIMER = null;
+async function encPaint() {
+  const box = $('#encAdmin'); if (!box) { clearTimeout(ENCTIMER); return; }
+  const r = await api('GET', '/api/admin/encryption'), N = r.nextcloud, O = r.offsite;
+  const pwf = (form, label, cls, extra) => '<form data-form="' + form + '" class="row" style="margin-top:12px;align-items:flex-end;flex-wrap:wrap">' + (extra || '') + '<label class="f" style="min-width:220px">Your password<input name="password" type="password" required autocomplete="current-password"></label><button class="btn ' + cls + '">' + label + '</button><div class="err" style="flex-basis:100%"></div></form>';
+  const left = (x) => (r.on ? x.plain : x.encrypted), done = (x) => (r.on ? x.encrypted : x.plain), any = (x) => x.encrypted + x.plain;
+  const prog = [any(N) ? 'Files on Nextcloud: ' + done(N) + ' of ' + any(N) + ' ' + (r.on ? 'encrypted' : 'plain') + '.' : '', any(O) ? 'Off-site copy: ' + done(O) + ' of ' + any(O) + ' files ' + (r.on ? 'encrypted' : 'plain') + (left(O) ? ' (the rest follow after the nightly copies)' : '') + '.' : ''].filter(Boolean).join(' ');
+  let body;
+  if (r.state === 'missing' || r.state === 'wrong') {
+    body = '<p class="banner err" style="margin-top:12px">' + (r.state === 'missing' ? 'Encryption is on, but CrewDesk can’t find its key in ' + esc(r.keyDir) + '. Encrypted copies can’t be opened, and nothing new is sent to Nextcloud, until it’s back.' : 'The key in ' + esc(r.keyDir) + ' isn’t the one CrewDesk’s data was encrypted with.') + ' Nothing has been deleted. Enter the recovery key to put the right one back.</p>' +
+      pwf('encUse', 'Use this recovery key', 'primary', '<label class="f" style="flex:1;min-width:320px">Recovery key<input name="recoveryKey" required placeholder="CDK1-…" autocomplete="off" spellcheck="false" class="mono"></label>');
+  } else if (r.on) {
+    body = '<p style="font-size:13px;margin:8px 0 0">' + ic('checkc') + ' On.' + (prog ? ' ' + prog : '') + (r.shownAt ? ' The recovery key was last shown ' + nice(new Date(r.shownAt)) + '.' : '') + '</p>' +
+      '<div class="row" style="margin-top:12px"><button class="btn" data-act="encShow">Show the recovery key</button><button class="btn" data-act="encOffOpen">Turn off…</button></div><div id="encOffBox"></div>';
+  } else {
+    body = (prog ? '<p style="font-size:13px;margin:8px 0 0">' + ic('hourglass') + ' Turning copies back: ' + prog + '</p>' : '') +
+      (r.placeProblem ? '<p class="banner warn" style="margin-top:12px">' + esc(r.placeProblem) + '</p>' :
+        '<p class="sub" style="font-size:13px;margin-top:8px">Turning it on makes a key in its own folder on the server (' + esc(r.keyDir) + ') and shows you its <b>recovery key</b>. Print it or keep it in a password manager, away from the backups: an encrypted backup can’t be opened anywhere without it.</p>' +
+        pwf('encOn', r.keyHere ? 'Turn on encryption' : 'Turn on and make the key', 'primary'));
+  }
+  box.innerHTML = '<h2>Encryption</h2><p class="sub" style="font-size:13px">Encrypts what CrewDesk sends away: Files kept on Nextcloud, the off-site copy and <b>Download a backup</b>. Whoever runs that Nextcloud, or finds a downloaded backup, sees only scrambled data. Copies already there are converted in the background, each checked before the old one is removed. The database and files on this server stay as they are.</p>' + body;
+  clearTimeout(ENCTIMER); if (left(N)) ENCTIMER = setTimeout(encPaint, 3000);
+}
+function encKeyModal(rk, isNew) {
+  S.encKey = 'CrewDesk recovery key (' + location.host + ')\nNeeded to import an encrypted backup on another CrewDesk, or to put the key back if the keys folder is ever lost.\n\n' + rk + '\n';
+  modal('<h2>' + (isNew ? 'Save your recovery key' : 'Your recovery key') + '</h2><p>Keep it somewhere safe and away from the backups: printed, or in a password manager. Anyone with this key and a backup can read the backup, so don’t send the two together.' + (isNew ? ' You can show it again here with your password.' : '') + '</p>' +
+    '<div class="codes mono" style="grid-template-columns:repeat(5,auto);justify-content:start;gap:6px 12px">' + rk.split('-').map((c) => '<span>' + esc(c) + '</span>').join('') + '</div>' +
+    '<div class="acts"><button class="btn" data-act="encCopy">Copy</button><button class="btn" data-act="encDownload">Download</button><button class="btn primary" data-act="encDone">' + (isNew ? 'I’ve saved it' : 'Done') + '</button></div>');
+}
+FORM.encOn = async (d) => { const r = await api('POST', '/api/admin/encryption', { on: true, password: d.password }); if (r.recoveryKey) encKeyModal(r.recoveryKey, true); else toast('Encryption is on. Copies already on Nextcloud are being encrypted.'); encPaint(); };
+ACT.encShow = () => modal('<h2>Show the recovery key</h2><form data-form="encShow"><label class="f">Your password<input name="password" type="password" required autocomplete="current-password"></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Show it</button></div></form>');
+FORM.encShow = async (d) => { const r = await api('POST', '/api/admin/encryption/recovery-key', { password: d.password }); encKeyModal(r.recoveryKey, false); encPaint(); };
+ACT.encOffOpen = () => { const b = $('#encOffBox'); b.innerHTML = b.innerHTML ? '' : '<p class="sub" style="font-size:13px;margin-top:12px">Turning it off turns every encrypted copy back into a plain one, in the background, each checked first. The key stays where it is, and older encrypted downloads still need the recovery key.</p>' + '<form data-form="encOff" class="row" style="align-items:flex-end"><label class="f" style="min-width:220px">Your password<input name="password" type="password" required autocomplete="current-password"></label><button class="btn danger">Turn off encryption</button><div class="err" style="flex-basis:100%"></div></form>'; };
+FORM.encOff = async (d) => { await api('POST', '/api/admin/encryption', { on: false, password: d.password }); toast('Encryption is off. Encrypted copies are being turned back.'); encPaint(); };
+FORM.encUse = async (d) => { await api('POST', '/api/admin/encryption/use-key', { recoveryKey: d.recoveryKey, password: d.password }); toast('The key is back.'); encPaint(); };
+ACT.encCopy = () => { navigator.clipboard.writeText(S.encKey || '').then(() => toast('Copied.')); };
+ACT.encDownload = () => download('crewdesk-recovery-key.txt', S.encKey, 'text/plain');
+ACT.encDone = () => { closeModal(); S.encKey = ''; };
+// off-site copies: each nightly backup on Nextcloud (encrypted while Encryption is on)
 let OSTIMER = null;
 async function offsitePaint() {
   const box = $('#offsiteAdmin'); if (!box) { clearTimeout(OSTIMER); return; }
@@ -458,7 +500,7 @@ async function offsitePaint() {
     (r.on ? '<label class="lookcb"><input type="checkbox" data-change="osOff" checked aria-label="Off-site copy"></label>' : '') + '</div>' +
     (r.on ? '<p style="font-size:13px;margin:8px 0 0">' + (L ? (L.ok ? ic('checkc') + ' ' : ic('alert') + ' ') : ic('hourglass') + ' ') + r.text + '</p>' +
       '<div class="row" style="margin-top:12px"><button class="btn" data-act="osRun">Copy now</button><button class="btn" data-act="osEdit">Change settings</button></div><div id="osEditBox"></div>' : form(false)) +
-    '<details style="margin-top:16px"><summary style="cursor:pointer;font-weight:600;font-size:14px">Restoring from the off-site copy</summary><div style="font-size:13px" class="sub"><p>1. On the new machine, install CrewDesk and create your admin account. 2. Download the newest <b>crewdesk-<i>date</i>.tar</b> from the Nextcloud folder, then use <b>Import from a backup</b> above. 3. Back here, bring Files’ contents back:</p></div>' +
+    '<details style="margin-top:16px"><summary style="cursor:pointer;font-weight:600;font-size:14px">Restoring from the off-site copy</summary><div style="font-size:13px" class="sub"><p>1. On the new machine, install CrewDesk and create your admin account. 2. Download the newest <b>crewdesk-<i>date</i>.tar</b> (<b>.tar.enc</b> when Encryption is on) from the Nextcloud folder, then use <b>Import from a backup</b> above, with the recovery key for a .tar.enc. 3. Back here, bring Files’ contents back:</p></div>' +
       (R && R.running ? '<p style="font-size:13px">Bringing files back: ' + R.done + ' of ' + R.total + (R.failed ? ', ' + R.failed + ' failed' : '') + '…</p>'
         : (R ? '<p style="font-size:13px">' + (R.failed ? ic('alert') + ' Brought back ' + R.done + ' of ' + R.total + ' files; ' + R.failed + ' couldn’t be (' + esc(R.lastError || '') + ').' : '' + ic('checkc') + ' Brought back all ' + R.done + ' files.') + '</p>' : '') +
           '<form data-form="osRestore" class="flagrid"><label class="f">Nextcloud address<input name="url" value="' + esc(r.url || '') + '" required></label><label class="f">Username<input name="username" value="' + esc(r.username || '') + '" required autocomplete="off"></label><label class="f">App password<input name="password" type="password" required autocomplete="new-password"></label><label class="f">Folder<input name="folder" value="' + esc(r.folder || 'CrewDesk backups') + '"></label><div class="err" style="grid-column:1/-1"></div><div style="grid-column:1/-1"><button class="btn">Bring back files</button></div></form>') + '</details>';

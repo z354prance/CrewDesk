@@ -33,7 +33,7 @@ const freePort = () => new Promise((ok, no) => { const s = net.createServer(); s
 async function startServer(env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crewdesk-test-')), port = await freePort();
   const child = spawn(process.execPath, ['--no-warnings', path.join(ROOT, 'server', 'server.js')], {
-    env: { ...process.env, DATA_DIR: dir, PORT: String(port), COOKIE_SECURE: 'false', TZ: 'America/Chicago', NODE_OPTIONS: ((process.env.NODE_OPTIONS || '') + ' --require ' + JSON.stringify(CLOCK)).trim(), ...env }, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, DATA_DIR: dir, KEY_DIR: dir + '-keys', PORT: String(port), COOKIE_SECURE: 'false', TZ: 'America/Chicago', NODE_OPTIONS: ((process.env.NODE_OPTIONS || '') + ' --require ' + JSON.stringify(CLOCK)).trim(), ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const url = 'http://127.0.0.1:' + port;
@@ -45,6 +45,7 @@ async function startServer(env = {}) {
   return { url, dir, log: () => log, stop: async () => {
     if (child.exitCode === null && child.signalCode === null) await new Promise((resolve) => { child.once('exit', resolve); child.kill(); });
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+    try { fs.rmSync(dir + '-keys', { recursive: true, force: true }); } catch {}
   } };
 }
 
