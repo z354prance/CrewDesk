@@ -11,7 +11,7 @@ module.exports = function setupSchedules(x) {
   const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS, categories, addCategory, insertEvent } = x;
   const XT = x.XT || null;   // Crosstrain Matrix: days with nobody trained on a skill that needs someone every day
   const holidaysIn = x.holidaysIn || (() => ({}));   // company holidays: Auto repeat leaves them empty
-  const validZone = x.validZone || (() => false), HOME_TZ = x.HOME_TZ || process.env.TZ || 'America/Chicago', userTz = x.userTz || (() => HOME_TZ);
+  const validZone = x.validZone || (() => false), homeTz = x.homeTz || (() => x.HOME_TZ || process.env.TZ || 'America/Chicago'), userTz = x.userTz || (() => homeTz());   // CrewDesk's own zone can change while it runs
   db.exec(`
   CREATE TABLE IF NOT EXISTS sc_days(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     day TEXT NOT NULL, layer TEXT NOT NULL CHECK(layer IN ('draft','pub')), start INTEGER, end INTEGER, blocks TEXT NOT NULL DEFAULT '[]',
@@ -53,7 +53,7 @@ module.exports = function setupSchedules(x) {
   const atZ = (tz, day, min) => { const [y, m, d] = day.split('-').map(Number), guess = Date.UTC(y, m - 1, d, 0, min);
     const offAt = (ms) => { const w = wallZ(tz, ms), [a, b, c] = w.day.split('-').map(Number); return Date.UTC(a, b - 1, c, 0, w.min) - Math.floor(ms / 60e3) * 60e3; };
     let ms = guess - offAt(guess); ms = guess - offAt(ms); return ms; };
-  const tzOf = (teamId) => { const r = q('SELECT tz FROM sc_settings WHERE team_id=?').get(teamId); return r && validZone(r.tz) ? r.tz : HOME_TZ; };
+  const tzOf = (teamId) => { const r = q('SELECT tz FROM sc_settings WHERE team_id=?').get(teamId); return r && validZone(r.tz) ? r.tz : homeTz(); };
   const hmAt = (tz, ms) => hm(wallZ(tz, ms).min);
   // the published row that's live at a moment: last night's overnight shift until it ends, otherwise today's.
   // m: minutes past the row day's midnight (past 1440 in last night's shift)
@@ -228,7 +228,7 @@ module.exports = function setupSchedules(x) {
     const ex = extrasOf(a.team.id).concat(mgrElsewhere(a.team.id));   // cross-trained agents (and a manager planned on another team): read-only rows; time off is just "Off"
     // overnight shifts from the Sunday before: their morning shows in Monday's coverage and overlap warnings
     const pd = addDays(days[0], -1), prevNight = { draft: layerOf(a.team.id, 'draft', [pd], uids), pub: layerOf(a.team.id, 'pub', [pd], uids) };
-    return { prevNight, extras: ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName, mgr: !!g.mgr })), extraPub: extraPub(a.team.id, days, ex), extraOff: extraOff(days, ex), role: a.sh ? 'shadow' : a.role, shadow: a.sh ? { level: a.sh, drafts: a.drafts } : null, canPlan: a.plans, canPublish: a.publishes, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g), mgr: !!g.mgr })), draft, pub, timeoff: off, tz, homeTz: HOME_TZ, templates: templatesOf(a.team.id),
+    return { prevNight, extras: ex.map((g) => ({ id: g.id, name: g.name, home: g.homeName, mgr: !!g.mgr })), extraPub: extraPub(a.team.id, days, ex), extraOff: extraOff(days, ex), role: a.sh ? 'shadow' : a.role, shadow: a.sh ? { level: a.sh, drafts: a.drafts } : null, canPlan: a.plans, canPublish: a.publishes, team: a.team, week: wk, days, types, agents: ags.map((g) => ({ id: g.id, name: g.name, hasDefault: defaults.has(g.id), tz: userTz(g), mgr: !!g.mgr })), draft, pub, timeoff: off, tz, homeTz: homeTz(), templates: templatesOf(a.team.id),
       breakLengths: lengths(a.team.id), floating: floatOf(a.team.id),
       repeat: repeatOut(a.team.id), auto: autoDays(a.team.id, days, uids), holidays: holidaysIn(days[0], days[6]), ...(XT && XT.sees(user, a.team.id) ? { uncovered: XT.uncovered(a.team.id, days, draft), crosstrain: XT.forTeam(a.team.id) } : { uncovered: {} }),   // the Crosstrain Matrix's audience only: leads, and a shadow given that part
       teamView: teamViewOn, homeAdh: homeAdh(a.team.id), published, publishedAt: w ? w.published_at : null, publishedBy: w && w.published_by ? (q('SELECT name FROM users WHERE id=?').get(w.published_by) || {}).name : null, dirty: published ? dirty : Object.keys(draft).length > 0 };
@@ -466,7 +466,7 @@ module.exports = function setupSchedules(x) {
           const A = F.on ? allowance(teamId, r.start, r.end, F) : null;   // floating: say what they get instead of when
           const floatLine = A && (A.breaks || A.lunch) ? [A.breaks ? plural(A.breaks, 'break') : '', A.lunch ? 'lunch (between ' + hmAt(mine, atZ(tz, r.day, A.from)) + ' and ' + hmAt(mine, atZ(tz, r.day, A.to)) + ')' : ''].filter(Boolean).join(' and ') + ', when you need them' : '';
           const endMin = e.min + 1, over = e.day !== s.day && !(endMin < s.min && e.day === addDays(s.day, 1));
-          const id = insertEvent(uid, { category_id: cat.id, title: 'Work shift', date: s.day, end_date: over ? e.day : null, start_time: hhmm(s.min), end_time: endMin >= 1440 ? '23:59' : hhmm(endMin), color: 'blue', repeat: 'none', interval: 1, weekdays: '[]', until: null, exceptions: '[]', alerts: '[]', tz: mine === HOME_TZ ? null : mine,
+          const id = insertEvent(uid, { category_id: cat.id, title: 'Work shift', date: s.day, end_date: over ? e.day : null, start_time: hhmm(s.min), end_time: endMin >= 1440 ? '23:59' : hhmm(endMin), color: 'blue', repeat: 'none', interval: 1, weekdays: '[]', until: null, exceptions: '[]', alerts: '[]', tz: mine === homeTz() ? null : mine,
             details: blocks.map((k) => hmAt(mine, atZ(tz, r.day, k.start)) + '–' + hmAt(mine, atZ(tz, r.day, k.end)) + ' ' + (names.get(k.type) || '')).concat(floatLine ? [floatLine.charAt(0).toUpperCase() + floatLine.slice(1)] : []).join('\n').slice(0, 2000) });
           q('UPDATE cal_events SET source=? WHERE id=?').run('schedule:' + teamId + ':' + r.day, id);
         }
@@ -586,7 +586,7 @@ module.exports = function setupSchedules(x) {
     if (!MODS.isOn(teamId, 'schedules')) return undefined;
     const tz = tzOf(teamId);   // pieces of the day before's overnight shift and the day's own, in CrewDesk's zone
     const rows = q("SELECT day, start, end FROM sc_days WHERE team_id=? AND user_id=? AND day BETWEEN ? AND ? AND layer='pub'").all(teamId, uid, addDays(day, -1), addDays(day, 1));
-    const d0 = atZ(HOME_TZ, day, 0), d1 = atZ(HOME_TZ, day, 1440), spans = [];
+    const d0 = atZ(homeTz(), day, 0), d1 = atZ(homeTz(), day, 1440), spans = [];
     for (const r of rows) { if (r.start == null) continue; const s = Math.max(d0, atZ(tz, r.day, r.start)), e = Math.min(d1, atZ(tz, r.day, r.end));
       if (e > s) spans.push([Math.round((s - d0) / 60e3), Math.round((e - d0) / 60e3)]); }
     if (!spans.length) return rows.some((r) => r.day === day) ? null : undefined;

@@ -188,17 +188,18 @@ People can sign in with the company's Keycloak (or any OpenID Connect provider) 
 1. **In Keycloak**, in the realm people sign in to, go to **Clients › Create client**:
    - Client type **OpenID Connect**, Client ID for example `crewdesk`.
    - Turn on **Client authentication**; keep **Standard flow** on (the other flows can be off).
-   - **Valid redirect URIs:** `https://<your CrewDesk address>/api/sso/callback`
-   - **Valid post logout redirect URIs:** `https://<your CrewDesk address>/`
+   - **Valid redirect URIs:** `https://<your CrewDesk address>/auth/callback`
    - **Web origins:** `https://<your CrewDesk address>`
+   - **Valid post logout redirect URIs:** `https://<your CrewDesk address>/` (only needed for the sign-out switch below)
    - Copy the **Client secret** from the client's **Credentials** tab.
+   A shared company client with no secret (a public client) works too: skip this step, and leave the secret blank in step 2. Its allowed redirect addresses must include the one above.
 2. **In CrewDesk**, as an admin: **Users & roles › Sign-in options › Single sign-on**. Enter the issuer address (`https://<keycloak>/realms/<realm>`), the client ID and secret, and optionally the button text, then **Turn on single sign-on**. The card shows the exact addresses to paste into Keycloak.
 
 What happens when someone signs in this way:
-- **The first time**, CrewDesk links them to the existing account with the same username (Keycloak's username; for an email address, the part before the @). If there isn't one, it creates a new **agent** account with no team, which shows up under unassigned people for a manager to add.
-- **Admin accounts are never linked automatically.** An admin links their own from **Account › Single sign-on** while signed in. Anyone else can link or unlink theirs there too.
+- **The first time**, CrewDesk asks whether they already have an account. Nothing is matched by name. If they do, they sign in to it once with their CrewDesk username and password (and two-step code), which links the two. If they don't, they get a new **agent** account with no team, which shows up under unassigned people for a manager to add. Anyone who can sign in to the Keycloak client can get one.
+- Admins link the same way, or from **Account › Single sign-on** while signed in. **Sign-in options › Who's linked** lists everyone linked, with **Unlink**.
 - Accounts made by single sign-on have no password. People can set one under Account, or an admin can reset it, so they can still sign in if Keycloak is down.
-- Signing out of CrewDesk also signs them out of Keycloak.
+- Signing out of CrewDesk leaves them signed in to Keycloak. To sign them out there too, tick **Signing out of CrewDesk also signs the person out of Keycloak** on the card. Leave it off when Keycloak signs people in to other company sites, or they are signed out of all of them.
 - Keycloak handles its own two-step sign-in; CrewDesk's two-step codes apply to password sign-ins.
 
 Things to know:
@@ -209,7 +210,9 @@ Things to know:
 
 ## Settings
 
-Set these under `environment:` in `docker-compose.yml`:
+Most settings live in CrewDesk itself: an admin sets the time zone, CrewDesk's address, the number of proxies in front, how many backups to keep and any company certificates under **Health › Server settings**. A host only has to give `PORT` and `DATA_DIR`, and both have defaults.
+
+The variables below still work. One that is set here wins, and its field under Server settings is locked. Set these under `environment:` in `docker-compose.yml`:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -247,6 +250,12 @@ sudo docker compose up -d            # start again
 | 502 from the proxy | The app isn't running or the proxy points at the wrong host/port. `curl http://127.0.0.1:8087/healthz` on the server should print `ok`. |
 | Locked out of the only admin account | Use one of your recovery codes on the sign-in page (**use a recovery code**). No codes? Run `node server/recover-admin.js <username>` in the container for a temporary password; see *Locked out of every admin account*. Accounts unlock on their own 15 minutes after 5 wrong passwords. |
 
+## Running on Kubernetes
+
+`deploy/k8s/crewdesk.yaml` runs CrewDesk as one copy with its own lasting disk (a StatefulSet with `replicas: 1`, a Service and an Ingress). If its node fails, Kubernetes starts it on another node with the same disk. It must never run as two copies at once. `deploy/k8s/README.md` has the steps and what the cluster has to provide.
+
+CrewDesk stops cleanly when asked (`docker stop`, an update): it stops taking requests, closes the database and exits.
+
 ## Running without Docker
 
 Node.js 24 or newer, no `npm install` needed:
@@ -254,6 +263,10 @@ Node.js 24 or newer, no `npm install` needed:
 ```sh
 DATA_DIR=./data COOKIE_SECURE=false node server/server.js    # http://localhost:8080
 ```
+
+Hosts that build from source instead of Docker find the start command in `package.json` (`npm start`) and `Procfile`.
+Both only start the server; there is still nothing to install. Such a host must keep `DATA_DIR` on a disk that
+survives a redeploy, or everything is lost each time.
 
 
 ### Backup integrity inventory

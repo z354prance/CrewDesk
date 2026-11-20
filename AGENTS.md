@@ -8,6 +8,8 @@ anything structural; this file is the short list of rules.
 
 - **No dependencies.** Plain Node.js 24 (`node:http`, `node:sqlite`, `node:crypto`), vanilla browser JS, no build
   step, no npm packages, no CDNs. Keep it that way unless the owner agrees otherwise.
+  `package.json` and `Procfile` exist only to give source-building hosts a start command and the Node version:
+  never add `dependencies` to it.
 - **Strict Content Security Policy** (`server/server.js`, `SEC_HEADERS`): `script-src 'self'`, `img-src 'self' data:`,
   `connect-src 'self'`. No inline `<script>`, no `eval`/`new Function`, no `blob:` images, no outside URLs.
   Inline `style="..."` attributes are allowed.
@@ -121,6 +123,12 @@ anything structural; this file is the short list of rules.
   CrewDesk's Docker image and run as their own processes only while an admin has them on. They listen on 127.0.0.1
   only; the snapshot helper takes a fresh token at each start and opens public addresses only (every request the page
   makes is checked; `SNAPSHOT_ALLOW_PRIVATE=true` is for tests). `EXTRAS=no` builds the image without them.
+- **Server settings** (`server/hostsettings.js`, on Health): the time zone, CrewDesk's address, proxies in front, backups
+  kept and company certificates live in `app_settings`, so a host only has to give `PORT` and `DATA_DIR`. The matching
+  environment variable still wins and locks the field. Read them through `HOME_TZ` / `homeTz()`, `baseUrl()`,
+  `proxyHops()` and `KEEP`, never `process.env` directly. The audit row names which settings changed, never values.
+  A new per-address limit (`rateLimit` / `rateFull` keyed by `clientIp`) wraps its number in `perAddr()`, so
+  **Everyone reaches CrewDesk from the same address** raises it; per-account limits don't.
 - **Health and off-site copies** (`server/health.js`, `server/offsite.js`): admins only. Health shows sizes, dates and
   states, never names or contents; the version (`server/version.txt`, written by the deploy script) goes to admins only
   (`/api/me` adds `admin` for admins, nothing for anyone else). The weekly restore check opens a throwaway copy of the

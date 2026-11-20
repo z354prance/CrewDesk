@@ -768,6 +768,7 @@ function describe(h) {
     case 'feedback.deleted': return 'deleted feedback';
     case 'feedback.replied': return 'replied to feedback' + (d.done ? ' and marked it done' : '');
     case 'settings.feedback': return 'turned the Feedback button ' + (d.on ? 'on' : 'off');
+    case 'settings.server': return 'changed server settings: ' + esc((d.changed || []).map((k) => ({ tz: 'the time zone', address: 'CrewDesk’s address', hops: 'proxies in front', keepDaily: 'nightly backups kept', keepWeekly: 'weekly backups kept', keepMonthly: 'monthly backups kept', certs: 'company certificates', sharedAddr: 'everyone from the same address' }[k] || k)).join(', '));
     default: return esc(h.action.replace(/[._]/g, ' ')) + (d.user ? ' · ' + esc(d.user) : '') + (d.name ? ' · ' + esc(d.name) : '');
   }
 }

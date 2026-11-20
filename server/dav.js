@@ -13,7 +13,7 @@
 const crypto = require('node:crypto');
 
 module.exports = function setupDav(x) {
-  const { q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate, categories, addCategory, HEX } = x;
+  const { q, now, sha256, rateLimit, perAddr = (n) => n, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate, categories, addCategory, HEX } = x;
   const PRODID = '-//CrewDesk//CrewDesk//EN';
   const fs = require('node:fs'), path = require('node:path'), DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
   // Troubleshooting log of what calendar apps send: on while data/dav-debug-on exists (tools\20/21 switch it), or with DAV_DEBUG_LOG set.
@@ -172,7 +172,7 @@ module.exports = function setupDav(x) {
     return null;
   }
   // the tracker's own time zone, worked out with Node's built-in zone data (doesn't depend on the container having tzdata)
-  const HOME_TZ = validZone(process.env.TZ || '') ? process.env.TZ : 'America/Chicago';
+  let HOME_TZ = validZone(process.env.TZ || '') ? process.env.TZ : 'America/Chicago';   // server.js changes it when an admin picks another (setHomeTz)
   const localOf = (ms) => { const d = new Date(ms + zoneOffsetMs(HOME_TZ, ms)); return { date: ds(d), time: pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) }; };
   // DATE or DATE-TIME (UTC, with TZID, or floating) -> this server's local date + time
   function readDT(p) {
@@ -346,7 +346,7 @@ module.exports = function setupDav(x) {
     const u = q('SELECT * FROM users WHERE username=?').get(username);
     const want = Buffer.from(u && u.dav_hash ? u.dav_hash : sha256('x' + crypto.randomBytes(8).toString('hex'))), got = Buffer.from(sha256(pw));
     const ok = crypto.timingSafeEqual(want, got) && u && u.dav_hash && !u.disabled;
-    if (!ok) { rateLimit('dav:' + clientIp(req), 30, 15 * 60e3); return null; }
+    if (!ok) { rateLimit('dav:' + clientIp(req), perAddr(30), 15 * 60e3); return null; }
     return u;
   }
 
@@ -589,5 +589,5 @@ module.exports = function setupDav(x) {
     }
     return { events: out, skipped, name: unText((prop(vcal, 'X-WR-CALNAME') || {}).value || '') };
   }
-  return { handles, handle, exportIcs, icsToEvents, holidayDate, ics: { parseIcs, prop, props, unText, readDT, dateList, durMinutes }, _test: { parseIcs, fromVevent, eventIcs, readDT, durMinutes } };
+  return { setHomeTz: (z) => { HOME_TZ = z; }, handles, handle, exportIcs, icsToEvents, holidayDate, ics: { parseIcs, prop, props, unText, readDT, dateList, durMinutes }, _test: { parseIcs, fromVevent, eventIcs, readDT, durMinutes } };
 };

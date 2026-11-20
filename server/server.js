@@ -326,7 +326,18 @@ function getSession(req, res) {
 const PALETTES = ['crewdesk', 'ocean', 'lagoon', 'grove', 'ember', 'iris', 'orchid', 'slate', 'aurora', 'sunset'], TEXT_SIZES = [90, 100, 110, 125];
 // time zones: a person's own choice, else the one their device last reported, else CrewDesk's (the server's TZ)
 const validZone = (tz) => { if (typeof tz !== 'string' || !tz || tz.length > 64) return false; try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
-const HOME_TZ = validZone(process.env.TZ || '') ? process.env.TZ : 'America/Chicago';
+// CrewDesk's own zone: the host's TZ if it gives one, else the one an admin saved (Health > Server settings), else Chicago.
+// A saved zone is also made the process's zone, so "today" and the 2:15 AM backup follow it.
+const TZ_HOST = validZone(process.env.TZ || '');
+const savedTz = () => { try { const r = db.prepare("SELECT value FROM app_settings WHERE key='server_tz'").get(); return r && validZone(r.value) ? r.value : ''; } catch { return ''; } };
+const TZ_START = TZ_HOST ? '' : process.env.TZ;   // what the process had before a saved zone, to go back to
+let HOME_TZ = TZ_HOST ? process.env.TZ : 'America/Chicago';
+const setHomeTz = (z) => {
+  if (TZ_HOST) return;
+  if (z) { process.env.TZ = z; HOME_TZ = z; } else { if (TZ_START == null) delete process.env.TZ; else process.env.TZ = TZ_START; HOME_TZ = 'America/Chicago'; }
+  dav.setHomeTz(HOME_TZ);   // only ever called from a request, long after dav is loaded
+};
+if (!TZ_HOST && savedTz()) { process.env.TZ = savedTz(); HOME_TZ = savedTz(); }
 const userTz = (u) => { const p = readPrefs(u); return p.tz || p.devTz || HOME_TZ; };
 // clock time <-> moment in a zone
 const zFmts = new Map(), zFmt = (tz) => { if (!zFmts.has(tz)) zFmts.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })); return zFmts.get(tz); };
@@ -353,26 +364,39 @@ function rateLimit(key, max, windowMs) {
 // for things that only count when they fail (wrong passwords): check first, record a failure afterwards
 const rateFull = (key, max, windowMs) => { const t = now(); return (hits.get(key) || []).filter((x) => t - x < windowMs).length >= max; };
 const rateHit = (key) => { const arr = hits.get(key) || []; arr.push(now()); hits.set(key, arr); };
+// Health > Server settings > "Everyone reaches CrewDesk from the same address": for a host whose proxy hides people's own
+// addresses, so every visitor looks the same. Then the limits that count per address are raised tenfold, so one
+// person's mistakes can't lock everyone out; the limits that count per account stay as they are.
+const sharedAddr = () => getSetting('shared_address', '0') === '1';
+const perAddr = (n) => (sharedAddr() ? n * 10 : n);
 setInterval(() => { const t = now(); for (const [k, v] of hits) if (!v.some((x) => t - x < 15 * 60e3)) hits.delete(k); q('DELETE FROM sessions WHERE expires<?').run(t); q('DELETE FROM team_access WHERE until IS NOT NULL AND until<?').run(today()); }, 10 * 60e3).unref();
 // the address people use to reach the app (for SSO return addresses): PUBLIC_URL if set, otherwise from the request
 function baseUrl(req) {
-  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.trim().replace(/\/+$/, '');
+  const set = (process.env.PUBLIC_URL || '').trim() || getSetting('public_url', '');   // the host's, else the one saved under Server settings
+  if (set) return set.replace(/\/+$/, '');
+  return seenUrl(req);
+}
+function seenUrl(req) {
   const fwd = (h) => (TRUST_PROXY && String(req.headers[h] || '').split(',')[0].trim()) || '';
   return (fwd('x-forwarded-proto') || (req.socket.encrypted || COOKIE_SECURE ? 'https' : 'http')) + '://' + (fwd('x-forwarded-host') || req.headers.host);
 }
 // The caller's address: the one the nearest proxy added to X-Forwarded-For (the last one), never one the caller sent along
 // themselves. TRUST_PROXY_HOPS is how many proxies are in front of CrewDesk (1; 2 for, say, Cloudflare in front of the proxy).
-const PROXY_HOPS = Math.max(1, Math.floor(+process.env.TRUST_PROXY_HOPS) || 1);
+// The host's TRUST_PROXY_HOPS wins; otherwise the number saved under Health > Server settings (read once, then remembered).
+let hopsSaved = null;
+const proxyHops = () => { if (process.env.TRUST_PROXY_HOPS) return Math.max(1, Math.floor(+process.env.TRUST_PROXY_HOPS) || 1); if (hopsSaved == null) hopsSaved = Math.max(1, Math.floor(+getSetting('proxy_hops', 1)) || 1); return hopsSaved; };
 function clientIp(req) {
   const list = TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean) : [];
-  return list[Math.max(0, list.length - PROXY_HOPS)] || req.socket.remoteAddress || '?';
+  return list[Math.max(0, list.length - proxyHops())] || req.socket.remoteAddress || '?';
 }
 
 // ---------- backups ----------
 // Every night: data/backups/YYYY-MM-DD/ holds a copy of the database plus the pictures folder. Pictures are
 // hard links to the files in data/images, so a picture is stored once no matter how many backups include it.
 // Kept: the last 7 days, the newest backup of each of the last 4 weeks, and of each of the last 6 months.
-const KEEP = { daily: +(process.env.BACKUP_KEEP_DAILY || 7), weekly: +(process.env.BACKUP_KEEP_WEEKLY || 4), monthly: +(process.env.BACKUP_KEEP_MONTHLY || 6) };
+// how many backups to keep: the host's BACKUP_KEEP_* if given, else what's saved under Health > Server settings, else 7 / 4 / 6
+const keepOf = (envName, key, d) => +(process.env[envName] || getSetting(key, d)) || d;
+const KEEP = { get daily() { return keepOf('BACKUP_KEEP_DAILY', 'backup_keep_daily', 7); }, get weekly() { return keepOf('BACKUP_KEEP_WEEKLY', 'backup_keep_weekly', 4); }, get monthly() { return keepOf('BACKUP_KEEP_MONTHLY', 'backup_keep_monthly', 6); } };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 let LISTS = null, NB = null, TRANSFER = null, SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null, PTO = null, OUTAGE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
@@ -462,7 +486,7 @@ route('GET', '/api/setup', { auth: false }, () => ({ needed: q('SELECT COUNT(*) 
 route('POST', '/api/signup', { auth: false }, async ({ body, req, res }) => {
   if (!q('SELECT COUNT(*) c FROM users').get().c) bad('Set up the admin account first.');
   if (!signupOpen()) throw new HttpError(403, 'New accounts are turned off. Ask your manager or admin for one.');
-  rateLimit('signup:' + clientIp(req), 60, 15 * 60e3);   // generous: a whole office may sign up from one address
+  rateLimit('signup:' + clientIp(req), perAddr(60), 15 * 60e3);   // generous: a whole office may sign up from one address
   // a full name, first and last, so managers aren't left with nicknames
   const first = String(body.first ?? '').trim(), last = String(body.last ?? '').trim();
   if (body.first !== undefined || body.last !== undefined) { if (!first) bad('Enter your first name.'); if (!last) bad('Enter your last name.'); }
@@ -570,8 +594,8 @@ route('POST', '/api/setup', { auth: false }, async ({ body, res }) => {
 async function passwordSignIn(body, req) {
   // a whole office can share one address, so only wrong sign-ins count against it (each account also locks after 5)
   const ipKey = 'loginfail:' + clientIp(req);
-  if (rateFull(ipKey, 100, 15 * 60e3)) throw new HttpError(429, 'Too many wrong sign-ins from this network. Wait a few minutes and try again.');
-  rateLimit('login:' + clientIp(req), 3000, 15 * 60e3);   // only a flood
+  if (rateFull(ipKey, perAddr(100), 15 * 60e3)) throw new HttpError(429, 'Too many wrong sign-ins from this network. Wait a few minutes and try again.');
+  rateLimit('login:' + clientIp(req), perAddr(3000), 15 * 60e3);   // only a flood
   let u = q('SELECT * FROM users WHERE username=?').get(String(body.username || '').trim());
   const ok = await checkPasswordPasted(body.password, u ? u.pass_hash : DUMMY_HASH);
   if (u) u = q('SELECT * FROM users WHERE id=?').get(u.id);
@@ -645,7 +669,7 @@ route('POST', '/api/me/recovery', async ({ user, body, sess }) => {   // new cod
 });
 route('POST', '/api/recover', { auth: false }, async ({ body, req }) => {
   const ipKey = 'recoverfail:' + clientIp(req), b = body || {};
-  if (rateFull(ipKey, 10, 15 * 60e3)) throw new HttpError(429, 'Too many tries from this network. Wait 15 minutes and try again.');
+  if (rateFull(ipKey, perAddr(10), 15 * 60e3)) throw new HttpError(429, 'Too many tries from this network. Wait 15 minutes and try again.');
   const u = q("SELECT * FROM users WHERE username=? AND role='admin'").get(String(b.username || '').trim()), code = normCode(b.code);
   const row = u && code.length === 12 ? q('SELECT code_hash FROM recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL').get(u.id, sha256(code)) : null;
   if (u && rateFull('recoverfail:u' + u.id, 5, 15 * 60e3)) throw new HttpError(429, 'Too many tries for this account. Wait 15 minutes and try again.');
@@ -2101,7 +2125,7 @@ FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpE
 require('./devdemo.js')({ QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS, port: () => server.address().port });   // the dev environment (admins only)
 PICS = require('./teamdata.js')({ XT: () => XT, OUTAGE: () => OUTAGE, METRICS: () => METRICS, BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
-const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
+const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, perAddr, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 // ---------- search across everything: each kind of thing only where this person can already read it ----------
 route('GET', '/api/search', ({ user, url }) => {
   const term = String(url.searchParams.get('q') || '').trim().slice(0, 100);
@@ -2128,8 +2152,9 @@ route('GET', '/api/search', ({ user, url }) => {
 });
 const HX = { FILES, SIDE, STARTED: Date.now() };   // the Health page (admins): disk, backups and their restore check, helpers, version
 // Health's "What CrewDesk sees": the admin's own request, so an installer can check TRUST_PROXY and TRUST_PROXY_HOPS
-const seenBy = (req) => ({ address: clientIp(req), socket: req.socket.remoteAddress || '', forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 300), proto: String(req.headers['x-forwarded-proto'] || '').slice(0, 20), host: String(req.headers['x-forwarded-host'] || req.headers.host || '').slice(0, 200), trust: TRUST_PROXY, hops: PROXY_HOPS });
+const seenBy = (req) => ({ address: clientIp(req), socket: req.socket.remoteAddress || '', forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 300), proto: String(req.headers['x-forwarded-proto'] || '').slice(0, 20), host: String(req.headers['x-forwarded-host'] || req.headers.host || '').slice(0, 200), trust: TRUST_PROXY, hops: proxyHops() });
 HEALTH = require('./health.js')(Object.assign(HX, { seenBy, db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
+require('./hostsettings.js')({ route, requireAdmin, getSetting, setSetting, audit, bad, validZone, setHomeTz, homeTz: () => HOME_TZ, tzHost: TZ_HOST, seenUrl, proxyHops, hopsChanged: () => { hopsSaved = null; } });   // Health > Server settings
 OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE, MODS });   // the website snapshot helper (Website builds)
 BUILDS = require('./builds.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
@@ -2139,7 +2164,7 @@ const holidaysIn = (from, to) => { const out = {}; if (!isDate(from) || !isDate(
   for (const h of q('SELECT * FROM holidays ORDER BY id').all()) for (let y = +from.slice(0, 4) - 1; y <= +to.slice(0, 4) + 1; y++) { const d = dav.holidayDate(h, y); if (d && d >= from && d <= to && d >= h.active_from && !(h.active_until && d > h.active_until) && !out[d]) out[d] = h.name; }
   return out; };
 const XT = require('./crosstrain.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, tx });   // Crosstrain Matrix: who's trained on what, for a department's leads
-SCHED = require('./schedules.js')({ XT, holidaysIn, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
+SCHED = require('./schedules.js')({ homeTz: () => HOME_TZ, XT, holidaysIn, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
 PTO = require('./pto.js')({ db, q, now, route, bad, deny, audit, isDate, personAccess, teamLevel, MODS });   // PTO limits and the department time-off calendar
 METRICS = require('./metrics.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
 require('./play.js')({ q, now, route, bad, deny, HttpError, audit, personTeams, MODS });   // Games (a team module): rooms a team plays in together; they live in memory only
@@ -2152,7 +2177,7 @@ LISTS = require('./checklists.js')({ db, q, now, route, bad, deny, tx, HttpError
 FUN = require('./fun.js')({ db, q, now, route, bad, deny, today, MSG: () => MSG, readPrefs });   // Home break cards: daily trivia, the word puzzle, private badges
 pruneExtras();   // extra teams that stopped qualifying while the server was down
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
-SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck });
+SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, perAddr, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck });
 
 // ---------- HTTP server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
@@ -2183,7 +2208,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === '/healthz') { q('SELECT 1').get(); res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
     if (dav.handles(url.pathname)) return await dav.handle(req, res, url);
-    if (!url.pathname.startsWith('/api/')) { if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed'); return serveStatic(req, res, url); }
+    if (!url.pathname.startsWith('/api/') && url.pathname !== '/auth/callback') { if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed'); return serveStatic(req, res, url); }
     const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
     if (!r) throw new HttpError(404, 'Not found.');
     if (req.method !== 'GET') {   // protect against cross-site requests
@@ -2323,5 +2348,15 @@ route('POST', '/api/admin/restore', { stream: true }, async ({ req, res, user, s
     restartForRestore(res); return { ok: true, summary };
   } finally { restoring = false; }
 });
-if (require.main === module) server.listen(PORT, () => console.log('CrewDesk listening on ' + PORT + ', data in ' + DATA_DIR));
+if (require.main === module) {
+  server.listen(PORT, () => console.log('CrewDesk listening on ' + PORT + ', data in ' + DATA_DIR));
+  // Asked to stop (docker stop, a Kubernetes update): stop taking requests, close the database cleanly, then go.
+  let stopping = false;
+  for (const sig of ['SIGTERM', 'SIGINT']) process.prependListener(sig, () => {   // ahead of sidecars.js, which stops the helpers as the process exits
+    if (stopping) return; stopping = true; try { fs.writeSync(1, 'CrewDesk stopping (' + sig + ')\n'); } catch {}   // written at once: a queued log line is lost on exit
+    try { server.close(); server.closeAllConnections(); } catch {}
+    try { db.close(); } catch {}
+    process.exit(0);
+  });
+}
 module.exports = { server, db, totpAt, b32decode, backupNow, pruneBackups, nightly, listBackups, pruneAudit, AUDIT_DAYS };

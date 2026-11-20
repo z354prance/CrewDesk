@@ -1,0 +1,99 @@
+# CrewDesk on Kubernetes: one copy with its own lasting disk, restarted on another node if its node fails.
+#
+#   kubectl apply -n <your namespace> -f crewdesk.yaml
+#
+# Before applying, change the three places marked CHANGE: the image, the disk size and the host name.
+# CrewDesk must never run as two copies at once (one SQLite database), so this is a StatefulSet with replicas: 1.
+# Do not raise replicas, and do not turn it into a Deployment with a rolling update.
+# Everything else (time zone, backups kept, single sign-on, certificates) is set inside CrewDesk by an admin.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: crewdesk
+  labels: { app: crewdesk }
+spec:
+  serviceName: crewdesk
+  replicas: 1
+  selector:
+    matchLabels: { app: crewdesk }
+  template:
+    metadata:
+      labels: { app: crewdesk }
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000          # the "node" user in the image
+        runAsGroup: 1000
+        fsGroup: 1000            # so the disk is writable by that user
+      containers:
+        - name: crewdesk
+          image: crewdesk:latest             # CHANGE: your registry's image, built from the Dockerfile in this repo
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: PORT, value: "8080" }
+            - { name: DATA_DIR, value: /data }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          startupProbe:                      # up to 2 minutes to open the database and upgrade it after an update
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }          # raise to 3Gi if Virus scanning or Website snapshots are turned on
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]         # a real disk volume (block storage), never a network file share
+        resources:
+          requests:
+            storage: 10Gi                    # CHANGE: the database, pictures, Files and the nightly backups live here
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crewdesk
+  labels: { app: crewdesk }
+spec:
+  selector: { app: crewdesk }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+# HTTPS and the address people use. Add your cluster's TLS settings (a tls: block or cert-manager annotations).
+# CrewDesk needs three things from the ingress:
+#   - connections that stay open for hours, unbuffered (Messages and Games use server-sent events)
+#   - uploads as large as Files allows (200 MB to start)
+#   - the original Host header and X-Forwarded-For / X-Forwarded-Proto passed along
+# With ingress-nginx, that is these annotations (other controllers have their own):
+#   nginx.ingress.kubernetes.io/proxy-body-size: "0"
+#   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+#   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+#   nginx.ingress.kubernetes.io/proxy-buffering: "off"
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: crewdesk
+  labels: { app: crewdesk }
+spec:
+  rules:
+    - host: crewdesk.example.com             # CHANGE: the address people use
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: crewdesk
+                port: { name: http }

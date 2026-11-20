@@ -151,10 +151,11 @@ async function ssoAdminPaint(edit) {
   box.innerHTML = head + '<form data-form="ssoSave" class="ssoform">' +
     '<label class="f">Issuer address<input name="issuer" value="' + esc(C.issuer) + '" placeholder="https://keycloak.example.com/realms/your-realm" autocomplete="off" required></label>' +
     '<div class="row"><label class="f" style="flex:1 1 200px">Client ID<input name="clientId" value="' + esc(C.clientId) + '" placeholder="crewdesk" autocomplete="off" required></label>' +
-    '<label class="f" style="flex:1 1 200px">Client secret<input name="secret" type="password" autocomplete="off" placeholder="' + (C.hasSecret ? 'Saved (leave blank to keep it)' : 'From the client’s Credentials tab') + '"></label></div>' +
+    '<label class="f" style="flex:1 1 200px">Client secret<input name="secret" type="password" autocomplete="off" placeholder="' + (C.hasSecret ? 'Saved (leave blank to keep it)' : 'Blank for a client with no secret') + '"></label></div>' +
     '<label class="f">Button text<input name="label" value="' + esc(C.label) + '" placeholder="Sign in with SSO" maxlength="40"></label>' +
-    '<div class="ssohelp"><div><b>In Keycloak</b>, create an OpenID Connect client with <i>Client authentication</i> on and the <i>Standard flow</i>, then set:</div>' +
-      '<div>Valid redirect URI: ' + copy(C.callback) + '</div><div>Valid post logout redirect URI: ' + copy(C.home) + '</div><div>Web origin: ' + copy(C.home.replace(/\/$/, '')) + '</div></div>' +
+    '<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" name="logout"' + (C.logout ? ' checked' : '') + ' style="margin-top:4px"><span>Signing out of CrewDesk also signs the person out of Keycloak<br><span class="muted" style="font-size:12px">Leave this off when Keycloak signs people in to other company sites too, or they’re signed out of all of them.</span></span></label>' +
+    '<div class="ssohelp"><div><b>In Keycloak</b>, use an OpenID Connect client with the <i>Standard flow</i> (your own with <i>Client authentication</i> on, or a shared company client with no secret). It needs:</div>' +
+      '<div>Valid redirect URI: ' + copy(C.callback) + '</div><div>Web origin: ' + copy(C.home.replace(/\/$/, '')) + '</div><div>Valid post logout redirect URI, only for the sign-out switch above: ' + copy(C.home) + '</div></div>' +
     '<p class="sub" style="font-size:12px;margin:0">Roles stay in CrewDesk. The first time someone signs in this way, CrewDesk asks whether they already have an account. If they do, they sign in to it once with their CrewDesk password and the two are linked. If they don’t, they get a new agent account with no team. Nothing is matched by name.</p>' +
     '<div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">' + (C.on ? 'Save' : 'Turn on single sign-on') + '</button><button class="btn" type="button" data-act="ssoTest">Test the address</button>' + (edit ? '<button type="button" class="btn" data-act="ssoCancel">Cancel</button>' : '') + '</div></form>';
 }
@@ -177,11 +178,11 @@ ACT.ssoEdit = () => ssoAdminPaint(true);
 ACT.ssoCancel = () => ssoAdminPaint();
 ACT.ssoTest = async (b) => {
   const f = b.closest('form'), err = f.querySelector('.err'); err.textContent = ''; b.disabled = true;
-  try { const r = await api('POST', '/api/admin/sso/test', { issuer: f.elements.issuer.value }); toast('Found ' + r.issuer + (r.logout ? '.' : '. It doesn’t offer sign-out, so signing out of CrewDesk won’t sign people out of Keycloak.')); }
+  try { const r = await api('POST', '/api/admin/sso/test', { issuer: f.elements.issuer.value }); toast('Found ' + r.issuer + (r.logout ? '.' : '. It doesn’t offer sign-out, so the sign-out switch won’t do anything.')); }
   catch (e) { err.textContent = e.message; } b.disabled = false;
 };
 FORM.ssoSave = async (d) => {
-  const body = { on: true, issuer: d.issuer, clientId: d.clientId, label: d.label };
+  const body = { on: true, issuer: d.issuer, clientId: d.clientId, label: d.label, logout: !!d.logout };
   if (d.secret) body.secret = d.secret;
   await api('PATCH', '/api/admin/sso', body); toast('Single sign-on is on.'); ssoAdminPaint();
 };
@@ -339,8 +340,36 @@ const bytesTxt = (n) => (n >= 1e9 ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + ' GB'
 // ---------- admin: Health ----------
 const hState = (lvl, txt) => '<span class="hstate ' + lvl + '">' + txt + '</span>';
 const hRow = (label, state, detail) => '<div class="hrow"><b>' + label + '</b><div>' + state + (detail ? '<p class="sub">' + detail + '</p>' : '') + '</div></div>';
+// Health > Server settings: what a host used to give CrewDesk as environment variables. One the host still gives wins, and is locked here.
+function srvSetCard(V) {
+  const lock = (h) => (h ? ' disabled' : ''), byHost = (h) => (h ? ' <span class="muted" style="font-weight:400">(set by the host)</span>' : ''), note = (t) => '<span class="sub" style="font-size:12px">' + t + '</span>';
+  let zones = []; try { zones = Intl.supportedValuesOf('timeZone'); } catch {}
+  const picked = V.tz.host || V.tz.saved ? V.tz.value : ''; if (picked && !zones.includes(picked)) zones.unshift(picked);
+  const num = (k, label, max) => '<label class="f" style="flex:1 1 120px">' + label + byHost(V.keep[k].host) + '<input type="number" name="' + k + '" min="1" max="' + max + '" value="' + V.keep[k].value + '"' + lock(V.keep[k].host) + ' required></label>';
+  const C = V.certs, certs = C.list.length ? '<div class="sub" style="font-size:13px">Trusted now: ' + C.list.map((c) => '<b>' + esc(c.name) + '</b>' + (c.expires ? ' (until ' + niceY(new Date(c.expires)) + ')' : '')).join(', ') + '.</div>' : '';
+  return '<section class="card pad"><h2>Server settings</h2><p class="sub" style="font-size:13px;margin-top:4px">What CrewDesk needs to know about where it runs. A setting the host gives CrewDesk itself is locked here.</p>' +
+    '<form data-form="srvSave" class="ssoform">' +
+    '<label class="f">Time zone' + byHost(V.tz.host) + '<select name="tz"' + lock(V.tz.host) + '>' + (V.tz.host ? '' : '<option value=""' + (picked ? '' : ' selected') + '>Not set</option>') + zones.map((z) => '<option' + (z === picked ? ' selected' : '') + '>' + esc(z) + '</option>').join('') + '</select>' +
+      note('Decides what “today” is, when the nightly backup runs, and the zone for anyone who hasn’t picked their own. Set it once: changing it later moves calendar entries that were saved without a zone.') + '</label>' +
+    '<label class="f">CrewDesk’s address' + byHost(V.address.host) + '<input name="address" value="' + esc(V.address.value) + '" placeholder="' + esc(V.address.seen) + '" autocomplete="off"' + lock(V.address.host) + '>' +
+      note('Leave it blank unless single sign-on shows the wrong return address. Blank means the address people came in on, right now ' + esc(V.address.seen) + '.') + '</label>' +
+    '<label class="f">Proxies in front of CrewDesk' + byHost(V.hops.host) + '<select name="hops"' + lock(V.hops.host) + '>' + [1, 2, 3, 4, 5].map((n) => '<option' + (n === V.hops.value ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>' +
+      note('Usually 1. What CrewDesk sees, above, says when this needs changing.') + '</label>' +
+    '<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" name="sharedAddr"' + (V.sharedAddr ? ' checked' : '') + ' style="margin-top:4px"><span>Everyone reaches CrewDesk from the same address<br>' +
+      note('Only when the host hides people’s own addresses, so What CrewDesk sees shows the same one for everyone whatever Proxies in front is set to. It raises the limits on wrong sign-ins, recovery codes, calendar apps and new accounts that count per address, so one person’s mistakes can’t lock out everyone. Each account still locks after 5 wrong passwords.') + '</span></label>' +
+    '<div><div class="row">' + num('keepDaily', 'Nightly backups kept', 60) + num('keepWeekly', 'Weekly', 52) + num('keepMonthly', 'Monthly', 36) + '</div>' + note('The last so many nights, then one a week, then one a month.') + '</div>' +
+    '<label class="f">Company certificates' + (C.host ? ' <span class="muted" style="font-weight:400">(the host gives CrewDesk some too)</span>' : '') + '<textarea name="certs" rows="4" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"' + lock(!C.can) + ' style="font-family:ui-monospace,monospace;font-size:12px">' + esc(C.pem) + '</textarea>' +
+      note(C.can ? 'Only if single sign-on, a connected calendar or Nextcloud uses your company’s own certificate authority: paste its certificate here as text. Clear the box to remove them.' : 'This needs Node 24.5 or newer. Until then the host gives CrewDesk the certificate file.') + '</label>' + certs +
+    '<div class="row"><button class="btn primary">Save</button></div></form></section>';
+}
+FORM.srvSave = async (d) => {
+  const body = {}; for (const k of ['tz', 'address', 'certs']) if (d[k] != null) body[k] = d[k];
+  for (const k of ['hops', 'keepDaily', 'keepWeekly', 'keepMonthly']) if (d[k] != null) body[k] = +d[k];
+  body.sharedAddr = !!d.sharedAddr;
+  await api('PATCH', '/api/admin/server-settings', body); toast('Saved.'); viewHealth();
+};
 async function viewHealth() {
-  const H = await api('GET', '/api/admin/health'); if (S.me.admin) S.me.admin.alerts = H.alerts;
+  const [H, V] = await Promise.all([api('GET', '/api/admin/health'), api('GET', '/api/admin/server-settings')]); if (S.me.admin) S.me.admin.alerts = H.alerts;
   const d = H.disk, B = H.backups, ck = B.check, st = B.status, F = H.files, O = H.offsite, hp = H.helpers || {};
   const diskRow = d ? hRow('Drive', hState(d.level, d.level === 'ok' ? 'Plenty of room' : d.level === 'warn' ? 'Filling up' : 'Almost full'),
     '<b>' + bytesTxt(d.free) + '</b> free of ' + bytesTxt(d.total) + ' (' + d.used + '% used).' + (d.level !== 'ok' ? ' Free up room under <a href="#/admin/storage">Storage &amp; backups</a> (old pictures, fewer backups kept), or move CrewDesk to a bigger drive.' : '') +
@@ -359,16 +388,16 @@ async function viewHealth() {
   const snLevel = !sn ? '' : fwd.length && !sn.trust ? 'warn' : sn.trust && !fwd.length ? 'warn' : sn.trust && fwd.length < sn.hops ? 'warn' : sn.trust && fwd.length > sn.hops ? 'warn' : 'ok';
   const snWhy = !sn ? '' : fwd.length && !sn.trust ? ' A proxy is passing addresses along, but <code>TRUST_PROXY</code> is off, so everyone looks like the proxy. Sign-in limits then count the whole office as one address.'
     : sn.trust && !fwd.length ? ' No proxy header came with this request. If CrewDesk is reached directly, set <code>TRUST_PROXY=false</code>.'
-    : sn.trust && fwd.length < sn.hops ? ' <code>TRUST_PROXY_HOPS</code> is ' + sn.hops + ', but only ' + fwd.length + ' address' + (fwd.length === 1 ? '' : 'es') + ' came with this request. Lower it to ' + fwd.length + '.'
-    : sn.trust && fwd.length > sn.hops ? ' ' + fwd.length + ' addresses came with this request and CrewDesk trusts the last ' + sn.hops + '. That’s right if the others were added before your proxy; if you have ' + fwd.length + ' proxies of your own in front, set <code>TRUST_PROXY_HOPS=' + fwd.length + '</code>.' : '';
-  const snRow = !sn ? '' : hRow('What CrewDesk sees', hState(snLevel, snLevel === 'ok' ? 'Looks right' : 'Worth a look'), 'Your address, as CrewDesk takes it: <b>' + esc(sn.address) + '</b>. It should be this computer’s address, not the proxy’s.' + snWhy +
+    : sn.trust && fwd.length < sn.hops ? ' <b>Proxies in front of CrewDesk</b> is ' + sn.hops + ', but only ' + fwd.length + ' address' + (fwd.length === 1 ? '' : 'es') + ' came with this request. Lower it to ' + fwd.length + ' under Server settings below.'
+    : sn.trust && fwd.length > sn.hops ? ' ' + fwd.length + ' addresses came with this request and CrewDesk trusts the last ' + sn.hops + '. That’s right if the others were added before your proxy; if you have ' + fwd.length + ' proxies of your own in front, set <b>Proxies in front of CrewDesk</b> to ' + fwd.length + ' under Server settings below.' : '';
+  const snRow = !sn ? '' : hRow('What CrewDesk sees', hState(snLevel, snLevel === 'ok' ? 'Looks right' : 'Worth a look'), 'Your address, as CrewDesk takes it: <b>' + esc(sn.address) + '</b>. It should be this computer’s address, not the proxy’s.' + snWhy + (V.sharedAddr ? ' <b>Everyone reaches CrewDesk from the same address</b> is on, under Server settings.' : ' If no setting of Proxies in front shows your own address, the host hides it: turn on <b>Everyone reaches CrewDesk from the same address</b> under Server settings.') +
     '<br>Connection from ' + code(sn.socket || 'unknown') + ' · X-Forwarded-For ' + (fwd.length ? code(sn.forwarded) : 'none') + (sn.proto ? ' · X-Forwarded-Proto ' + code(sn.proto) : '') + ' · Host ' + code(sn.host) + ' · ' + (sn.trust ? 'trusting ' + sn.hops + (sn.hops === 1 ? ' proxy' : ' proxies') : 'not trusting proxy headers') + '. Only for this request of yours; nothing is kept.');
   shell('health', '<header class="between"><div><h1>Health' + helpLink('admin-health') + '</h1><p class="sub">Everything that keeps CrewDesk running, at a glance. Sizes and dates only, never anyone’s data.</p></div><button class="btn noprint" data-act="healthRefresh">Refresh</button></header>' +
     (H.alerts.length ? '<div class="banner ' + (H.alerts.some((x) => x.level === 'bad') ? 'err' : 'warn') + '">' + H.alerts.map((x) => esc(x.text)).join(' ') + '</div>' : '<div class="banner ok">All good.</div>') +
     '<section class="card pad"><h2>Space</h2><div class="hrows">' + diskRow + hRow('CrewDesk’s data', '<span>' + bytesTxt(used.db + used.images + used.files) + '</span>', 'Database ' + bytesTxt(used.db) + ' · pictures ' + bytesTxt(used.images) + ' · files ' + bytesTxt(used.files) + ' · backups ' + bytesTxt(used.backups) + ' (unchanged pictures and files cost nothing extra in backups).') + '</div></section>' +
     '<section class="card pad"><h2>Backups</h2><div class="hrows">' + bkRow + ckRow + offRow + '</div></section>' +
     '<section class="card pad"><h2>Running</h2><div class="hrows">' + fRow + hl(hp.scanning, 'Virus scanning') + hl(hp.snapshots, 'Website snapshots') +
-      hRow('Version', '<span>' + esc(H.version) + '</span>', 'Running since ' + when(H.started).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + '. Only admins see this.') + snRow + '</div></section>');
+      hRow('Version', '<span>' + esc(H.version) + '</span>', 'Running since ' + when(H.started).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + '. Only admins see this.') + snRow + '</div></section>' + srvSetCard(V));
 }
 ACT.healthRefresh = () => viewHealth();
 ACT.healthCheck = async (b) => { b.disabled = true; b.textContent = 'Checking…'; try { const r = await api('POST', '/api/admin/health/check'); toast(r.ok ? 'The newest backup passed.' : 'The check found a problem: ' + r.problems.join(' ')); } catch (e) { toast(e.message); } viewHealth(); };

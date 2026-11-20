@@ -1,0 +1,83 @@
+# A throwaway Keycloak for testing CrewDesk's single sign-on, set up like a shared company client:
+# the realm "corptools" under /auth, a public client "corptools" (no secret, PKCE), and two made-up people.
+# For tests only: it keeps nothing, has no HTTPS and its passwords are in this file.
+# __CREWDESK__ and __KEYCLOAK__ are replaced with the test addresses by tools/k8s-test.sh.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+data:
+  corptools-realm.json: |
+    {
+      "realm": "corptools",
+      "enabled": true,
+      "sslRequired": "none",
+      "registrationAllowed": false,
+      "clients": [
+        {
+          "clientId": "corptools",
+          "enabled": true,
+          "publicClient": true,
+          "standardFlowEnabled": true,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "redirectUris": ["__CREWDESK__/auth/callback"],
+          "webOrigins": ["__CREWDESK__"],
+          "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "__CREWDESK__/" }
+        }
+      ],
+      "users": [
+        { "username": "tay.tester", "enabled": true, "emailVerified": true, "firstName": "Tay", "lastName": "Tester", "email": "tay.tester@example.com",
+          "credentials": [{ "type": "password", "value": "test-only-tay-2026", "temporary": false }] },
+        { "username": "dina.demo", "enabled": true, "emailVerified": true, "firstName": "Dina", "lastName": "Demo", "email": "dina.demo@example.com",
+          "credentials": [{ "type": "password", "value": "test-only-dina-2026", "temporary": false }] }
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels: { app: keycloak }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: keycloak }
+  template:
+    metadata:
+      labels: { app: keycloak }
+    spec:
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.0
+          args: ["start-dev", "--import-realm"]
+          env:
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin }
+            - { name: KC_BOOTSTRAP_ADMIN_PASSWORD, value: test-only-admin-2026 }
+            - { name: KC_HTTP_RELATIVE_PATH, value: /auth }
+            - { name: KC_HOSTNAME, value: "__KEYCLOAK__/auth" }
+            - { name: KC_HTTP_ENABLED, value: "true" }
+          ports:
+            - { name: http, containerPort: 8080 }
+          volumeMounts:
+            - { name: realm, mountPath: /opt/keycloak/data/import }
+          readinessProbe:
+            httpGet: { path: /auth/realms/corptools/.well-known/openid-configuration, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: { memory: 512Mi }
+            limits: { memory: 1500Mi }
+      volumes:
+        - name: realm
+          configMap: { name: keycloak-realm }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+spec:
+  type: NodePort
+  selector: { app: keycloak }
+  ports:
+    - { name: http, port: 8080, targetPort: http, nodePort: 30091 }

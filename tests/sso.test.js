@@ -51,7 +51,7 @@ test('single sign-on', async (t) => {
     if (!loc.href.startsWith(kc.P.issuer)) return { as, landed: loc.pathname + loc.search + loc.hash };
     const p = loc.searchParams, code = crypto.randomBytes(8).toString('hex'), ssoCookie = (st.headers.get('set-cookie') || '').match(/at_sso=[^;]+/)[0];
     kc.codes.set(code, { claims, nonce: p.get('nonce'), challenge: p.get('code_challenge'), redirectUri: p.get('redirect_uri') });
-    let cb = srv.url + '/api/sso/callback?code=' + code + '&state=' + encodeURIComponent(p.get('state'));
+    let cb = srv.url + (as.oldCallback ? '/api/sso/callback' : '/auth/callback') + '?code=' + code + '&state=' + encodeURIComponent(p.get('state'));
     if (edit) cb = edit(cb, p);
     const r = await fetch(cb, { headers: { Cookie: [ssoCookie, as.cookie].filter(Boolean).join('; ') }, redirect: 'manual' });
     const set = r.headers.get('set-cookie') || '', m = set.match(/at_session=([^;]+)/); if (m && m[1]) as.cookie = 'at_session=' + m[1];
@@ -75,7 +75,8 @@ test('single sign-on', async (t) => {
     assert.strictEqual(ok.status, 200, ok.text);
     assert.strictEqual(ok.json.hasSecret, true);
     assert.ok(!JSON.stringify(ok.json).includes(kc.P.secret), 'the secret is never sent back');
-    assert.ok(ok.json.callback.endsWith('/api/sso/callback'));
+    assert.ok(ok.json.callback.endsWith('/auth/callback'), 'the address a shared company client allows');
+    assert.strictEqual(ok.json.logout, false, 'signing out of Keycloak too is off to start');
     assert.strictEqual((await new Client(srv.url).get('/api/setup')).json.sso, 'Sign in with Keycloak');
   });
 
@@ -173,13 +174,30 @@ test('single sign-on', async (t) => {
     await W.admin.patch('/api/admin/users/' + W.ids.olive, { disabled: false });
   });
 
-  await t.test('signing out also signs out of Keycloak', async () => {
+  await t.test('signing out leaves Keycloak signed in, unless an admin turns that on', async () => {
+    const stay = await sso({ sub: 'kc-1' });
+    assert.strictEqual((await stay.as.post('/api/logout')).json.redirect, null, 'off to start: only CrewDesk is signed out');
+    assert.strictEqual((await stay.as.get('/api/me')).status, 401);
+    assert.strictEqual((await W.tay.patch('/api/admin/sso', { logout: true })).status, 403, 'only admins');
+    assert.strictEqual((await W.admin.patch('/api/admin/sso', { logout: true })).json.logout, true);
     const r = await sso({ sub: 'kc-1' });
     const out = (await r.as.post('/api/logout')).json.redirect;
     assert.ok(out.startsWith(kc.P.issuer + '/protocol/openid-connect/logout?'), out);
     assert.ok(new URL(out).searchParams.get('id_token_hint'));
     assert.strictEqual((await r.as.get('/api/me')).status, 401);
     assert.strictEqual((await W.jake.post('/api/logout')).json.redirect, null, 'password sign-ins just sign out of CrewDesk');
+    assert.strictEqual((await W.admin.patch('/api/admin/sso', { logout: false })).json.logout, false);
+    assert.strictEqual((await (await sso({ sub: 'kc-1' })).as.post('/api/logout')).json.redirect, null, 'and off again');
+  });
+
+  await t.test('Keycloak sends people back to /auth/callback; the earlier address still answers', async () => {
+    const st = await fetch(srv.url + '/api/sso/start', { redirect: 'manual' });
+    assert.strictEqual(new URL(st.headers.get('location')).searchParams.get('redirect_uri'), srv.url + '/auth/callback');
+    assert.match(st.headers.get('set-cookie'), /at_sso=[^;]+; Path=\/;/, 'the cookie reaches the new address');
+    const old = new Client(srv.url); old.oldCallback = true;
+    const r = await sso({ sub: 'kc-1' }, { as: old });
+    assert.strictEqual(r.landed, '/'); assert.strictEqual((await r.as.get('/api/me')).status, 200);
+    assert.strictEqual((await fetch(srv.url + '/auth/callback', { method: 'POST' })).status, 404, 'only a GET');
   });
 
   await t.test('passwords keep working; an SSO-only account can add one, then unlink', async () => {

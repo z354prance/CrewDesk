@@ -9,10 +9,14 @@
 //    on: management made the provider's sign-in). An account already linked to another identity is refused, not replaced.
 //  - after that the provider alone signs them in (two-step codes are the provider's job); password sign-in keeps working
 //  - admins see who is linked to which provider name and can unlink (with Undo); they can never link one themselves
+//  - the provider sends people back to /auth/callback (the address a shared company client usually allows); the earlier
+//    /api/sso/callback still answers
+//  - signing out of CrewDesk leaves the provider signed in, unless an admin turns on sso_logout (a shared company
+//    sign-in would otherwise be signed out of everything else too)
 const crypto = require('node:crypto');
 
 module.exports = function setupSso(x) {
-  const { db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, clientIp, newSession, tx, baseUrl, enc, dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck } = x;
+  const { db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, perAddr = (n) => n, clientIp, newSession, tx, baseUrl, enc, dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck } = x;
 
   db.exec(`CREATE TABLE IF NOT EXISTS sso_links(
     issuer TEXT NOT NULL, sub TEXT NOT NULL, user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
@@ -22,11 +26,11 @@ module.exports = function setupSso(x) {
   // ---------- settings ----------
   const cfg = () => ({
     on: getSetting('sso_on', '0') === '1', issuer: getSetting('sso_issuer', ''), clientId: getSetting('sso_client_id', ''),
-    secret: getSetting('sso_secret', ''), label: getSetting('sso_label', '') || 'Sign in with SSO',
+    secret: getSetting('sso_secret', ''), label: getSetting('sso_label', '') || 'Sign in with SSO', logout: getSetting('sso_logout', '0') === '1',
   });
   const ready = () => { const c = cfg(); return c.on && c.issuer && c.clientId; };
   const secretOf = (c) => { if (!c.secret) return ''; try { return dec(c.secret); } catch { throw new Error('The saved client secret can’t be read on this server (for example after moving to a new machine). An admin needs to enter it again.'); } };
-  const callbackUrl = (req) => baseUrl(req) + '/api/sso/callback';
+  const callbackUrl = (req) => baseUrl(req) + '/auth/callback';
 
   // ---------- talking to the provider ----------
   async function getJson(url, init = {}) {
@@ -77,7 +81,7 @@ module.exports = function setupSso(x) {
 
   // ---------- sign-ins in progress (10 minutes; lost on restart, which just means "try again") ----------
   const flows = new Map();
-  const ssoCookie = (res, v, age) => res.appendHeader('Set-Cookie', ['at_sso=' + (v || ''), 'Path=/api/sso', 'HttpOnly', 'SameSite=Lax', COOKIE_SECURE ? 'Secure' : '', 'Max-Age=' + (v ? age : 0)].filter(Boolean).join('; '));
+  const ssoCookie = (res, v, age) => res.appendHeader('Set-Cookie', ['at_sso=' + (v || ''), 'Path=/', 'HttpOnly', 'SameSite=Lax', COOKIE_SECURE ? 'Secure' : '', 'Max-Age=' + (v ? age : 0)].filter(Boolean).join('; '));
   const back = (res, to) => {   // a same-site page hop, so the new SameSite=Strict session cookie is sent on the next request
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", 'Referrer-Policy': 'no-referrer' });
     res.end('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' + to + '"><title>CrewDesk</title><p style="font:16px system-ui;margin:40px">Signing you in… <a href="' + to + '">Continue</a></p>');
@@ -88,7 +92,7 @@ module.exports = function setupSso(x) {
     const link = url.searchParams.get('link') === '1' && sess && sess.s.stage === 'full' ? sess.u.id : null;
     const fail = (code) => redirect(res, link ? '/?sso=' + code + '#/account' : '/?sso=' + code);
     // a whole office signs in from one address, so this only stops floods
-    try { rateLimit('sso:' + clientIp(req), 3000, 15 * 60e3); } catch { return fail('busy'); }
+    try { rateLimit('sso:' + clientIp(req), perAddr(3000), 15 * 60e3); } catch { return fail('busy'); }
     if (!ready()) return fail('off');
     const c = cfg(); let doc;
     try { doc = await discover(c.issuer); } catch (e) { console.error('SSO:', e.message); audit(null, 'sso.failed', { detail: { why: e.message } }); return fail('failed'); }
@@ -103,7 +107,7 @@ module.exports = function setupSso(x) {
   });
 
   const cleanName = (s) => String(s || '').replace(/@.*$/, '').replace(/[^A-Za-z0-9._-]+/g, '.').replace(/^[._-]+|[._-]+$/g, '').slice(0, 36);
-  route('GET', '/api/sso/callback', { auth: false, raw: true }, async ({ req, res, url }) => {
+  const onCallback = async ({ req, res, url }) => {
     const state = url.searchParams.get('state') || '', f = flows.get(state), mine = parseCookies(req.headers.cookie).at_sso;
     ssoCookie(res, '', 0);
     const to = (code) => back(res, (f && f.link ? '/?sso=' + code + '#/account' : '/?sso=' + code));
@@ -145,7 +149,9 @@ module.exports = function setupSso(x) {
     if (u.disabled) return to('disabled');
     finish(res, u, { idt, uname });
     return back(res, '/');
-  });
+  };
+  route('GET', '/auth/callback', { auth: false, raw: true }, onCallback);
+  route('GET', '/api/sso/callback', { auth: false, raw: true }, onCallback);   // the address before crewdesk265
 
   // an account single sign-on made that nobody has used: no password, an agent with no team, and nothing of its own
   function strayOf(id) {
@@ -203,9 +209,9 @@ module.exports = function setupSso(x) {
   });
   route('POST', '/api/sso/pending/cancel', { auth: false }, ({ req, res }) => { const k = parseCookies(req.headers.cookie).at_ssolink; if (k) pending.delete(k); pendCookie(res, ''); return { ok: true }; });
 
-  // where to send the browser after signing out, so Keycloak signs them out too
+  // where to send the browser after signing out, so Keycloak signs them out too: only when an admin turned that on
   async function logoutUrl(req, sess) {
-    if (!sess || !sess.s.sso_idt || !ready()) return null;
+    if (!sess || !sess.s.sso_idt || !ready() || !cfg().logout) return null;
     try {
       const c = cfg(), doc = await discover(c.issuer); if (!doc.end_session_endpoint) return null;
       const e = new URL(doc.end_session_endpoint);
@@ -226,7 +232,7 @@ module.exports = function setupSso(x) {
   });
 
   // ---------- admin settings ----------
-  const adminView = (req) => { const c = cfg(); return { on: c.on, issuer: c.issuer, clientId: c.clientId, hasSecret: !!c.secret, label: getSetting('sso_label', ''), callback: callbackUrl(req), home: baseUrl(req) + '/', linked: q('SELECT COUNT(*) c FROM sso_links').get().c }; };
+  const adminView = (req) => { const c = cfg(); return { on: c.on, issuer: c.issuer, clientId: c.clientId, hasSecret: !!c.secret, label: getSetting('sso_label', ''), logout: c.logout, callback: callbackUrl(req), home: baseUrl(req) + '/', linked: q('SELECT COUNT(*) c FROM sso_links').get().c }; };
   route('GET', '/api/admin/sso', ({ user, req }) => { requireAdmin(user); return adminView(req); });
   route('PATCH', '/api/admin/sso', async ({ user, body, req }) => {
     requireAdmin(user);
@@ -241,8 +247,9 @@ module.exports = function setupSso(x) {
     setSetting('sso_issuer', issuer); setSetting('sso_client_id', clientId); setSetting('sso_on', on ? '1' : '0');
     if (body.label != null) setSetting('sso_label', String(body.label).trim().slice(0, 40));
     if (body.secret != null) setSetting('sso_secret', String(body.secret) ? enc(String(body.secret)) : '');
+    if (body.logout != null) setSetting('sso_logout', body.logout ? '1' : '0');
     DISC = null; JWKS = null;
-    audit(user.id, 'settings.sso', { detail: { on, issuer, clientId, secretChanged: body.secret != null } });
+    audit(user.id, 'settings.sso', { detail: { on, issuer, clientId, secretChanged: body.secret != null, signOutThere: cfg().logout } });
     return adminView(req);
   });
   // who is linked to which provider name. An admin can unlink (the person then links again with their password); Undo puts
