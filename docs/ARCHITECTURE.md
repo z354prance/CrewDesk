@@ -124,6 +124,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `holidays` | company holidays (fixed date, nth weekday, or one-off), with hours |
 | `audit` | activity log (actions and small details; never 1x1 or planner contents) |
 | `app_settings` | key/value settings (`signup`; single sign-on: `sso_on`, `sso_issuer`, `sso_client_id`, `sso_secret` (encrypted), `sso_label`) |
+| `pw_requests` | "Forgot your password?" from a locked sign-in: who asked and when, and who gave the temporary password (or that they signed in after all). Open for a day; shown to their manager, director and the admins |
 | `team_board` (header, logo and the daily `template`), `team_notes`, `team_note_takers`, `team_note_seen`, `team_note_reacts`, `team_note_mentions`, `team_reminders` | team notes |
 | `oneone_threads`, `oneone_entries`, `oneone_seen`, `oneone_followups` | 1x1s (a thread is one manager + one agent, or a director + one of their managers); follow-ups are the thread's to-dos (soft-removed for Undo) |
 | `oneone_goals`, `oneone_goal_notes` | Goals in an agent's 1x1 (title, target date, open/done/dropped) and their dated progress notes; both carry `thread_id` so they move with the 1x1 |

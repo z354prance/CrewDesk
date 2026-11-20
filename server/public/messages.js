@@ -468,6 +468,7 @@ function connect() {
   es.addEventListener('msg', onMsg); es.addEventListener('conv', onConv);
   es.addEventListener('feedback', () => document.dispatchEvent(new CustomEvent('cd:feedback')));   // Feedback changed: app-main.js refreshes what's open
   es.addEventListener('status', () => { if (window.CDSTATUS && window.CDSTATUS.live) window.CDSTATUS.live(); });   // Team status: someone's status changed
+  es.addEventListener('pwreq', (e) => { let d = {}; try { d = JSON.parse(e.data); } catch {} document.dispatchEvent(new CustomEvent('cd:pwreq', { detail: d })); });   // a locked-out password request came in or was handled
   es.onerror = () => {
     if (M.es !== es) return; paintConnection('reconnecting');
     if (es.readyState !== 2) return;   // the browser is reconnecting by itself

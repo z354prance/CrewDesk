@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS users(
   person_id INTEGER, failed INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, last_login INTEGER);
 CREATE TABLE IF NOT EXISTS recovery_codes(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER, PRIMARY KEY(user_id, code_hash));
+CREATE TABLE IF NOT EXISTS pw_requests(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL,
+  done_at INTEGER, done_by INTEGER, done_how TEXT);   -- "forgot my password" from a locked sign-in (crewdesk277)
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   stage TEXT NOT NULL, remember INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, last_seen INTEGER NOT NULL, expires INTEGER NOT NULL);
@@ -591,6 +593,7 @@ route('POST', '/api/setup', { auth: false }, async ({ body, res }) => {
   return { ok: true };
 });
 // the username-and-password check, shared by signing in and by linking a single sign-on to an existing account (sso.js)
+const LOCKED_MSG = 'Too many wrong passwords. This account is locked for 15 minutes.';
 async function passwordSignIn(body, req) {
   // a whole office can share one address, so only wrong sign-ins count against it (each account also locks after 5)
   const ipKey = 'loginfail:' + clientIp(req);
@@ -602,15 +605,16 @@ async function passwordSignIn(body, req) {
   const fail = 'That username and password don’t match.';
   if (!u || !ok) rateHit(ipKey);
   if (!u) throw new HttpError(401, fail);
-  if (u.locked_until > now()) throw new HttpError(423, 'Too many wrong passwords. This account is locked for 15 minutes, or until an admin resets it.');
+  if (u.locked_until > now()) throw new HttpError(423, LOCKED_MSG, { locked: true });
   if (!ok) {
     const f = u.failed + 1;
     q('UPDATE users SET failed=?, locked_until=? WHERE id=?').run(f >= 5 ? 0 : f, f >= 5 ? now() + 15 * 60e3 : 0, u.id);
-    if (f >= 5) audit(u.id, 'login.locked');
+    if (f >= 5) { audit(u.id, 'login.locked'); throw new HttpError(423, LOCKED_MSG, { locked: true }); }
     throw new HttpError(401, fail);
   }
   if (u.disabled) throw new HttpError(403, 'This account has been disabled. Contact an admin.');
   q('UPDATE users SET failed=0, locked_until=0 WHERE id=?').run(u.id);
+  pwRequestDone(u.id, null, 'signed_in');   // remembered it after all: nobody needs to do anything
   if (tempExpired(u)) { audit(u.id, 'login.temp_expired'); throw new HttpError(403, TEMP_EXPIRED); }
   return u;
 }
@@ -1182,6 +1186,7 @@ route('POST', '/api/admin/users/:id/reset-password', async ({ user, params, sess
   q('UPDATE users SET pass_hash=?, must_change=1, temp_until=?, failed=0, locked_until=0 WHERE id=?').run(passHash, tempUntil(), u.id);
   q('DELETE FROM sessions WHERE user_id=?').run(u.id);
   audit(user.id, 'user.password_reset', { detail: { user: u.username } });
+  pwRequestDone(u.id, user.id, 'temp');
   return { tempPassword: temp, tempDays: TEMP_DAYS };
 });
 // managers and directors give their own people a temporary password: a manager the agents on the teams they run; a director
@@ -1204,6 +1209,7 @@ route('POST', '/api/users/:id/temp-password', async ({ user, params, sess }) => 
   q('UPDATE users SET pass_hash=?, must_change=1, temp_until=?, failed=0, locked_until=0 WHERE id=?').run(passHash, tempUntil(), u.id);
   q('DELETE FROM sessions WHERE user_id=?').run(u.id);
   audit(user.id, 'user.password_reset', { detail: { user: u.username, by: user.role } });
+  pwRequestDone(u.id, user.id, 'temp');
   return { tempPassword: temp, tempDays: TEMP_DAYS, name: u.name, username: u.username, twoStep: !!u.totp_enabled };
 });
 // Needs your attention: people still waiting on a temporary password that runs out within 3 days, or already has. A manager or
@@ -1214,6 +1220,62 @@ route('GET', '/api/temp-passwords', ({ user }) => {
   if (user.role === 'admin') return { people: [], count: rows.length, expired: rows.filter((u) => u.temp_until < now()).length };
   const people = rows.filter((u) => canResetPassword(user, u)).map((u) => ({ id: u.id, name: u.name, until: u.temp_until, expired: u.temp_until < now(), never: !u.last_login }));
   return { people, count: people.length };
+});
+// ---------- "Forgot your password?" from a locked sign-in (crewdesk277) ----------
+// After too many wrong passwords the sign-in page offers a link. It tells the people who can give that person a temporary
+// password: their manager and director (canResetPassword) and the admins. One open request a person; the first one to give a
+// temporary password closes it for everyone, live, so nobody gives a second. Signing in after all closes it too. A request
+// left open for a day drops off. Only names go to those people; nothing about why.
+const PW_OPEN_MS = 864e5;
+const pwOpen = (uid) => q('SELECT * FROM pw_requests WHERE user_id=? AND done_at IS NULL AND at>? ORDER BY id DESC').get(uid, now() - PW_OPEN_MS);
+function pwHelpers(u) {   // the user ids told about u's request
+  const all = q("SELECT * FROM users WHERE disabled=0 AND demo=? AND role IN ('admin','manager','director')").all(u.demo ? 1 : 0);
+  return all.filter((h) => h.id !== u.id && (h.role === 'admin' || canResetPassword(h, u))).map((h) => h.id);
+}
+const pwCan = (h, u) => !!u && h.id !== u.id && !!h.demo === !!u.demo && (h.role === 'admin' || canResetPassword(h, u));
+function pwRequestDone(uid, byId, how) {
+  const r = pwOpen(uid); if (!r) return;
+  q('UPDATE pw_requests SET done_at=?, done_by=?, done_how=? WHERE id=?').run(now(), byId, how, r.id);
+  const u = q('SELECT * FROM users WHERE id=?').get(uid); if (u && MSG) MSG.push(pwHelpers(u), 'pwreq', { id: r.id, done: true });
+}
+route('POST', '/api/login/forgot', { auth: false }, ({ body, req }) => {
+  rateLimit('forgot:' + clientIp(req), perAddr(10), 15 * 60e3);
+  const answer = { ok: true };   // the same answer whatever the username, so it can't be used to find accounts
+  const u = q('SELECT * FROM users WHERE username=?').get(String((body && body.username) || '').trim().slice(0, 80));   // as the sign-in looks it up
+  if (!u || u.disabled || !(u.locked_until > now())) return answer;   // only for a sign-in that's actually locked
+  const open = pwOpen(u.id);
+  if (open) return answer;   // already asked: the same people already have it
+  const id = Number(q('INSERT INTO pw_requests(user_id,at) VALUES(?,?)').run(u.id, now()).lastInsertRowid);
+  audit(u.id, 'login.password_help_asked');
+  if (MSG) MSG.push(pwHelpers(u), 'pwreq', { id });
+  return answer;
+});
+// the open requests this person can act on (Home › Needs your attention)
+route('GET', '/api/password-requests', ({ user }) => {
+  if (!['manager', 'director', 'admin'].includes(user.role)) return { requests: [] };
+  const rows = q('SELECT r.id AS rid, r.at AS rat, u.* FROM pw_requests r JOIN users u ON u.id=r.user_id WHERE r.done_at IS NULL AND r.at>? AND u.disabled=0 ORDER BY r.at').all(now() - PW_OPEN_MS);
+  return { requests: rows.filter((u) => pwCan(user, u)).map((u) => ({ id: u.rid, at: u.rat, userId: u.id, name: u.name, role: u.role })) };
+});
+route('POST', '/api/password-requests/:id/fulfill', async ({ user, params, sess }) => {
+  const r = q('SELECT * FROM pw_requests WHERE id=?').get(+params.id); if (!r) deny();
+  let u = q('SELECT * FROM users WHERE id=?').get(r.user_id); if (!pwCan(user, u)) deny();
+  const handled = () => {
+    const x = q('SELECT * FROM pw_requests WHERE id=?').get(r.id), by = x.done_by && q('SELECT name FROM users WHERE id=?').get(x.done_by);
+    const when = new Date(x.done_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: userTz(user) }).replace(':00', '').replace(' ', '').toLowerCase();
+    throw new HttpError(409, x.done_how === 'signed_in' ? u.name + ' remembered their password and signed in at ' + when + '.' : (by ? (x.done_by === user.id ? 'You' : by.name) : 'Someone') + ' already gave ' + u.name + ' a temporary password at ' + when + '.', { handled: true });
+  };
+  if (r.done_at || r.at <= now() - PW_OPEN_MS) handled();
+  rateLimit('tmppw:' + user.id, 30, 15 * 60e3);
+  const temp = tempPassword(), passHash = await hashPassword(temp);
+  user = currentPasswordActor(user, sess); u = unchangedPasswordTarget(u);
+  if (!pwCan(user, u)) deny();
+  // claim it first, so two people clicking at once can't both reset it
+  if (!Number(q('UPDATE pw_requests SET done_at=?, done_by=?, done_how=? WHERE id=? AND done_at IS NULL').run(now(), user.id, 'temp', r.id).changes)) handled();
+  q('UPDATE users SET pass_hash=?, must_change=1, temp_until=?, failed=0, locked_until=0 WHERE id=?').run(passHash, tempUntil(), u.id);
+  q('DELETE FROM sessions WHERE user_id=?').run(u.id);
+  audit(user.id, 'user.password_reset', { detail: { user: u.username, by: user.role, asked: true } });
+  if (MSG) MSG.push(pwHelpers(u), 'pwreq', { id: r.id, done: true });
+  return { tempPassword: temp, tempDays: TEMP_DAYS, name: u.name, username: u.username, twoStep: !!u.totp_enabled };
 });
 route('POST', '/api/admin/users/:id/reset-totp', ({ user, params }) => {
   requireAdmin(user);

@@ -623,9 +623,9 @@ FORM.setup = async (d) => { if (d.password !== d.password2) throw new Error('The
 function viewLogin() {
   authPage('<form data-form="login"><div><h2 style="font-size:24px">Sign in</h2><p class="sub">Use the username your admin gave you.</p></div>' +
     '<label class="f">Username<input name="username" required autocomplete="username"></label><label class="f">Password<input name="password" type="password" required autocomplete="current-password"></label>' +
-    '<div class="err"></div><button class="btn primary" type="submit">Sign in</button>' +
+    '<div class="err"></div><div id="lockHelp"></div><button class="btn primary" type="submit">Sign in</button>' +
     (S.sso ? '<div class="ssoor"><span>or</span></div><button type="button" class="btn" data-act="ssoGo">' + esc(S.sso) + '</button>' : '') +
-    '<p class="sub" style="font-size:13px">Forgot your password? Your manager, director or an admin can give you a temporary one. Admins: <button type="button" class="linkbtn" data-act="toRecover">use a recovery code</button>.</p>' +
+    '<p class="sub" style="font-size:13px"><span class="forgotnote">Forgot your password? Your manager, director or an admin can give you a temporary one. </span>Admins: <button type="button" class="linkbtn" data-act="toRecover">use a recovery code</button>.</p>' +
     (S.signup ? '<p class="sub" style="font-size:14px;border-top:1px solid var(--line);padding-top:16px">New here? <button type="button" class="linkbtn" data-act="toSignup">Create an account</button></p>' : '') + '</form>');
 }
 ACT.toSignup = () => viewSignup();
@@ -679,7 +679,19 @@ function viewSignup() {
     '<div class="err"></div><button class="btn primary" type="submit">Create account</button><button class="linkbtn" type="button" data-act="toLogin" style="align-self:flex-start">← Back to sign in</button></form>');
 }
 FORM.signup = async (d) => { if (d.password !== d.password2) throw new Error('The passwords don\u2019t match.'); await api('POST', '/api/signup', d); await loadMe(); location.hash = homeHash(); route(); toast('Welcome! Your account is ready.'); };
-FORM.login = async (d) => { const r = await api('POST', '/api/login', d); if (r.next === 'totp') return viewTotp(); await afterLogin(r.next); };
+FORM.login = async (d) => {
+  let r; try { r = await api('POST', '/api/login', d); } catch (e) {
+    // locked after too many wrong passwords: offer to tell the people who can give a temporary password (crewdesk277)
+    const h = $('#lockHelp'); if (h && e.locked) { S.lockUser = d.username; h.innerHTML = '<p class="lockhelp">Forgot your password? <button type="button" class="linkbtn" data-act="forgotPw">Let my manager know</button></p>'; const n = $('.forgotnote'); if (n) n.hidden = true; }
+    throw e;
+  }
+  if (r.next === 'totp') return viewTotp(); await afterLogin(r.next);
+};
+ACT.forgotPw = async (b) => {
+  b.disabled = true;
+  try { await api('POST', '/api/login/forgot', { username: S.lockUser || '' }); } catch (e) { b.disabled = false; return toast(e.message); }
+  const h = $('#lockHelp'); if (h) h.innerHTML = '<p class="lockhelp ok">' + ic('checkc') + '<span>Your manager, your director and the admins have been told. One of them will give you a temporary password. Sign in with it when you have it.</span></p>';
+};
 function viewTotp() {
   authPage('<form data-form="totp"><div><h2 style="font-size:24px">Two-step check</h2><p class="sub">Enter the 6-digit code from your authenticator app, or one of your backup codes.</p></div>' +
     '<label class="f">Code<input name="code" class="code" required autocomplete="one-time-code" inputmode="numeric"></label><div class="err"></div><button class="btn primary" type="submit">Verify and continue</button>' +

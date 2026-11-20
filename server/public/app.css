@@ -1208,6 +1208,8 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .sthead{display:flex;align-items:baseline;gap:12px;padding:16px 20px 0;text-decoration:none;color:inherit}.sthead h2{margin:0}.sthead .sub{font-size:13px}
 .starrow{margin-left:auto;font-size:22px;line-height:1;color:var(--faint);transition:transform .15s}.sthead:hover .starrow{transform:translateX(3px);color:var(--accent)}
 .stsum{padding:12px 20px 16px;display:flex;flex-direction:column;gap:12px}
+/* sign-in page: the link that appears once a sign-in is locked */
+.lockhelp{margin:0;font-size:14px;color:var(--muted)}.lockhelp.ok{display:flex;gap:8px;align-items:flex-start;color:var(--ink)}.lockhelp.ok .ic{color:var(--green);flex:none;margin-top:2px}
 /* someone on more than one team: one card, a section for each team */
 .stmulti .sthead{cursor:default}.stteam{display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line2);padding-top:12px}
 .stteamhead{display:flex;align-items:baseline;gap:10px;text-decoration:none;color:inherit}.stteamhead b{font-size:15px}.stteamhead .sub{font-size:13px}.stteamhead:hover .starrow{transform:translateX(3px);color:var(--accent)}

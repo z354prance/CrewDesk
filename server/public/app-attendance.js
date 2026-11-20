@@ -260,6 +260,23 @@ ACT.tmpPw = async (b) => {
   if (!(await ask('Give ' + b.dataset.name + ' a temporary password? They’re signed out everywhere and choose a new password when they sign in.', 'Give a temporary password', false))) return;
   try { const r = await api('POST', '/api/users/' + b.dataset.id + '/temp-password'); showTemp(r.name, r.username, r.tempPassword, true, r.twoStep ? 'They also use two-step sign-in. If they lost their phone, they can use one of their backup codes, or an admin can turn two-step off.' : ''); } catch (e) { toast(e.message); }
 };
+// someone locked out asked for a new password (Home › Needs your attention): the first one to give it closes it for everyone
+ACT.pwReqGive = async (b) => {
+  if (!(await ask('Give ' + b.dataset.name + ' a temporary password? They’re signed out everywhere and choose a new password when they sign in.', 'Give a temporary password', false))) return;
+  try { const r = await api('POST', '/api/password-requests/' + b.dataset.id + '/fulfill'); showTemp(r.name, r.username, r.tempPassword, true, r.twoStep ? 'They also use two-step sign-in. If they lost their phone, they can use one of their backup codes, or an admin can turn two-step off.' : ''); }
+  catch (e) { toast(e.message); if (e.handled) pwReqRefresh(); }
+};
+// live: a request came in, or someone handled one. Home redraws (unless you're typing or have a window open); a new one also gets a toast.
+async function pwReqRefresh(ev) {
+  if (!S.me || !(isMgr() || isAdmin())) return;
+  const onHome = location.hash === '' || /^#\/(home)?$/.test(location.hash);
+  if (ev && ev.id && !ev.done) {
+    const r = await api('GET', '/api/password-requests').catch(() => null), x = r && r.requests.find((y) => y.id === ev.id);
+    if (x) toast(x.name + ' is locked out and asked for a new password.', onHome ? null : { label: 'Open Home', fn: () => { location.hash = '#/home'; } });
+  }
+  if (onHome && !S.homeEdit && $('#modal').hidden && !document.querySelector('.askov, input:focus, textarea:focus, select:focus, [contenteditable]:focus')) route();
+}
+document.addEventListener('cd:pwreq', (e) => { pwReqRefresh(e.detail || {}).catch(() => {}); });
 function showTemp(name, username, temp, reset, note) {
   modal('<h2>' + (reset ? 'Temporary password' : 'Account ready') + '</h2><p>Give <b>' + esc(name) + '</b> these details privately. The temporary password works once and is good for 7 days; they choose their own ' + (reset ? 'when they sign in' : 'at first sign-in') + '.</p>' + (note ? '<p class="sub" style="font-size:13px">' + note + '</p>' : '') +
     '<div class="codes" style="grid-template-columns:auto 1fr auto;align-items:center"><span class="muted">Username</span><b class="mono">' + esc(username) + '</b><button type="button" class="btn sm" data-act="copyTemp" data-v="' + esc(username) + '">' + ic('copy') + ' Copy</button><span class="muted">Temporary password</span><b class="mono">' + esc(temp) + '</b><button type="button" class="btn sm" data-act="copyTemp" data-v="' + esc(temp) + '">' + ic('copy') + ' Copy</button></div><div class="acts"><button class="btn primary" data-act="closeModal">Done</button></div>');

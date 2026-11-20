@@ -315,6 +315,7 @@ function liveConnect() {
   if (LIVE || !S.me || S.me.mustChange || msgOn || typeof EventSource === 'undefined') return;
   const es = LIVE = new EventSource('/api/live');
   es.addEventListener('feedback', () => fbLive());
+  es.addEventListener('pwreq', (e) => { let d = {}; try { d = JSON.parse(e.data); } catch {} document.dispatchEvent(new CustomEvent('cd:pwreq', { detail: d })); });   // a password request came in or was handled
   es.addEventListener('hello', () => { if (es.hadHello) fbLive(); es.hadHello = true; });   // back after a drop: catch up
   es.onerror = () => { if (!S.me && LIVE === es) { es.close(); LIVE = null; } };
 }

@@ -193,6 +193,7 @@ async function viewDashboard() {
     bull: window.CDBULLETIN && !isAdmin() ? window.CDBULLETIN.homeData().catch(() => null) : null,   // announcements, polls, quick links, new-agent checklists   // Cards to sign, and a card that just opened for you
     nt: S.me.role === 'manager' ? api('GET', '/api/manager/new-team').catch(() => null) : null,
     moves: !isAdmin() ? api('GET', '/api/moves/notices').catch(() => null) : null,   // someone joined your team, you moved, or people are waiting to be placed
+    pwreqs: isMgr() || isAdmin() ? api('GET', '/api/password-requests').catch(() => null) : null,   // locked out and asked for a new password
     temps: isMgr() || isAdmin() ? api('GET', '/api/temp-passwords').catch(() => null) : null,   // temporary passwords about to run out, or already expired
     pto: isMgr() ? api('GET', '/api/pto/over').catch(() => null) : null,   // days over a team's or the department's time off limit   // a manager who doesn't run a team yet can start one
     week: isMgr() ? api('GET', '/api/home/week?from=' + iso(addDays(mondayOf(t), -7))).catch(() => null) : null,
@@ -233,6 +234,9 @@ async function viewDashboard() {
   }
   // ===== Needs your attention: every to-do in one list, one line each =====
   const att = [], arow = (lead, text, acts, team) => att.push('<div class="arow">' + lead + '<span class="atext">' + text + (team ? ' <span class="atag">' + esc(team) + '</span>' : '') + '</span>' + (acts ? '<span class="aacts">' + acts + '</span>' : '') + '</div>');
+  // first: someone locked out who asked for a new password; the first one to give a temporary password clears it for everyone
+  if (R.pwreqs) for (const x of R.pwreqs.requests) arow(av(x.name, 'sm', x.userId), '<b>' + esc(x.name) + '</b> is locked out and asked for a new password<span class="aprep">Asked at ' + timeOf(zd(x.at)) + '</span>',
+    '<button class="btn sm primary" data-act="pwReqGive" data-id="' + x.id + '" data-name="' + esc(x.name) + '">Give a temporary password</button>');
   const aic = (n) => '<span class="aic" aria-hidden="true">' + ic(n) + '</span>';
   const un = S.nav.unread || {}, ut = (un.team && un.team.count) || 0, uo = un.oneone || 0;
   // what's just unread is one line pointing to Catch up; the rest of this card is things to do
