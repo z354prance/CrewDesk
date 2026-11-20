@@ -7,7 +7,7 @@ async function hashPart(file, offset = 0, size = fs.statSync(file).size) {
   if (read !== size) throw new Error('A backup file is incomplete.');
   return hash.digest('hex');
 }
-const payloadPath = (name) => /^(crewdesk\.db|images\/[A-Za-z0-9][A-Za-z0-9._-]{0,150}|files\/[a-f0-9]{64})$/.test(name);
+const payloadPath = (name) => /^(crewdesk\.db|images\/[A-Za-z0-9][A-Za-z0-9._-]{0,150}|files\/[a-f0-9]{64}(\.enc)?)$/.test(name);   // .enc: an encrypted copy (crewdesk271)
 async function writeManifest(root, files, metadata) {
   const entries = [];
   for (const name of files) {

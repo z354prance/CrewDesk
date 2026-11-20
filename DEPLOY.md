@@ -151,8 +151,13 @@ Under *Admin* → **Storage & backups** → **Off-site copy**, CrewDesk can copy
 Under *Admin* → **Storage & backups** → **Encryption**, CrewDesk encrypts what it sends away: Files kept on Nextcloud,
 the off-site copies (`crewdesk-<date>.tar.enc`, `files/<sha256>.enc`) and **Download a backup** (a `.tar.enc`). It's off
 until an admin turns it on (with their password). Copies already on Nextcloud are converted in the background, each one
-read back and checked before the plain one is removed; turning it off turns them back the same way. The database and
-the files on CrewDesk's own disk stay as they are (encrypt the machine's disk for those).
+read back and checked before the plain one is removed; turning it off turns them back the same way.
+
+It also encrypts Files' contents, pictures and recordings on CrewDesk's own disk (`data/files`, `data/images`) and their
+nightly backups. An encrypted copy sits beside where the plain one would be, named `<name>.enc`, so the name always says
+which kind it is; CrewDesk reads both. New pictures are written encrypted; new uploads are encrypted within seconds.
+What's already there is converted in the background (live copies first, then backups, newest first), each one checked
+before the plain one is removed. The database itself stays as it is (encrypt the machine's disk for that).
 
 - **The key** is 32 random bytes in `keys/crewdesk.key` (`/keys` in the container, `KEY_DIR` to change it). It is never
   in the data folder, the database or a backup, so none of those can be opened on their own. CrewDesk refuses to make a

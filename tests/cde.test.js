@@ -26,6 +26,18 @@ test('every size round-trips, and is as big as encSize says', async () => {
   }
 });
 
+test('in memory: the same format both ways, and plainSize reads the size back', async () => {
+  for (const n of [0, 1, CH - 1, CH, CH + 1, 3 * CH, 3 * CH + 5]) {
+    const plain = crypto.randomBytes(n), box = C.encryptSync(key, plain);
+    assert.strictEqual(box.length, C.encSize(n)); assert.strictEqual(C.plainSize(box.length), n);
+    assert.ok(C.decryptSync(key, box).equals(plain)); assert.ok((await dec(box)).equals(plain)); assert.ok(C.decryptSync(key, await enc(plain)).equals(plain));
+  }
+  const box = C.encryptSync(key, crypto.randomBytes(2 * CH + 3));
+  assert.throws(() => C.decryptSync(other, box), (e) => e.code === 'wrong_key');
+  assert.throws(() => C.decryptSync(key, box.subarray(0, C.HEAD + CH + C.TAG)), (e) => e.code === 'damaged');
+  const flip = Buffer.from(box); flip[C.HEAD + 10] ^= 1; assert.throws(() => C.decryptSync(key, flip), (e) => e.code === 'damaged');
+});
+
 test('the same contents encrypt differently each time', async () => {
   const p = Buffer.from('same text'); assert.ok(!(await enc(p)).equals(await enc(p)));
 });

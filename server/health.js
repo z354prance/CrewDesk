@@ -4,6 +4,7 @@
 // only: never names or contents of anyone's data. The version number is for admins only.
 module.exports = function setupHealth(x) {
   const { db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit } = x;
+  const KEYS = x.CRYPT;   // (the restore check below names its backup database x)
   const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), { DatabaseSync } = require('node:sqlite');
 
   // the version: server/version.txt is written by the deploy script ("2026-11-04 1c8da0a"); otherwise CREWDESK_VERSION
@@ -52,16 +53,24 @@ module.exports = function setupHealth(x) {
       if (out.counts.users != null && out.counts.users < live * 0.5) out.problems.push('The backup has far fewer accounts (' + out.counts.users + ') than CrewDesk does now (' + live + ').');
       // pictures and files the backup's database needs: each must be in the backup (hard links, so cheap to check)
       const imgDir = path.join(b.full, 'images'), imgs = fs.existsSync(imgDir) ? new Set(fs.readdirSync(imgDir)) : new Set();
-      out.counts.pictures = imgs.size;
-      const { hashPart } = require('./backup-integrity.js');
+      out.counts.pictures = new Set([...imgs].map((f) => f.replace(/\.enc$/, ''))).size;
+      const { hashPart } = require('./backup-integrity.js'), CDE = require('./cde.js');
+      // a copy is plain, or encrypted (name + ".enc", crewdesk271): an encrypted one is opened to check it, with the key
+      let noKey = 0;
+      const checkCopy = async (dir, name, size, sha, names) => {
+        if (names.has(name)) { const full = path.join(dir, name); return fs.statSync(full).size === size && await hashPart(full) === sha ? 'ok' : 'damaged'; }
+        if (!names.has(name + '.enc')) return 'missing';
+        const full = path.join(dir, name + '.enc'), key = KEYS ? KEYS.keyFor() : null;
+        if (!key) { noKey++; return 'ok'; }
+        try { const got = await CDE.decryptStreamToFile(key, fs.createReadStream(full), null); return got.size === size && got.sha === sha ? 'ok' : 'damaged'; } catch { return 'damaged'; }
+      };
       if (have.has('note_images')) {
         const cols = new Set(x.prepare('PRAGMA table_info(note_images)').all().map((r) => r.name));
         if (['file', 'size', 'sha'].every((c) => cols.has(c))) {
           let missing = 0, damaged = 0;
           for (const img of x.prepare('SELECT DISTINCT file, size, sha FROM note_images WHERE file IS NOT NULL').all()) {
-            if (!/^[a-f0-9]{64}\.(png|jpg|jpeg|gif|webp)$/.test(img.file) || !imgs.has(img.file)) { missing++; continue; }
-            const full = path.join(imgDir, img.file);
-            if (fs.statSync(full).size !== img.size || await hashPart(full) !== img.sha) damaged++;
+            if (!/^[a-f0-9]{64}\.(png|jpg|jpeg|gif|webp|mp3|m4a|ogg|wav)$/.test(img.file)) { missing++; continue; }
+            const r = await checkCopy(imgDir, img.file, img.size, img.sha, imgs); if (r === 'missing') missing++; else if (r === 'damaged') damaged++;
           }
           if (missing) out.problems.push(missing + ' pictures are missing from the backup.');
           if (damaged) out.problems.push(damaged + ' pictures failed their integrity check.');
@@ -71,9 +80,8 @@ module.exports = function setupHealth(x) {
         const want = x.prepare('SELECT sha, size FROM file_blobs WHERE local=1').all(), fdir = path.join(b.full, 'files');
         const got = fs.existsSync(fdir) ? new Set(fs.readdirSync(fdir)) : new Set(); let missing = 0, damaged = 0;
         for (const item of want) {
-          if (!/^[a-f0-9]{64}$/.test(item.sha) || !got.has(item.sha)) { missing++; continue; }
-          const full = path.join(fdir, item.sha);
-          if (fs.statSync(full).size !== item.size || await hashPart(full) !== item.sha) damaged++;
+          if (!/^[a-f0-9]{64}$/.test(item.sha)) { missing++; continue; }
+          const r = await checkCopy(fdir, item.sha, item.size, item.sha, got); if (r === 'missing') { missing++; continue; } if (r === 'damaged') damaged++;
         }
         out.counts.files = want.length - missing;
         if (missing) out.problems.push(missing + ' files are missing from the backup.');
@@ -81,6 +89,7 @@ module.exports = function setupHealth(x) {
         const remote = x.prepare('SELECT COUNT(*) c FROM file_blobs WHERE local=0 AND remote=1').get().c;
         if (remote) out.counts.onNextcloud = remote;   // those live on Nextcloud, not in the nightly backup
       }
+      if (noKey) out.problems.push(noKey + ' encrypted copies couldn’t be checked, because CrewDesk can’t find its key.');
       out.bytes = dirBytes(b.full);
       out.ok = !out.problems.length;
     } catch (e) { out.problems.push('The backup could not be fully checked. Check storage and try again.'); }

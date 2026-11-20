@@ -76,7 +76,7 @@ module.exports = function setupFiles(x) {
   const FILE_DIR = path.join(DATA_DIR, 'files'), TMP_DIR = path.join(DATA_DIR, 'files-tmp');
   fs.mkdirSync(FILE_DIR, { recursive: true }); fs.mkdirSync(TMP_DIR, { recursive: true });
   // where the bytes live (CrewDesk's disk or Nextcloud) and virus scanning: server/filestore.js
-  const FS = require('./filestore.js')({ db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc: (t) => x.enc(t), dec: (t) => x.dec(t), SIDE: x.SIDE, CRYPT: x.CRYPT });
+  const FS = require('./filestore.js')({ db, q, now, HttpError, getSetting, setSetting, DATA_DIR, enc: (t) => x.enc(t), dec: (t) => x.dec(t), SIDE: x.SIDE, CRYPT: x.CRYPT, AR: x.AR });
   // an upload, streamed to a temporary file while counting and hashing
   function receive(req, max) {
     return new Promise((ok, no) => {
@@ -657,7 +657,8 @@ module.exports = function setupFiles(x) {
     const live = new Set(q('SELECT sha FROM file_nodes WHERE sha IS NOT NULL').all().map((r) => r.sha).concat(q('SELECT sha FROM file_versions').all().map((r) => r.sha), ...KEEP.map((f) => f())));
     let removed = 0;
     for (const sha of FS.allShas()) { if (live.has(sha)) continue; const b = q('SELECT at FROM file_blobs WHERE sha=?').get(sha); if (b && now() - b.at > 3600e3) { FS.forget(sha); removed++; } }
-    for (const f of fs.readdirSync(FILE_DIR)) { if (live.has(f) || FS.allShas().includes(f)) continue; try { if (now() - fs.statSync(path.join(FILE_DIR, f)).mtimeMs > 3600e3) { fs.rmSync(path.join(FILE_DIR, f), { force: true }); removed++; } } catch {} }   // strays
+    const known = new Set(FS.allShas());
+    for (const f of fs.readdirSync(FILE_DIR)) { const base = x.AR.baseName(f); if (live.has(base) || known.has(base)) continue; try { if (now() - fs.statSync(path.join(FILE_DIR, f)).mtimeMs > 3600e3) { fs.rmSync(path.join(FILE_DIR, f), { force: true }); removed++; } } catch {} }   // strays
     for (const f of fs.readdirSync(TMP_DIR)) { try { if (now() - fs.statSync(path.join(TMP_DIR, f)).mtimeMs > 24 * 3600e3) fs.rmSync(path.join(TMP_DIR, f), { force: true }); } catch {} }
     return removed;
   }
@@ -699,7 +700,7 @@ module.exports = function setupFiles(x) {
     const l = spaceFor('lead', deptId); if (l) { q('UPDATE file_spaces SET lead_dept_id=NULL, enabled=0 WHERE id=?').run(l.id); binAll(l); }   // a 30-day bin, like the department's own
   }
   // nightly backups: the files' bytes are kept by name (their SHA-256), so a backup can hard-link them
-  const backupInto = (dir) => { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(FILE_DIR)) { if (!/^[0-9a-f]{64}$/.test(f)) continue; const src = path.join(FILE_DIR, f), dst = path.join(dir, f); try { fs.linkSync(src, dst); } catch { try { fs.copyFileSync(src, dst); } catch {} } } };
+  const backupInto = (dir) => { fs.mkdirSync(dir, { recursive: true }); for (const f of fs.readdirSync(FILE_DIR)) { if (!/^[0-9a-f]{64}(\.enc)?$/.test(f)) continue; const src = path.join(FILE_DIR, f), dst = path.join(dir, f); try { fs.linkSync(src, dst); } catch { try { fs.copyFileSync(src, dst); } catch {} } } };
   const hasMyFiles = (uid) => { const s = spaceFor('user', uid); return s ? q("SELECT COUNT(*) c FROM file_nodes WHERE space_id=? AND kind='file'").get(s.id).c : 0; };
 
   // search across everything: file and folder names this person can see (their spaces, and what's shared with them)
@@ -738,7 +739,7 @@ module.exports = function setupFiles(x) {
       FS.put(got.tmp, got.sha, got.size, got.crc); return { sha: got.sha, size: got.size, mime };
     } catch (e) { fs.rmSync(got.tmp, { force: true }); throw e; }
   }
-  const readBytes = (sha) => { const p = path.join(FILE_DIR, sha); if (fs.existsSync(p)) return fs.readFileSync(p); throw new Error('not here'); };   // small pictures, for team backups
+  const readBytes = (sha) => x.AR.readSync(FILE_DIR, sha);   // small pictures, for team backups (plain or encrypted here)   // small pictures, for team backups
   const nodeInfo = (id) => { const n = nodeById(id); return n ? { id: n.id, name: n.name, size: n.size, deleted: !!n.deleted_at, updated_at: n.updated_at } : null; };
   async function sendNode(req, res, id) { const n = nodeById(id); if (!n || n.kind !== 'file' || n.deleted_at) throw new HttpError(404, 'That file was deleted from Files.'); await send(req, res, n, false); }
   async function sendBlob(res, sha, mime) {

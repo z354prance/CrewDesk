@@ -86,13 +86,16 @@ module.exports = function setupOffsite(x) {
       try {
         // encryption on but its key missing: nothing goes up, rather than going up plain
         if (C && C.on() && !C.active()) throw new Error('Encryption is on, but CrewDesk can’t find its key, so nothing was copied');
-        const key = C ? C.active() : null; st.encrypted = !!key;
         const b = listBackups().find((y) => fs.statSync(y.full).isDirectory()); if (!b) throw new Error('There’s no nightly backup to copy yet.');
+        const imgList = fs.existsSync(path.join(b.full, 'images')) ? fs.readdirSync(path.join(b.full, 'images')) : [];
+        // pictures still encrypted here while encryption is being turned off: the copy that goes up is encrypted too (it needs the key anyway)
+        const key = C ? (C.active() || (imgList.some((f) => f.endsWith('.enc')) ? C.keyFor() : null)) : null; st.encrypted = !!key;
+        if (!key && imgList.some((f) => f.endsWith('.enc'))) throw new Error('Some pictures here are encrypted, and CrewDesk can’t find its key, so nothing was copied');
         st.date = b.date;
         await mkdirs(c, 'files');
         // 1. the database and pictures, as one .tar (what Import takes)
         const tar = path.join(TMP, 'backup.tar');
-        const list = ['crewdesk.db'].concat(fs.existsSync(path.join(b.full, 'images')) ? fs.readdirSync(path.join(b.full, 'images')).map((f) => 'images/' + f) : []);
+        const list = ['crewdesk.db'].concat(imgList.map((f) => 'images/' + f));
         await new Promise((ok, no) => { const w = fs.createWriteStream(tar); w.on('error', no); w.on('finish', ok); sendTar(w, b.full, list).catch(no); });
         const name = 'crewdesk-' + b.date + '.tar';
         st.bytes += await putMaybeEnc(c, name + (key ? '.enc' : ''), tar, key); fs.rmSync(tar, { force: true });
@@ -101,8 +104,9 @@ module.exports = function setupOffsite(x) {
         const store = FS(), want = q('SELECT b.sha, b.size FROM file_blobs b LEFT JOIN offsite_blobs o ON o.sha=b.sha WHERE o.sha IS NULL AND b.local=1').all(), until = Date.now() + 3 * 3600e3;
         for (const f of want) {
           if (Date.now() > until) { st.filesLeft = want.length - st.files; break; }   // a very big first copy carries on the next night
-          if (!store.hasLocal(f.sha)) continue;
-          st.bytes += await putMaybeEnc(c, fileRel(f.sha, !!key), store.lp(f.sha), key);
+          const here = store.localKind(f.sha); if (!here) continue;
+          if (here.enc && key) st.bytes += await putFile(c, fileRel(f.sha, true), here.full);   // already encrypted here, with the same key
+          else { const pf = await store.plainFile(f.sha); try { st.bytes += await putMaybeEnc(c, fileRel(f.sha, !!key), pf.file, key); } finally { pf.done(); } }
           q('INSERT OR REPLACE INTO offsite_blobs(sha,size,at,enc) VALUES(?,?,?,?)').run(f.sha, f.size, now(), key ? 1 : 0); st.files++;
         }
         // 3. tidy up there: dated copies by the keep rule; files no longer used, once the oldest kept backup can't need them
@@ -170,7 +174,7 @@ module.exports = function setupOffsite(x) {
         const p = path.join(TMP, b.sha + '.part');
         try {
           if ((await getEither(c, b.sha, b.enc, p)) !== b.sha) throw new Error('mismatch');
-          fs.renameSync(p, store.lp(b.sha)); q('UPDATE file_blobs SET local=1, error=NULL, tries=0 WHERE sha=?').run(b.sha); st.done++;
+          store.storeLocal(p, b.sha); q('UPDATE file_blobs SET local=1, error=NULL, tries=0 WHERE sha=?').run(b.sha); st.done++;
         } catch (err) { st.failed++; st.lastError = String(err.message).slice(0, 200); }
         finally { fs.rmSync(p, { force: true }); }
       }

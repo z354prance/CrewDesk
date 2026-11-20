@@ -12,6 +12,7 @@ server/extcal.js       CalDAV client: shows a person's other calendars (any CalD
 server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE)
 server/encryption.js   Storage & backups › Encryption: the key (KEY_DIR, outside the data folder), the recovery key, Import's key
 server/cde.js          the encrypted file format (AES-256-GCM in 64 KiB pieces, any part readable on its own)
+server/atrest.js       Files' contents and pictures on this disk, plain or <name>.enc; converts them (and their backups) in the background
 server/hostsettings.js Health > Server settings: time zone, address, proxies in front, backups kept, company certificates (in place of environment variables)
 server/teamdata.js     team and department backup & restore: JSON files with rosters, attendance, team notes, shared notes, 1x1s and pictures
 server/modules.js      team modules a manager turns on per team (admin switch for everyone), and the Shared notes module

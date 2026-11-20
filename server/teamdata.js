@@ -27,7 +27,7 @@ module.exports = function setupTeamData(x) {
       const key = 'p' + iid;
       if (!pics[key]) {
         const r = q('SELECT mime, file FROM note_images WHERE id=?').get(+iid); if (!r || !r.file) return m;
-        try { pics[key] = { mime: r.mime, data: fs.readFileSync(path.join(TN.IMG_DIR, r.file)).toString('base64') }; } catch { return m; }
+        try { pics[key] = { mime: r.mime, data: TN.readImg(r.file).toString('base64') }; } catch { return m; }
       }
       return 'crewdesk-picture:' + key;
     });

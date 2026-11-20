@@ -82,6 +82,7 @@ module.exports = function setupEncryption(x) {
       on: on(), state: st, keyHere: !!(k && k.key), keyDir: KEY_DIR, placeProblem: st === 'off' && !(k && k.key) ? placeProblem() : null,
       shownAt: +getSetting('encryption_shown_at', 0) || null,
       nextcloud: { encrypted: nc.e || 0, plain: nc.p || 0 }, offsite: { encrypted: off.e || 0, plain: off.p || 0 },
+      here: api.localStatus ? api.localStatus() : null,   // Files' contents, pictures and their nightly backups on this disk (server/atrest.js)
     };
   }
   async function confirm(user, pw) {
@@ -144,5 +145,6 @@ module.exports = function setupEncryption(x) {
     return { key, fromRecovery: true };
   }
 
-  return { KEY_DIR, on, state, active, keyFor, need, placeProblem, install, onChange, info, alerts, keyForCopy };
+  const api = { KEY_DIR, on, state, active, keyFor, need, placeProblem, install, onChange, info, alerts, keyForCopy, localStatus: null };
+  return api;
 };

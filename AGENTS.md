@@ -134,6 +134,9 @@ anything structural; this file is the short list of rules.
   nothing at all while `CRYPT.on()` but the key is missing (never plain). Encrypted copies are read with `CRYPT.need()`.
   A plain copy is only removed after its encrypted one was read back and matched by SHA-256. The key lives in `KEY_DIR`,
   never in the data folder, the database, a backup or the audit log; nothing ever deletes a key.
+  On this disk (`server/atrest.js`, crewdesk271): Files' contents and pictures are a plain `<name>` or an encrypted
+  `<name>.enc`. Always go through `AR` (`where`, `open`, `readSync`, `writeSync`, `store`, `remove`, `plainFile`), never
+  `path.join(FILE_DIR, sha)` or `IMG_DIR` directly, and never sniff the header (an upload can start with the magic bytes).
 - **Health and off-site copies** (`server/health.js`, `server/offsite.js`): admins only. Health shows sizes, dates and
   states, never names or contents; the version (`server/version.txt`, written by the deploy script) goes to admins only
   (`/api/me` adds `admin` for admins, nothing for anyone else). The weekly restore check opens a throwaway copy of the

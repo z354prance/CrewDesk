@@ -1203,6 +1203,10 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .sthead{display:flex;align-items:baseline;gap:12px;padding:16px 20px 0;text-decoration:none;color:inherit}.sthead h2{margin:0}.sthead .sub{font-size:13px}
 .starrow{margin-left:auto;font-size:22px;line-height:1;color:var(--faint);transition:transform .15s}.sthead:hover .starrow{transform:translateX(3px);color:var(--accent)}
 .stsum{padding:12px 20px 16px;display:flex;flex-direction:column;gap:12px}
+/* someone on more than one team: one card, a section for each team */
+.stmulti .sthead{cursor:default}.stteam{display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line2);padding-top:12px}
+.stteamhead{display:flex;align-items:baseline;gap:10px;text-decoration:none;color:inherit}.stteamhead b{font-size:15px}.stteamhead .sub{font-size:13px}.stteamhead:hover .starrow{transform:translateX(3px);color:var(--accent)}
+.stteam .stppl{margin-bottom:0}
 .stdeptnote{margin:-4px 0 0;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}.stdeptnote b{color:var(--ink);font-weight:600}.stdeptnote .stdot{--st:var(--faint);flex:none}
 .sttt{padding-top:12px;border-top:1px solid var(--line2);container-type:inline-size}.sttt h3{margin:0;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}.sttt>.between{margin-bottom:8px;align-items:center}
 .stbar.big{height:12px;border-radius:var(--r-xs);gap:2px;background:none}.stbar.big span{border-radius:var(--r-xxs)}

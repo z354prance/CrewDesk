@@ -372,24 +372,41 @@ async function homeCard() {
   const ts = S.nav.status || []; if (!ts.length) return '';
   // with Schedules on and "Agents see: the whole team", today's shifts sit in this card too, in place of a separate Team today card
   const lanes = window.CDSCHED && window.CDSCHED.homeTeamParts ? (await window.CDSCHED.homeTeamParts()).filter((p) => p.whole) : [];
-  const mgrs = mgrRowHtml(await mgrList());   // shown once, in the first team's card
+  const mgrs = mgrRowHtml(await mgrList());   // shown once, at the top of the card
   if (S.me.role === 'director' && ts.length > 1) return deptCard(ts.slice(0, 12), mgrs);
-  const parts = await Promise.all(ts.slice(0, 3).map(async (t, ti) => {
+  const one = ts.length === 1;
+  const parts = await Promise.all(ts.slice(0, 3).map(async (t) => {
     const tt = lanes.find((p) => p.id === t.id);
-    const d = await api('GET', '/api/teams/' + t.id + '/status').catch(() => null); if (!d) return '';
+    const d = await api('GET', '/api/teams/' + t.id + '/status').catch(() => null); if (!d) return null;
     // the team at a glance: one bar split by status, then a count for each; Offline sits apart at the end.
     // With the manager's setting on, the Break and Lunch counts are the whole department's, marked with a ringed dot.
-    const mine = d.people.find((p) => p.me), D = d.dept, wide = (c) => !!D && (c.base === 'break' || c.base === 'lunch');
+    const D = d.dept, wide = (c) => !!D && (c.base === 'break' || c.base === 'lunch');
+    let mine = d.people.find((p) => p.me);
+    // on more than one team: your own dot (and count) shows only in your home team's section, not in a team you're an extra on
+    if (!one && mine && mine.home) {
+      const me = mine; mine = null;
+      d.people = d.people.filter((p) => p !== me);
+      d.counts = d.counts.map((c) => (c.base === 'offline' ? me.off : c.id === me.status.id || (me.status.base && c.base === me.status.base)) ? { ...c, count: Math.max(0, c.count - 1) } : c);
+    }
     const team = d.counts.filter((c) => c.count && c.base !== 'offline'), off = (d.counts.find((c) => c.base === 'offline') || {}).count || 0, total = team.reduce((n, c) => n + c.count, 0);
     const shown = d.counts.filter((c) => c.base !== 'offline' && (wide(c) ? true : c.count)).map((c) => (wide(c) ? { ...c, count: D[c.base], dept: true } : c));
     const seg = team.map((c) => '<span style="--st:' + esc(c.color) + ';flex:' + c.count + '" title="' + c.count + ' ' + esc(c.name) + '"></span>').join('');
     const chip = (c) => '<span class="stchip' + (c.dept ? ' dept' : '') + '"' + (c.dept ? ' tabindex="0"' : '') + '><span class="stdot' + (c.dept ? ' ring' : '') + '" style="--st:' + esc(c.color) + '"></span><b>' + c.count + '</b>' + esc(c.name) + (c.dept ? '<span class="sr"> across ' + esc(D.name) + '</span>' + deptWho(D, c, d.now) : '') + '</span>';
-    return '<section class="card dash sthome"><a class="sthead" href="#/status/' + t.id + '"><h2>Team right now' + (ts.length > 1 ? ' · ' + esc(t.name) : '') + '</h2><span class="sub">' + (total ? total + ' of ' + (total + off) + ' online' : 'Nobody’s online') + '</span><span class="starrow" aria-hidden="true">›</span></a>' +
-      '<div class="stsum">' + (ti === 0 ? mgrs : '') + (d.people.length && !tt ? '<div class="stppl">' + d.people.slice(0, 14).map((p) => '<span class="stpp' + (p.off ? ' off' : '') + '" style="--st:' + esc(p.status.color) + '" title="' + esc(p.name + ' · ' + p.status.name) + '">' + window.CD.av(p.name, 'sm', p.id) + '</span>').join('') + (d.people.length > 14 ? '<span class="stppm">+' + (d.people.length - 14) + '</span>' : '') + '</div>' : '') + (total ? '<div class="stbar big">' + seg + '</div>' : '') + '<div class="stchips">' + shown.map(chip).join('') + (off ? '<span class="stchip off"><span class="stdot" style="--st:var(--faint)"></span><b>' + off + '</b>Offline</span>' : '') +
+    const online = total ? total + ' of ' + (total + off) + ' online' : 'Nobody’s online';
+    // one team: its own card. Several (someone on more than one team): one card, a section for each team under one header
+    const head = one ? '<a class="sthead" href="#/status/' + t.id + '"><h2>Team right now</h2><span class="sub">' + online + '</span><span class="starrow" aria-hidden="true">›</span></a>'
+      : '<a class="stteamhead" href="#/status/' + t.id + '"><b>' + esc(t.name) + '</b><span class="sub">' + online + '</span><span class="starrow" aria-hidden="true">›</span></a>';
+    const body = (d.people.length && !tt ? '<div class="stppl">' + d.people.slice(0, 14).map((p) => '<span class="stpp' + (p.off ? ' off' : '') + '" style="--st:' + esc(p.status.color) + '" title="' + esc(p.name + ' · ' + p.status.name) + '">' + window.CD.av(p.name, 'sm', p.id) + '</span>').join('') + (d.people.length > 14 ? '<span class="stppm">+' + (d.people.length - 14) + '</span>' : '') + '</div>' : '') + (total ? '<div class="stbar big">' + seg + '</div>' : '') + '<div class="stchips">' + shown.map(chip).join('') + (off ? '<span class="stchip off"><span class="stdot" style="--st:var(--faint)"></span><b>' + off + '</b>Offline</span>' : '') +
         '</div>' + (D ? '<p class="stdeptnote"><span class="stdot ring" aria-hidden="true"></span><span>Break and Lunch count everyone in <b>' + esc(D.name) + '</b>, not just this team.</span></p>' : '') + (mine && mine.breaks ? '<p class="stmine">' + ic('hourglass') + '<span>You: <b>' + esc(mine.breaks.left) + '</b> today' + (mine.breaks.window && !mine.breaks.lunchTaken ? ' · lunch between ' + esc(mine.breaks.window) : '') + '</span></p>' : '') +
-        (tt ? '<div class="sttt"><div class="between"><h3>Today’s schedule</h3><a href="#/schedule/' + t.id + '" class="dashlink">' + (S.me.role === 'agent' ? 'My schedule' : 'Schedule') + '</a></div>' + tt.html + '</div>' : '') + '</div></section>';
+        (tt ? '<div class="sttt"><div class="between"><h3>Today’s schedule</h3><a href="#/schedule/' + t.id + '" class="dashlink">' + (S.me.role === 'agent' ? 'My schedule' : 'Schedule') + '</a></div>' + tt.html + '</div>' : '');
+    return { html: one ? '<section class="card dash sthome">' + head + '<div class="stsum">' + mgrs + body + '</div></section>' : '<div class="stteam">' + head + body + '</div>', people: d.people };
   }));
-  return parts.join('');
+  const ok = parts.filter(Boolean); if (!ok.length) return '';
+  if (one) return ok[0].html;
+  const seen = new Map(); for (const x of ok) for (const p of x.people) seen.set(p.id, seen.get(p.id) || !p.off);   // someone on two of these teams counts once
+  const all = seen.size, on = [...seen.values()].filter(Boolean).length;
+  return '<section class="card dash sthome stmulti"><div class="sthead"><h2>Team right now</h2><span class="sub">' + (on ? on + ' of ' + all + ' online' : 'Nobody’s online') + '</span></div>' +
+    '<div class="stsum">' + mgrs + ok.map((x) => x.html).join('') + '</div></section>';
 }
 // who's on Break or Lunch across the department (the manager's department setting): shown when you point at the dot
 function deptWho(D, c, at) {

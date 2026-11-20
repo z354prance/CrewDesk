@@ -378,12 +378,14 @@ module.exports = function setupTeamNotes(x) {
   for (const c of ['logo_size', 'logo_h']) if (!q('PRAGMA table_info(team_board)').all().some((x) => x.name === c)) db.exec('ALTER TABLE team_board ADD COLUMN ' + c + ' INTEGER');
   const logoH = (v) => { const n = Math.round(+v); return n >= 60 && n <= 600 ? n : null; };
   const IMG_DIR = path.join(DATA_DIR, 'images'); fs.mkdirSync(IMG_DIR, { recursive: true });
+  // the files themselves go through server/atrest.js: encrypted (name + ".enc") while encryption is on, read either way
+  const AR = x.AR;
   for (const [col, ddl] of [['file', 'TEXT'], ['size', 'INTEGER'], ['sha', 'TEXT']]) if (!q('PRAGMA table_info(note_images)').all().some((c) => c.name === col)) db.exec('ALTER TABLE note_images ADD COLUMN ' + col + ' ' + ddl);
   db.exec('CREATE INDEX IF NOT EXISTS note_images_sha ON note_images(scope, scope_id, sha)');
   const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/wav': 'wav' };   // the audio ones are call recordings in 1x1s
   const writeImgFile = (buf, mime) => {
-    const sha = crypto.createHash('sha256').update(buf).digest('hex'), file = sha + '.' + EXT[mime], full = path.join(IMG_DIR, file);
-    if (!fs.existsSync(full)) { const tmp = full + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, full); }
+    const sha = crypto.createHash('sha256').update(buf).digest('hex'), file = sha + '.' + EXT[mime];
+    AR.writeSync(IMG_DIR, file, buf);
     return { sha, file };
   };
   function saveImg(scope, scopeId, buf, mime, userId) {
@@ -424,13 +426,13 @@ module.exports = function setupTeamNotes(x) {
     let files = 0, bytes = 0;
     for (const f of fs.readdirSync(IMG_DIR)) {
       const full = path.join(IMG_DIR, f), st = fs.statSync(full);
-      if (keep.has(f) || st.mtimeMs > cut) continue;
+      if (keep.has(AR.baseName(f)) || st.mtimeMs > cut) continue;
       files++; bytes += st.size; if (!dryRun) fs.rmSync(full, { force: true });
     }
     return { pictures: gone.length, files, bytes };
   }
   function imageStats() {
-    let files = 0, bytes = 0; for (const f of fs.readdirSync(IMG_DIR)) { if (f.endsWith('.tmp')) continue; files++; bytes += fs.statSync(path.join(IMG_DIR, f)).size; }
+    let files = 0, bytes = 0; for (const f of fs.readdirSync(IMG_DIR)) { if (f.endsWith('.tmp') || f.includes('.plain-')) continue; files++; bytes += fs.statSync(path.join(IMG_DIR, f)).size; }
     const teams = q("SELECT t.id, t.name, COUNT(*) n, SUM(i.size) bytes FROM note_images i JOIN teams t ON t.id=i.scope_id WHERE i.scope='team' GROUP BY t.id ORDER BY bytes DESC").all();
     const oo = q("SELECT COUNT(*) n, COALESCE(SUM(size),0) bytes FROM note_images WHERE scope='oneone'").get();   // 1x1s: totals only, no names
     const toOptimize = q("SELECT COUNT(*) n, COALESCE(SUM(size),0) bytes FROM note_images WHERE scope='team' AND mime IN ('image/png','image/jpeg')").get();
@@ -447,8 +449,8 @@ module.exports = function setupTeamNotes(x) {
     if (!row) throw new HttpError(404, 'Picture not found.');
     const head = { 'Content-Type': row.mime, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' };
     if (row.file) {
-      const f = path.join(IMG_DIR, row.file); let st; try { st = fs.statSync(f); } catch { throw new HttpError(404, 'Picture not found.'); }
-      res.writeHead(200, { ...head, 'Content-Length': st.size }); return fs.createReadStream(f).pipe(res);
+      const size = AR.sizeOf(IMG_DIR, row.file); if (size == null) throw new HttpError(404, 'Picture not found.');
+      const src = AR.open(IMG_DIR, row.file); res.writeHead(200, { ...head, 'Content-Length': size }); src.on('error', () => res.destroy()); return src.pipe(res);
     }
     res.writeHead(200, { ...head, 'Content-Length': row.data.length }); res.end(Buffer.from(row.data));   // not moved to a file yet
   };
@@ -484,15 +486,15 @@ module.exports = function setupTeamNotes(x) {
   });
   route('GET', '/api/oneones/:id/audio/:aid', { raw: true }, ({ user, params, req, res }) => {
     const t = threadFor(user, params.id), row = q("SELECT mime, file FROM note_images WHERE id=? AND scope='oneone' AND scope_id=? AND mime LIKE 'audio/%'").get(+params.aid, t.id);
-    const f = row && row.file && path.join(IMG_DIR, row.file); let st; try { st = fs.statSync(f); } catch { throw new HttpError(404, 'Recording not found.'); }
+    const size = row && row.file ? AR.sizeOf(IMG_DIR, row.file) : null; if (size == null) throw new HttpError(404, 'Recording not found.'); const st = { size };
     const head = { 'Content-Type': row.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'bytes', 'Content-Security-Policy': "default-src 'none'; sandbox" };
     const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     if (m && (m[1] || m[2])) {   // skipping around in the recording
       const a = m[1] ? +m[1] : st.size - +m[2], b = Math.min(m[1] && m[2] ? +m[2] : st.size - 1, st.size - 1);
       if (!(a >= 0 && a <= b)) { res.writeHead(416, { 'Content-Range': 'bytes */' + st.size }); return res.end(); }
-      res.writeHead(206, { ...head, 'Content-Range': 'bytes ' + a + '-' + b + '/' + st.size, 'Content-Length': b - a + 1 }); return fs.createReadStream(f, { start: a, end: b }).pipe(res);
+      const part = AR.open(IMG_DIR, row.file, { start: a, end: b }); res.writeHead(206, { ...head, 'Content-Range': 'bytes ' + a + '-' + b + '/' + st.size, 'Content-Length': b - a + 1 }); part.on('error', () => res.destroy()); return part.pipe(res);
     }
-    res.writeHead(200, { ...head, 'Content-Length': st.size }); fs.createReadStream(f).pipe(res);
+    const src = AR.open(IMG_DIR, row.file); res.writeHead(200, { ...head, 'Content-Length': st.size }); src.on('error', () => res.destroy()); src.pipe(res);
   });
   route('GET', '/api/oneones/:id/images/:iid', { raw: true }, ({ user, params, res }) => {
     const t = threadFor(user, params.id);
@@ -1550,5 +1552,6 @@ module.exports = function setupTeamNotes(x) {
       const cols = Object.keys(r); q('INSERT OR REPLACE INTO ' + tb + '(' + cols.join(',') + ') VALUES(' + cols.map(() => '?').join(',') + ')').run(...cols.map((c) => r[c])); }
     for (const id of snap.imgs || []) q("UPDATE note_images SET scope_id=? WHERE id=? AND scope='oneone'").run(snap.old, id);
   }
-  return { sanitize, access, unreadFor, IMG_DIR, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn, leadMembers: LEAD_SPACE.deptMembers, CARE, ooHandover, ooHandback, ooHold, ooUnhold, ooHeldMove, goalsExport, goalsImport };
+  const readImg = (file) => AR.readSync(IMG_DIR, file);   // a picture's bytes (team backups)
+  return { sanitize, access, unreadFor, IMG_DIR, readImg, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn, leadMembers: LEAD_SPACE.deptMembers, CARE, ooHandover, ooHandback, ooHold, ooUnhold, ooHeldMove, goalsExport, goalsImport };
 };

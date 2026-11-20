@@ -94,6 +94,20 @@ class Skip extends Transform {
   _transform(d, _e, cb) { if (this.n >= d.length) { this.n -= d.length; return cb(); } const out = this.n ? d.subarray(this.n) : d; this.n = 0; cb(null, out); }
 }
 
+// whole contents in memory (pictures): the same format as the streams above
+function encryptSync(key, plain) {
+  const h = newHeader(key), n = pieces(plain.length), out = [h.head];
+  for (let i = 0; i < n; i++) out.push(seal(h.k, i, i === n - 1, plain.subarray(i * CH, Math.min(plain.length, (i + 1) * CH))));
+  return Buffer.concat(out);
+}
+function decryptSync(key, box) {
+  const k = readHeader(box.subarray(0, HEAD), key), body = box.length - HEAD; if (body < TAG) throw damaged();
+  const n = Math.ceil(body / (CH + TAG)), out = [];
+  for (let i = 0; i < n; i++) { const a = HEAD + i * (CH + TAG); out.push(unseal(k, i, i === n - 1, box.subarray(a, Math.min(box.length, a + CH + TAG)))); }
+  return Buffer.concat(out);
+}
+// the plain size of an encrypted copy, from its size alone
+const plainSize = (encBytes) => { const body = encBytes - HEAD, n = Math.max(1, Math.ceil(body / (CH + TAG))); return body - TAG * n; };
 async function encryptFile(key, src, dest) { await pipeline(fs.createReadStream(src), new Encrypt(key), fs.createWriteStream(dest, { mode: 0o600 })); }
 // a plain stream to an encrypted file, returning the SHA-256 and size of what went in
 async function encryptStreamToFile(key, src, dest) {
@@ -128,5 +142,5 @@ function parseRecovery(text) {
   return key;
 }
 
-module.exports = { MAGIC, HEAD, CH, TAG, CdeError, keyId, encSize, pieces, isEncrypted, idOf, readHeader, Encrypt, Decrypt, RangeDecrypt, Skip, rangePlan,
+module.exports = { MAGIC, HEAD, CH, TAG, CdeError, keyId, encSize, plainSize, pieces, encryptSync, decryptSync, isEncrypted, idOf, readHeader, Encrypt, Decrypt, RangeDecrypt, Skip, rangePlan,
   encryptFile, encryptStreamToFile, decryptStreamToFile, headOfFile, recoveryText, parseRecovery };
