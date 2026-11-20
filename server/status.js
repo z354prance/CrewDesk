@@ -572,14 +572,15 @@ module.exports = function setupStatus(x) {
     const depts = new Set(user.role === 'director' ? q('SELECT id FROM departments WHERE director_id=?').all(user.id).map((d) => d.id) : []), teams = new Set();
     for (const id of mine) { const t = q('SELECT department_id d FROM teams WHERE id=?').get(id); if (t && t.d) depts.add(t.d); else teams.add(id); }
     for (const d of depts) for (const t of q('SELECT id FROM teams WHERE department_id=?').all(d)) teams.add(t.id);
-    const myTeams = new Set(mine), by = new Map();
+    const myTeams = new Set(mine), by = new Map(), homeTeam = user.role === 'agent' && user.person_id ? (q('SELECT team_id FROM people WHERE id=?').get(user.person_id) || {}).team_id : null;
     for (const id of [...teams].sort((a, b) => (myTeams.has(b) - myTeams.has(a)))) {
       const t = q("SELECT t.name, u.id, u.name AS mgr FROM teams t JOIN users u ON u.id=t.owner_id AND u.disabled=0 AND u.role='manager' WHERE t.id=?").get(id); if (!t) continue;
       const r = mgrRow(t.id); if (!r || !r.shared) continue;
       if (!by.has(t.id)) by.set(t.id, { ...mgrState(r), label: MGR[r.state][0], id: t.id, name: t.mgr, teams: [], me: t.id === user.id, mine: false });
-      const m = by.get(t.id); m.teams.push(t.name); if (myTeams.has(id) && user.role === 'agent') m.mine = true;   // an agent's own manager comes first
+      const m = by.get(t.id); m.teams.push(t.name); if (id === homeTeam && user.role === 'agent') m.mine = true;   // an agent's own manager (their home team's, not an extra team's) comes first
+      else if (user.role === 'agent' && myTeams.has(id)) m.extra = true;   // then the manager of a team they're on as an extra team
     }
-    return { now: now(), managers: [...by.values()].sort((a, b) => (b.mine - a.mine) || (a.me - b.me) || a.name.localeCompare(b.name)) };
+    return { now: now(), managers: [...by.values()].map((m) => (m.mine ? { ...m, extra: false } : m)).sort((a, b) => (b.mine - a.mine) || (!!b.extra - !!a.extra) || (a.me - b.me) || a.name.localeCompare(b.name)) };
   });
   const teams = (user) => { if (user.role === 'admin' || !MODS.allowed('status')) return [];
     return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='status' ORDER BY t.name COLLATE NOCASE").all().map((t) => { const role = roleOn(user, t.id), sh = role === 'agent' && SH ? SH.level(user, t.id, 'today') : null;

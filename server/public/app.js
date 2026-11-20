@@ -241,6 +241,7 @@ const isMgr = () => S.me && (S.me.role === 'manager' || S.me.role === 'director'
 const isDir = () => S.me && S.me.role === 'director';
 // simple line icons (24x24, drawn with the text color)
 const ICONS = {
+  star: 'M12 3.6l2.6 5.2 5.7.8-4.1 4 1 5.7L12 16.6l-5.1 2.7 1-5.7-4.2-4 5.8-.8z',
   dice: 'M5.5 3.5h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2z|M8.25 8.25h.01M15.75 8.25h.01M12 12h.01M8.25 15.75h.01M15.75 15.75h.01',
   download: 'M12 4v11M7.5 11l4.5 4.5 4.5-4.5|M5 19.5h14',
   monitor: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z|M8 21h8M12 17v4',

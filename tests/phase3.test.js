@@ -53,6 +53,11 @@ test('backlog phase 3: timers, managers’ status, team events', async (t) => {
     assert.deepStrictEqual((await seen(kip.s)).map((m) => [m.name, m.mine]), [['Cami Cole', true], ['Tay Rivers', false]], 'their own manager first, then the rest of the department');
     assert.deepStrictEqual((await seen(cami.s)).map((m) => [m.name, m.me]), [['Tay Rivers', false], ['Cami Cole', true]]);
     assert.strictEqual((await seen(W.lani)).length, 2); assert.strictEqual((await seen(W.dina)).length, 2);
+    // on an extra team: that team's manager is listed, but only the home team's manager is theirs (starred, first)
+    assert.strictEqual((await W.tay.post('/api/people/' + W.ids.laniPerson + '/extra-teams', { teamId: K })).status, 200);
+    assert.deepStrictEqual((await seen(W.lani)).map((m) => [m.name, m.mine, !!m.extra]), [['Tay Rivers', true, false], ['Cami Cole', false, true]], 'the extra team’s manager is marked as that');
+    assert.ok(!(await seen(kip.s)).some((m) => m.extra), 'nobody else’s');
+    assert.strictEqual((await W.tay.del('/api/people/' + W.ids.laniPerson + '/extra-teams/' + K)).status, 200);
     assert.deepStrictEqual(await seen(W.olive), [], 'still not outside the department');
     await cami.s.put('/api/presence/me', { shared: false });
     // signing in again starts Offline, like agents

@@ -57,16 +57,20 @@ ACT.mgrShare = async (b) => {
 let MGRS = null, MGRS_AT = 0;
 const mgrList = () => { if (!MGRS || Date.now() - MGRS_AT > 4000) { MGRS_AT = Date.now(); MGRS = api('GET', '/api/presence/managers').then((r) => r.managers).catch(() => []); } return MGRS; };
 const mgrInCard = () => (S.nav.status || []).length && typeof homeOn === 'function' && homeOn(homeLayout(), 'status');
+// a star on a manager's picture: gold for your own manager (your home team's), silver for the manager of an extra team you're on
+const mgrStar = (m) => (m.mine || m.extra ? '<span class="stmine-star' + (m.mine ? '' : ' extra') + '">' + ic('star') + '<span class="sr">' + (m.mine ? 'Your manager' : 'Manager of your extra team') + '</span></span>' : '');
 function mgrRowHtml(list) {
   if (!list.length) return '';
-  return '<div class="stmgrs"><span class="stmgrk">Managers</span>' + list.map((m) => '<span class="stmgr' + (m.state === 'offline' ? ' off' : '') + '" title="' + esc(m.name + ' · ' + MGRN(m) + ' ' + since(m.since) + ' · ' + m.teams.join(', ')) + '"><span class="stpp' + (m.state === 'offline' ? ' off' : '') + '" style="--st:' + esc(m.color) + '">' + window.CD.av(m.name, 'sm', m.id) + '</span>' +
-    '<span class="stmgrn"><b>' + esc(m.me ? 'You' : m.name.split(' ')[0]) + '</b><small>' + dot(m.color) + MGRN(m) + '</small></span>' + (m.mine ? '<span class="ootag">Yours</span>' : '') + '</span>').join('') + '</div>';
+  // a heading line like each team's (Managers, how many are online), then the people; your own manager has a star on their picture
+  const on = list.filter((m) => m.state !== 'offline').length;
+  return '<div class="stmgrs"><div class="stmgrhead"><b>Managers</b><span class="sub">' + (on ? on + ' of ' + list.length + ' online' : 'Nobody’s online') + '</span></div><div class="stmgrppl">' + list.map((m) => '<span class="stmgr' + (m.state === 'offline' ? ' off' : '') + '" title="' + esc(m.name + (m.mine ? ' (your manager)' : m.extra ? ' (manager of your extra team)' : '') + ' · ' + MGRN(m) + ' ' + since(m.since) + ' · ' + m.teams.join(', ')) + '"><span class="stpp' + (m.state === 'offline' ? ' off' : '') + '" style="--st:' + esc(m.color) + '">' + window.CD.av(m.name, 'sm', m.id) + mgrStar(m) + '</span>' +
+    '<span class="stmgrn"><b>' + esc(m.me ? 'You' : m.name.split(' ')[0]) + '</b><small>' + dot(m.color) + MGRN(m) + '</small></span></span>').join('') + '</div></div>';
 }
 async function homeManagers() {
   if (!S.me || S.me.role === 'admin' || mgrInCard()) return '';
   const r = { managers: await mgrList() }; if (!r.managers.length) return '';
   return '<section class="card pad dash"><div class="between"><h2>Managers</h2><span class="muted" style="font-size:13px">' + r.managers.filter((m) => m.state !== 'offline').length + ' of ' + r.managers.length + ' online</span></div><div class="mgrlist">' +
-    r.managers.map((m) => '<div class="mgrrow' + (m.state === 'offline' ? ' off' : '') + '"><span class="stpp' + (m.state === 'offline' ? ' off' : '') + '" style="--st:' + esc(m.color) + '">' + window.CD.av(m.name, 'sm', m.id) + '</span><span class="mgrwho"><b>' + esc(m.name) + (m.me ? ' <span class="muted" style="font-weight:400">(you)</span>' : m.mine ? ' <span class="ootag">Your manager</span>' : '') + '</b><small>' + esc(m.teams.join(', ')) + '</small></span><span class="mgrst">' + dot(m.color) + MGRN(m) + ' <small>' + since(m.since) + '</small></span></div>').join('') + '</div></section>';
+    r.managers.map((m) => '<div class="mgrrow' + (m.state === 'offline' ? ' off' : '') + '"' + (m.mine ? ' title="Your manager"' : m.extra ? ' title="Manager of your extra team"' : '') + '><span class="stpp' + (m.state === 'offline' ? ' off' : '') + '" style="--st:' + esc(m.color) + '">' + window.CD.av(m.name, 'sm', m.id) + mgrStar(m) + '</span><span class="mgrwho"><b>' + esc(m.name) + (m.me ? ' <span class="muted" style="font-weight:400">(you)</span>' : '') + '</b><small>' + esc(m.teams.join(', ')) + '</small></span><span class="mgrst">' + dot(m.color) + MGRN(m) + ' <small>' + since(m.since) + '</small></span></div>').join('') + '</div></section>';
 }
 const MGRN = (m) => ({ available: 'Available', away: 'Away', break: 'Break', lunch: 'Lunch', meeting: 'Meeting', offline: 'Offline' }[m.state] || '');
 // on Break or Lunch: the time left of the team's limit, then how far over
