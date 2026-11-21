@@ -75,7 +75,7 @@ function roomHtml(r) {
   const side = '<aside class="card pad pgside"><h3>In the room <span class="muted">' + r.players.length + '</span></h3>' + asks + players +
     '<label class="f" style="margin-top:16px">Link to this room<span class="row" style="gap:6px"><input readonly value="' + esc(link) + '" id="pgLink"><button class="btn sm" data-act="pgCopy">Copy</button></span></label><p class="sub" style="font-size:12px;margin:6px 0 0">' + esc(r.team ? r.team.name : 'The team') + ' can walk in. Anyone else with the link asks to join.</p>' +
     '<div class="pgsideacts">' + (r.host ? (r.state === 'play' ? '<button class="btn sm" data-act="pgHost" data-do="end">End this game</button>' : '') + '<button class="btn sm danger" data-act="pgHost" data-do="close">Close the room</button>' : '<button class="btn sm" data-act="pgLeave">Leave</button>') + '</div></aside>';
-  const body = r.state === 'lobby' ? lobby(r) : ({ closest, story, trivia, bluff, grid, draw, sketch, whowrote, outsider })[r.game](r);
+  const body = r.state === 'lobby' ? lobby(r) : ({ closest, story, trivia, bluff, grid, draw, sketch, whowrote, outsider, yesno, rankit, inorder, popular })[r.game](r);
   return BACK + '<h1>' + esc(r.gameName) + ' <span class="pill' + (r.state === 'play' ? ' warn' : r.state === 'done' ? '' : ' ok') + '">' + (r.state === 'play' ? 'Playing' : r.state === 'done' ? 'Finished' : 'Getting ready') + '</span></h1><div class="pgroom"><div class="pgmain">' + body + '</div>' + side + '</div>' + (me ? '' : '');
 }
 const answered = (r, uid) => r.state === 'play' && r.g && r.g.answered && r.g.phase !== 'reveal' && r.g.answered.includes(uid);
@@ -318,6 +318,93 @@ function outsider(r) {
 FORM.pgHint = async (d) => { const r = await api('POST', R('/act'), { hint: d.hint }); const i = $('#pgRoom input[name=hint]'); if (i) i.value = ''; take(r.room); };
 FORM.pgOutGuess = async (d) => take((await api('POST', R('/act'), { word: d.word })).room);
 ACT.pgOVote = (b) => act('/act', { vote: +b.dataset.id });
+// ----- Yes or no (crewdesk283) -----
+const YN = { yes: ['ok', 'Yes'], no: ['', 'No'], sort: ['warn', 'Sort of'], skip: ['', 'Didn’t count'], wrong: ['', 'Not it'], right: ['ok', 'Got it'] };
+function yesno(r) {
+  const g = r.g; if (r.state === 'done') return finalBox(r);
+  const sc = '<section class="card pad">' + scoreBox(g) + '</section>', me = g.answerer.me;
+  const head = '<p class="pgstep">Round ' + g.round + ' of ' + g.rounds + ' · ' + (me ? 'you’re answering' : esc(g.answerer.name) + ' is answering') + '</p>';
+  const secret = g.phase === 'reveal' ? '' : me ? '<div class="pgsecret"><span class="muted">' + esc(g.category) + '</span><b>' + esc(g.word) + '</b><span>Answer their questions about this: Yes, No or Sort of.</span></div>'
+    : '<div class="pgsecret"><span class="muted">' + esc(g.category) + '</span><b>What is it?</b><span>' + esc(g.answerer.name) + ' has something in <b>' + esc(g.category) + '</b>. Ask yes-or-no questions, then guess.</span></div>';
+  const used = '<p class="sub">' + g.used + ' of ' + g.limit + ' questions used' + (g.waiting ? ' · ' + g.waiting + ' waiting for an answer' : '') + '</p>';
+  const log = g.log.length ? '<ol class="pgqlog">' + g.log.map((l) => '<li class="' + l.kind + '"><span><small>' + esc(l.by) + (l.kind === 'guess' ? ' guessed' : '') + '</small>' + esc(l.text) + '</span>' +
+      (l.a ? '<span class="pill ' + YN[l.a][0] + '">' + YN[l.a][1] + '</span>' : me && g.phase === 'ask' ? '<span class="row pgyn">' + ['yes', 'no', 'sort'].map((a) => '<button class="btn sm' + (a === 'yes' ? ' primary' : '') + '" data-act="pgAnswer" data-q="' + l.k + '" data-a="' + a + '">' + YN[a][1] + '</button>').join('') + '<button class="btn sm" data-act="pgDropQ" data-q="' + l.k + '" title="A repeat, or not a yes-or-no question. It won’t use one up.">Skip</button></span>' : '<span class="muted">waiting</span>') + '</li>').join('') + '</ol>'
+    : '<p class="muted">' + (me ? 'Questions show here.' : 'Ask the first question.') + '</p>';
+  let body = '';
+  if (g.phase === 'ask' && !me) body = '<form data-form="pgAsk" class="row pgguess"><input name="ask" maxlength="120" autocomplete="off" placeholder="Is it bigger than a shoebox?" data-keep="ask-' + g.round + '" aria-label="Your question" style="width:340px"' + (g.mineWaiting >= 2 ? ' disabled' : '') + '><button class="btn"' + (g.mineWaiting >= 2 ? ' disabled' : '') + '>Ask</button><div class="err"></div></form>' +
+      '<form data-form="pgYnGuess" class="row pgguess"><input name="guess" maxlength="40" autocomplete="off" placeholder="Is it a…" data-keep="yng-' + g.round + '" aria-label="Your guess" style="width:340px"><button class="btn primary">Guess</button><div class="err"></div></form><p class="sub">A wrong guess uses up a question.' + (g.mineWaiting >= 2 ? ' Wait for an answer before asking more.' : '') + '</p>';
+  if (g.phase === 'ask' && r.host) body += '<button class="btn sm" data-act="pgHost" data-do="skip" style="margin-top:8px">End this round</button>';
+  if (g.phase === 'reveal') body = '<p class="pgq">' + (g.result === 'got' ? esc(g.winner) + ' got it' : g.result === 'stumped' ? 'Nobody got it' : 'Round over') + ': <span class="pgclue">' + esc(g.word) + '</span></p>' +
+      '<p class="sub">' + (g.result === 'got' ? 'Two points to ' + esc(g.winner) + ', one to ' + esc(g.answerer.name) + '.' : g.result === 'stumped' ? 'Two points to ' + esc(g.answerer.name) + ' for stumping everyone.' : 'No points this round.') + '</p><div class="row" style="margin-top:12px">' + hostNext(r, g.round === g.rounds ? 'See the final score' : 'Next round') + '</div>';
+  return '<section class="card pad">' + head + secret + used + log + body + '</section>' + sc;
+}
+FORM.pgAsk = async (d) => { const r = await api('POST', R('/act'), { ask: d.ask }); const i = $('#pgRoom input[name=ask]'); if (i) i.value = ''; take(r.room); };
+FORM.pgYnGuess = async (d) => { const r = await api('POST', R('/act'), { guess: d.guess }); const i = $('#pgRoom input[name=guess]'); if (i) i.value = ''; take(r.room); };
+ACT.pgAnswer = (b) => act('/act', { q: +b.dataset.q, answer: b.dataset.a });
+ACT.pgDropQ = (b) => act('/act', { q: +b.dataset.q, drop: true });
+// ----- Rank it (crewdesk283) -----
+const RK = { key: null, order: [0, 1, 2, 3, 4] };   // your order while you arrange it, kept across repaints
+const andList = (a) => (a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
+const nth = (n) => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+function rankit(r) {
+  const g = r.g; if (r.state === 'done') return finalBox(r);
+  const sc = '<section class="card pad">' + scoreBox(g) + '</section>', head = '<p class="pgstep">List ' + g.round + ' of ' + g.rounds + '</p><p class="pgq">' + esc(g.title) + '</p>';
+  if (g.phase === 'rank') {
+    if (!g.playing) return '<section class="card pad">' + head + '<p class="sub">This game started before you came in. You’ll see how the room ranked it, and you’re in for the next one.</p></section>' + sc;
+    const key = 'rk-' + g.round; if (RK.key !== key) { RK.key = key; RK.order = g.mine ? g.mine.slice() : [0, 1, 2, 3, 4]; }
+    return '<section class="card pad">' + head + '<p class="sub">Use the arrows to put them in order, top first.</p><ol class="pgrank">' + RK.order.map((k, p) => '<li><span class="pgrankn">' + (p + 1) + '</span><span class="pgrankt">' + esc(g.items[k]) + '</span>' +
+        '<button class="ibtn" data-act="pgRankMove" data-p="' + p + '" data-d="-1"' + (p === 0 ? ' disabled' : '') + ' aria-label="Move up" title="Move up">' + ic('chevup') + '</button><button class="ibtn" data-act="pgRankMove" data-p="' + p + '" data-d="1"' + (p === 4 ? ' disabled' : '') + ' aria-label="Move down" title="Move down">' + ic('chevdown') + '</button></li>').join('') + '</ol>' +
+      '<div class="row" style="margin-top:12px"><button class="btn primary" data-act="pgRankSend">' + (g.mine ? 'Change my order' : 'Lock in my order') + '</button><span class="muted">' + (g.mine ? 'Sent. ' : '') + inCount(r) + ' are in.</span></div>' +
+      (r.host ? '<button class="btn sm" data-act="pgHost" data-do="skip" style="margin-top:12px">Show the results now</button>' : '') + '</section>' + sc;
+  }
+  return '<section class="card pad">' + head + '<h3 class="lookh">The room’s order</h3><ol class="pgrank done">' + g.room.map((x, p) => '<li><span class="pgrankn">' + (p + 1) + '</span><span class="pgrankt">' + esc(x.item) + '</span><span class="muted">average ' + x.avg + '</span></li>').join('') + '</ol>' +
+    (g.split ? '<div class="pgsplit">' + ic('alert') + '<span><b>Most split: ' + esc(g.split.item) + '.</b> ' + esc(andList(g.split.hi)) + ' put it ' + nth(g.split.top) + '; ' + esc(andList(g.split.lo)) + ' put it ' + nth(g.split.bottom) + '.</span></div>' : '') +
+    '<h3 class="lookh">Everyone’s order</h3><div class="pgranks">' + g.rows.map((x) => '<div class="pgrankrow' + (x.me ? ' me' : '') + '"><b>' + esc(x.name) + (x.me ? ' <span class="muted">(you)</span>' : '') + '</b><span class="muted">' + x.order.map(esc).join(' › ') + '</span><span class="pill' + (x.pts >= 3 ? ' ok' : '') + '">' + x.pts + (x.pts === 1 ? ' point' : ' points') + '</span></div>').join('') + '</div>' +
+    '<div class="row" style="margin-top:16px">' + hostNext(r, g.round === g.rounds ? 'See the final score' : 'Next list') + '</div></section>' + sc;
+}
+ACT.pgRankMove = (b) => { const p = +b.dataset.p, q = p + +b.dataset.d; if (q < 0 || q > 4) return; [RK.order[p], RK.order[q]] = [RK.order[q], RK.order[p]]; paint(); };
+ACT.pgRankSend = () => act('/act', { order: RK.order.slice() });
+// ----- In order (crewdesk284) -----
+function inorder(r) {
+  const g = r.g, done = r.state === 'done', myTurn = !done && g.turn && g.turn.me;
+  const slot = (k) => (myTurn ? '<li class="pgslotli"><button class="pgslot" data-act="pgPlace" data-k="' + k + '">' + ic('plus') + ' Put it here</button></li>' : '');
+  const line = '<ol class="pgline">' + slot(0) + g.line.map((e, k) => '<li class="pgev' + (e.ok === true ? ' ok' : e.ok === false ? ' off' : '') + '"><b class="pgyear">' + e.year + '</b><span>' + esc(e.text) +
+      '<small>' + (e.by ? esc(e.by) + (e.ok ? ' put it in the right spot' : ' missed it; it slid here') : 'Where the timeline starts') + '</small></span>' + (e.ok === true ? ic('check') : e.ok === false ? ic('close') : '') + '</li>' + slot(k + 1)).join('') + '</ol>';
+  const last = g.last ? '<p class="pglast ' + (g.last.ok ? 'ok' : '') + '">' + (g.last.ok === true ? ic('check') + '<span><b>' + esc(g.last.by) + '</b> got it: ' + esc(g.last.text) + ', <b>' + g.last.year + '</b>.</span>'
+      : g.last.ok === false ? ic('close') + '<span><b>' + esc(g.last.by) + '</b> missed: ' + esc(g.last.text) + ' was <b>' + g.last.year + '</b>.</span>' : '<span>' + esc(g.last.by) + '’s turn was skipped.</span>') + '</p>' : '';
+  if (done) return finalBox(r) + '<section class="card pad"><h3>The timeline</h3>' + line + '</section>';
+  const head = '<p class="pgstep">Card ' + (g.placed + 1) + ' of ' + g.total + ' · ' + (myTurn ? 'your turn' : esc(g.turn.name) + '’s turn') + '</p>';
+  const card = '<div class="pgsecret"><span class="muted">' + (myTurn ? 'Where does this go?' : esc(g.turn.name) + ' is placing') + '</span><b>' + esc(g.card) + '</b><span>' +
+    (myTurn ? 'Pick the spot on the timeline below. Older is at the top.' : g.playing ? 'You have ' + g.mine.left + (g.mine.left === 1 ? ' card' : ' cards') + ' left.' : 'This game started before you came in. You’re watching, and you’re in for the next one.') + '</span></div>';
+  return '<section class="card pad">' + head + last + card + (r.host ? '<button class="btn sm" data-act="pgHost" data-do="skip">Skip this turn</button>' : '') + line + '</section><section class="card pad">' + scoreBox(g) + '</section>';
+}
+ACT.pgPlace = (b) => act('/act', { place: +b.dataset.k });
+// ----- Popular answers (crewdesk284) -----
+function popular(r) {
+  const g = r.g, done = r.state === 'done', me = g.you.team;
+  const teams = '<div class="pgteams">' + g.teams.map((t, s) => '<div class="pgteam t' + s + (g.phase === 'guess' && g.turn === s && !done ? ' turn' : '') + '"><b>' + TEAM[s] + ' <span class="pgpts">' + t.score + '</span></b>' +
+    (g.phase === 'guess' ? '<span class="pgmiss" title="Misses">' + [0, 1, 2].map((k) => '<i class="' + (k < g.misses[s] ? 'on' : '') + '">' + ic('close') + '</i>').join('') + '</span>' : '') +
+    '<span class="muted">' + t.members.map((m) => esc(m.name) + (m.me ? ' (you)' : '')).join(', ') + '</span></div>').join('') + '</div>';
+  if (done) { const [a, b] = g.totals, win = a === b ? null : a > b ? 0 : 1;
+    return '<section class="card pad pgcenter"><span class="emptyart">' + ic('trophy') + '</span><h3>' + (win == null ? 'It’s a tie at ' + a : TEAM[win] + ' wins, ' + Math.max(a, b) + ' to ' + Math.min(a, b)) + '</h3><p class="sub">These scores disappear when the room closes.</p>' + after(r) + '</section><section class="card pad">' + teams + '</section>'; }
+  const head = '<p class="pgstep">Question ' + g.round + ' of ' + g.rounds + (me != null ? ' · you’re on ' + TEAM[me] : '') + '</p><p class="pgq">' + esc(g.prompt) + '</p>';
+  if (g.phase === 'answer') {
+    return '<section class="card pad">' + teams + head + (me == null ? '<p class="sub">This game started before you came in. You’re watching, and you’re in for the next one.</p>'
+      : '<p class="sub">Answer in a word or two. Nobody sees who said what. The most common answers go on the board.</p><form data-form="pgPop" class="row pgguess"><input name="answer" maxlength="40" autocomplete="off" placeholder="Your answer" data-keep="pop-' + g.round + '" aria-label="Your answer"><button class="btn primary">' + (g.mine ? 'Change my answer' : 'Send it') + '</button><div class="err"></div></form>') +
+      '<p class="sub">' + (g.mine ? 'You said <b>' + esc(g.mine) + '</b>. ' : '') + g.answered.length + ' of ' + g.waiting + ' are in. Guessing starts when everyone is.</p>' +
+      (r.host ? '<div class="row" style="margin-top:8px">' + (g.fresh ? '<button class="btn sm" data-act="pgReshuffle">' + ic('repeat') + ' Reshuffle the teams</button>' : '') + '<button class="btn sm" data-act="pgHost" data-do="skip">Start guessing now</button></div>' : '') + '</section>';
+  }
+  const shown = g.phase === 'reveal';
+  const board = '<ol class="pgpop">' + g.board.map((x) => (x.text != null ? '<li class="open' + (x.team != null ? ' t' + x.team : ' left') + (shown && g.myRow === x.p ? ' mine' : '') + '"><span class="pgrankn">' + (x.p + 1) + '</span><span>' + esc(x.text) + '</span><b>' + x.n + '</b></li>' : '<li><span class="pgrankn">' + (x.p + 1) + '</span><span class="muted">?</span></li>')).join('') + '</ol>';
+  const log = g.log.length ? '<ol class="pgqlog">' + g.log.slice().reverse().map((l) => '<li><span><small><span class="pgdot t' + l.team + '"></span>' + esc(l.by) + '</small>' + esc(l.text) + '</span><span class="pill' + (l.hit ? ' ok' : '') + '">' + (l.hit ? '+' + l.hit : l.said ? 'Said, but not on the board' : 'Miss') + '</span></li>').join('') + '</ol>' : '';
+  const myTurn = !shown && me === g.turn;
+  const status = shown ? '<p class="sub">This round: ' + TEAM[0] + ' ' + g.pts[0] + ', ' + TEAM[1] + ' ' + g.pts[1] + '.' + (g.mine ? ' You said <b>' + esc(g.mine) + '</b>' + (g.myRow >= 0 ? ', number ' + (g.myRow + 1) + ' on the board.' : ', which didn’t make the board.') : '') + '</p><div class="row" style="margin-top:12px">' + hostNext(r, g.round === g.rounds ? 'See the final score' : 'Next question') + '</div>'
+    : myTurn ? '<p class="sub"><b>Your team’s turn.</b> Anyone on ' + TEAM[g.turn] + ' can name one answer. Three misses and your team is out for this question.</p><form data-form="pgPopGuess" class="row pgguess"><input name="guess" maxlength="40" autocomplete="off" placeholder="A popular answer" data-keep="popg-' + g.round + '" aria-label="Your team’s guess"><button class="btn primary">Guess</button><div class="err"></div></form>'
+    : '<p class="sub"><b>' + TEAM[g.turn] + '’s turn</b> to name an answer.</p>';
+  return '<section class="card pad">' + teams + head + board + status + (r.host && !shown ? '<button class="btn sm" data-act="pgHost" data-do="skip" style="margin-top:8px">End this question</button>' : '') + log + '</section>';
+}
+FORM.pgPop = async (d) => { const r = await api('POST', R('/act'), { answer: d.answer }); const i = $('#pgRoom input[name=answer]'); if (i) i.value = ''; take(r.room); };
+FORM.pgPopGuess = async (d) => { const r = await api('POST', R('/act'), { guess: d.guess }); const i = $('#pgRoom input[name=guess]'); if (i) i.value = ''; take(r.room); };
 ACT.pgSketchSend = () => { if (!D.strokes.length) return toast('Draw something first.'); act('/act', { strokes: D.strokes }); };
 // a finished chain as a picture: words and drawings in turn, drawn here in the browser in the theme's own colors
 ACT.pgChainImage = (b) => {

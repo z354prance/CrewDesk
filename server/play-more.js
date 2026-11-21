@@ -173,4 +173,8 @@ const OUTSIDER = {
   'Nature and weather': ['Rainbow', 'Thunder', 'Snowflake', 'Tornado', 'Sunset', 'Moon', 'Ocean', 'Mountain', 'River', 'Forest', 'Cactus', 'Fog', 'Hail', 'Lightning', 'Earthquake', 'Comet', 'Glacier', 'Puddle', 'Leaf', 'Seashell', 'Acorn', 'Mushroom', 'Pine cone', 'Sunflower', 'Icicle', 'Breeze', 'Meadow', 'Pond', 'Coral', 'Northern lights'],
 };
 
-module.exports = { PROMPTS, OUTSIDER };
+// Yes or no (crewdesk283): one player has a secret thing and the rest ask yes-or-no questions. The concrete categories of
+// OUTSIDER (not "Things to do", which don't suit "Is it bigger than a breadbox?") plus things in a kitchen: 300 in all.
+const KITCHEN = ['Spatula', 'Blender', 'Colander', 'Rolling pin', 'Whisk', 'Frying pan', 'Cutting board', 'Oven mitt', 'Can opener', 'Ladle', 'Grater', 'Measuring cup', 'Corkscrew', 'Teaspoon', 'Dishwasher', 'Slow cooker', 'Spice rack', 'Peeler', 'Tongs', 'Coffee maker', 'Ice cube tray', 'Lunchbox', 'Thermos', 'Salt shaker', 'Napkin', 'Apron', 'Cookbook', 'Mixing bowl', 'Pizza cutter', 'Sink'];
+const THINGS = Object.assign(Object.fromEntries(Object.entries(OUTSIDER).filter(([c]) => c !== 'Things to do')), { 'In the kitchen': KITCHEN });
+module.exports = { PROMPTS, OUTSIDER, THINGS };
