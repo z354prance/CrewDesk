@@ -368,6 +368,35 @@ FORM.srvSave = async (d) => {
   body.sharedAddr = !!d.sharedAddr;
   await api('PATCH', '/api/admin/server-settings', body); toast('Saved.'); viewHealth();
 };
+// ---------- Server load (crewdesk279): CPU, memory and network, live while the Health page is open ----------
+let HLOAD_T = null;
+function hSpark(series, max, cls) {   // the last 15 minutes as a small line; newest on the right
+  const W = 180, Hh = 40, n = Math.max(2, series.length), pts = [];   // (less than 15 minutes since a restart: stretched over what there is)
+  series.forEach((v, i) => { if (v == null) return; const x = W - (series.length - 1 - i) * (W / (n - 1)), y = Hh - 2 - (max > 0 ? Math.min(1, v / max) : 0) * (Hh - 4); pts.push(x.toFixed(1) + ',' + y.toFixed(1)); });
+  return pts.length > 1 ? '<polyline class="' + cls + '" points="' + pts.join(' ') + '"/>' : '';
+}
+async function healthLoad() {
+  clearTimeout(HLOAD_T);
+  const box = $('#hload .hload'); if (!box) return;
+  let L; try { L = await api('GET', '/api/admin/health/load'); } catch { L = null; }
+  if (!$('#hload .hload')) return;   // left the page meanwhile
+  if (L) {
+    const H = L.history, cpu = H.map((p) => p[1]), mem = H.map((p) => p[2]), rx = H.map((p) => p[3]), tx = H.map((p) => p[4]);
+    const svg = (inner) => '<svg class="hspark" viewBox="0 0 180 40" preserveAspectRatio="none" aria-hidden="true">' + inner + '</svg>';
+    const pc = L.now ? L.now.cpu : null, mu = L.memory.used / L.memory.limit * 100, rate = (v) => (v == null ? '—' : v < 1000 ? Math.round(v) + ' B/s' : bytesTxt(v) + '/s');
+    const netMax = Math.max(1, ...rx.filter((v) => v != null), ...tx.filter((v) => v != null));
+    const cores = (L.cores % 1 ? L.cores.toFixed(1) : L.cores) + (L.cores === 1 ? ' core' : ' cores');
+    const tile = (label, big, sub, chart, lvl) => '<div class="hlt' + (lvl ? ' ' + lvl : '') + '"><span class="hltk">' + label + '</span><b class="hltv">' + big + '</b><span class="sub">' + sub + '</span>' + chart + '</div>';
+    const lv = (p) => (p == null ? '' : p >= 90 ? 'bad' : p >= 75 ? 'warn' : '');
+    box.innerHTML = '<div class="hlts">' +
+      tile('CPU', pc == null ? '—' : Math.round(pc) + '%', 'of ' + cores + (L.coresLimited ? ' (this container’s limit)' : ''), svg(hSpark(cpu, 100, 'l0')), lv(pc)) +
+      tile('Memory', bytesTxt(L.memory.used), 'of ' + bytesTxt(L.memory.limit) + (L.memory.limited ? ' limit' : ' on this machine') + ' (' + Math.round(mu) + '%) · the app itself ' + bytesTxt(L.app.rss), svg(hSpark(mem, L.memory.limit, 'l1')), lv(mu)) +
+      (L.net ? tile('Network', '<span class="hin">In ' + rate(L.now && L.now.rx) + '</span><span class="hout">Out ' + rate(L.now && L.now.tx) + '</span>', 'Busiest in the last 15 minutes: ' + rate(netMax), svg(hSpark(rx, netMax, 'l2') + hSpark(tx, netMax, 'l3'))) : tile('Network', '—', 'CrewDesk can’t read network numbers here.', '')) +
+      '</div><p class="sub hlnote">Updates every ' + L.every + ' seconds; the lines show the last 15 minutes' + (H.length < 180 ? ', or since CrewDesk started if that was more recent' : '') + '. ' +
+      (L.source === 'process' ? 'CrewDesk isn’t in a container here, so CPU is this program alone and memory is the whole machine’s.' : 'These are the whole container’s, so the virus scanner and snapshot helper count too.') + '</p>';
+  } else box.innerHTML = '<p class="sub">CrewDesk couldn’t read its load just now.</p>';
+  HLOAD_T = setTimeout(() => { if (document.hidden) { HLOAD_T = setTimeout(healthLoad, 5000); return; } healthLoad(); }, 5000);
+}
 async function viewHealth() {
   const [H, V] = await Promise.all([api('GET', '/api/admin/health'), api('GET', '/api/admin/server-settings')]); if (S.me.admin) S.me.admin.alerts = H.alerts;
   const d = H.disk, B = H.backups, ck = B.check, st = B.status, F = H.files, O = H.offsite, hp = H.helpers || {};
@@ -396,10 +425,12 @@ async function viewHealth() {
     '<br>Connection from ' + code(sn.socket || 'unknown') + ' · X-Forwarded-For ' + (fwd.length ? code(sn.forwarded) : 'none') + (sn.proto ? ' · X-Forwarded-Proto ' + code(sn.proto) : '') + ' · Host ' + code(sn.host) + ' · ' + (sn.trust ? 'trusting ' + sn.hops + (sn.hops === 1 ? ' proxy' : ' proxies') : 'not trusting proxy headers') + '. Only for this request of yours; nothing is kept.');
   shell('health', '<header class="between"><div><h1>Health' + helpLink('admin-health') + '</h1><p class="sub">Everything that keeps CrewDesk running, at a glance. Sizes and dates only, never anyone’s data.</p></div><button class="btn noprint" data-act="healthRefresh">Refresh</button></header>' +
     (H.alerts.length ? '<div class="banner ' + (H.alerts.some((x) => x.level === 'bad') ? 'err' : 'warn') + '">' + H.alerts.map((x) => esc(x.text)).join(' ') + '</div>' : '<div class="banner ok">All good.</div>') +
+    '<section class="card pad" id="hload"><h2>Server load</h2><div class="hload"><p class="sub">Measuring…</p></div></section>' +
     '<section class="card pad"><h2>Space</h2><div class="hrows">' + diskRow + hRow('CrewDesk’s data', '<span>' + bytesTxt(used.db + used.images + used.files) + '</span>', 'Database ' + bytesTxt(used.db) + ' · pictures ' + bytesTxt(used.images) + ' · files ' + bytesTxt(used.files) + ' · backups ' + bytesTxt(used.backups) + ' (unchanged pictures and files cost nothing extra in backups).') + '</div></section>' +
     '<section class="card pad"><h2>Backups</h2><div class="hrows">' + bkRow + ckRow + offRow + encRow + '</div></section>' +
     '<section class="card pad"><h2>Running</h2><div class="hrows">' + fRow + hl(hp.scanning, 'Virus scanning') + hl(hp.snapshots, 'Website snapshots') +
       hRow('Version', '<span>' + esc(H.version) + '</span>', 'Running since ' + when(H.started).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + '. Only admins see this.') + snRow + '</div></section>' + srvSetCard(V));
+  healthLoad();
 }
 ACT.healthRefresh = () => viewHealth();
 ACT.healthCheck = async (b) => { b.disabled = true; b.textContent = 'Checking…'; try { const r = await api('POST', '/api/admin/health/check'); toast(r.ok ? 'The newest backup passed.' : 'The check found a problem: ' + r.problems.join(' ')); } catch (e) { toast(e.message); } viewHealth(); };
@@ -425,9 +456,10 @@ async function viewStorage() {
           '<button class="btn" data-act="stOpt"' + (opt.n ? '' : ' disabled') + '>Optimize pictures</button></div></section>' +
       '<section class="card pad dash"><h2>Move or hand over</h2><p class="dsent"><b>Download a backup</b> gives you one file with everything: accounts, teams, attendance, notes, 1x1s, calendars and pictures. On the new CrewDesk, create an admin account, then import the file here.</p>' +
         '<div class="stask"><div><b>Import from a backup</b><p>Replaces all data here with a backup’s. You stay an admin and signed in; everyone else signs in again. The current data is kept on the server.</p></div><button class="btn danger" data-act="restoreOpen">Import…</button></div></section>' +
-      '<section class="card pad dash"><h2>Backups</h2><div class="sbig">' + bk.length + '<span> backup' + (bk.length === 1 ? '' : 's') + ', ' + bytesTxt(bkExtra) + ' of extra space</span></div>' +
+      // full width, its list in columns: a full set (17 with the default keep) no longer leaves a tall card beside two empty columns
+      '<section class="card pad dash sbkcard"><h2>Backups</h2><div class="sbig">' + bk.length + '<span> backup' + (bk.length === 1 ? '' : 's') + ', ' + bytesTxt(bkExtra) + ' of extra space</span></div>' +
         '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
-        '<table class="stbl"><tbody>' + bk.slice(0, 20).map((b) => '<tr><td>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</td><td class="num">' + bytesTxt(b.extra) + '</td></tr>').join('') + '</tbody></table>' +
+        '<div class="sbklist">' + bk.slice(0, 20).map((b) => '<div class="sbkr"><span>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</span><span class="num">' + bytesTxt(b.extra) + '</span></div>').join('') + '</div>' +
         (bk.some((b) => b.old) ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Older-format backups hold a full copy of everything, pictures included. They age out on the new schedule.</p>' : '') + '</section>' +
     '</div><section class="card pad" id="encAdmin"></section><section class="card pad" id="offsiteAdmin"></section><section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section><section class="card pad" id="snapAdmin"></section>');
   encPaint(); offsitePaint(); filesAdminPaint(); filesStorePaint(); filesScanPaint(); snapPaint();

@@ -130,6 +130,9 @@ module.exports = function setupHealth(x) {
       helpers: SIDE ? { scanning: getSetting('files_clamav_builtin', '0') === '1' ? helper(SIDE.avInfo()) : { state: 'off' }, snapshots: getSetting('snapshot_on', '0') === '1' ? helper(SIDE.snapshotInfo()) : { state: 'off' } } : null,
     };
   });
+  // ---------- server load: CPU, memory and network, live (server/meters.js) ----------
+  const METERS = require('./meters.js')();
+  route('GET', '/api/admin/health/load', ({ user }) => { requireAdmin(user); return METERS.info(); });
   route('POST', '/api/admin/health/check', async ({ user }) => { requireAdmin(user); const r = await checkNewest(); audit(user.id, 'admin.backup_checked', { detail: { ok: r.ok } }); return r; });
 
   return { VERSION, disk, backupDone, backupFailed, checkBackup, checkNewest, weekly, alerts, adminBits };

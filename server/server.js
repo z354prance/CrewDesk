@@ -2238,6 +2238,7 @@ const XT = require('./crosstrain.js')({ SH, db, q, now, route, bad, deny, HttpEr
 SCHED = require('./schedules.js')({ homeTz: () => HOME_TZ, XT, holidaysIn, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
 PTO = require('./pto.js')({ db, q, now, route, bad, deny, audit, isDate, personAccess, teamLevel, MODS });   // PTO limits and the department time-off calendar
 METRICS = require('./metrics.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
+require('./prep.js')({ db, q, now, route, bad, deny, audit, MODS, TNX });   // the 1x1 prep view: a manager's page of what's happened since the last 1x1
 require('./play.js')({ q, now, route, bad, deny, HttpError, audit, personTeams, MODS });   // Games (a team module): rooms a team plays in together; they live in memory only
 MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)
 CARDS = require('./cards.js')({ db, q, now, route, personTeams, bad, deny, HttpError, audit, tx, MSG: () => MSG, TNX, userTz });   // Cards (birthdays and other occasions)

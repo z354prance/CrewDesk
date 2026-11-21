@@ -41,6 +41,8 @@ server/notebin.js      Notes recycle bin (Personal notes and Shared notes): `not
 server/care.js         CARE reviews in 1x1s: department rubrics (`care_rubrics`, versioned), reviews (`care_reviews`), the month's average for Team overview
 server/care-rubric.js  the Call and Email rubrics a department starts with
 server/crosstrain.js   Crosstrain Matrix (leads only): a department's skills (`xt_skills`) and each agent's level on them (`xt_levels`); `uncovered()` for the schedule
+server/prep.js         1x1 prep (a manager's tool): what's happened since the last 1x1, worked out when opened; `prep_settings` (Break/Lunch section per team)
+server/meters.js       Server load for Health: CPU, memory and network from the container's cgroup (v2 or v1), sampled every 5 s, 15 min in memory
 server/outage.js       Outage board (a department module, switch in `ob_dept`, not `team_modules`): services, incidents, updates, reports, Outage team, 7/14/30-day history
 server/cards.js        Cards (always on): birthday and other cards, signatures (note + picture/GIF or sticker), birthdays; hidden from the recipient until the day
 server/public/
@@ -125,6 +127,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `audit` | activity log (actions and small details; never 1x1 or planner contents) |
 | `app_settings` | key/value settings (`signup`; single sign-on: `sso_on`, `sso_issuer`, `sso_client_id`, `sso_secret` (encrypted), `sso_label`) |
 | `pw_requests` | "Forgot your password?" from a locked sign-in: who asked and when, and who gave the temporary password (or that they signed in after all). Open for a day; shown to their manager, director and the admins |
+| `prep_settings` | Per team: whether 1x1 Prep lists time over Break and Lunch limits (off to start; the team's manager turns it on) |
 | `team_board` (header, logo and the daily `template`), `team_notes`, `team_note_takers`, `team_note_seen`, `team_note_reacts`, `team_note_mentions`, `team_reminders` | team notes |
 | `oneone_threads`, `oneone_entries`, `oneone_seen`, `oneone_followups` | 1x1s (a thread is one manager + one agent, or a director + one of their managers); follow-ups are the thread's to-dos (soft-removed for Undo) |
 | `oneone_goals`, `oneone_goal_notes` | Goals in an agent's 1x1 (title, target date, open/done/dropped) and their dated progress notes; both carry `thread_id` so they move with the 1x1 |

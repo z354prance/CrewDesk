@@ -1553,5 +1553,17 @@ module.exports = function setupTeamNotes(x) {
     for (const id of snap.imgs || []) q("UPDATE note_images SET scope_id=? WHERE id=? AND scope='oneone'").run(snap.old, id);
   }
   const readImg = (file) => AR.readSync(IMG_DIR, file);   // a picture's bytes (team backups)
-  return { sanitize, access, unreadFor, IMG_DIR, readImg, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn, leadMembers: LEAD_SPACE.deptMembers, CARE, ooHandover, ooHandback, ooHold, ooUnhold, ooHeldMove, goalsExport, goalsImport };
+  // the 1x1 prep view (server/prep.js, crewdesk278): a manager's tool. The agent's own manager (who writes this 1x1), and the
+  // director read-only. Never the agent, a shadow, a manager the team is shared with (they never open the 1x1) or admins.
+  // Only an agent's 1x1 (never a director's with a manager), never Earlier 1x1s, never a held one for the manager who wrote it.
+  function prepAccess(user, id) {
+    const t = threadFor(user, id);
+    if (isPeer(t) || isArchive(t) || roleOf(t.agent_id) !== 'agent') deny();
+    const write = t.manager_id === user.id && !isHeld(t), dir = isDirectorFor(user, t); if (!write && !dir) deny();
+    // the last 1x1 before today: the latest earlier day with notes. (A day with only a CARE review doesn't count here, though
+    // it does for "1x1 due": reviews done between 1x1s are exactly what prep should show.)
+    const today = localToday(), last = q("SELECT MAX(date) d FROM oneone_entries WHERE thread_id=? AND html<>'' AND date<?").get(t.id, today).d || null;
+    return { t, write, today, last, goals: goalsOf(t.id, user).filter((g) => g.state === 'open'), care: [...CARE.forThread(t, user).values()].filter((r) => !r.draft) };
+  }
+  return { prepAccess, localDay, sanitize, access, unreadFor, IMG_DIR, readImg, cleanupImages, imageStats, saveImg, imgIn, imgOut, members, deptMembers, searchIn, leadMembers: LEAD_SPACE.deptMembers, CARE, ooHandover, ooHandback, ooHold, ooUnhold, ooHeldMove, goalsExport, goalsImport };
 };
