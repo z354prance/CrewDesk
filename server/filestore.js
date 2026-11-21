@@ -241,6 +241,7 @@ module.exports = function setupFileStore(x) {
       s.on('end', () => fin(null, out.replace(/\0/g, '').trim()));
       s.on('connect', async () => {
         if (cmd === 'PING') return s.write('zPING\0');
+        if (cmd === 'VERSION') return s.write('zVERSION\0');   // "ClamAV 1.4.2/27461/Fri Nov 20 08:35:01 2026"
         s.write('zINSTREAM\0');
         try { for await (const chunk of fs.createReadStream(file, { highWaterMark: 64 * 1024 })) { const len = Buffer.alloc(4); len.writeUInt32BE(chunk.length); if (!s.write(Buffer.concat([len, chunk]))) await new Promise((r) => s.once('drain', r)); } s.write(Buffer.alloc(4)); }
         catch (e) { fin(e); }
@@ -260,7 +261,11 @@ module.exports = function setupFileStore(x) {
     const c = scanCfg(); if (!c) return { on: false };
     let ok = false, msg = ''; try { ok = (await clamd('PING')) === 'PONG'; if (!ok) msg = 'It didn’t answer.'; } catch (e) { msg = e.message; }
     if (c.builtin && !ok) msg = c.msg || (c.state === 'starting' || c.state === 'restarting' ? 'It’s starting (loading the definitions takes a minute or two).' : msg);
-    return { on: true, builtin: !!c.builtin, state: c.builtin ? (ok ? 'ready' : c.state) : undefined, installed: c.builtin ? c.installed : undefined, address: c.builtin ? undefined : c.host + ':' + c.port, onDown: c.onDown, ok, msg, fromEnv: !c.builtin && !getSetting('files_clamav', '') };
+    // the program's version and the definitions' version and date (crewdesk281)
+    let version = null;
+    if (ok) try { const v = /^ClamAV\s+([^/\s]+)(?:\/(\d+)\/(.+))?$/.exec(await clamd('VERSION') || ''); if (v) { const d = v[3] ? Date.parse(v[3]) : NaN; version = { engine: v[1], defs: v[2] ? +v[2] : null, defsAt: isFinite(d) ? d : null }; } } catch {}
+    const fresh = c.builtin ? x.SIDE.avInfo().fresh : null;
+    return { version, fresh, on: true, builtin: !!c.builtin, state: c.builtin ? (ok ? 'ready' : c.state) : undefined, installed: c.builtin ? c.installed : undefined, address: c.builtin ? undefined : c.host + ':' + c.port, onDown: c.onDown, ok, msg, fromEnv: !c.builtin && !getSetting('files_clamav', '') };
   }
   const quarantine = () => q('SELECT id, at, size, finding, space_id FROM file_quarantine ORDER BY at DESC LIMIT 200').all();
   function dropQuarantine(id) { const r = q('SELECT file FROM file_quarantine WHERE id=?').get(+id); if (r) { fs.rmSync(path.join(QUAR_DIR, r.file), { force: true }); q('DELETE FROM file_quarantine WHERE id=?').run(+id); } }

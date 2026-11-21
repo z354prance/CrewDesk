@@ -75,7 +75,7 @@ Quick start:
 ```sh
 git clone <your-repo-url> CrewDesk && cd CrewDesk
 mkdir -p data keys && sudo chown 1000:1000 data keys && sudo chmod 700 keys   # keys: the encryption key, kept apart
-docker compose up -d --build      # serves on 127.0.0.1:8087
+docker compose build --pull --build-arg PKG_REFRESH="$(date +%F)" && docker compose up -d      # serves on 127.0.0.1:8087
 ```
 
 or without Docker: `DATA_DIR=./data COOKIE_SECURE=false node server/server.js` (port 8080).

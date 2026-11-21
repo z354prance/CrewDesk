@@ -4,7 +4,12 @@
 # Build without them (a smaller image, e.g. for a machine with little memory): docker compose build --build-arg EXTRAS=no
 FROM node:24-alpine
 ARG EXTRAS=yes
-RUN if [ "$EXTRAS" = "yes" ]; then \
+# A new value makes Docker fetch the packages again instead of reusing its cached copy, so a rebuild picks up the newest
+# ClamAV, Chromium and security fixes in this Alpine release. The install script passes the day's date; build with --pull
+# too, so the base image itself is refreshed.
+ARG PKG_REFRESH=none
+RUN echo "packages as of $PKG_REFRESH" && apk upgrade --no-cache && \
+    if [ "$EXTRAS" = "yes" ]; then \
       apk add --no-cache chromium nss freetype harfbuzz ttf-freefont font-noto-emoji clamav clamav-daemon freshclam ; \
     fi
 ENV NODE_ENV=production PORT=8080 DATA_DIR=/data KEY_DIR=/keys

@@ -121,7 +121,9 @@ module.exports = function setupHealth(x) {
     requireAdmin(user);
     const bk = listBackups(), FS = x.FILES && x.FILES.FS, SIDE = x.SIDE;
     let files = null; try { if (FS) { const s = FS.status(); files = { backend: s.backend, total: s.total, onNextcloud: s.onNextcloud, local: s.local, waiting: s.waiting, failed: (s.failed || []).reduce((n, f) => n + f.c, 0) }; } } catch {}
-    const helper = (i) => (i ? { state: i.state, msg: i.msg || '', installed: !!i.installed } : null);
+    const helper = (i) => (!i ? null : i.state === 'ready' && i.fresh && i.fresh.outdated   // ClamAV itself is older than ClamAV recommends (crewdesk281)
+      ? { state: 'outdated', msg: 'ClamAV ' + i.fresh.outdated.local + ' is running; ClamAV recommends ' + i.fresh.outdated.recommended + '. It comes with the Docker image: redeploy to update it. The definitions still update.', installed: true }
+      : { state: i.state, msg: i.msg || '', installed: !!i.installed });
     return {
       version: VERSION, started: x.STARTED, now: now(), disk: disk(), alerts: alerts(), seen: x.seenBy ? x.seenBy(req) : null,
       data: { db: dbBytes(), images: dirBytes(path.join(DATA_DIR, 'images')), files: x.FILES ? dirBytes(x.FILES.FILE_DIR) : 0, backups: dirBytes(BACKUP_DIR) },

@@ -413,7 +413,7 @@ async function viewHealth() {
   const offRow = O ? hRow('Off-site copy', !O.on ? hState('off', 'Off') : O.last && O.last.ok ? hState('ok', 'Up to date') : O.last ? hState('bad', 'Last copy failed') : hState('warn', 'Waiting for tonight'), O.text) : '';
   const fRow = F ? hRow('Files storage', F.failed ? hState('bad', F.failed + ' need a look') : F.waiting ? hState('warn', 'Moving ' + F.waiting) : hState('ok', F.backend === 'nc' ? 'On Nextcloud' : 'On this server'),
     F.total + ' stored files.' + (F.backend === 'nc' ? ' ' + F.onNextcloud + ' on Nextcloud.' : '') + ' Details under <a href="#/admin/storage">Storage &amp; backups</a>.') : '';
-  const hl = (x, name) => (!x ? '' : hRow(name, x.state === 'off' ? hState('off', 'Off') : x.state === 'ready' ? hState('ok', 'Running') : x.state === 'missing' ? hState('bad', 'Not installed') : /error/.test(x.state) ? hState('bad', 'Needs a look') : hState('warn', x.state === 'downloading' ? 'Downloading' : 'Starting'), esc(x.msg || '')));
+  const hl = (x, name) => (!x ? '' : hRow(name, x.state === 'off' ? hState('off', 'Off') : x.state === 'ready' ? hState('ok', 'Running') : x.state === 'missing' ? hState('bad', 'Not installed') : /error/.test(x.state) ? hState('bad', 'Needs a look') : hState('warn', x.state === 'downloading' ? 'Downloading' : x.state === 'outdated' ? 'Outdated' : 'Starting'), esc(x.msg || '')));
   // what CrewDesk sees of this very request: the address it takes for you, and the proxy headers it came with
   const sn = H.seen, fwd = sn ? sn.forwarded.split(',').map((s) => s.trim()).filter(Boolean) : [], code = (s) => '<code>' + esc(s) + '</code>';
   const snLevel = !sn ? '' : fwd.length && !sn.trust ? 'warn' : sn.trust && !fwd.length ? 'warn' : sn.trust && fwd.length < sn.hops ? 'warn' : sn.trust && fwd.length > sn.hops ? 'warn' : 'ok';
@@ -572,14 +572,28 @@ ACT.fsLocal = async () => { if (!(await ask('Move every file back to this server
 ACT.fsForget = async () => { if (!(await ask('Forget this Nextcloud? CrewDesk stops using it. Its copies of the files stay on Nextcloud for you to delete there.', 'Forget it', true))) return; await api('POST', '/api/admin/files/storage/forget'); filesStorePaint(); };
 ACT.fsRetry = async () => { await api('POST', '/api/admin/files/storage/retry'); filesStorePaint(); };
 // virus scanning (optional): a ClamAV scanner next to CrewDesk
+// the scanner's own version and the definitions' (crewdesk281): with Update now, and a note when ClamAV itself is outdated
+const AV_STALE_DAYS = 3;
+function avVersionHtml(r) {
+  const V = r.version, F = r.fresh || {}, days = V && V.defsAt ? Math.floor((Date.now() - V.defsAt) / 864e5) : null;
+  const defs = V && V.defs ? 'Definitions <b>' + V.defs + '</b>' + (V.defsAt ? ' from ' + when(V.defsAt).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) : '') : 'Definitions loaded';
+  const checked = F.updating ? ic('hourglass') + ' Checking for new definitions…' : F.manual && F.manual.at >= (F.checked || 0) - 1000
+    ? (F.manual.ok ? ic('checkc') + (F.manual.updated ? ' Updated ' : ' Already up to date ') + when(F.manual.at).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + '.' : ic('alert') + ' The update didn’t work: ' + esc(F.manual.msg))
+    : F.checked ? (F.ok ? 'Last checked ' + when(F.checked).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + '.' : ic('alert') + ' The last check didn’t work: ' + esc(F.msg)) : 'It checks for new definitions 4 times a day.';
+  return '<div class="avver"><div class="avverl"><span>ClamAV <b>' + esc(V ? V.engine : '?') + '</b> · ' + defs + (days != null && days >= AV_STALE_DAYS ? ' <span class="pill warn">' + days + ' days old</span>' : '') + '</span><span class="sub">' + checked + '</span></div>' +
+    '<button class="btn sm" data-act="avUpdate"' + (F.updating ? ' disabled' : '') + '>' + ic('download') + ' Update now</button></div>' +
+    (F.outdated ? '<div class="banner warn" style="margin-top:12px">ClamAV itself is outdated: this is ' + esc(F.outdated.local) + ', and ClamAV recommends ' + esc(F.outdated.recommended) + '. The definitions still update, but the program comes with CrewDesk’s Docker image, so it can’t be updated from here. Redeploy with the install script: it now fetches the newest packages each time. If it’s still outdated after that, the Alpine release CrewDesk is built on doesn’t have the newer version yet.</div>' : '');
+}
+ACT.avUpdate = async (b) => { b.disabled = true; try { await api('POST', '/api/admin/files/scan/update'); toast('Checking for new virus definitions…'); } catch (e) { b.disabled = false; return toast(e.message); } filesScanPaint(); };
 async function filesScanPaint() {
   const box = $('#filesScan'); if (!box) return; const r = await api('GET', '/api/admin/files/scan');
   const st = !r.on ? 'Off.' : r.ok ? '' + ic('checkc') + ' On. Every upload waits for the scan; anything flagged is set aside and never saved.' : r.state === 'missing' ? ic('alert') + ' ' + esc(r.msg) : ic('hourglass') + ' ' + esc(r.msg || 'Starting…');
   box.innerHTML = '<div class="between" style="align-items:flex-start;gap:16px"><div><h2>Virus scanning</h2><p class="sub" style="font-size:13px">ClamAV comes with CrewDesk and runs next to it while this is on. The first time, it downloads its virus definitions (about 300 MB) and keeps them up to date. It uses about 1 to 1.5 GB of memory, so turn it on only if the server has that much to spare.</p><p style="font-size:13px;margin:6px 0 0">' + st + '</p></div>' +
     '<label class="lookcb"><input type="checkbox" data-change="fsScanOn"' + (r.on && r.builtin ? ' checked' : '') + ' aria-label="Virus scanning"></label></div>' +
+    (r.on && r.builtin && r.ok ? avVersionHtml(r) : '') +
     (r.on ? '<label class="f" style="max-width:320px;margin-top:12px">If the scanner isn’t ready<select data-change="fsScanDown"><option value="allow">Let uploads through</option><option value="refuse"' + (r.onDown === 'refuse' ? ' selected' : '') + '>Pause uploads</option></select></label>' : '') +
     (r.quarantine.length ? '<h3 class="lookh">Set aside (' + r.quarantine.length + ')</h3><table class="stbl"><tbody>' + r.quarantine.map((x) => '<tr><td>' + when(x.at) + '</td><td>' + esc(x.finding) + '</td><td class="muted">' + esc(x.where) + '</td><td class="num">' + fileSize(x.size) + '</td><td><button class="btn sm danger" data-act="fsQDrop" data-id="' + x.id + '">Delete</button></td></tr>').join('') + '</tbody></table>' : '');
-  clearTimeout(S.scanT); if (r.on && !r.ok && r.state !== 'missing') S.scanT = setTimeout(() => { if ($('#filesScan')) filesScanPaint(); }, 4000);
+  clearTimeout(S.scanT); if (r.on && ((!r.ok && r.state !== 'missing') || (r.fresh && r.fresh.updating))) S.scanT = setTimeout(() => { if ($('#filesScan')) filesScanPaint(); }, r.fresh && r.fresh.updating ? 2000 : 4000);
 }
 // Website snapshots: the helper that takes a full-page picture of a finished website (for Website builds)
 async function snapPaint() {

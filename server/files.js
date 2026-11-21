@@ -643,6 +643,12 @@ module.exports = function setupFiles(x) {
     if (b.onDown) setSetting('files_clamav_down', b.onDown === 'refuse' ? 'refuse' : 'allow');
     audit(user.id, 'settings.files_scan', { detail: { builtin: b.builtin, address: b.address !== undefined } }); return FS.scanStatus();
   });
+  // "Update now": check for new virus definitions straight away (the built-in scanner; it also checks 4 times a day)
+  route('POST', '/api/admin/files/scan/update', async ({ user }) => {
+    requireAdmin(user); if (getSetting('files_clamav_builtin', '0') !== '1') bad('Turn on virus scanning first.');
+    const r = await x.SIDE.avUpdate(); if (!r.started) bad(r.msg);
+    audit(user.id, 'settings.files_scan_update'); return r;
+  });
   route('DELETE', '/api/admin/files/scan/quarantine/:id', ({ user, params }) => { requireAdmin(user); FS.dropQuarantine(params.id); return { ok: true }; });
   route('PATCH', '/api/admin/files/space/:id', ({ user, params, body }) => {
     requireAdmin(user);

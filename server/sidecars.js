@@ -74,7 +74,44 @@ module.exports = function setupSidecars(x) {
     const maxMb = Math.ceil(+getSetting('files_max_file', String(200 * 1024 ** 2)) / 1024 ** 2) + 10;
     fs.writeFileSync(path.join(AV_DIR, 'clamd.conf'), ['Foreground yes', 'TCPSocket ' + AV_PORT, 'TCPAddr 127.0.0.1', 'DatabaseDirectory ' + AV_DIR, 'SelfCheck 3600',
       'StreamMaxLength ' + maxMb + 'M', 'MaxFileSize ' + maxMb + 'M', 'MaxScanSize ' + (maxMb * 2) + 'M', 'LogTime yes', 'PidFile ' + path.join(AV_DIR, 'clamd.pid')].join('\n') + '\n');
-    fs.writeFileSync(path.join(AV_DIR, 'freshclam.conf'), ['DatabaseDirectory ' + AV_DIR, 'DatabaseMirror database.clamav.net', 'Checks 4', 'Foreground yes', 'PidFile ' + path.join(AV_DIR, 'freshclam.pid')].join('\n') + '\n');
+    // NotifyClamd: after each update freshclam tells clamd to reload, so new definitions are used at once (crewdesk281)
+    fs.writeFileSync(path.join(AV_DIR, 'freshclam.conf'), ['DatabaseDirectory ' + AV_DIR, 'DatabaseMirror database.clamav.net', 'Checks 4', 'Foreground yes', 'PidFile ' + path.join(AV_DIR, 'freshclam.pid'), 'NotifyClamd ' + path.join(AV_DIR, 'clamd.conf')].join('\n') + '\n');
+  }
+  // what freshclam has said (crewdesk281): when it last checked, whether that worked, and whether ClamAV itself is outdated.
+  // The program comes with the Docker image, so it updates when the image is rebuilt; only the definitions update here.
+  const fc = { checked: null, ok: null, msg: '', outdated: null, updating: false, manual: null };
+  function fcLine(l) {
+    const v = /Local version:\s*(\S+)\s+Recommended version:\s*(\S+)/i.exec(l); if (v) fc.outdated = { local: v[1], recommended: v[2] };
+    if (/(daily|main|bytecode)\.c[lv]d (database )?is up[- ]to[- ]date|(daily|main|bytecode)\.c[lv]d updated|Database updated|Database test passed/i.test(l)) { fc.checked = Date.now(); fc.ok = true; fc.msg = ''; }
+    else if (/^(ERROR|WARNING):.*(Can't|Cannot|failed|Failed|unreachable|refused|timed out)/i.test(l) && !/OUTDATED|version/i.test(l)) { fc.checked = Date.now(); fc.ok = false; fc.msg = l.replace(/^(ERROR|WARNING):\s*/i, '').slice(0, 200); }
+  }
+  const freshclamDaemon = () => keep('freshclam', freshclam(), ['--config-file=' + path.join(AV_DIR, 'freshclam.conf'), '--daemon', '--foreground'], {}, fcLine, true);
+  // "Update now": stop the background freshclam, run one check now, then start it again (two at once would trip over each other)
+  async function avUpdate() {
+    if (getSetting('files_clamav_builtin', '0') !== '1' || !freshclam() || !haveDefs()) return { started: false, msg: 'Virus scanning isn’t running.' };
+    if (fc.updating) return { started: false, msg: 'It’s already checking.' };
+    fc.updating = true; avConfigs();
+    (async () => {
+      stop('freshclam');
+      for (let i = 0; i < 50 && procs.freshclam && procs.freshclam.child; i++) await new Promise((r) => setTimeout(r, 100));
+      const out = []; let code = null;
+      try {
+        code = await new Promise((done) => {
+          const ch = spawn(...lowly(freshclam(), ['--config-file=' + path.join(AV_DIR, 'freshclam.conf')]), { stdio: ['ignore', 'pipe', 'pipe'] });
+          const t = setTimeout(() => { try { ch.kill('SIGTERM'); } catch {} }, 10 * 60e3);
+          const on = (d) => String(d).split('\n').filter(Boolean).forEach((l) => { out.push(l); fcLine(l); });
+          ch.stdout.on('data', on); ch.stderr.on('data', on); ch.on('error', () => { clearTimeout(t); done(-1); }); ch.on('exit', (c) => { clearTimeout(t); done(c); });
+        });
+      } finally {
+        // freshclam: 0 updated, 1 already up to date
+        const ok = code === 0 || code === 1, err = out.find((l) => /^ERROR:/i.test(l));
+        fc.manual = { at: Date.now(), ok, updated: code === 0, msg: ok ? '' : (err ? err.replace(/^ERROR:\s*/i, '') : 'freshclam stopped (code ' + code + ').').slice(0, 200) };
+        if (ok) { fc.checked = Date.now(); fc.ok = true; fc.msg = ''; }
+        fc.updating = false;
+        if (getSetting('files_clamav_builtin', '0') === '1') freshclamDaemon();
+      }
+    })().catch((e) => { fc.updating = false; console.error('freshclam', e); });
+    return { started: true };
   }
   let firstDownload = null;
   function avSync() {
@@ -83,7 +120,7 @@ module.exports = function setupSidecars(x) {
     if (!clamd() || !freshclam()) { procs.clamd = { state: 'missing', msg: 'ClamAV isn’t installed with this copy of CrewDesk. Use the CrewDesk Docker image, which includes it.' }; return; }
     avConfigs();
     const startAll = () => {
-      keep('freshclam', freshclam(), ['--config-file=' + path.join(AV_DIR, 'freshclam.conf'), '--daemon', '--foreground'], {}, null, true);   // keeps the definitions current
+      if (!fc.updating) freshclamDaemon();   // keeps the definitions current
       if (!(procs.clamd && procs.clamd.child)) keep('clamd', clamd(), ['--config-file=' + path.join(AV_DIR, 'clamd.conf')], {}, (l, st) => { if (/listening|Self checking|TCP: Bound/i.test(l)) { st.state = 'ready'; st.tries = 0; st.msg = ''; } }, true);
     };
     if (haveDefs()) return startAll();
@@ -96,10 +133,11 @@ module.exports = function setupSidecars(x) {
       if (haveDefs()) startAll(); else { procs.clamd = { state: 'error', msg: 'The virus definitions couldn’t be downloaded (freshclam ' + code + '). Check this server can reach database.clamav.net, then turn scanning off and on.' }; }
     });
   }
-  const avInfo = () => ({ host: '127.0.0.1', port: AV_PORT, state: (procs.clamd || { state: 'off' }).state, msg: (procs.clamd || {}).msg || '', installed: !!(clamd() && freshclam()), defs: haveDefs() });
+  const avInfo = () => ({ host: '127.0.0.1', port: AV_PORT, state: (procs.clamd || { state: 'off' }).state, msg: (procs.clamd || {}).msg || '', installed: !!(clamd() && freshclam()), defs: haveDefs(),
+    fresh: { checked: fc.checked, ok: fc.ok, msg: fc.msg, outdated: fc.outdated, updating: fc.updating, manual: fc.manual } });
 
   // start whatever's turned on, and keep matching the switches
   setTimeout(() => { try { snapshotSync(); avSync(); } catch (e) { console.error('helpers', e); } }, 500).unref();
   setInterval(() => { try { snapshotSync(); } catch {} }, 60e3).unref();   // follows Website builds being turned on or off
-  return { snapshotSync, snapshotInfo, snapWanted, setSnapNeed, avSync, avInfo, stop };
+  return { snapshotSync, snapshotInfo, snapWanted, setSnapNeed, avSync, avInfo, avUpdate, fcLine, stop };
 };

@@ -25,7 +25,8 @@ The app runs as an unprivileged user (uid 1000) inside the container, so both fo
 ```sh
 sudo mkdir -p data keys
 sudo chown 1000:1000 data keys && sudo chmod 700 keys
-sudo docker compose up -d --build
+sudo docker compose build --pull --build-arg PKG_REFRESH="$(date +%F)"   # fresh base image and packages (newest ClamAV)
+sudo docker compose up -d
 ```
 
 Check it:
@@ -97,7 +98,8 @@ It only works for admin accounts, signs that admin out everywhere, turns the acc
 cd /srv/apps/absence-tracker
 sudo cp data/absence.db "data/before-update-$(date +%F).db"   # optional safety copy
 sudo git pull
-sudo docker compose up -d --build
+sudo docker compose build --pull --build-arg PKG_REFRESH="$(date +%F)"   # fresh base image and packages (newest ClamAV)
+sudo docker compose up -d
 ```
 
 Your data in `data/` is never touched by an update.
