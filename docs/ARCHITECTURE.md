@@ -29,6 +29,7 @@ server/play-more.js    prompts for Who wrote it? (light, nothing private), secre
 server/play-rank.js    lists of five things for Rank it
 server/play-order.js   dated events for In order
 server/play-popular.js prompts for Popular answers
+server/play-phrases.js phrases by category for Missing letters
 server/metrics.js      Agent metrics (a team module): the weekly report's By Agent CSV, a week at a time; Who's who, Undo, a year kept;
                        My metrics (team module mymetrics): an agent's own row only
 server/transfer.js     moving an agent to another team or department: what follows, who holds the 1x1, Undo, notices

@@ -24,7 +24,7 @@ test('games rooms', async (t) => {
     assert.equal((await W.tay.put('/api/teams/' + A + '/modules', { games: true })).status, 200);
     for (const c of [W.tay, W.jake, W.lani, kim.s]) assert.deepEqual((await c.get('/api/play')).json.teams.map((x) => x.id), [A]);
     for (const c of [W.admin, W.max, W.olive, W.dina]) assert.deepEqual((await c.get('/api/play')).json.teams, [], 'not on the team');
-    assert.deepEqual((await W.jake.get('/api/play')).json.games.map((g) => g.id), ['closest', 'story', 'trivia', 'bluff', 'grid', 'draw', 'sketch', 'whowrote', 'outsider', 'yesno', 'rankit', 'inorder', 'popular']);
+    assert.deepEqual((await W.jake.get('/api/play')).json.games.map((g) => g.id), ['closest', 'story', 'trivia', 'bluff', 'grid', 'draw', 'sketch', 'whowrote', 'outsider', 'yesno', 'rankit', 'inorder', 'popular', 'letters', 'code', 'fleet']);
   });
 
   let rid;

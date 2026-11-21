@@ -25,6 +25,7 @@ const { PROMPTS, OUTSIDER, THINGS } = require('./play-more.js');   // crewdesk28
 const { RANK } = require('./play-rank.js');   // crewdesk283: Rank it
 const { EVENTS } = require('./play-order.js');   // crewdesk284: In order
 const { POPULAR } = require('./play-popular.js');   // crewdesk284: Popular answers
+const { PHRASES } = require('./play-phrases.js');   // crewdesk285: Missing letters
 const TRIVIA = { ...require('./play-trivia-1.js'), ...require('./play-trivia-2.js') };   // ten categories, sixty questions each
 module.exports = function setupPlay(x) {
   const { q, now, route, bad, deny, HttpError, audit, personTeams, MODS } = x;
@@ -690,6 +691,191 @@ module.exports = function setupPlay(x) {
           myRow: shown && mine ? g.board.findIndex((x) => x.k === normAns(mine)) : null,   // where your own answer landed (-1: not on the board)
           log: g.log.slice(-12), pts: g.pts, totals: g.totals,
           teams: [0, 1].map((s) => ({ score: g.totals[s], members: this.members(room, s).map((id) => ({ id, name: nameOf(room, id), me: id === uid })) })) };
+      },
+    },
+    // ----- Missing letters (crewdesk285) -----
+    // A hidden phrase and its category. Players take turns calling a letter: a consonant scores a point for each time it
+    // shows, a vowel scores nothing; either way a letter that's there keeps your turn. Solving it scores 5 plus a point
+    // for each letter still hidden. Nobody is sent the phrase, only the letters called so far, until it's solved.
+    letters: {
+      name: 'Missing letters', about: 'A hidden phrase and its category. Take turns calling letters: each one in the phrase scores, and a hit keeps your turn. Solve it for a bonus.', min: 2,
+      options: [{ id: 'rounds', label: 'Phrases', choices: [3, 5, 8], def: 5 }],
+      start(room, o) {
+        const n = [3, 5, 8].includes(+o.rounds) ? +o.rounds : 5;
+        room.g = { n, i: 0, pool: shuffle(Object.entries(PHRASES).flatMap(([cat, ps]) => ps.map((p) => [cat, p]))).slice(0, n), order: shuffle([...room.players.keys()]), t: 0, scores: new Map() };
+        if (process.env.PLAY_LETTERS_FIRST) room.g.pool[0] = ['Saying', process.env.PLAY_LETTERS_FIRST];   // the env is for the tests
+        this.round(room);
+      },
+      round(room) { const g = room.g, [cat, text] = g.pool[g.i]; Object.assign(g, { cat, text, called: [], phase: 'play', solver: null, log: [] }); g.t = g.i % g.order.length; this.seat(room, 0); },
+      seat(room, step) { const g = room.g, n = g.order.length; for (let s = step; s < step + n; s++) { const k = (g.t + s) % n; if (room.players.has(g.order[k])) { g.t = k; return; } } },
+      up: (s) => String(s).toUpperCase().replace(/[^A-Z]/g, ''),
+      hidden(g) { return this.up(g.text).split('').filter((c) => !g.called.includes(c)); },
+      add(g, id, n) { g.scores.set(id, (g.scores.get(id) || 0) + n); },
+      act(room, uid, b) {
+        const g = room.g;
+        if (b.next) { if (uid !== room.host) deny(); if (g.phase !== 'reveal') bad('Wait for the phrase to be solved.'); if (g.i + 1 >= g.n) { room.state = 'done'; return; } g.i++; this.round(room); return; }
+        if (g.phase !== 'play') bad('That phrase is done.');
+        if (g.order[g.t] !== uid) bad('It isn’t your turn.');
+        const by = nameOf(room, uid);
+        if (b.letter != null) {
+          const c = String(b.letter).toUpperCase(); if (!/^[A-Z]$/.test(c)) bad('Pick a letter.'); if (g.called.includes(c)) bad('That letter’s been called.');
+          g.called.push(c); const n = this.up(g.text).split('').filter((x) => x === c).length, pts = 'AEIOU'.includes(c) ? 0 : n;
+          if (pts) this.add(g, uid, pts); g.log.push({ by, letter: c, n, pts });
+          if (!this.hidden(g).length) { g.phase = 'reveal'; return; }   // the last letter filled it in
+          if (!n) this.seat(room, 1);
+          return;
+        }
+        if (b.solve != null) {
+          const guess = String(b.solve).replace(/\s+/g, ' ').trim().slice(0, 60); if (!this.up(guess)) bad('Type the whole phrase.');
+          const right = this.up(guess) === this.up(g.text), pts = right ? 5 + this.hidden(g).length : 0;
+          g.log.push({ by, solve: guess, right, pts });
+          if (right) { this.add(g, uid, pts); g.solver = uid; g.phase = 'reveal'; } else this.seat(room, 1);
+          return;
+        }
+        bad('Call a letter or solve it.');
+      },
+      skip(room) { const g = room.g; if (g.phase === 'play') this.seat(room, 1); else if (g.i + 1 >= g.n) room.state = 'done'; else { g.i++; this.round(room); } },
+      left(room, uid) { const g = room.g; if (g.phase === 'play' && g.order[g.t] === uid) this.seat(room, 0); },
+      view(room, uid) {
+        const g = room.g, shown = g.phase === 'reveal' || room.state === 'done', cur = g.order[g.t];
+        // the board: each letter or null (still hidden); spaces and punctuation as they are
+        const board = g.text.split('').map((ch) => (/[A-Za-z]/.test(ch) ? (shown || g.called.includes(ch.toUpperCase()) ? ch.toUpperCase() : null) : ch));
+        return { round: g.i + 1, rounds: g.n, phase: g.phase, category: g.cat, board, called: g.called, hidden: shown ? 0 : this.hidden(g).length,
+          turn: { name: nameOf(room, cur), me: cur === uid }, playing: g.order.includes(uid), solver: g.solver ? nameOf(room, g.solver) : null, log: g.log.slice(-10), answered: [],
+          scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
+      },
+    },
+    // ----- Crack the code (crewdesk285) -----
+    // A hidden code of four pegs in six colors (repeats allowed). Each guess gets back how many pegs are the right color in
+    // the right spot, and how many are a right color in the wrong spot. Race: everyone cracks the same code on their own
+    // board, and nobody is sent anyone else's guesses until the code shows. Together: the room shares one board and takes
+    // turns. Ten guesses. Points: 11 minus the guesses it took (in Together, to everyone).
+    code: {
+      name: 'Crack the code', about: 'Find the hidden four-color code. Each guess tells you how many pegs are right, and how many are the right color in the wrong spot. Race the room or crack it together.', min: 2,
+      options: [{ id: 'mode', label: 'Play', choices: ['Race', 'Together'], def: 'Race' }, { id: 'rounds', label: 'Codes', choices: [1, 3, 5], def: 3 }],
+      PEGS: 4, COLORS: 6, TRIES: 10,
+      start(room, o) {
+        const n = [1, 3, 5].includes(+o.rounds) ? +o.rounds : 3;
+        room.g = { n, i: 0, together: o.mode === 'Together', order: shuffle([...room.players.keys()]), t: 0, scores: new Map() };
+        this.round(room);
+      },
+      round(room) {
+        const g = room.g; Object.assign(g, { secret: Array.from({ length: this.PEGS }, () => crypto.randomInt(this.COLORS)), boards: new Map(), shared: [], phase: 'play', cracked: null });
+        g.t = g.i % g.order.length; this.seat(room, 0);
+      },
+      seat(room, step) { const g = room.g, n = g.order.length; for (let s = step; s < step + n; s++) { const k = (g.t + s) % n; if (room.players.has(g.order[k])) { g.t = k; return; } } },
+      mark(secret, guess) {
+        const exact = guess.filter((c, k) => c === secret[k]).length;
+        let common = 0; for (let c = 0; c < this.COLORS; c++) common += Math.min(secret.filter((x) => x === c).length, guess.filter((x) => x === c).length);
+        return { exact, near: common - exact };
+      },
+      add(g, id, n) { g.scores.set(id, (g.scores.get(id) || 0) + n); },
+      over(g, rows) { return rows.some((r) => r.exact === this.PEGS) || rows.length >= this.TRIES; },
+      check(room) {   // Race: the code shows once everyone still here has cracked it or run out
+        const g = room.g, ids = g.order.filter((id) => room.players.has(id));
+        if (ids.every((id) => this.over(g, g.boards.get(id) || []))) g.phase = 'reveal';
+      },
+      act(room, uid, b) {
+        const g = room.g;
+        if (b.next) { if (uid !== room.host) deny(); if (g.phase !== 'reveal') bad('Wait for the code to be cracked.'); if (g.i + 1 >= g.n) { room.state = 'done'; return; } g.i++; this.round(room); return; }
+        if (g.phase !== 'play') bad('That code is done.');
+        if (!g.order.includes(uid)) bad('You joined after this game started. You’re in for the next one.');
+        const guess = Array.isArray(b.guess) ? b.guess.map(Number) : null;
+        if (!guess || guess.length !== this.PEGS || guess.some((c) => !Number.isInteger(c) || c < 0 || c >= this.COLORS)) bad('Fill all four pegs.');
+        const row = { guess, ...this.mark(g.secret, guess), by: nameOf(room, uid) };
+        if (g.together) {
+          if (g.order[g.t] !== uid) bad('It isn’t your turn.');
+          g.shared.push(row);
+          if (row.exact === this.PEGS) { g.cracked = uid; for (const id of g.order) if (room.players.has(id)) this.add(g, id, this.TRIES + 1 - g.shared.length); g.phase = 'reveal'; }
+          else if (g.shared.length >= this.TRIES) g.phase = 'reveal'; else this.seat(room, 1);
+          return;
+        }
+        const rows = g.boards.get(uid) || []; if (this.over(g, rows)) bad('You’re done with this code.');
+        rows.push(row); g.boards.set(uid, rows);
+        if (row.exact === this.PEGS) this.add(g, uid, this.TRIES + 1 - rows.length);
+        this.check(room);
+      },
+      skip(room) { const g = room.g; if (g.phase === 'play') g.phase = 'reveal'; else if (g.i + 1 >= g.n) room.state = 'done'; else { g.i++; this.round(room); } },
+      left(room, uid) { const g = room.g; if (g.phase !== 'play') return; if (g.together) { if (g.order[g.t] === uid) this.seat(room, 0); } else this.check(room); },
+      view(room, uid) {
+        const g = room.g, shown = g.phase === 'reveal' || room.state === 'done', strip = (r) => ({ guess: r.guess, exact: r.exact, near: r.near, by: r.by });
+        const mine = g.boards.get(uid) || [];
+        const others = g.order.filter((id) => room.players.has(id) && id !== uid).map((id) => { const rows = g.boards.get(id) || [];
+          return { name: nameOf(room, id), tries: rows.length, cracked: rows.some((r) => r.exact === this.PEGS), ...(shown ? { rows: rows.map(strip) } : {}) }; });   // only counts until the code shows
+        return { round: g.i + 1, rounds: g.n, phase: g.phase, together: g.together, pegs: this.PEGS, colors: this.COLORS, tries: this.TRIES, playing: g.order.includes(uid),
+          rows: (g.together ? g.shared : mine).map(strip), done: g.together ? shown : this.over(g, mine), others: g.together ? [] : others,
+          turn: g.together ? { name: nameOf(room, g.order[g.t]), me: g.order[g.t] === uid } : null, cracked: g.cracked ? nameOf(room, g.cracked) : null,
+          ...(shown ? { secret: g.secret } : {}), answered: g.together ? [] : g.order.filter((id) => room.players.has(id) && this.over(g, g.boards.get(id) || [])),
+          scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
+      },
+    },
+    // ----- Sink the fleet (crewdesk285) -----
+    // Two random teams, each with a hidden fleet on a square grid. Teams take turns calling a square on the other team's
+    // grid; a hit fires again, a miss passes the turn. A ship shows to the other team only once it's sunk. Sink them all
+    // to win. Nobody is sent the other team's fleet until it's sunk or the game ends.
+    fleet: {
+      name: 'Sink the fleet', about: 'Two teams, two hidden fleets. Take turns calling squares on the other team’s grid. A hit fires again. Sink every ship to win.', min: 2,
+      options: [{ id: 'size', label: 'Board', choices: ['8 by 8', '10 by 10'], def: '8 by 8' }],
+      SHIPS: { 8: [['Cruiser', 4], ['Destroyer', 3], ['Submarine', 3], ['Patrol boat', 2]], 10: [['Flagship', 5], ['Cruiser', 4], ['Destroyer', 3], ['Submarine', 3], ['Patrol boat', 2]] },
+      start(room, o) {
+        const N = /^10/.test(String(o.size)) ? 10 : 8;
+        room.g = { N, team: this.draw(room), phase: 'setup', ready: [false, false], turn: crypto.randomInt(2), shots: [new Map(), new Map()], log: [], winner: null };
+        room.g.fleets = [this.place(N), this.place(N)];
+      },
+      draw(room) { return new Map(shuffle([...room.players.keys()]).map((id, i) => [id, i % 2])); },
+      // ships at random: no overlap, and no two ships touching side to side (easier to read)
+      place(N) {
+        for (;;) {
+          const used = new Set(), ships = [];
+          const ok = this.SHIPS[N].every(([name, len]) => {
+            for (let tries = 0; tries < 200; tries++) {
+              const across = crypto.randomInt(2) === 1, r = crypto.randomInt(across ? N : N - len + 1), c = crypto.randomInt(across ? N - len + 1 : N);
+              const cells = Array.from({ length: len }, (_, k) => (across ? r * N + c + k : (r + k) * N + c));
+              const near = (i) => [i, i - N, i + N, ...(i % N ? [i - 1] : []), ...((i + 1) % N ? [i + 1] : [])];
+              if (cells.some((i) => near(i).some((j) => used.has(j)))) continue;
+              cells.forEach((i) => used.add(i)); ships.push({ name, cells, across }); return true;
+            }
+            return false;
+          });
+          if (ok) return ships;
+        }
+      },
+      members: (room, side) => [...room.g.team].filter(([id, t]) => t === side && room.players.has(id)).map(([id]) => id),
+      sunk: (ship, shots) => ship.cells.every((i) => shots.has(i)),
+      act(room, uid, b) {
+        const g = room.g;
+        if (b.reshuffle) { if (uid !== room.host) deny(); if (g.phase !== 'setup') bad('The battle has started. End the game to draw new teams.'); this.start(room, { size: g.N === 10 ? '10 by 10' : '8 by 8' }); return; }
+        if (!g.team.has(uid)) bad('You joined after this game started. You’re watching, and you’re in for the next one.');
+        const t = g.team.get(uid);
+        if (b.shuffle) { if (g.phase !== 'setup') bad('The ships are set.'); g.fleets[t] = this.place(g.N); g.ready[t] = false; return; }
+        if (b.ready != null) { if (g.phase !== 'setup') bad('The battle has started.'); g.ready[t] = !!b.ready; if (g.ready[0] && g.ready[1]) g.phase = 'battle'; return; }
+        if (b.fire != null) {
+          if (g.phase !== 'battle') bad(g.phase === 'setup' ? 'Both teams need to be ready.' : 'The battle is over.');
+          if (t !== g.turn) bad('It’s the other team’s turn.');
+          const i = +b.fire; if (!Number.isInteger(i) || i < 0 || i >= g.N * g.N) bad('Pick a square on their grid.');
+          const shots = g.shots[t]; if (shots.has(i)) bad('Your team already called that one.');
+          const ship = g.fleets[1 - t].find((s) => s.cells.includes(i)); shots.set(i, !!ship);
+          const sunk = ship && this.sunk(ship, shots) ? ship.name : null;
+          g.log.push({ team: t, by: nameOf(room, uid), cell: 'ABCDEFGHIJ'[Math.floor(i / g.N)] + (i % g.N + 1), hit: !!ship, sunk });
+          if (g.fleets[1 - t].every((s) => this.sunk(s, shots))) { g.winner = t; g.phase = 'over'; room.state = 'done'; return; }
+          if (!ship) g.turn = 1 - t;
+          return;
+        }
+        bad('Call a square.');
+      },
+      skip(room) { const g = room.g; if (g.phase === 'battle') g.turn = 1 - g.turn; },
+      left(room) { const g = room.g; if ([0, 1].some((s) => !this.members(room, s).length)) { g.phase = 'over'; room.state = 'done'; } },
+      view(room, uid) {
+        const g = room.g, t = g.team.has(uid) ? g.team.get(uid) : null, over = room.state === 'done';
+        const grid = (side) => {   // side's fleet, as the viewer may see it, and the shots fired at it
+          const shots = g.shots[1 - side], mine = t === side;
+          return { shots: [...shots].map(([i, hit]) => [i, hit ? 1 : 0]),
+            ships: g.fleets[side].filter((s) => mine || over || this.sunk(s, shots)).map((s) => ({ name: s.name, cells: s.cells, across: s.across, sunk: this.sunk(s, shots) })),
+            roster: g.fleets[side].map((s) => ({ name: s.name, len: s.cells.length, hits: mine || over ? s.cells.filter((i) => shots.has(i)).length : null, sunk: this.sunk(s, shots) })) };
+        };
+        return { N: g.N, phase: g.phase, you: { team: t }, turn: g.turn, ready: g.ready, winner: g.winner, log: g.log.slice(-8), fresh: g.phase === 'setup',
+          boards: [grid(0), grid(1)], answered: [],
+          teams: [0, 1].map((s) => ({ members: this.members(room, s).map((id) => ({ id, name: nameOf(room, id), me: id === uid })), left: g.fleets[s].filter((x) => !this.sunk(x, g.shots[1 - s])).length })) };
       },
     },
   };

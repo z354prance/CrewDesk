@@ -75,7 +75,7 @@ function roomHtml(r) {
   const side = '<aside class="card pad pgside"><h3>In the room <span class="muted">' + r.players.length + '</span></h3>' + asks + players +
     '<label class="f" style="margin-top:16px">Link to this room<span class="row" style="gap:6px"><input readonly value="' + esc(link) + '" id="pgLink"><button class="btn sm" data-act="pgCopy">Copy</button></span></label><p class="sub" style="font-size:12px;margin:6px 0 0">' + esc(r.team ? r.team.name : 'The team') + ' can walk in. Anyone else with the link asks to join.</p>' +
     '<div class="pgsideacts">' + (r.host ? (r.state === 'play' ? '<button class="btn sm" data-act="pgHost" data-do="end">End this game</button>' : '') + '<button class="btn sm danger" data-act="pgHost" data-do="close">Close the room</button>' : '<button class="btn sm" data-act="pgLeave">Leave</button>') + '</div></aside>';
-  const body = r.state === 'lobby' ? lobby(r) : ({ closest, story, trivia, bluff, grid, draw, sketch, whowrote, outsider, yesno, rankit, inorder, popular })[r.game](r);
+  const body = r.state === 'lobby' ? lobby(r) : ({ closest, story, trivia, bluff, grid, draw, sketch, whowrote, outsider, yesno, rankit, inorder, popular, letters, code, fleet })[r.game](r);
   return BACK + '<h1>' + esc(r.gameName) + ' <span class="pill' + (r.state === 'play' ? ' warn' : r.state === 'done' ? '' : ' ok') + '">' + (r.state === 'play' ? 'Playing' : r.state === 'done' ? 'Finished' : 'Getting ready') + '</span></h1><div class="pgroom"><div class="pgmain">' + body + '</div>' + side + '</div>' + (me ? '' : '');
 }
 const answered = (r, uid) => r.state === 'play' && r.g && r.g.answered && r.g.phase !== 'reveal' && r.g.answered.includes(uid);
@@ -405,6 +405,95 @@ function popular(r) {
 }
 FORM.pgPop = async (d) => { const r = await api('POST', R('/act'), { answer: d.answer }); const i = $('#pgRoom input[name=answer]'); if (i) i.value = ''; take(r.room); };
 FORM.pgPopGuess = async (d) => { const r = await api('POST', R('/act'), { guess: d.guess }); const i = $('#pgRoom input[name=guess]'); if (i) i.value = ''; take(r.room); };
+// ----- Missing letters (crewdesk285) -----
+function letters(r) {
+  const g = r.g; if (r.state === 'done') return finalBox(r);
+  const shown = g.phase === 'reveal', myTurn = !shown && g.turn.me, sc = '<section class="card pad">' + scoreBox(g) + '</section>';
+  const words = []; let w = []; for (const ch of g.board) { if (ch === ' ') { words.push(w); w = []; } else w.push(ch); } words.push(w);
+  const board = '<div class="pgml">' + words.map((wd) => '<span class="pgmlw">' + wd.map((ch) => (ch === null ? '<span class="pgmlt"></span>' : /[A-Z]/.test(ch) ? '<span class="pgmlt on">' + ch + '</span>' : '<span class="pgmlp">' + esc(ch) + '</span>')).join('') + '</span>').join('') + '</div>';
+  const inPhrase = new Set(g.board.filter((c) => c && /[A-Z]/.test(c)));
+  const keys = '<div class="pgkeys">' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((c) => { const used = g.called.includes(c);
+    return '<button class="pgkey' + ('AEIOU'.includes(c) ? ' vowel' : '') + (used ? (inPhrase.has(c) ? ' hit' : ' miss') : '') + '"' + (myTurn && !used ? ' data-act="pgLetter" data-c="' + c + '"' : ' disabled') + '>' + c + '</button>'; }).join('') + '</div>';
+  const log = g.log.length ? '<ol class="pgqlog">' + g.log.slice().reverse().map((l) => '<li><span><small>' + esc(l.by) + '</small>' + '<span>' + (l.solve != null ? 'Tried to solve: ' + esc(l.solve) : 'Called <b>' + l.letter + '</b>') + '</span>' + '</span><span class="pill' + (l.right || l.n ? ' ok' : '') + '">' +
+      (l.solve != null ? (l.right ? 'Solved +' + l.pts : 'Not it') : l.n ? (l.n === 1 ? 'One' : l.n + ' of them') + (l.pts ? ', +' + l.pts : '') : 'None') + '</span></li>').join('') + '</ol>' : '';
+  const head = '<p class="pgstep">Phrase ' + g.round + ' of ' + g.rounds + ' · ' + (shown ? 'done' : myTurn ? 'your turn' : esc(g.turn.name) + '’s turn') + '</p><p class="pgcat"><span class="pill">' + esc(g.category) + '</span>' + (shown ? '' : '<span class="muted">' + g.hidden + ' letters to go</span>') + '</p>';
+  const body = shown ? '<p class="pgq">' + (g.solver ? esc(g.solver) + ' solved it' : 'All the letters are up') + '</p><div class="row" style="margin-top:12px">' + hostNext(r, g.round === g.rounds ? 'See the final score' : 'Next phrase') + '</div>'
+    : myTurn ? '<p class="sub"><b>Your turn.</b> Call a letter: each consonant that’s there scores a point for every time it shows. Vowels score nothing. A letter that’s there keeps your turn. Or solve it: 5 points plus one for each letter still hidden.</p>' + keys +
+        '<form data-form="pgSolve" class="row pgguess"><input name="solve" maxlength="60" autocomplete="off" placeholder="Solve the whole phrase" data-keep="solve-' + g.round + '" aria-label="Solve the phrase" style="width:340px"><button class="btn">Solve</button><div class="err"></div></form>'
+    : keys + '<p class="sub">' + esc(g.turn.name) + ' is picking a letter.' + (g.playing ? '' : ' This game started before you came in; you’re in for the next one.') + '</p>';
+  return '<section class="card pad">' + head + board + body + (r.host && !shown ? '<button class="btn sm" data-act="pgHost" data-do="skip" style="margin-top:8px">Skip this turn</button>' : '') + log + '</section>' + sc;
+}
+ACT.pgLetter = (b) => act('/act', { letter: b.dataset.c });
+FORM.pgSolve = async (d) => { const r = await api('POST', R('/act'), { solve: d.solve }); const i = $('#pgRoom input[name=solve]'); if (i) i.value = ''; take(r.room); };
+// ----- Crack the code (crewdesk285) -----
+const CG = { key: null, guess: [] };   // the guess you're putting together, kept across repaints
+const peg = (c, extra) => '<span class="pgpeg pk' + c + (extra || '') + '">' + (c + 1) + '</span>';
+const marks = (row, n) => '<span class="pgmarks" title="' + row.exact + ' right, ' + row.near + ' right color, wrong spot">' + Array.from({ length: n }, (_, k) => '<i class="' + (k < row.exact ? 'x' : k < row.exact + row.near ? 'n' : '') + '"></i>').join('') + '</span>';
+function code(r) {
+  const g = r.g; if (r.state === 'done' && !g.together) return finalBox(r);
+  const shown = g.phase === 'reveal' || r.state === 'done', sc = '<section class="card pad">' + scoreBox(g) + '</section>';
+  const key = 'cg-' + g.round + '-' + g.rows.length; if (CG.key !== key) { CG.key = key; CG.guess = []; }
+  const canGo = !shown && g.playing && !g.done && (!g.together || g.turn.me);
+  const rowHtml = (x, k) => '<li><span class="pgrowno">' + (k + 1) + '</span><span class="pgpegs">' + x.guess.map((c) => peg(c)).join('') + '</span>' + marks(x, g.pegs) + '<span class="muted pgrowtxt">' + x.exact + ' right' + (x.near ? ', ' + x.near + ' close' : '') + (g.together ? ' · ' + esc(x.by) : '') + '</span></li>';
+  const rows = '<ol class="pgcode">' + g.rows.map(rowHtml).join('') +
+    (canGo ? '<li class="now"><span class="pgrowno">' + (g.rows.length + 1) + '</span><span class="pgpegs">' + Array.from({ length: g.pegs }, (_, k) => (CG.guess[k] != null ? '<button class="pgpegb" data-act="pgPegOut" data-k="' + k + '" title="Take it out">' + peg(CG.guess[k]) + '</button>' : '<span class="pgpeg empty"></span>')).join('') + '</span>' +
+      '<button class="btn sm primary" data-act="pgCodeSend"' + (CG.guess.filter((c) => c != null).length < g.pegs ? ' disabled' : '') + '>Check it</button></li>' : '') + '</ol>';
+  const palette = canGo ? '<div class="pgpalette">' + Array.from({ length: g.colors }, (_, c) => '<button class="pgpegb" data-act="pgPegIn" data-c="' + c + '" aria-label="Color ' + (c + 1) + '">' + peg(c, ' big') + '</button>').join('') + '<span class="muted">Pick four. Colors can repeat.</span></div>' : '';
+  const head = '<p class="pgstep">Code ' + g.round + ' of ' + g.rounds + ' · ' + (g.together ? (shown ? 'together' : g.turn.me ? 'your turn' : esc(g.turn.name) + '’s turn') : 'race') + '</p>';
+  const secret = '<div class="pgsecretcode"><span class="muted">The code</span><span class="pgpegs">' + (g.secret ? g.secret.map((c) => peg(c, ' big')).join('') : Array.from({ length: g.pegs }, () => '<span class="pgpeg big hide">?</span>').join('')) + '</span></div>';
+  const legend = '<p class="sub pglegend"><span class="pgmarks"><i class="x"></i></span> right color, right spot <span class="pgmarks"><i class="n"></i></span> right color, wrong spot · ' + g.tries + ' guesses</p>';
+  let status = '';
+  if (shown) status = '<p class="pgq">' + (g.together ? (g.cracked ? esc(g.cracked) + ' cracked it in ' + g.rows.length : 'The code held') : 'Here’s the code') + '</p>' + (g.together && g.cracked ? '<p class="sub">' + (g.tries + 1 - g.rows.length) + ' points to everyone.</p>' : '') +
+    (!g.together ? '<div class="pgothers">' + g.others.map((o) => '<div><b>' + esc(o.name) + '</b> <span class="muted">' + (o.cracked ? 'cracked it in ' + o.tries : 'didn’t crack it') + '</span>' + (o.rows || []).map((x) => '<span class="pgmini">' + x.guess.map((c) => peg(c, ' sm')).join('') + marks(x, g.pegs) + '</span>').join('') + '</div>').join('') + '</div>' : '') +
+    (r.state === 'done' ? after(r) : '<div class="row" style="margin-top:12px">' + hostNext(r, g.round === g.rounds ? 'See the final score' : 'Next code') + '</div>');
+  else if (!g.together) status = (g.done ? '<p class="sub"><b>' + (g.rows.some((x) => x.exact === g.pegs) ? 'Cracked in ' + g.rows.length + '!' : 'Out of guesses.') + '</b> Waiting for the rest.</p>' : '') +
+    '<div class="pgothers">' + g.others.map((o) => '<span class="pill' + (o.cracked ? ' ok' : '') + '">' + esc(o.name) + ': ' + (o.cracked ? 'cracked in ' + o.tries : o.tries + (o.tries === 1 ? ' guess' : ' guesses')) + '</span>').join('') + '</div>';
+  else if (!g.turn.me) status = '<p class="sub">' + esc(g.turn.name) + ' is putting a guess together.</p>';
+  return '<section class="card pad">' + head + secret + rows + palette + legend + status + (r.host && !shown ? '<button class="btn sm" data-act="pgHost" data-do="skip" style="margin-top:8px">Show the code now</button>' : '') + '</section>' + (g.together ? '' : sc);
+}
+ACT.pgPegIn = (b) => { const k = CG.guess.findIndex((c) => c == null), at = k < 0 ? CG.guess.length : k; if (at >= 4) return; CG.guess[at] = +b.dataset.c; paint(); };
+ACT.pgPegOut = (b) => { CG.guess[+b.dataset.k] = null; paint(); };
+ACT.pgCodeSend = () => act('/act', { guess: CG.guess.slice(0, 4) });
+// ----- Sink the fleet (crewdesk285) -----
+function fleetBoard(g, side, target) {
+  const B = g.boards[side], N = g.N, shot = new Map(B.shots), seg = new Map();
+  for (const s of B.ships) s.cells.forEach((i, k) => seg.set(i, { s, part: (k === 0 ? 's' : k === s.cells.length - 1 ? 'e' : 'm') + (s.across ? 'a' : 'd') }));
+  const canFire = target && g.phase === 'battle' && g.you.team === g.turn && g.you.team !== side;
+  let h = '<div class="pgsea n' + N + '"><span></span>' + Array.from({ length: N }, (_, c) => '<span class="pgax">' + (c + 1) + '</span>').join('');
+  for (let r0 = 0; r0 < N; r0++) {
+    h += '<span class="pgax">' + 'ABCDEFGHIJ'[r0] + '</span>';
+    for (let c = 0; c < N; c++) {
+      const i = r0 * N + c, x = seg.get(i), st = shot.get(i), cls = 'pgsq' + (x ? ' ship ' + x.part + (x.s.sunk ? ' sunk' : '') : '') + (st === 1 ? ' hit' : st === 0 ? ' miss' : '');
+      h += canFire && st == null ? '<button class="' + cls + ' aim" data-act="pgFire" data-i="' + i + '" aria-label="Fire at ' + 'ABCDEFGHIJ'[r0] + (c + 1) + '"></button>' : '<span class="' + cls + '"></span>';
+    }
+  }
+  return h + '</div>';
+}
+function fleetRoster(g, side) {
+  return '<ul class="pgroster">' + g.boards[side].roster.map((s) => '<li class="' + (s.sunk ? 'sunk' : '') + '"><span class="pghull">' + Array.from({ length: s.len }, (_, k) => '<i class="' + (s.hits != null && k < s.hits ? 'hit' : s.sunk ? 'hit' : '') + '"></i>').join('') + '</span><span>' + esc(s.name) + '</span>' + (s.sunk ? '<span class="pill">Sunk</span>' : '') + '</li>').join('') + '</ul>';
+}
+function fleet(r) {
+  const g = r.g, done = r.state === 'done', me = g.you.team, them = me == null ? 1 : 1 - me, mine = me == null ? 0 : me;
+  const teams = '<div class="pgteams">' + g.teams.map((t, s) => '<div class="pgteam t' + s + (g.phase === 'battle' && g.turn === s ? ' turn' : '') + '"><b>' + TEAM[s] + (me === s ? ' <span class="muted">(yours)</span>' : '') + ' <span class="pgpts">' + t.left + (t.left === 1 ? ' ship' : ' ships') + ' afloat</span></b>' +
+    '<span class="muted">' + t.members.map((m) => esc(m.name) + (m.me ? ' (you)' : '')).join(', ') + '</span>' + (g.phase === 'setup' ? '<span class="pill' + (g.ready[s] ? ' ok' : '') + '">' + (g.ready[s] ? 'Ready' : 'Placing ships') + '</span>' : '') + '</div>').join('') + '</div>';
+  if (g.phase === 'setup') {
+    if (me == null) return '<section class="card pad">' + teams + '<p class="sub" style="margin-top:12px">The teams are placing their ships. You’re watching, and you’re in for the next game.</p></section>';
+    return '<section class="card pad">' + teams + '<h3 class="lookh" style="margin-top:16px">Your fleet</h3><p class="sub">Ships are placed at random. Anyone on your team can shuffle them until you’re ready. The other team never sees a ship until it’s sunk.</p>' +
+      '<div class="pgfleetset">' + fleetBoard(g, me, false) + fleetRoster(g, me) + '</div><div class="row" style="margin-top:12px"><button class="btn" data-act="pgShuffle"' + (g.ready[me] ? ' disabled' : '') + '>' + ic('repeat') + ' Shuffle our ships</button>' +
+      '<button class="btn ' + (g.ready[me] ? '' : 'primary') + '" data-act="pgReady" data-v="' + (g.ready[me] ? '' : '1') + '">' + (g.ready[me] ? 'Not ready yet' : 'We’re ready') + '</button><span class="muted">' + (g.ready[1 - me] ? TEAM[1 - me] + ' is ready.' : 'Waiting on ' + TEAM[1 - me] + '.') + '</span></div>' +
+      (r.host ? '<div class="row" style="margin-top:12px"><button class="btn sm" data-act="pgReshuffle">' + ic('repeat') + ' Reshuffle the teams</button><span class="muted">New teams and new fleets. Only until the battle starts.</span></div>' : '') + '</section>';
+  }
+  const last = g.log[g.log.length - 1];
+  const status = done ? '<p class="pgq">' + (g.winner == null ? 'Game over' : TEAM[g.winner] + ' sank the whole fleet') + '</p>' + after(r)
+    : '<p class="pgq">' + (last ? '<span class="pgshot ' + (last.hit ? 'hit' : 'miss') + '">' + esc(last.by) + ' called ' + last.cell + ': ' + (last.sunk ? 'sunk the ' + esc(last.sunk) + '!' : last.hit ? 'hit!' : 'miss') + '</span> ' : '') + '</p><p class="sub">' +
+      (me === g.turn ? '<b>Your team’s turn.</b> Anyone on ' + TEAM[me] + ' can call a square on their grid. A hit fires again.' : '<b>' + TEAM[g.turn] + '’s turn.</b>') + '</p>';
+  const log = g.log.length ? '<ol class="pgqlog pgfleetlog">' + g.log.slice(0, -1).reverse().map((l) => '<li><span><small><span class="pgdot t' + l.team + '"></span>' + esc(l.by) + '</small>' + l.cell + '</span><span class="pill' + (l.hit ? ' bad' : '') + '">' + (l.sunk ? 'Sunk the ' + esc(l.sunk) : l.hit ? 'Hit' : 'Miss') + '</span></li>').join('') + '</ol>' : '';
+  return '<section class="card pad">' + teams + '<div class="pgstatus">' + status + '</div><div class="pgfleets"><div><h3 class="lookh">' + (me == null ? TEAM[them] + '’s waters' : 'Their waters') + '</h3>' + fleetBoard(g, them, true) + fleetRoster(g, them) + '</div>' +
+    '<div><h3 class="lookh">' + (me == null ? TEAM[mine] + '’s waters' : 'Your fleet') + '</h3>' + fleetBoard(g, mine, false) + fleetRoster(g, mine) + '</div></div>' + (r.host && !done ? '<button class="btn sm" data-act="pgHost" data-do="skip" style="margin-top:12px">Pass the turn</button>' : '') + log + '</section>';
+}
+ACT.pgFire = (b) => act('/act', { fire: +b.dataset.i });
+ACT.pgShuffle = () => act('/act', { shuffle: true });
+ACT.pgReady = (b) => act('/act', { ready: !!b.dataset.v });
 ACT.pgSketchSend = () => { if (!D.strokes.length) return toast('Draw something first.'); act('/act', { strokes: D.strokes }); };
 // a finished chain as a picture: words and drawings in turn, drawn here in the browser in the theme's own colors
 ACT.pgChainImage = (b) => {
