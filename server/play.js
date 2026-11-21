@@ -16,10 +16,12 @@
 //  - Each game is an entry in GAMES: start(room, opts), act(room, uid, body), skip(room), view(room, uid).
 //    Stage 1: Closest guess and Story chain (play-data.js). Stage 2: Trivia (play-trivia-1.js, -2.js), Bluff the answer
 //    and Word grid (play-words.js). Stage 3: Draw and guess and Sketch chain (play-draw.js); a drawing is a list of strokes.
+//    Round 4 (crewdesk282, play-more.js): Who wrote it? and The outsider.
 const crypto = require('node:crypto');
 const { CLOSEST, STARTERS } = require('./play-data.js');
 const { BLUFF, WORDS } = require('./play-words.js');
 const { DRAW, SKETCH } = require('./play-draw.js');
+const { PROMPTS, OUTSIDER } = require('./play-more.js');   // crewdesk282: Who wrote it? and The outsider
 const TRIVIA = { ...require('./play-trivia-1.js'), ...require('./play-trivia-2.js') };   // ten categories, sixty questions each
 module.exports = function setupPlay(x) {
   const { q, now, route, bad, deny, HttpError, audit, personTeams, MODS } = x;
@@ -320,6 +322,155 @@ module.exports = function setupPlay(x) {
         return { phase: 'play', round: g.r + 1, rounds: g.n, playing: k >= 0, kind: k >= 0 ? this.kind(g, k) : null, prev: last ? (last.text != null ? { text: last.text } : { strokes: last.strokes }) : null,   // only the step before yours, never who made it
           sent: !!w, mine: w ? (w.text != null ? { text: w.text } : { strokes: w.strokes }) : null, starter: !last && k >= 0 ? g.starters[k % g.starters.length] : null,
           answered: [...g.wrote.keys()].filter((id) => room.players.has(id)), waiting: g.order.filter((id) => room.players.has(id)).length };
+      },
+    },
+    // ----- Who wrote it? (crewdesk282) -----
+    // Everyone answers a light prompt. The answers come up together without names; each player says who they think wrote
+    // each one (never their own). A point for each right match, and a point to the writer for each person their answer fooled.
+    // Nobody is sent who wrote what until the reveal.
+    whowrote: {
+      name: 'Who wrote it?', about: 'Everyone answers a light question. The answers come up without names, and you match each one to who you think wrote it. A point for each right match, and a point for each person your answer fools.', min: 4,
+      options: [{ id: 'rounds', label: 'Questions', choices: [3, 5, 8], def: 5 }],
+      start(room, o) {
+        const n = [3, 5, 8].includes(+o.rounds) ? +o.rounds : 5;
+        room.g = { order: [...room.players.keys()], qs: shuffle(PROMPTS.slice()).slice(0, n), i: 0, phase: 'write', answers: new Map(), list: null, guesses: new Map(), scores: new Map(), last: null };
+      },
+      playing: (room) => room.g.order.filter((id) => room.players.has(id)),
+      act(room, uid, b) {
+        const g = room.g;
+        if (b.next) { if (uid !== room.host) deny(); if (g.phase !== 'reveal') bad('Wait for the reveal first.'); this.next(room); return; }
+        if (!g.order.includes(uid)) bad('You joined after this game started. You’re in for the next one.');
+        if (g.phase === 'write') {
+          const text = String(b.answer == null ? '' : b.answer).replace(/\s+/g, ' ').trim(); if (!text) bad('Write an answer first.'); if (text.length > 80) bad('Keep it under 80 characters.');
+          g.answers.set(uid, text);
+          if (this.playing(room).every((id) => g.answers.has(id))) this.toGuess(room);
+        } else if (g.phase === 'guess') {
+          // { guesses: { index: userId } }: who you think wrote each answer; not your own, and only people in the game
+          const m = b.guesses && typeof b.guesses === 'object' ? b.guesses : null; if (!m) bad('Match the answers first.');
+          const mine = new Map();
+          for (const [k, v] of Object.entries(m)) {
+            const it = g.list[+k]; if (!it) bad('Match the answers on the page.'); if (it.by === uid) continue; if (v == null || v === '') continue;
+            if (+v === uid || !g.order.includes(+v)) bad('Pick someone in the game.'); mine.set(+k, +v);
+          }
+          if (!mine.size) bad('Match at least one answer.');
+          g.guesses.set(uid, mine);
+          if (this.playing(room).every((id) => g.guesses.has(id))) this.reveal(room);
+        } else bad('That question is closed.');
+      },
+      toGuess(room) {   // the answers in a random order, with no names
+        const g = room.g; g.list = shuffle([...g.answers].filter(([id]) => room.players.has(id)).map(([by, text]) => ({ by, text }))); g.guesses = new Map(); g.phase = 'guess';
+        if (g.list.length < 2) this.reveal(room);
+      },
+      reveal(room) {
+        const g = room.g; if (!g.list) g.list = [];
+        const add = (id, n) => g.scores.set(id, (g.scores.get(id) || 0) + n);
+        g.last = g.list.map((it, k) => {
+          const right = [], fooled = [];
+          for (const [uid, m] of g.guesses) { if (!room.players.has(uid) || !m.has(k)) continue; if (m.get(k) === it.by) { right.push(uid); add(uid, 1); } else { fooled.push(uid); add(it.by, 1); } }
+          return { text: it.text, by: nameOf(room, it.by), byId: it.by, right: right.map((id) => nameOf(room, id)), fooled: fooled.length };
+        });
+        g.phase = 'reveal';
+      },
+      next(room) { const g = room.g; if (g.i + 1 >= g.qs.length) { room.state = 'done'; return; } g.i++; g.phase = 'write'; g.answers = new Map(); g.list = null; g.guesses = new Map(); g.last = null; },
+      skip(room) { const g = room.g; if (g.phase === 'write') this.toGuess(room); else if (g.phase === 'guess') this.reveal(room); else this.next(room); },
+      left(room) { const g = room.g, ids = this.playing(room); if (!ids.length) return; if (g.phase === 'write' && ids.every((id) => g.answers.has(id))) this.toGuess(room); else if (g.phase === 'guess' && ids.every((id) => g.guesses.has(id))) this.reveal(room); },
+      view(room, uid) {
+        const g = room.g, inRoom = (m) => [...m.keys()].filter((id) => room.players.has(id)), mine = g.guesses.get(uid);
+        return { round: g.i + 1, rounds: g.qs.length, phase: g.phase, prompt: g.qs[g.i], playing: g.order.includes(uid), mine: g.answers.get(uid) || null,
+          answered: g.phase === 'guess' ? inRoom(g.guesses) : inRoom(g.answers),
+          people: g.order.filter((id) => room.players.has(id)).map((id) => ({ id, name: nameOf(room, id), me: id === uid })),
+          ...(g.phase === 'guess' ? { list: g.list.map((it) => ({ text: it.text, ...(it.by === uid ? { mine: true } : {}) })), guessed: mine ? Object.fromEntries(mine) : null } : {}),   // never who wrote which, before the reveal
+          ...(g.phase === 'reveal' && g.last ? { list: g.last.map((it) => ({ text: it.text, by: it.by, mine: it.byId === uid, right: it.right, fooled: it.fooled, you: mine && mine.has(g.last.indexOf(it)) ? (mine.get(g.last.indexOf(it)) === it.byId ? 'right' : 'wrong') : null })) } : {}),
+          scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
+      },
+    },
+    // ----- The outsider (crewdesk282) -----
+    // Everyone but one gets the same secret word; the outsider only knows the category. One-word hints in turn, then a vote.
+    // Caught, the outsider gets one guess at the word to win anyway. Nobody but the outsider is told who it is; the word is
+    // never sent to the outsider; votes stay hidden until the reveal.
+    outsider: {
+      name: 'The outsider', about: 'Everyone gets the same secret word except one person, who only knows the category. Give a one-word hint each, then vote on who the outsider is. Caught, the outsider can still win by guessing the word.', min: 4,
+      options: [{ id: 'rounds', label: 'Rounds', choices: [3, 5, 8], def: 3 }, { id: 'laps', label: 'Hints each', choices: [1, 2], def: 1 }],
+      norm: (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, ''),
+      start(room, o) {
+        const n = [3, 5, 8].includes(+o.rounds) ? +o.rounds : 3, laps = +o.laps === 2 ? 2 : 1;
+        const pool = shuffle(Object.entries(OUTSIDER).flatMap(([cat, words]) => words.map((w) => ({ cat, word: w }))));
+        room.g = { n, laps, i: 0, pool, scores: new Map(), outs: shuffle([...room.players.keys()]) };
+        this.round(room);
+      },
+      round(room) {   // a new word and a new outsider (taking turns, in a random order), and a new hint order
+        const g = room.g, ids = [...room.players.keys()];
+        let out = g.outs.find((id) => room.players.has(id) && !(g.done || []).includes(id)); if (out == null) { g.done = []; out = shuffle(ids.slice())[0]; }
+        g.done = (g.done || []).concat(out);
+        Object.assign(g, { item: g.pool[g.i % g.pool.length], out, order: shuffle(ids.slice()), turn: 0, hints: [], votes: new Map(), phase: 'hint', guess: null, result: null, tally: null });
+      },
+      hinter: (g) => g.order[g.turn % g.order.length],
+      moveOn(room) {   // the next person still here; after everyone's laps, the vote
+        const g = room.g; do { g.turn++; } while (g.turn < g.order.length * g.laps && !room.players.has(this.hinter(g)));
+        if (g.turn >= g.order.length * g.laps) { g.phase = 'vote'; g.votes = new Map(); }
+      },
+      act(room, uid, b) {
+        const g = room.g;
+        if (b.next) { if (uid !== room.host) deny(); if (g.phase !== 'reveal') bad('Wait for the reveal first.'); if (g.i + 1 >= g.n) { room.state = 'done'; return; } g.i++; this.round(room); return; }
+        if (!g.order.includes(uid)) bad('You joined after this round started. You’re in for the next one.');
+        if (g.phase === 'hint') {
+          if (this.hinter(g) !== uid) bad('It isn’t your turn to give a hint.');
+          const w = String(b.hint == null ? '' : b.hint).trim();
+          if (!/^[A-Za-z][A-Za-z'’-]{0,23}$/.test(w)) bad('A hint is one word.');
+          // saying the word itself would give it away; the outsider can't be stopped without telling them they hit it
+          if (uid !== g.out && (this.norm(w) === this.norm(g.item.word) || g.item.word.toLowerCase().split(/\s+/).map(this.norm).some((p) => p.length > 2 && this.norm(w).includes(p)))) bad('That gives the word away. Pick another hint.');
+          g.hints.push({ id: uid, name: nameOf(room, uid), word: w });
+          this.moveOn(room);
+        } else if (g.phase === 'vote') {
+          const v = +b.vote; if (v === uid) bad('You can’t vote for yourself.'); if (!g.order.includes(v) || !room.players.has(v)) bad('Vote for someone in the round.');
+          g.votes.set(uid, v);
+          if (g.order.filter((id) => room.players.has(id)).every((id) => g.votes.has(id))) this.count(room);
+        } else if (g.phase === 'last') {
+          if (uid !== g.out) bad('Only the outsider guesses now.');
+          const w = String(b.word == null ? '' : b.word).trim(); if (!w) bad('Type your guess.');
+          g.guess = w.slice(0, 40); this.reveal(room, this.norm(w) === this.norm(g.item.word) ? 'guessed' : 'caught');
+        } else bad('That round is over.');
+      },
+      count(room) {   // the outsider is caught only with more votes than anyone else
+        const g = room.g, t = new Map(); for (const [, v] of g.votes) t.set(v, (t.get(v) || 0) + 1);
+        const top = Math.max(0, ...t.values()), lead = [...t].filter(([, n]) => n === top).map(([id]) => id);
+        g.tally = t;
+        if (top > 0 && lead.length === 1 && lead[0] === g.out && room.players.has(g.out)) g.phase = 'last'; else this.reveal(room, 'escaped');
+      },
+      reveal(room, result) {
+        const g = room.g, add = (id, n) => g.scores.set(id, (g.scores.get(id) || 0) + n);
+        if (!g.tally) { g.tally = new Map(); for (const [, v] of g.votes) g.tally.set(v, (g.tally.get(v) || 0) + 1); }
+        g.result = result;
+        if (result === 'escaped' || result === 'guessed') add(g.out, 2);
+        else if (result === 'caught') for (const [uid, v] of g.votes) if (v === g.out && room.players.has(uid)) add(uid, 1);
+        g.phase = 'reveal';
+      },
+      skip(room) {
+        const g = room.g;
+        if (g.phase === 'hint') this.moveOn(room); else if (g.phase === 'vote') this.count(room); else if (g.phase === 'last') this.reveal(room, 'caught');
+        else { if (g.i + 1 >= g.n) room.state = 'done'; else { g.i++; this.round(room); } }
+      },
+      finish(room) { const g = room.g; if (g.phase !== 'reveal') this.reveal(room, null); room.state = 'done'; },
+      left(room, uid) {
+        const g = room.g, ids = g.order.filter((id) => room.players.has(id));
+        if (g.phase === 'reveal') return;
+        if (uid === g.out) { this.reveal(room, null); return; }   // the outsider left: the round ends with no points
+        if (g.phase === 'hint' && this.hinter(g) === uid) this.moveOn(room);
+        else if (g.phase === 'vote' && ids.length && ids.every((id) => g.votes.has(id))) this.count(room);
+      },
+      view(room, uid) {
+        const g = room.g, done = room.state === 'done', shown = g.phase === 'reveal' || done, outsider = uid === g.out, playing = g.order.includes(uid);
+        const scores = [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+        const who = this.hinter(g);
+        return { round: g.i + 1, rounds: g.n, phase: g.phase, category: g.item.cat, playing, you: { outsider: playing && outsider && !shown, turn: g.phase === 'hint' && who === uid },
+          ...(playing && !outsider || shown ? { word: g.item.word } : {}),   // never sent to the outsider before the reveal
+          hints: g.hints.map((h) => ({ name: h.name, word: h.word, me: h.id === uid })), hinter: g.phase === 'hint' ? { name: nameOf(room, who), me: who === uid } : null,
+          lap: g.laps > 1 && g.phase === 'hint' ? Math.floor(g.turn / g.order.length) + 1 : null, laps: g.laps,
+          people: g.order.filter((id) => room.players.has(id)).map((id) => ({ id, name: nameOf(room, id), me: id === uid })),
+          voted: g.votes.has(uid) ? g.votes.get(uid) : null, answered: g.phase === 'vote' ? [...g.votes.keys()].filter((id) => room.players.has(id)) : g.hints.map((h) => h.id).filter((id) => room.players.has(id)),
+          last: g.phase === 'last' ? { name: nameOf(room, g.out), me: outsider } : null,
+          ...(shown ? { out: { name: nameOf(room, g.out), me: outsider }, result: g.result, guess: g.guess, votes: [...g.tally || []].map(([id, n]) => ({ name: nameOf(room, id), n, out: id === g.out })).sort((a, b) => b.n - a.n) } : {}),
+          scores };
       },
     },
   };

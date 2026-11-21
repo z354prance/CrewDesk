@@ -25,6 +25,7 @@ server/play-data.js    the built-in libraries for Games: number questions for Cl
 server/play-trivia-1.js, play-trivia-2.js   Trivia: ten categories of sixty multiple-choice questions
 server/play-words.js   Bluff the answer's questions and Word grid's words
 server/play-draw.js    things to draw for Draw and guess, opening phrases for Sketch chain
+server/play-more.js    prompts for Who wrote it? (light, nothing private), secret words by category for The outsider
 server/metrics.js      Agent metrics (a team module): the weekly report's By Agent CSV, a week at a time; Who's who, Undo, a year kept;
                        My metrics (team module mymetrics): an agent's own row only
 server/transfer.js     moving an agent to another team or department: what follows, who holds the 1x1, Undo, notices

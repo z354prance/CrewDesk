@@ -75,7 +75,7 @@ function roomHtml(r) {
   const side = '<aside class="card pad pgside"><h3>In the room <span class="muted">' + r.players.length + '</span></h3>' + asks + players +
     '<label class="f" style="margin-top:16px">Link to this room<span class="row" style="gap:6px"><input readonly value="' + esc(link) + '" id="pgLink"><button class="btn sm" data-act="pgCopy">Copy</button></span></label><p class="sub" style="font-size:12px;margin:6px 0 0">' + esc(r.team ? r.team.name : 'The team') + ' can walk in. Anyone else with the link asks to join.</p>' +
     '<div class="pgsideacts">' + (r.host ? (r.state === 'play' ? '<button class="btn sm" data-act="pgHost" data-do="end">End this game</button>' : '') + '<button class="btn sm danger" data-act="pgHost" data-do="close">Close the room</button>' : '<button class="btn sm" data-act="pgLeave">Leave</button>') + '</div></aside>';
-  const body = r.state === 'lobby' ? lobby(r) : ({ closest, story, trivia, bluff, grid, draw, sketch })[r.game](r);
+  const body = r.state === 'lobby' ? lobby(r) : ({ closest, story, trivia, bluff, grid, draw, sketch, whowrote, outsider })[r.game](r);
   return BACK + '<h1>' + esc(r.gameName) + ' <span class="pill' + (r.state === 'play' ? ' warn' : r.state === 'done' ? '' : ' ok') + '">' + (r.state === 'play' ? 'Playing' : r.state === 'done' ? 'Finished' : 'Getting ready') + '</span></h1><div class="pgroom"><div class="pgmain">' + body + '</div>' + side + '</div>' + (me ? '' : '');
 }
 const answered = (r, uid) => r.state === 'play' && r.g && r.g.answered && r.g.phase !== 'reveal' && r.g.answered.includes(uid);
@@ -270,6 +270,54 @@ function sketch(r) {
     '<form data-form="pgLine" style="margin-top:12px"><input name="line" maxlength="120" autocomplete="off" data-keep="sk-' + g.round + '" placeholder="' + (g.prev ? 'It’s a…' : 'Something to draw…') + '" aria-label="Your words" style="width:100%"' + (g.mine && g.mine.text ? ' value="' + esc(g.mine.text) + '"' : '') + '><div class="row" style="margin-top:8px"><button class="btn primary">' + (g.sent ? 'Change it' : 'Send it') + '</button>' +
     (!g.prev && g.starter ? '<button type="button" class="btn sm" data-act="pgStarter" data-text="' + esc(g.starter) + '">Use a starter</button>' : '') + count + '</div><div class="err"></div></form>' + skip + '</section>';
 }
+// ----- Who wrote it? (crewdesk282) -----
+const lateMsg = (what) => '<section class="card pad pgcenter"><span class="emptyart">' + ic('dice') + '</span><p class="sub">This ' + what + ' started before you came in. You’re watching, and you’re in for the next one.</p></section>';
+function whowrote(r) {
+  const g = r.g; if (r.state === 'done') return finalBox(r);
+  const head = '<p class="pgstep">Question ' + g.round + ' of ' + g.rounds + '</p><p class="pgq">' + esc(g.prompt) + '</p>', sc = '<section class="card pad">' + scoreBox(g) + '</section>';
+  if (!g.playing && g.phase !== 'reveal') return lateMsg('game') + sc;
+  if (g.phase === 'write') return '<section class="card pad">' + head + '<p class="sub">A few words is plenty. Nobody sees who wrote what until the end of the round, so you can try to sound like someone else.</p>' +
+    '<form data-form="pgWho" class="row pgguess"><input name="answer" maxlength="80" autocomplete="off" placeholder="Your answer" data-keep="who-' + g.round + '" aria-label="Your answer" style="width:360px"' + (g.mine ? ' value="' + esc(g.mine) + '"' : '') + '><button class="btn primary">' + (g.mine ? 'Change it' : 'Send it') + '</button><div class="err"></div></form>' +
+    '<p class="sub">' + (g.mine ? 'Sent: <b>' + esc(g.mine) + '</b>. ' : '') + inCount(r) + ' are in.</p>' + (r.host ? '<button class="btn sm" data-act="pgHost" data-do="skip">Move on without waiting</button>' : '') + '</section>' + sc;
+  if (g.phase === 'guess') {
+    const others = g.people.filter((p) => !p.me), pick = (k) => '<select name="g' + k + '" data-keep="whog-' + g.round + '-' + k + '" aria-label="Who wrote it?"><option value="">Who wrote it?</option>' + others.map((p) => '<option value="' + p.id + '"' + (g.guessed && +g.guessed[k] === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select>';
+    return '<section class="card pad">' + head + '<p class="sub">Match each answer to who you think wrote it.</p><form data-form="pgWhoGuess"><div class="pgwho">' +
+      g.list.map((it, k) => '<div class="pgwhorow' + (it.mine ? ' mine' : '') + '"><span class="pgwhotext">' + esc(it.text) + '</span>' + (it.mine ? '<span class="pill">Yours</span>' : pick(k)) + '</div>').join('') + '</div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn primary">' + (g.guessed ? 'Change my matches' : 'Lock in my matches') + '</button><span class="muted">' + inCount(r) + ' have matched.</span></div><div class="err"></div></form>' +
+      (r.host ? '<button class="btn sm" data-act="pgHost" data-do="skip" style="margin-top:12px">Show who wrote what</button>' : '') + '</section>' + sc;
+  }
+  return '<section class="card pad">' + head + '<div class="pgwho">' + g.list.map((it) => '<div class="pgwhorow done' + (it.mine ? ' mine' : '') + '"><span class="pgwhotext">' + esc(it.text) + '<small>' + (it.mine ? 'You wrote it' : 'Written by <b>' + esc(it.by) + '</b>') +
+      (it.right.length ? ' · matched by ' + esc(it.right.join(', ')) : ' · nobody matched it') + (it.fooled ? ' · fooled ' + it.fooled : '') + '</small></span>' +
+      (it.you === 'right' ? '<span class="pill ok">You got it</span>' : it.you === 'wrong' ? '<span class="pill">Not you</span>' : '') + '</div>').join('') + '</div>' +
+    '<div class="row" style="margin-top:16px">' + hostNext(r, g.round === g.rounds ? 'See the final score' : 'Next question') + '</div></section>' + sc;
+}
+FORM.pgWho = async (d) => { const r = await api('POST', R('/act'), { answer: d.answer }); const i = $('#pgRoom input[name=answer]'); if (i) i.value = ''; take(r.room); };
+FORM.pgWhoGuess = async (d) => { const guesses = {}; for (const [k, v] of Object.entries(d)) if (/^g\d+$/.test(k) && v) guesses[k.slice(1)] = +v; take((await api('POST', R('/act'), { guesses })).room); };
+// ----- The outsider (crewdesk282) -----
+const OUT_RESULT = { escaped: 'got away with it', caught: 'was caught', guessed: 'was caught, but guessed the word' };
+function outsider(r) {
+  const g = r.g; if (r.state === 'done') return finalBox(r);
+  const sc = '<section class="card pad">' + scoreBox(g) + '</section>';
+  const head = '<p class="pgstep">Round ' + g.round + ' of ' + g.rounds + (g.lap ? ' · hints, lap ' + g.lap + ' of ' + g.laps : '') + '</p>';
+  const secret = g.phase === 'reveal' ? '' : !g.playing ? '<p class="sub">This round started before you came in. You’re watching, and you’re in for the next one.</p>'
+    : g.you.outsider ? '<div class="pgsecret out"><b>You’re the outsider.</b><span>You don’t know the word. It’s in <b>' + esc(g.category) + '</b>. Blend in.</span></div>'
+    : '<div class="pgsecret"><span class="muted">' + esc(g.category) + '</span><b>' + esc(g.word) + '</b><span>Hint at it, but not so clearly the outsider works it out.</span></div>';
+  const hints = '<div class="pgohints">' + (g.hints.length ? g.hints.map((h) => '<span class="pgoh' + (h.me ? ' me' : '') + '"><small>' + esc(h.name) + '</small><b>' + esc(h.word) + '</b></span>').join('') : '<span class="muted">Hints show here.</span>') + '</div>';
+  let body = '';
+  if (g.phase === 'hint') body = (g.you.turn ? '<form data-form="pgHint" class="row pgguess"><input name="hint" maxlength="24" autocomplete="off" placeholder="One-word hint" data-keep="hint-' + g.round + '" aria-label="Your hint"><button class="btn primary">Give my hint</button><div class="err"></div></form><p class="sub">It’s your turn. One word.</p>'
+      : '<p class="sub">Waiting for <b>' + esc(g.hinter.name) + '</b> to give a hint.</p>') + (r.host ? '<button class="btn sm" data-act="pgHost" data-do="skip">Skip ' + esc(g.hinter.me ? 'my' : g.hinter.name + '’s') + ' turn</button>' : '');
+  else if (g.phase === 'vote') body = (g.playing ? '<p class="sub">Who’s the outsider?</p><div class="pgchoices one">' + g.people.filter((p) => !p.me).map((p) => '<button class="pgchoice' + (g.voted === p.id ? ' mine' : '') + '" data-act="pgOVote" data-id="' + p.id + '"><span>' + esc(p.name) + '</span></button>').join('') + '</div>' : '') +
+      '<p class="sub" style="margin-top:12px">' + inCount(r) + ' have voted.</p>' + (r.host ? '<button class="btn sm" data-act="pgHost" data-do="skip">Count the votes now</button>' : '');
+  else if (g.phase === 'last') body = g.last.me ? '<p class="pgq">They caught you. Guess the word to win anyway.</p><form data-form="pgOutGuess" class="row pgguess"><input name="word" maxlength="40" autocomplete="off" placeholder="The word is…" data-keep="oguess-' + g.round + '" aria-label="Your guess"><button class="btn primary">Guess</button><div class="err"></div></form>'
+      : '<p class="pgq">Caught! <b>' + esc(g.last.name) + '</b> gets one guess at the word.</p>' + (r.host ? '<button class="btn sm" data-act="pgHost" data-do="skip">Skip the guess</button>' : '');
+  else body = '<p class="pgq">' + esc(g.out.me ? 'You' : g.out.name) + ' ' + (g.result ? OUT_RESULT[g.result] : 'left, so this round ended') + '.</p><p class="sub">The word was <span class="pgclue">' + esc(g.word) + '</span>' + (g.guess && g.result ? ' · the guess was “' + esc(g.guess) + '”' : '') + '</p>' +
+      (g.votes.length ? '<ul class="pgrows">' + g.votes.map((v) => '<li class="' + (v.out ? 'won' : '') + '"><span>' + esc(v.name) + (v.out ? ' <span class="muted">(the outsider)</span>' : '') + '</span><b>' + v.n + (v.n === 1 ? ' vote' : ' votes') + '</b></li>').join('') + '</ul>' : '') +
+      '<div class="row" style="margin-top:16px">' + hostNext(r, g.round === g.rounds ? 'See the final score' : 'Next round') + '</div>';
+  return '<section class="card pad">' + head + secret + hints + body + '</section>' + sc;
+}
+FORM.pgHint = async (d) => { const r = await api('POST', R('/act'), { hint: d.hint }); const i = $('#pgRoom input[name=hint]'); if (i) i.value = ''; take(r.room); };
+FORM.pgOutGuess = async (d) => take((await api('POST', R('/act'), { word: d.word })).room);
+ACT.pgOVote = (b) => act('/act', { vote: +b.dataset.id });
 ACT.pgSketchSend = () => { if (!D.strokes.length) return toast('Draw something first.'); act('/act', { strokes: D.strokes }); };
 // a finished chain as a picture: words and drawings in turn, drawn here in the browser in the theme's own colors
 ACT.pgChainImage = (b) => {
