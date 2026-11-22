@@ -3172,9 +3172,8 @@ tr.dtdept th, tr.dtdept td { font-weight: 650; }
 .orgtop { display: flex; }
 .orgtop .orgp { padding: 8px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
 .orggrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-.orgteam h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 15px; margin: 0 0 8px; }
-.orgteam h3 > span:first-child { min-width: 0; overflow-wrap: anywhere; }   /* a long team name wraps on its own; the count stays on one line */
-.orgteam h3 .muted { flex: none; white-space: nowrap; font-size: 12px; font-weight: 400; }
+.orgteam h3 { font-size: 15px; margin: 0; overflow-wrap: anywhere; }   /* the name gets the card's whole width; the count goes under it */
+.orgteam .orgcount { font-size: 12px; margin: 2px 0 8px; }
 .orgagents { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .orgp { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .orgp .orgn { display: flex; flex-direction: column; }
