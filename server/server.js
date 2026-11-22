@@ -2280,13 +2280,16 @@ EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, perAddr, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck });
 
 // ---------- My department, an org chart (decided Nov 22): who's who in your department, read-only. Names and teams only: the director, each
-// team with its manager and agents. A status dot only where the team uses Team status and only for people who already see
-// that team's board (as in Messages). Everyone in the department; never admins. A team outside a department shows alone.
+// team with its manager and agents. Everyone in the department; never admins. A team outside a department shows alone.
+// Team status (decided Nov 22, the owner's call): here everyone in the department sees everyone's current status (just its
+// name and color, as a ring around the picture), for teams that use Team status. Never the history, notes or times.
 route('GET', '/api/org', ({ user }) => {
   if (user.role === 'admin') deny();
   const nm = (id) => (id ? (q('SELECT name FROM users WHERE id=? AND disabled=0').get(id) || {}).name || null : null);
-  const teamOut = (t) => ({ id: t.id, name: t.name, manager: t.owner_id ? { id: t.owner_id, name: nm(t.owner_id), status: MSG.statusOf(user, t.owner_id) } : null,
-    agents: q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(t.id).map((a) => ({ id: a.id, name: a.name, status: MSG.statusOf(user, a.id) })) });
+  const stOf = (id) => { const s = STATUS ? STATUS.current(id) : null; if (!s || !MODS.isOn(s.team, 'status')) return null;
+    const c = q('SELECT t.color FROM st_current c JOIN st_types t ON t.id=c.type_id WHERE c.user_id=?').get(id); return { name: s.name, base: s.base, color: c ? c.color : null }; };
+  const teamOut = (t) => ({ id: t.id, name: t.name, manager: t.owner_id ? { id: t.owner_id, name: nm(t.owner_id), status: stOf(t.owner_id) } : null,
+    agents: q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(t.id).map((a) => ({ id: a.id, name: a.name, status: stOf(a.id) })) });
   return { orgs: MSG.circles(user).map((c) => {
     if (c[0] === 'd') { const d = q('SELECT id, name, director_id FROM departments WHERE id=?').get(+c.slice(1)); if (!d) return null;
       return { kind: 'department', name: d.name, director: d.director_id ? { id: d.director_id, name: nm(d.director_id) } : null, teams: q('SELECT id, name, owner_id FROM teams WHERE department_id=? ORDER BY name COLLATE NOCASE').all(d.id).map(teamOut) }; }

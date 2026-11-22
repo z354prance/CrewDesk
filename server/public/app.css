@@ -3167,17 +3167,31 @@ button.fngmm{cursor:pointer;border-color:var(--accent)}button.fngmm:hover{border
 .dtleg span { display: inline-flex; align-items: center; gap: 4px; }
 .dtleg i { width: 12px; height: 3px; border-radius: var(--r-pill); display: inline-block; }
 tr.dtdept th, tr.dtdept td { font-weight: 650; }
-/* Org chart */
-.orgdept { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
-.orgtop { display: flex; }
-.orgtop .orgp { padding: 8px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
+/* My department: a tree. The director on top, a line down into the department's frame, and in each team a line from
+   the manager down to the agents. */
+.orgdept { display: flex; flex-direction: column; align-items: center; margin-bottom: 24px; }
+.orghead { display: flex; flex-direction: column; align-items: center; }
+.orgboss { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); box-shadow: 0 1px 2px var(--line); }
+.orgboss .orgn b { font-size: 15px; }
+.orgboss.me b { color: var(--accent); }
+.orgstem { width: 2px; height: 28px; background: var(--line); }
+.orgframe { position: relative; align-self: stretch; border: 2px solid var(--line); border-radius: var(--r-lg); padding: 28px 16px 16px; }
+.orglabel { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); padding: 2px 12px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--panel); color: var(--muted); font-size: 12px; white-space: nowrap; }
 .orggrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .orgteam h3 { font-size: 15px; margin: 0; overflow-wrap: anywhere; }   /* the name gets the card's whole width; the count goes under it */
-.orgteam .orgcount { font-size: 12px; margin: 2px 0 8px; }
-.orgagents { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.orgteam .orgcount { font-size: 12px; margin: 2px 0 12px; }
+.orgnomgr { font-size: 13px; margin: 0; }
+/* the manager's line down to their agents, with a short branch to each */
+.orgagents { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 0 10px; padding-left: 16px; border-left: 2px solid var(--line); }
+.orgagents .orgp { position: relative; }
+.orgagents .orgp::before { content: ''; position: absolute; left: -16px; top: 50%; width: 12px; border-top: 2px solid var(--line); }
+.orgagents .orgp:last-child::after { content: ''; position: absolute; left: -18px; top: calc(50% + 2px); bottom: -4px; width: 2px; background: var(--panel); }   /* the line stops at the last agent */
 .orgp { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.orgp .orgn { display: flex; flex-direction: column; }
+.orgn { display: flex; flex-direction: column; }
 .orgp.me b { color: var(--accent); }
 /* Calendar: your checklists on the days they're for */
 .chip.list { background: var(--accent-soft); color: var(--accent-deep); }
 .chip.list.done { text-decoration: line-through; opacity: .7; }
+/* My department: Team status as a ring around each picture */
+.orgav { display: inline-flex; border-radius: 50%; flex: none; }
+.orgav.on .av { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--st); }

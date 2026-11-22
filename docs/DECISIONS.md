@@ -128,8 +128,10 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
 
 **Everyone** (decided Nov 22)
 - My department (an org chart; first called Org chart, renamed because it only shows your own department): everyone
-  in a department reads who's who (director, teams, managers, agents): names and teams only. A Team status dot shows
-  only for people whose team board the reader already sees, as in Messages. Never admins.
+  in a department reads who's who (director, teams, managers, agents): names and teams only. Everyone's current Team
+  status shows as a ring around their picture, to everyone in the department (the owner's call, Nov 22; Messages still
+  shows status only to people who see that team's board): just the status's name and color, for teams that use Team
+  status, never its history, notes or times. Never admins.
 - A person's checklists show on their own Calendar on the days they're for; planner data stays owner-only.
 - The director's Teams overview draws the department's six-month trend and each team's side by side, from the
   teams' attendance the director already reads (no new route).

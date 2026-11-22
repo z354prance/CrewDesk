@@ -1,7 +1,7 @@
 'use strict';
 // Everyone, Nov 22:
-//  - My department (an org chart): who's who in your department, names and teams only; a status dot only where you'd see that team's board
-//    anyway. Everyone in the department; a team outside one shows alone; never admins
+//  - My department (an org chart): who's who in your department, names and teams only, with everyone's current Team status
+//    (teams that use it). Everyone in the department; a team outside one shows alone; never admins
 //  - your checklists on your own Calendar, on the days they're for (owner-only, like all planner data)
 //  - the director's department trend is drawn in the browser from data the director already reads (no new route)
 const test = require('node:test'), assert = require('node:assert/strict');
@@ -14,7 +14,7 @@ test('org chart, checklists on the calendar', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url), A = W.teams.A;
 
-  await t.test('org chart: your department, names and teams only', async () => {
+  await t.test('My department: names and teams, and everyone’s status', async () => {
     const o = (await W.jake.get('/api/org')).json.orgs;
     assert.equal(o.length, 1); assert.equal(o[0].kind, 'department'); assert.equal(o[0].director.id, W.ids.dina);
     const ta = o[0].teams.find((x) => x.id === A);
@@ -27,8 +27,14 @@ test('org chart, checklists on the calendar', async (t) => {
     // status dots: only for people who see that team's board
     assert.equal((await W.tay.put('/api/teams/' + A + '/modules', { status: true })).status, 200);
     const me = (await W.lani.get('/api/status/me')).json; assert.equal((await W.lani.put('/api/status/me', { typeId: me.types.find((x) => x.base !== 'offline').id })).status, 200);
-    const seen = (c) => c.get('/api/org').then((r) => r.json.orgs[0].teams.find((x) => x.id === A).agents.find((a) => a.id === W.ids.lani).status);
+    const seen = (c) => c.get('/api/org').then((r) => r.json.orgs.flatMap((o) => o.teams).find((x) => x.id === A).agents.find((a) => a.id === W.ids.lani).status);
     assert.ok(await seen(W.jake), 'a teammate sees it'); assert.ok(await seen(W.tay), 'the manager sees it'); assert.ok(await seen(W.dina), 'the director sees it');
+    // anyone in the department sees it here (the owner's call): a second team's agent too
+    const C = (await W.admin.post('/api/admin/teams', { name: 'Team C', ownerId: W.ids.max })).json.id; await W.admin.patch('/api/teams/' + C, { departmentId: W.dept });
+    assert.ok(await seen(W.max), 'a manager of another team in the department');
+    const st = await seen(W.jake); assert.deepEqual(Object.keys(st).sort(), ['base', 'color', 'name'], 'its name and color only');
+    assert.equal((await W.tay.put('/api/teams/' + A + '/modules', { status: false })).status, 200);
+    assert.equal(await seen(W.jake), null, 'not for a team that doesn’t use Team status');
   });
 
   await t.test('checklists show on their owner’s calendar, on the days they’re for', async () => {
