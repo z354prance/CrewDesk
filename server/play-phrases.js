@@ -1,5 +1,5 @@
 'use strict';
-// Missing letters (crewdesk285): phrases to fill in, by category. Written for CrewDesk: common sayings and everyday
+// Missing letters: phrases to fill in, by category. Written for CrewDesk: common sayings and everyday
 // things, nothing quoted from a song, film or book. Letters, spaces, hyphens and apostrophes only.
 const PHRASES = {
   'Saying': ['Better late than never', 'Practice makes perfect', 'Time flies when you’re having fun', 'The early bird gets the worm', 'Actions speak louder than words',

@@ -32,6 +32,6 @@ CrewDesk is one program with one SQLite database, so it must never run as two co
 - Restore a backup: scale to 0, put the files back on the disk as DEPLOY.md describes, scale to 1.
 
 ## Trying it on one machine
-`test/keycloak.yaml` is a throwaway Keycloak for testing single sign-on. The scripts that create a test cluster with
-k3d, load CrewDesk and Keycloak into it and run the checks are kept outside this repository (`tools/36-k8s-test.bat`).
+`test/keycloak.yaml` is a throwaway Keycloak for testing single sign-on. On one machine, a k3d or kind cluster can
+run CrewDesk and that Keycloak together: build the image, load it into the cluster, apply both files.
 A one-machine cluster can't show the disk following CrewDesk to another node; that needs a real cluster.

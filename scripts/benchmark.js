@@ -3,7 +3,7 @@
 const {startServer,seed}=require('../tests/helpers');
 const {DatabaseSync}=require('node:sqlite');
 const fs=require('node:fs'),path=require('node:path');
-(async()=>{const s=await startServer();try{const W=await seed(s.url),db=new DatabaseSync(path.join(s.dir,'absence.db'));
+(async()=>{const s=await startServer();try{const W=await seed(s.url),db=new DatabaseSync(path.join(s.dir,'crewdesk.db'));
  db.exec('BEGIN');const person=db.prepare('INSERT INTO people(team_id,name,settings,created_at) VALUES(?,?,?,?)'),entry=db.prepare("INSERT INTO entries(person_id,date,hours,cat,type,note,created_at) VALUES(?,'2026-10-01',1,'absent','Other','',?)");
  for(let i=0;i<1000;i++){const id=person.run(W.teams.A,'Benchmark '+i,'{}',Date.now()).lastInsertRowid;for(let j=0;j<20;j++)entry.run(id,Date.now());}db.exec('COMMIT');db.close();
  const report={people:1000,attendanceEntries:20000,measurements:{}};

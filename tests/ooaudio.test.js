@@ -30,7 +30,7 @@ test('call recordings in a 1x1', async (t) => {
   for (const [who, c] of [['another agent', W.lani], ['another manager', W.max], ['an admin', W.admin]]) assert.equal((await play(c, url)).status, 403, who);
   assert.equal((await play(W.lani, url.replace('/' + th + '/', '/' + other + '/'))).status, 404, 'not through another 1x1 either');
   // kept 90 days from the upload, then removed; the notes stay
-  const { DatabaseSync } = require('node:sqlite'), path = require('node:path'), TN = () => { const d = new DatabaseSync(path.join(srv.dir, 'absence.db')); return d; };
+  const { DatabaseSync } = require('node:sqlite'), path = require('node:path'), TN = () => { const d = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); return d; };
   const aid = +url.split('/').pop(), sweep = async () => assert.equal((await W.admin.post('/api/admin/storage/cleanup')).status, 200);
   { const d = TN(); d.prepare('UPDATE note_images SET created_at=created_at-? WHERE id=?').run(89 * 86400e3, aid); d.close(); } await sweep(); assert.equal((await play(W.jake, url)).status, 200, '89 days: still there');
   const ver = (await W.jake.get('/api/oneones/' + th)).json.entries[0].version;

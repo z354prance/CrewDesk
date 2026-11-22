@@ -1,5 +1,5 @@
 'use strict';
-// ClamAV upkeep (crewdesk281): "Update now" runs one freshclam check (the background one stops meanwhile and starts again
+// ClamAV upkeep: "Update now" runs one freshclam check (the background one stops meanwhile and starts again
 // after), what freshclam says is kept (last check, outdated program), and only admins can start it.
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');

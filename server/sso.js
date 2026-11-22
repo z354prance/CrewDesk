@@ -151,7 +151,7 @@ module.exports = function setupSso(x) {
     return back(res, '/');
   };
   route('GET', '/auth/callback', { auth: false, raw: true }, onCallback);
-  route('GET', '/api/sso/callback', { auth: false, raw: true }, onCallback);   // the address before crewdesk265
+  route('GET', '/api/sso/callback', { auth: false, raw: true }, onCallback);   // the older callback address
 
   // an account single sign-on made that nobody has used: no password, an agent with no team, and nothing of its own
   function strayOf(id) {

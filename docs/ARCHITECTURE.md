@@ -14,6 +14,13 @@ server/encryption.js   Storage & backups › Encryption: the key (KEY_DIR, outsi
 server/cde.js          the encrypted file format (AES-256-GCM in 64 KiB pieces, any part readable on its own)
 server/atrest.js       Files' contents and pictures on this disk, plain or <name>.enc; converts them (and their backups) in the background
 server/hostsettings.js Health > Server settings: time zone, address, proxies in front, backups kept, company certificates (in place of environment variables)
+server/health.js       Admin > Health: disk, the nightly backup and its weekly restore check, file storage, the helpers, the version; sizes and states only
+server/meters.js       Server load for Health: CPU, memory and network from the container's cgroup (v2 or v1), sampled every 5 s, 15 min in memory
+server/sidecars.js     starts and watches the helpers inside the Docker image while an admin has them on: the website snapshot helper and ClamAV
+server/snapshot.js     asks the snapshot helper (helper/snapshot/server.js, Chromium) for a full-page picture of a public website
+server/filestore.js    where Files' bytes live: this disk (data/files/<sha256>) or Nextcloud
+server/offsite.js      off-site copies of the nightly backups on Nextcloud, kept by the same daily/weekly/monthly rule
+server/recover-admin.js run on the server when every admin is locked out: lists admins, gives one a temporary password (see DEPLOY.md)
 server/teamdata.js     team and department backup & restore: JSON files with rosters, attendance, team notes, shared notes, 1x1s and pictures
 server/modules.js      team modules a manager turns on per team (admin switch for everyone), and the Shared notes module
 server/files.js        Files (a module): team, department, leadership and personal spaces, uploads, versions, recycle bin; bytes in data/files/<sha256>
@@ -33,6 +40,8 @@ server/play-phrases.js phrases by category for Missing letters
 server/metrics.js      Agent metrics (a team module): the weekly report's By Agent CSV, a week at a time; Who's who, Undo, a year kept;
                        My metrics (team module mymetrics): an agent's own row only
 server/transfer.js     moving an agent to another team or department: what follows, who holds the 1x1, Undo, notices
+server/pto.js          PTO limits and the Department time off calendar: Pre-planned hours only; a heads-up, never a block
+server/bulletin.js     Bulletin: announcements with "read by", polls, quick links (team or department), and a new agent's onboarding checklist
 server/checklists.js   Checklists: each person's own lists with a schedule (owner-only planner data)
 server/games.js        quick game cards: lights out, minesweeper, sliding tiles, make the number (daily boards), typing sprint, memory match; private scores
 server/sudoku.js       the mini sudoku's daily 6×6 grid, made from the date (one solution, same for everyone)
@@ -47,7 +56,6 @@ server/care.js         CARE reviews in 1x1s: department rubrics (`care_rubrics`,
 server/care-rubric.js  the Call and Email rubrics a department starts with
 server/crosstrain.js   Crosstrain Matrix (leads only): a department's skills (`xt_skills`) and each agent's level on them (`xt_levels`); `uncovered()` for the schedule
 server/prep.js         1x1 prep (a manager's tool): what's happened since the last 1x1, worked out when opened; `prep_settings` (Break/Lunch section per team)
-server/meters.js       Server load for Health: CPU, memory and network from the container's cgroup (v2 or v1), sampled every 5 s, 15 min in memory
 server/outage.js       Outage board (a department module, switch in `ob_dept`, not `team_modules`): services, incidents, updates, reports, Outage team, 7/14/30-day history
 server/cards.js        Cards (always on): birthday and other cards, signatures (note + picture/GIF or sticker), birthdays; hidden from the recipient until the day
 server/public/
@@ -72,8 +80,16 @@ server/public/
   care.js              CARE reviews: the guide through the rubric, the rubric to read, the rubric editor (wrapped, window.CDCARE; lazy-loaded)
   crosstrain.js        Crosstrain Matrix: each team's agents against the department's skills, the skill form (wrapped, window.CDXT; lazy-loaded)
   cards.js             Cards page, one card, signing, Start a card, birthdays, the Home pieces and confetti (wrapped, window.CDCARDS)
-Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production
-tests/                 node --test suite (no dependencies)
+  bulletin.js          Bulletin page and the onboarding checklist on an agent's record and Home
+  guide.js             the User guide: one topic per feature, shown by role, plus the "What's new" lines (keep it current, see AGENTS.md)
+helper/snapshot/server.js  the website snapshot helper: its own small process in the Docker image, drives Chromium (no npm packages)
+Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production (SETUP.txt is the one-page version)
+deploy/k8s/            a Kubernetes manifest and notes, for running it on a cluster instead of Docker Compose
+tests/                 node --test suite (no dependencies); tests/fixtures/ holds older database schemas and test certificates
+scripts/benchmark.js   times the busiest requests on a throwaway database (see Reliability checks)
+scripts/test-year.js   runs the suite as if it were each coming day, to catch tests that only pass on some dates
+branding/              favicon.svg (used by the app) and the CrewDesk logo source files
+docs/                  this file, and DECISIONS.md: what was decided and why, including ideas turned down
 ```
 
 No build step and no npm packages: Node 24 built-ins only (`node:sqlite` for the database).
@@ -115,7 +131,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
   notes in `oneone_mgrnotes` and shared follow-ups).
 - Rosters only show agents: queries filter with `(u.id IS NULL OR u.role='agent')`.
 
-## Data model (SQLite, `data/absence.db`)
+## Data model (SQLite, `data/crewdesk.db`)
 
 | Table | What |
 |---|---|
@@ -222,10 +238,16 @@ duplicate names across the files and the load order.
 
 ## Reliability checks
 
-See `docs/ROADMAP.md` for the reliability work done in Nov 2026. Password verification uses asynchronous scrypt with bounded concurrency; login reloads the account afterward to preserve concurrent lockout behavior. Password creation, resets and verification all use the same bounded asynchronous scrypt worker queue (at most eight operations in flight). No password derivation runs inside a SQLite transaction. After deriving a password, write routes recheck the signed-in actor, session, target account and applicable permissions; public setup/signup and recovery repeat their uniqueness and single-use checks before writing. The standalone recover-admin command remains a synchronous offline recovery tool.
+Password verification uses asynchronous scrypt with bounded concurrency; login reloads the account afterward to preserve concurrent lockout behavior. Password creation, resets and verification all use the same bounded asynchronous scrypt worker queue (at most eight operations in flight). No password derivation runs inside a SQLite transaction. After deriving a password, write routes recheck the signed-in actor, session, target account and applicable permissions; public setup/signup and recovery repeat their uniqueness and single-use checks before writing. The standalone recover-admin command remains a synchronous offline recovery tool.
 
 Backup downloads use `server/backup-integrity.js` for streamed checksums and a format-versioned inventory. Restore verifies manifest-bearing archives before copying payloads. The Health restore check asynchronously verifies local attachment bytes against database metadata; remote-only bytes and separately managed encryption keys remain external dependencies.
 
 Representative older schemas are in `tests/fixtures/upgrades/`. `tests/upgrade-restarts.test.js` checks upgrade plus two subsequent starts, preserved attendance and image bytes, access rules, indexes and foreign-key integrity. These fixtures contain synthetic data only.
 
 **Catch up** (`viewCatchUp` in `public/app-home.js`, `#/catch-up`) is built only from existing read endpoints (Messages, Team and Department notes, 1x1s, Files updates) plus the Schedules and Website builds `homeRows()`, so it can never show more than the person can open, and it never marks anything seen. The sidebar's time zone line is `sideZone()` in `public/app.js`. Home helpers are grouped under `S.homeHelpers`. The team attendance endpoint groups entries by person once instead of scanning the complete entry list for each person.
+
+**Performance.** `node scripts/benchmark.js report.json` starts a throwaway server with the test roster plus 1,000 made-up
+people and 20,000 attendance entries, and times the busiest requests (team attendance, search, Home, a backup download).
+It never touches real data. On a desktop PC the team attendance request takes about 40 ms with that much data (it groups
+entries by person once rather than scanning every entry for each person). These are not production guarantees; run it
+on the real server if pauses show up. Nightly compaction still runs synchronously in SQLite.

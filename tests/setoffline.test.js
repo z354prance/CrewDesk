@@ -10,7 +10,7 @@ const { startServer, seed } = require('./helpers');
 test('set an agent to Offline', async (t) => {
   const srv = await startServer({ TZ: 'America/Chicago' }); t.after(() => srv.stop());
   const W = await seed(srv.url), A = W.teams.A, sb = '/api/teams/' + A + '/status';
-  const db = () => new DatabaseSync(path.join(srv.dir, 'absence.db'));
+  const db = () => new DatabaseSync(path.join(srv.dir, 'crewdesk.db'));
   // moves someone's current status back in time, as if they'd picked it `min` minutes ago
   const backdate = (uid, min) => { const d = db(); try { const at = Date.now() - min * 60e3; d.prepare('UPDATE st_current SET since=? WHERE user_id=?').run(at, uid); d.prepare('UPDATE st_log SET from_at=? WHERE user_id=? AND to_at IS NULL').run(at, uid); return at; } finally { d.close(); } };
   const pick = async (c, name) => { const m = (await c.get('/api/status/me')).json; return (await c.put('/api/status/me', { typeId: m.types.find((x) => x.name === name).id })).json; };

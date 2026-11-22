@@ -44,7 +44,7 @@ test('restore check detects missing pictures and same-size damaged files without
   const day = new Date().toLocaleDateString('en-CA'), dir = path.join(s.dir, 'backups', day); fs.mkdirSync(path.join(dir, 'files'), { recursive: true }); fs.mkdirSync(path.join(dir, 'images'));
   const content = Buffer.from('healthy'), sha = crypto.createHash('sha256').update(content).digest('hex');
   const pic = Buffer.from('picture'), picsha = crypto.createHash('sha256').update(pic).digest('hex');
-  const live = new DatabaseSync(path.join(s.dir, 'absence.db'));
+  const live = new DatabaseSync(path.join(s.dir, 'crewdesk.db'));
   live.prepare('INSERT INTO file_blobs(sha,size,local,remote,at) VALUES(?,?,1,0,?)').run(sha, content.length, Date.now());
   live.prepare("INSERT INTO note_images(scope,scope_id,mime,data,file,size,sha,created_at) VALUES('team',?,'image/png',X'',?,?,?,?)").run(W.teams.A, picsha + '.png', pic.length, picsha, Date.now());
   live.exec("VACUUM INTO '" + path.join(dir, 'crewdesk.db').replace(/'/g, "''") + "'"); live.close();

@@ -13,7 +13,7 @@ test('the admin’s activity log leaves out Manager shadow, Bulletin, checklists
   assert.equal((await W.lani.post('/api/people/' + W.ids.jakePerson + '/entries', { date: today, hours: 4, cat: 'absent', type: 'Sick' })).status, 200);
   assert.equal((await W.tay.post('/api/bulletin', { kind: 'announce', scope: 't' + A, title: 'Hello team' })).status, 200);
   assert.equal((await W.tay.put('/api/pto/limits', { scope: 'team', id: A, people: 2 })).status, 200);
-  const db = new DatabaseSync(path.join(srv.dir, 'absence.db'), { readOnly: true }); let all; try { all = db.prepare('SELECT action FROM audit').all().map((r) => r.action); } finally { db.close(); }
+  const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db'), { readOnly: true }); let all; try { all = db.prepare('SELECT action FROM audit').all().map((r) => r.action); } finally { db.close(); }
   for (const a of ['shadow.turned_on', 'shadow.notes', 'shadow.attendance', 'pto.limit']) assert.ok(all.includes(a), a + ' is still recorded');
   assert.ok(all.some((a) => a.startsWith('bulletin.')), 'the post is still recorded');
   const hidden = /^(shadow|bulletin|onboarding|pto)\./;

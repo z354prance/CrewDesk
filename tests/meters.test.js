@@ -1,5 +1,5 @@
 'use strict';
-// Server load on Admin › Health (crewdesk279): the container's CPU, memory and network from its control group (both
+// Server load on Admin › Health: the container's CPU, memory and network from its control group (both
 // layouts), with the container's own limits; admins only; nothing about anyone's data.
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');

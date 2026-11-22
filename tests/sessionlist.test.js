@@ -35,7 +35,7 @@ test('sign-in ends 12 hours after signing in, whatever the activity', async (t) 
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url);
   const { DatabaseSync } = require('node:sqlite'), path = require('node:path');
-  const age = (name, ms) => { const db = new DatabaseSync(path.join(srv.dir, 'absence.db')); db.prepare('UPDATE sessions SET created=created-?, last_seen=last_seen-? WHERE user_id=(SELECT id FROM users WHERE username=?)').run(ms, Math.min(ms, 6 * 60e3), name); db.close(); };
+  const age = (name, ms) => { const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); db.prepare('UPDATE sessions SET created=created-?, last_seen=last_seen-? WHERE user_id=(SELECT id FROM users WHERE username=?)').run(ms, Math.min(ms, 6 * 60e3), name); db.close(); };
   const me = (await W.lani.get('/api/me')).json; assert.ok(me.signOutIn > 11.9 * 3600e3 && me.signOutIn <= 12 * 3600e3);
   // 11 hours in and still active: signed in, with an hour left (never stretched past the 12 hours)
   age('lani', 11 * 3600e3);
@@ -43,7 +43,7 @@ test('sign-in ends 12 hours after signing in, whatever the activity', async (t) 
   const L = (await W.lani.get('/api/me/sessions')).json.sessions; assert.equal(L.length, 1);
   // past 12 hours: signed out, even though the tab was active minutes ago; a session marked "keep me signed in" from before too
   age('lani', 61 * 60e3); assert.equal((await W.lani.get('/api/me')).status, 401);
-  { const db = new DatabaseSync(path.join(srv.dir, 'absence.db')); db.prepare("UPDATE sessions SET remember=1, expires=expires+30*86400000, created=created-13*3600000 WHERE user_id=(SELECT id FROM users WHERE username='jake')").run(); db.close(); }
+  { const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); db.prepare("UPDATE sessions SET remember=1, expires=expires+30*86400000, created=created-13*3600000 WHERE user_id=(SELECT id FROM users WHERE username='jake')").run(); db.close(); }
   assert.equal((await W.jake.get('/api/me')).status, 401);
   // signing in again starts a new 12 hours
   const again = new Client(srv.url); await again.login('lani', W.PW); assert.equal((await again.get('/api/me')).status, 200);

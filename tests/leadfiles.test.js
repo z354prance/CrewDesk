@@ -74,7 +74,7 @@ test('leadership files: an older database is upgraded in place, keeping every sp
   const f = (await up(W.tay, S, 'Keep me.txt', 'still here')).json.item;
   await srv.stop(); srv = null;
   // put file_spaces back the way it was before Leadership files (no 'lead', no lead_dept_id)
-  let db = new DatabaseSync(path.join(dir, 'absence.db'));
+  let db = new DatabaseSync(path.join(dir, 'crewdesk.db'));
   db.exec(`PRAGMA foreign_keys=OFF; BEGIN;
     CREATE TABLE fs_old(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('team','dept','user')),
       team_id INTEGER UNIQUE REFERENCES teams(id) ON DELETE SET NULL, department_id INTEGER UNIQUE REFERENCES departments(id) ON DELETE SET NULL,
@@ -87,7 +87,7 @@ test('leadership files: an older database is upgraded in place, keeping every sp
   const tay = await new Client(srv.url).login('tay', W.PW), dina = await new Client(srv.url).login('dina', W.PW);
   assert.equal((await tay.get('/api/files/node/' + f.id + '/download')).text, 'still here');
   const DL = (await dina.get('/api/files')).json.leads; assert.equal(DL.length, 1, 'Leadership files work after the upgrade: ' + JSON.stringify(DL));
-  db = new DatabaseSync(path.join(dir, 'absence.db'));
+  db = new DatabaseSync(path.join(dir, 'crewdesk.db'));
   try {
     assert.match(db.prepare("SELECT sql FROM sqlite_master WHERE name='file_spaces'").get().sql, /'lead'/);
     const after = db.prepare('SELECT id, kind, team_id FROM file_spaces ORDER BY id').all().map((r) => ({ ...r }));

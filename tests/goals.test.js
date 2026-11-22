@@ -94,7 +94,7 @@ test('goals in a 1x1', async (t) => {
   });
 
   await t.test('nothing but the action is logged, and admins don’t see even that', async () => {
-    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(require('node:path').join(srv.dir, 'absence.db'));
+    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(require('node:path').join(srv.dir, 'crewdesk.db'));
     const rows = db.prepare("SELECT * FROM audit WHERE action LIKE 'oneone.goal%'").all(); db.close();
     assert.ok(rows.length > 5); for (const r of rows) { assert.ok(!/billing|call|Goal \d|Jake|Lani/i.test(JSON.stringify(r)), 'no titles, text or names'); assert.equal(r.person_id, null); }
     assert.ok(!JSON.stringify((await W.admin.get('/api/admin/audit')).json).includes('oneone.goal'));

@@ -1,8 +1,8 @@
 services:
-  absence-tracker:
+  crewdesk:
     build: .
-    image: absence-tracker:latest
-    container_name: absence-tracker
+    image: crewdesk:latest
+    container_name: crewdesk
     restart: unless-stopped
     ports:
       - "127.0.0.1:8087:8080"   # only reachable on this machine; put a reverse proxy in front of it

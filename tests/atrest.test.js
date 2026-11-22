@@ -1,5 +1,5 @@
 'use strict';
-// Encryption on CrewDesk's own disk (crewdesk271): with Encryption on, Files' contents, pictures and their nightly backups
+// Encryption on CrewDesk's own disk: with Encryption on, Files' contents, pictures and their nightly backups
 // are kept as <name>.enc; what's already there is converted in the background (each checked first) and back again when
 // it's turned off. People see no difference: downloads, ranges and pictures read the same. Health checks encrypted
 // backups, and a downloaded backup with encrypted copies imports on another server with the recovery key.
@@ -34,7 +34,7 @@ test('Files and pictures on this disk', async (t) => {
   // last night's backup, as the nightly job makes it: pictures hard-linked, Files' contents copied
   const day = new Date().toLocaleDateString('en-CA'), bdir = path.join(a.dir, 'backups', day);
   fs.mkdirSync(path.join(bdir, 'images'), { recursive: true }); fs.mkdirSync(path.join(bdir, 'files'), { recursive: true });
-  { const live = new DatabaseSync(path.join(a.dir, 'absence.db')); live.exec("VACUUM INTO '" + path.join(bdir, 'crewdesk.db') + "'"); live.close(); }
+  { const live = new DatabaseSync(path.join(a.dir, 'crewdesk.db')); live.exec("VACUUM INTO '" + path.join(bdir, 'crewdesk.db') + "'"); live.close(); }
   for (const f of fs.readdirSync(path.join(a.dir, 'images'))) fs.linkSync(path.join(a.dir, 'images', f), path.join(bdir, 'images', f));
   for (const f of fs.readdirSync(path.join(a.dir, 'files'))) if (/^[0-9a-f]{64}$/.test(f)) fs.copyFileSync(path.join(a.dir, 'files', f), path.join(bdir, 'files', f));
 

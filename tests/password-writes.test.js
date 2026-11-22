@@ -15,14 +15,14 @@ test('simultaneous initial setup creates exactly one admin', async (t) => {
   const s = await gatedServer(t); s.enable();
   const results = await Promise.all(['first', 'second'].map((username) => new Client(s.url).post('/api/setup', { ...setupBody, username })));
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
-  const db = new DatabaseSync(path.join(s.dir, 'absence.db')); try { assert.equal(db.prepare('SELECT COUNT(*) n FROM users').get().n, 1); } finally { db.close(); }
+  const db = new DatabaseSync(path.join(s.dir, 'crewdesk.db')); try { assert.equal(db.prepare('SELECT COUNT(*) n FROM users').get().n, 1); } finally { db.close(); }
 });
 test('concurrent signups cannot create duplicate accounts or orphan people', async (t) => {
   const s = await gatedServer(t), a = new Client(s.url); await a.post('/api/setup', setupBody); s.enable();
   const body = { first: 'Sam', last: 'Lee', username: 'sam', password: 'correcthorse2' };
   const r = await Promise.all([new Client(s.url).post('/api/signup', body), new Client(s.url).post('/api/signup', body)]);
   assert.deepEqual(r.map((x) => x.status).sort(), [200, 400]);
-  const db = new DatabaseSync(path.join(s.dir, 'absence.db')); try { assert.equal(db.prepare('SELECT COUNT(*) n FROM people').get().n, 1); } finally { db.close(); }
+  const db = new DatabaseSync(path.join(s.dir, 'crewdesk.db')); try { assert.equal(db.prepare('SELECT COUNT(*) n FROM people').get().n, 1); } finally { db.close(); }
 });
 test('a recovery code can succeed only once when two recoveries overlap', async (t) => {
   const s = await gatedServer(t), a = new Client(s.url); await a.post('/api/setup', setupBody);

@@ -29,7 +29,7 @@ test('last week on Home', async (t) => {
   await W.tay.post('/api/oneones/' + th + '/followups', { text: 'Review the callback script' });
   await W.tay.post('/api/oneones/' + th + '/followups', { text: 'Fresh one' });
   assert.strictEqual((await W.tay.get('/api/home/week?from=' + mon)).json.oneones.find((o) => o.name === 'Lani K').oldFollowups, 0, 'new ones don’t count');
-  const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(require('node:path').join(srv.dir, 'absence.db'));
+  const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(require('node:path').join(srv.dir, 'crewdesk.db'));
   db.prepare("UPDATE oneone_followups SET created_at=? WHERE text='Review the callback script'").run(Date.now() - 15 * 86400e3); db.close();
   const r2 = (await W.tay.get('/api/home/week?from=' + mon)).json;
   assert.strictEqual(r2.oneones.find((o) => o.name === 'Lani K').oldFollowups, 1);

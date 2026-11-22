@@ -15,7 +15,7 @@ test('manager shadow', async (t) => {
   const W = await seed(srv.url), A = W.teams.A, B = W.teams.B, sh = (u) => '/api/teams/' + A + '/shadow/' + W.ids[u];
   const set = (mods, extra = {}) => W.tay.put(sh('lani'), { on: true, mods, ...extra });
   const mine = async () => (await W.lani.get('/api/me')).json.user.shadow;
-  const auditRows = () => { const db = new DatabaseSync(path.join(srv.dir, 'absence.db'), { readOnly: true }); try { return db.prepare('SELECT action, detail FROM audit').all(); } finally { db.close(); } };
+  const auditRows = () => { const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db'), { readOnly: true }); try { return db.prepare('SELECT action, detail FROM audit').all(); } finally { db.close(); } };
 
   await t.test('only the team’s manager sets it up, and only for agents on their team', async () => {
     assert.equal(await mine(), null);
@@ -225,7 +225,7 @@ test('manager shadow', async (t) => {
     assert.deepEqual((await W.jake.get('/api/oneones/' + th + '/shadow')).json.offer, []); assert.deepEqual((await W.jake.get('/api/oneones/asks')).json.asks, []);
     const no = (await W.tay.get('/api/oneones/' + th + '/shadow-ask')).json.shadows[0]; assert.deepEqual([no.state, no.canAsk, !!no.again], ['no', false, true]);
     assert.equal((await W.tay.post('/api/oneones/' + th + '/shadow-ask', { shadowId: W.ids.lani })).status, 400);
-    { const { DatabaseSync } = require('node:sqlite'), d = new DatabaseSync(require('node:path').join(srv.dir, 'absence.db')); d.prepare('UPDATE oneone_asks SET answered_at=answered_at-?').run(8 * 86400e3); d.close(); }
+    { const { DatabaseSync } = require('node:sqlite'), d = new DatabaseSync(require('node:path').join(srv.dir, 'crewdesk.db')); d.prepare('UPDATE oneone_asks SET answered_at=answered_at-?').run(8 * 86400e3); d.close(); }
     // a week on: ask, withdraw, ask again
     assert.equal((await W.tay.post('/api/oneones/' + th + '/shadow-ask', { shadowId: W.ids.lani })).json.shadow.state, 'asked');
     assert.equal((await W.tay.post('/api/oneones/' + th + '/shadow-ask', { shadowId: W.ids.lani, withdraw: true })).json.shadow.state, 'none'); assert.deepEqual((await W.jake.get('/api/oneones/asks')).json.asks, []);

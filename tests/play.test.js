@@ -110,7 +110,7 @@ test('games rooms', async (t) => {
   });
 
   await t.test('nothing is stored or logged but that a room was opened', async () => {
-    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(require('node:path').join(srv.dir, 'absence.db'));
+    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(require('node:path').join(srv.dir, 'crewdesk.db'));
     const rows = db.prepare("SELECT action, detail FROM audit WHERE action LIKE 'play.%'").all();
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE 'play%' OR name LIKE 'room%')").all(); db.close();
     assert.deepEqual(rows.map((r) => r.action), ['play.opened']); assert.ok(!/line|guess|Jake/i.test(JSON.stringify(rows))); assert.deepEqual(tables, []);

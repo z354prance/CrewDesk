@@ -12,7 +12,7 @@ test('a day in status history is a timeline of changes, in order, with how long 
   const types = (await W.lani.get('/api/status/me')).json.types, T = (n) => types.find((x) => x.name === n).id, name = (id) => types.find((x) => x.id === id).name;
   // a morning for Lani, written into the log: Offline before she starts and after she leaves, and a gap in the middle
   const d0 = new Date(); d0.setHours(0, 0, 0, 0); const at = (h, m) => { const d = new Date(d0); d.setHours(h, m, 0, 0); return d.getTime(); };   // the clock time, so the day the clocks change works too
-  const db = new DatabaseSync(path.join(srv.dir, 'absence.db')); db.exec('PRAGMA busy_timeout=5000');
+  const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); db.exec('PRAGMA busy_timeout=5000');
   try {
     db.prepare('DELETE FROM st_log WHERE user_id=?').run(W.ids.lani);
     const rows = [[0, 0, 'Offline'], [7, 0, 'Available'], [8, 30, 'Break'], [8, 45, 'Available'], [9, 0, 'Available'], [9, 10, 'Offline'], [9, 25, 'Available'], [9, 40, 'Lunch'], [9, 55, 'Offline']];

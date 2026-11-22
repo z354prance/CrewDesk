@@ -1,99 +1,87 @@
 # CrewDesk
 
-A small self-hosted web app for a support crew: attendance on a rolling six-month window, daily team notes, private 1x1s, and a personal calendar and notes for everyone. (Formerly Absence Tracker.)
+A small self-hosted web app for a support crew: attendance tracking, team notes and private 1x1s, schedules and team
+status, files, chat, and a personal calendar for everyone. One Node.js process and one SQLite database, run in Docker.
+(It started out as "Absence Tracker"; a few internal identifiers still carry that name, and DEPLOY.md says where.)
 
-Attendance math:
+## Where to start
 
-- **Absent %** = hours missed ÷ (hours scheduled − pre-planned), the reported number; the "true" number (missed ÷ scheduled) is one click away.
-- Scheduled hours = weeks × days × hours, minus company holiday hours in the window.
-- Levels: under 4% green, 4% yellow, 5% orange, **6% critical (red)**.
+| You want to… | Read |
+|---|---|
+| Install it, update it, back it up, move it | [DEPLOY.md](DEPLOY.md) (the one-page version: [SETUP.txt](SETUP.txt)) |
+| Change the code (people or AI assistants) | [AGENTS.md](AGENTS.md): the house rules, including privacy rules that must not be weakened |
+| Understand how it's built | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): files, request flow, who can see what, data model |
+| Know why something is the way it is | [docs/DECISIONS.md](docs/DECISIONS.md): product and privacy decisions, and ideas turned down |
+| Learn how to use a feature | The **User guide** in the app's sidebar: one topic per feature, shown by role |
+
+## Roles
+
+- **Agent:** their own attendance, schedule, status, 1x1s with their manager, and everything their team shares.
+- **Manager:** their teams (and teams shared with them): attendance, team notes, 1x1s, schedules, modules.
+- **Director** (optional): a department's teams; reads every team and 1x1 in it, creates teams, moves agents.
+- **Admin:** the back end only (accounts, teams, holidays, storage, backups, health, activity log). Admins never see
+  attendance, notes, 1x1s, chats, files' contents or anything else a team keeps. That's a rule, not a setting.
 
 ## Features
 
-- Individual logins (username + password, optional two-step codes with backup codes); agents can create their own account.
-- Backup & restore under Account: anyone can download their own calendar, notes and absence entries (or just the calendar as .ics/.csv) and import them back (or import an .ics from Outlook/Google); managers can download a whole team and directors a whole department, with their own 1x1s and pictures, and restore it into a team here or on another CrewDesk. Importing only adds what's missing.
-- Single sign-on with Keycloak (or any OpenID Connect provider) as an alternative to passwords. Roles stay in CrewDesk; the first time, a person links their existing account by signing in to it once, or gets a new agent account with no team.
-- **Department notes**: the notes for a department's (monthly) meeting, under a Team | Department switch in Team notes. Every manager in the department and its director write them and the header; agents in the department read them. Same editor, reactions, Seen by, @mentions, search, print and import as team notes; no reminders.
-- **Sharing a team**: a team's manager or director can share it with another manager in the department: team notes only, notes and attendance (view), or full cover. Either covering until a date (they get a reminder on Home) or ongoing (it shows under Other teams in their Team notes), optionally letting their agents read the notes. 1x1s are never shared, and admins can't share teams.
-- Roles: **agent** (own record), **manager** (own teams + teams shared with them), **director** (a set of teams: overview of all of them, drill into any team or agent including their 1x1s, creates teams, makes accounts managers and moves agents between their teams), **admin** (back end only: users, teams and who's on them, holidays, storage, backups and the activity log; never sees attendance, notes or 1x1s). Directors are optional; their Home shows their managers and their 1x1s with them, and they drill into a team or agent for the rest.
-- Teams are optional: people can track on their own; managers add them to a team when needed.
-- Per-person page: entries, history with restore, 6-month trend chart, "when you'll be under 6% / 4%" outlook, what-if preview, date-range (bulk) entry.
-- Company data import (managers): bring in the company's Time Off Requests file for one agent or the whole team, review, then add; entries already there are skipped.
-- **Agent metrics** (a team module): import the By Agent CSV from the weekly V2 Customer Service Standards and Outputs report and see each agent's tasks and times, week by week, with trends; managers and directors only.
-- Manager dashboard: At risk / Critical counts, needs-attention list, monthly report (print + CSV), bulk settings editor.
-- Admin: users & roles, teams and departments, delete teams, merge duplicate records, company holidays, activity log, database download.
-- **Home dashboard**: today's events, your attendance, unread team notes and 1x1s, upcoming holidays; managers also see their teams at a glance.
-- **Team notes**: one shared page per team with a static header (logo + blurb) and one rich entry per day (colors, emoji, stat pills, @mentions). Managers write and pick agents as note takers; everyone on the team reads. Seen-by, reactions, "new" badges, expiring reminders, search, jump to date, a printable month, and a daily template new days start from.
-- **1x1s**: notes between a manager and one agent, in the same editor. Only those two can see them; the agent's view is read-only. **Follow-ups** stay at the top of a 1x1 until the manager ticks them off, and Home counts the open ones.
-- **Manager shadow**: a manager lets an agent on their team help with chosen parts of the job (team and department notes, Bulletin, the schedule, Agent metrics, Today, attendance, checklists, builds), each Off, Read or Read-write, with "Drafts first" so their work waits for the manager. What they write is labeled. Teammates can choose to let a shadow help with their own 1x1s for a while, and shadows can practice 1x1s and get feedback. Never Leadership notes, never admins.
-- **Planner** (private to each person): calendar with recurring events (including daily on chosen weekdays), multi-day events, categories, and alerts with selectable sounds; plus notes. Absences and company holidays show read-only.
-- **Calendar sync (CalDAV)**: two-way with GNOME Calendar/Evolution, Thunderbird, DAVx5 and others, using a separate app password. Each category is its own calendar; Absences and Company holidays are read-only calendars.
-- Connected calendars: anyone can show their own calendars from another CalDAV server (work, Nextcloud, iCloud, Fastmail...) in CrewDesk, read-only and visible only to them.
-- Pictures in team notes and 1x1s: added in the editor (button, paste or drag) or brought in by the importer; saved small (WebP, up to 1600 px) and stored once in `data/images/`.
-- Tables and charts in team notes and 1x1s: insert a table, or paste cells from Excel or Google Sheets, then show it as a bar, line or pie chart (optionally hiding the numbers). The note importer keeps tables from Word and web pages.
-- **Messages** (always on): live chat with anyone in your department, one on one or in groups of up to 12. Every team also has a team channel whose people follow the team. Start a chat by typing a name; @mention people; react with icons; attach files from Files (named only for people who can open them); mute busy chats; edit, delete (with Undo) and pin messages; find messages in Search. Messages are kept 30 days unless pinned. Only the people in a chat can read it: never directors who aren't in it, never admins. There's no switch: everyone on a team has it.
-- **Feedback** (an admin turns it on): a sidebar button for describing an issue and attaching a screenshot. Admins read what's sent in the Feedback card on Home.
-- Nightly backup at 2:15 AM: database plus pictures (hard-linked, so pictures take no extra space). Kept: 7 daily, 4 weekly, 6 monthly. Admin > Storage & backups shows sizes and has cleanup, optimize and download.
+**Attendance** (a tracker, not a request/approval system), on a rolling six-month window:
+- Absent % = hours missed ÷ (hours scheduled − pre-planned); the "true" number (missed ÷ scheduled) is one click away.
+  Levels: under 4% green, 4% yellow, 5% orange, 6% critical.
+- A person's record with history and restore, a six-month trend, "when you'll be back under 6% / 4%", what-if,
+  bulk entry, and the company's Time Off Requests file imported per agent or per team.
+- Team overview, monthly report (print and CSV), PTO limits and a Department time off calendar (pre-planned only).
+
+**Notes and 1x1s**
+- Team notes: one rich page per team per day (tables, charts, pictures, @mentions, reactions, Seen by, reminders,
+  search, print, import from Word). Department notes and Leadership notes work the same way.
+- 1x1s: private notes between a manager and one agent, with follow-ups, CARE reviews (a department rubric) and a
+  1x1 prep view for the manager. The director reads them; nobody else does.
+- Manager shadow: a manager lets an agent help with chosen parts of the job; everything a shadow writes is labeled.
+
+**Team tools** (modules a manager turns on per team): Team status, Schedules, Today, Website builds, Agent metrics
+and My metrics, Shared notes, Department files, Games (16 multiplayer games, rooms in memory only). Also always on:
+Messages (chat, kept 30 days), Bulletin (announcements, polls, onboarding checklists), Cards, Files, the Crosstrain
+Matrix (for a department's leads) and the Outage board (a department module).
+
+**Personal:** a private calendar and notes planner with recurring events and alerts, Checklists, two-way CalDAV sync
+with calendar apps, other calendars shown read-only, break cards on Home, and a backup of your own things.
+
+**Running it:** individual sign-ins with optional two-step codes or single sign-on (Keycloak or any OpenID Connect
+provider), self sign-up, nightly backups kept 7 days / 4 weeks / 6 months with a weekly restore check, optional
+off-site copies on Nextcloud, optional encryption of files and backups at rest, virus scanning for Files (ClamAV),
+website snapshots (Chromium), and a Health page with server load. Everything is in the image; nothing calls out to
+third-party services unless an admin sets it up.
 
 ## Tech
 
-Plain Node.js 24 with **no npm dependencies** — built-in `node:http`, `node:crypto`, and `node:sqlite`. Front end is one vanilla JS file with a strict Content Security Policy.
-
-```
-server/server.js        API, auth, database, planner
-server/teamnotes.js     team notes and 1x1s
-server/dav.js           CalDAV calendar sync
-server/extcal.js        connected calendars (read-only CalDAV client)
-server/sso.js           single sign-on (Keycloak / OpenID Connect)
-server/teamdata.js      team backup & restore (roster, attendance, team notes, shared notes, 1x1s, pictures)
-server/modules.js       team modules (turned on per team) and Shared notes
-server/files.js         Files: team, department and personal folders (bytes in data/files, included in backups)
-server/builds.js        Website builds (a team module): timed builds, the Completed builds library, the dashboard
-server/status.js        Team status (a team module): who is on what right now, history, automatic Offline, the Website builds link
-server/schedules.js     Schedules (a team module): each agent's week, draft and publish, coverage, scheduled vs actual
-server/metrics.js       Agent metrics (a team module): the weekly By Agent report, a year kept
-server/messages.js      Messages (department-wide): direct and group chats, pins, 30-day removal, the live event stream
-server/public/          app*.js (the front end, by area), app.css, index.html, logos
-Dockerfile, docker-compose.yml
-branding/               logo SVGs
-```
-
-## Changing or extending it
-
-The repo is set up so a developer or an AI coding assistant (Claude Code, Copilot, Cursor and the like) can pick it up:
-
-- `AGENTS.md` (and `CLAUDE.md`, which points to it): the house rules, such as no dependencies, the security policy, and the privacy and permission rules that must not be weakened.
-- `docs/ARCHITECTURE.md`: how the code is laid out, the data model, who can see what, and a checklist for adding a feature.
-- `tests/`: run `node --test` from the project folder (Node 22 or newer, nothing to install). It starts its own throwaway servers and checks permissions, 1x1 privacy, team notes, calendars and backups.
+Plain **Node.js 24** with **no npm dependencies**: `node:http`, `node:crypto` and `node:sqlite`. The front end is
+vanilla JavaScript split into `server/public/app*.js` plus a few wrapped modules, with no build step and a strict
+Content Security Policy (no inline scripts, no CDNs). The database upgrades itself in place on start. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the file-by-file map.
 
 ## Run it
 
-**Full Docker deployment guide: [DEPLOY.md](DEPLOY.md)** (setup, HTTPS reverse proxy, updates, backups and restore, troubleshooting).
-
-Quick start:
+Docker (the full guide is [DEPLOY.md](DEPLOY.md)):
 
 ```sh
-git clone <your-repo-url> CrewDesk && cd CrewDesk
+git clone <your-repo-url> crewdesk && cd crewdesk
 mkdir -p data keys && sudo chown 1000:1000 data keys && sudo chmod 700 keys   # keys: the encryption key, kept apart
-docker compose build --pull --build-arg PKG_REFRESH="$(date +%F)" && docker compose up -d      # serves on 127.0.0.1:8087
+docker compose build --pull --build-arg PKG_REFRESH="$(date +%F)" && docker compose up -d   # serves on 127.0.0.1:8087
 ```
 
-or without Docker: `DATA_DIR=./data COOKIE_SECURE=false node server/server.js` (port 8080).
+Without Docker, for trying it out: `DATA_DIR=./data COOKIE_SECURE=false node server/server.js` (port 8080).
 
-The first visit creates the admin account. Data lives in `data/` (ignored by git): `absence.db`, `images/` and `backups/`.
+The first visit creates the admin account. Everything CrewDesk keeps is in `data/` (never committed): the database
+`crewdesk.db`, `images/`, `files/` and `backups/`. Settings are environment variables or, for most of them, Admin ›
+Health › Server settings; DEPLOY.md lists them.
 
-### Settings (environment)
+## Tests
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `PORT` | 8080 | Port inside the container |
-| `DATA_DIR` | `/data` | Database and backups |
-| `COOKIE_SECURE` | true | Set false only for plain-http testing |
-| `TRUST_PROXY` | true | Trust X-Forwarded-* from the reverse proxy |
-| `TRUST_PROXY_HOPS` | 1 | How many proxies are in front of CrewDesk (2 with Cloudflare in front of your proxy) |
-| `BACKUP_KEEP_DAILY` | 7 | Days of nightly backups to keep |
-| `BACKUP_KEEP_WEEKLY` | 4 | Weeks to keep one backup for |
-| `BACKUP_KEEP_MONTHLY` | 6 | Months to keep one backup for |
-| `TZ` | America/Chicago | Home time zone for calendar times and sync |
+```sh
+node --test
+```
 
-See [DEPLOY.md](DEPLOY.md) for the full guide.
+From the project folder, with Node 24 and nothing to install. The suite starts its own throwaway servers on a fixed
+clock (10am Chicago time) and checks permissions and privacy rules, attendance math, notes, calendars, backups,
+upgrades from older databases, and the games. A full run takes about 12 minutes. `scripts/test-year.js` reruns it as
+if it were each coming day, to catch date-dependent tests.

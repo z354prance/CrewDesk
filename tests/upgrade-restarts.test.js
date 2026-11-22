@@ -7,7 +7,7 @@ const PW = 'legacypassword1';
 for (const fixture of ['pre-director', 'pre-department']) test(fixture + ': records, permissions and images survive upgrades and repeated startup', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crewdesk-repeated-upgrade-')); let server;
   t.after(async () => { if (server) await server.stop(); if (path.resolve(dir).startsWith(path.resolve(os.tmpdir()) + path.sep)) fs.rmSync(dir, { recursive: true, force: true }); });
-  const file = path.join(dir, 'absence.db'), png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD0kAAAAASUVORK5CYII=', 'base64');
+  const file = path.join(dir, 'crewdesk.db'), png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD0kAAAAASUVORK5CYII=', 'base64');
   let db = new DatabaseSync(file);
   db.exec(fs.readFileSync(path.join(__dirname, 'fixtures/upgrades', fixture + '.sql'), 'utf8'));
   const salt = crypto.randomBytes(16), hash = 'scrypt$' + salt.toString('base64') + '$' + crypto.scryptSync(PW, salt, 64, { N: 16384, r: 8, p: 1 }).toString('base64');

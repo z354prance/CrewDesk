@@ -1,5 +1,5 @@
 'use strict';
-// Games (crewdesk285): Missing letters, Crack the code and Sink the fleet. The phrase, the code and the other team's
+// Games: Missing letters, Crack the code and Sink the fleet. The phrase, the code and the other team's
 // fleet are never sent before they should be; turns, scoring and the end of each game.
 const test = require('node:test'), assert = require('node:assert/strict');
 const { startServer, seed, Client } = require('./helpers');

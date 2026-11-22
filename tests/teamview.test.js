@@ -36,7 +36,7 @@ test('the team can see the schedule', async (t) => {
 
   await t.test('agents see everyone’s published week, never the draft', async () => {
     const w = (await W.lani.get(base + '?week=' + wk)).json.whole;
-    assert.deepStrictEqual(w.agents.map((g) => g.name), ['Tay Rivers', 'Jake P', 'Lani K']);   // the manager's own row first (crewdesk171)
+    assert.deepStrictEqual(w.agents.map((g) => g.name), ['Tay Rivers', 'Jake P', 'Lani K']);   // the manager's own row first
     assert.deepStrictEqual(w.agents.map((g) => !!g.mgr), [true, false, false]);
     assert.strictEqual(w.pub[W.ids.jake][d1].start, 540, 'Jake’s published Tuesday');
     assert.ok(!w.pub[W.ids.jake][d2], 'not his draft Wednesday');

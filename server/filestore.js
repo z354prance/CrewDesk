@@ -6,7 +6,7 @@
 // Switching to Nextcloud moves everything there in the background (each copy checked by its size, local copies kept
 // 30 more days); switching back brings everything home (each copy checked by its SHA-256). Nothing waits on it:
 // new uploads land on CrewDesk's disk first and follow within seconds, and reads come from wherever a copy is.
-// Encryption (crewdesk270, server/encryption.js): while it's on, copies go to Nextcloud encrypted (<sha>.enc), and the
+// Encryption (server/encryption.js): while it's on, copies go to Nextcloud encrypted (<sha>.enc), and the
 // ones already there are turned into encrypted ones in the background, each checked before the plain one is removed;
 // turning it off turns them back the same way. file_blobs.enc says which kind is there. Reads work for both.
 // Optional virus scanning: ClamAV's clamd, which ships inside CrewDesk's Docker image (server/sidecars.js runs it);
@@ -261,7 +261,7 @@ module.exports = function setupFileStore(x) {
     const c = scanCfg(); if (!c) return { on: false };
     let ok = false, msg = ''; try { ok = (await clamd('PING')) === 'PONG'; if (!ok) msg = 'It didn’t answer.'; } catch (e) { msg = e.message; }
     if (c.builtin && !ok) msg = c.msg || (c.state === 'starting' || c.state === 'restarting' ? 'It’s starting (loading the definitions takes a minute or two).' : msg);
-    // the program's version and the definitions' version and date (crewdesk281)
+    // the program's version and the definitions' version and date
     let version = null;
     if (ok) try { const v = /^ClamAV\s+([^/\s]+)(?:\/(\d+)\/(.+))?$/.exec(await clamd('VERSION') || ''); if (v) { const d = v[3] ? Date.parse(v[3]) : NaN; version = { engine: v[1], defs: v[2] ? +v[2] : null, defsAt: isFinite(d) ? d : null }; } } catch {}
     const fresh = c.builtin ? x.SIDE.avInfo().fresh : null;

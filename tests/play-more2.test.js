@@ -1,5 +1,5 @@
 'use strict';
-// Games, round 5 (crewdesk283): Yes or no and Rank it. The secret thing only reaches the answerer until the round ends;
+// Games, round 5: Yes or no and Rank it. The secret thing only reaches the answerer until the round ends;
 // questions, answers and guesses; scoring. Nobody's order is shown before everyone's in; the room's order and points.
 const test = require('node:test'), assert = require('node:assert/strict');
 const { startServer, seed, Client } = require('./helpers');

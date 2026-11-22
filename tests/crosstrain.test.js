@@ -57,7 +57,7 @@ test('Crosstrain Matrix', async (t) => {
     }
     const all = JSON.stringify((await W.admin.get('/api/admin/audit')).json.history);
     assert.ok(!all.includes('crosstrain.'), 'not in the admin’s activity log');
-    const db = new DatabaseSync(path.join(srv.dir, 'absence.db'), { readOnly: true }); let rows; try { rows = db.prepare("SELECT detail FROM audit WHERE action LIKE 'crosstrain.%'").all(); } finally { db.close(); }
+    const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db'), { readOnly: true }); let rows; try { rows = db.prepare("SELECT detail FROM audit WHERE action LIKE 'crosstrain.%'").all(); } finally { db.close(); }
     assert.ok(rows.length >= 5 && !/Billing|Chat|Lani|Jake/.test(JSON.stringify(rows)), 'recorded without skills or names');
   });
 

@@ -23,7 +23,7 @@ module.exports = function setupHealth(x) {
       return { total, free, used: Math.round(used * 1000) / 10, level: used >= BAD ? 'bad' : used >= WARN ? 'warn' : 'ok' }; } catch { return null; }
   }
   const dirBytes = (dir) => { let n = 0; try { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) n += dirBytes(p); else if (e.isFile()) { try { n += fs.statSync(p).size; } catch {} } } } catch {} return n; };
-  const dbBytes = () => ['absence.db', 'absence.db-wal', 'absence.db-shm'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0);
+  const dbBytes = () => ['crewdesk.db', 'crewdesk.db-wal', 'crewdesk.db-shm'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0);
 
   // ---------- the nightly backup's result (server.js calls these around it) ----------
   const readJson = (k) => { try { return JSON.parse(getSetting(k, '') || 'null'); } catch { return null; } };
@@ -55,7 +55,7 @@ module.exports = function setupHealth(x) {
       const imgDir = path.join(b.full, 'images'), imgs = fs.existsSync(imgDir) ? new Set(fs.readdirSync(imgDir)) : new Set();
       out.counts.pictures = new Set([...imgs].map((f) => f.replace(/\.enc$/, ''))).size;
       const { hashPart } = require('./backup-integrity.js'), CDE = require('./cde.js');
-      // a copy is plain, or encrypted (name + ".enc", crewdesk271): an encrypted one is opened to check it, with the key
+      // a copy is plain, or encrypted (name + ".enc"): an encrypted one is opened to check it, with the key
       let noKey = 0;
       const checkCopy = async (dir, name, size, sha, names) => {
         if (names.has(name)) { const full = path.join(dir, name); return fs.statSync(full).size === size && await hashPart(full) === sha ? 'ok' : 'damaged'; }
@@ -121,7 +121,7 @@ module.exports = function setupHealth(x) {
     requireAdmin(user);
     const bk = listBackups(), FS = x.FILES && x.FILES.FS, SIDE = x.SIDE;
     let files = null; try { if (FS) { const s = FS.status(); files = { backend: s.backend, total: s.total, onNextcloud: s.onNextcloud, local: s.local, waiting: s.waiting, failed: (s.failed || []).reduce((n, f) => n + f.c, 0) }; } } catch {}
-    const helper = (i) => (!i ? null : i.state === 'ready' && i.fresh && i.fresh.outdated   // ClamAV itself is older than ClamAV recommends (crewdesk281)
+    const helper = (i) => (!i ? null : i.state === 'ready' && i.fresh && i.fresh.outdated   // ClamAV itself is older than ClamAV recommends
       ? { state: 'outdated', msg: 'ClamAV ' + i.fresh.outdated.local + ' is running; ClamAV recommends ' + i.fresh.outdated.recommended + '. It comes with the Docker image: redeploy to update it. The definitions still update.', installed: true }
       : { state: i.state, msg: i.msg || '', installed: !!i.installed });
     return {

@@ -1125,7 +1125,7 @@ function careBlock(c, threadId, write, from) {
       (l.picked.length ? '<ul>' + l.picked.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') + (l.comment ? '<p class="carecm">' + esc(l.comment).replace(/\n/g, '<br>') + '</p>' : '') + '</div>').join('') +
     (write ? '<div class="careacts noprint"><button class="btn sm" data-act="careEdit"' + at + '>Edit the review</button>' + (low && low.level < 3 && !pr ? '<button class="btn sm" data-act="careFollow"' + at + ' data-k="' + low.key + '">Make a follow-up from ' + low.key.toUpperCase() + '</button>' : '') + '<button class="btn sm danger" data-act="careRemove"' + at + ' style="margin-left:auto">Remove</button></div>' : '') + '</article>';
 }
-// ---------- 1x1 prep (crewdesk278): a manager's page of what's happened since the last 1x1 ----------
+// ---------- 1x1 prep: a manager's page of what's happened since the last 1x1 ----------
 // The agent's own manager, and the director read-only. Each line can be ticked and added to today's notes as a list.
 const PREP_DAY = 864e5;
 async function ooPrepOpen(id) {

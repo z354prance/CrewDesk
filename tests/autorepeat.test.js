@@ -28,7 +28,7 @@ const shift = (start, end) => ({ start, end, blocks: [] });
 
 test('auto repeat on a Saturday', async (t) => {
   const { srv, mon } = await serverOn(5); t.after(() => srv.stop());
-  const { W, base } = await setUp(srv), next = add(mon, 7), db = () => new DatabaseSync(path.join(srv.dir, 'absence.db'));
+  const { W, base } = await setUp(srv), next = add(mon, 7), db = () => new DatabaseSync(path.join(srv.dir, 'crewdesk.db'));
   const L = W.ids.lani, J = W.ids.jake;
 
   await t.test('only the manager turns it on, and only with a planned week', async () => {

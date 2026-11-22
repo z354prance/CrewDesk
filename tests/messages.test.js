@@ -89,7 +89,7 @@ test('messages', async (t) => {
     assert.ok(!(await list(W.dina)).convs.some((c) => c.id === dm));
     const log = (await W.admin.get('/api/admin/audit')).text || '';
     assert.ok(!/queue at 2pm/.test(log) && !/msg\./.test(log), 'admins don’t see msg entries');
-    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(require('node:path').join(srv.dir, 'absence.db'), { readOnly: true });
+    const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(require('node:path').join(srv.dir, 'crewdesk.db'), { readOnly: true });
     const rows = db.prepare("SELECT action, detail FROM audit WHERE action LIKE 'msg.%'").all(); db.close();
     assert.ok(rows.length && rows.every((r) => !/queue|Lani|Jake/.test(r.detail)), 'the log holds the action only, never text or names');
   });

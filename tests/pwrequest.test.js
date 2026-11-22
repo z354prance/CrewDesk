@@ -1,5 +1,5 @@
 'use strict';
-// "Forgot your password?" from a locked sign-in (crewdesk277): only for a sign-in that's actually locked; the same answer for
+// "Forgot your password?" from a locked sign-in: only for a sign-in that's actually locked; the same answer for
 // any username; it tells the person's manager, director and the admins (never another team's manager or agents), live;
 // the first one to give a temporary password closes it for everyone, and a second try is told who did it. Giving one any
 // other way, or signing in after all, closes it too.
@@ -25,7 +25,7 @@ function listen(url, c, kind) {
 test('forgot my password, from a locked sign-in', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url), anon = new Client(srv.url);
-  const sql = (s, ...a) => { const d = new DatabaseSync(path.join(srv.dir, 'absence.db')); try { return d.prepare(s).run(...a); } finally { d.close(); } };
+  const sql = (s, ...a) => { const d = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); try { return d.prepare(s).run(...a); } finally { d.close(); } };
 
   await t.test('the sign-in says it’s locked on the fifth wrong password, with a flag for the link', async () => {
     const one = await anon.post('/api/login', { username: 'lani', password: 'nope' }); assert.strictEqual(one.status, 401); assert.ok(!one.json.locked);

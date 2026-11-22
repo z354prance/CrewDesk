@@ -270,7 +270,7 @@ function sketch(r) {
     '<form data-form="pgLine" style="margin-top:12px"><input name="line" maxlength="120" autocomplete="off" data-keep="sk-' + g.round + '" placeholder="' + (g.prev ? 'It’s a…' : 'Something to draw…') + '" aria-label="Your words" style="width:100%"' + (g.mine && g.mine.text ? ' value="' + esc(g.mine.text) + '"' : '') + '><div class="row" style="margin-top:8px"><button class="btn primary">' + (g.sent ? 'Change it' : 'Send it') + '</button>' +
     (!g.prev && g.starter ? '<button type="button" class="btn sm" data-act="pgStarter" data-text="' + esc(g.starter) + '">Use a starter</button>' : '') + count + '</div><div class="err"></div></form>' + skip + '</section>';
 }
-// ----- Who wrote it? (crewdesk282) -----
+// ----- Who wrote it? -----
 const lateMsg = (what) => '<section class="card pad pgcenter"><span class="emptyart">' + ic('dice') + '</span><p class="sub">This ' + what + ' started before you came in. You’re watching, and you’re in for the next one.</p></section>';
 function whowrote(r) {
   const g = r.g; if (r.state === 'done') return finalBox(r);
@@ -293,7 +293,7 @@ function whowrote(r) {
 }
 FORM.pgWho = async (d) => { const r = await api('POST', R('/act'), { answer: d.answer }); const i = $('#pgRoom input[name=answer]'); if (i) i.value = ''; take(r.room); };
 FORM.pgWhoGuess = async (d) => { const guesses = {}; for (const [k, v] of Object.entries(d)) if (/^g\d+$/.test(k) && v) guesses[k.slice(1)] = +v; take((await api('POST', R('/act'), { guesses })).room); };
-// ----- The outsider (crewdesk282) -----
+// ----- The outsider -----
 const OUT_RESULT = { escaped: 'got away with it', caught: 'was caught', guessed: 'was caught, but guessed the word' };
 function outsider(r) {
   const g = r.g; if (r.state === 'done') return finalBox(r);
@@ -318,7 +318,7 @@ function outsider(r) {
 FORM.pgHint = async (d) => { const r = await api('POST', R('/act'), { hint: d.hint }); const i = $('#pgRoom input[name=hint]'); if (i) i.value = ''; take(r.room); };
 FORM.pgOutGuess = async (d) => take((await api('POST', R('/act'), { word: d.word })).room);
 ACT.pgOVote = (b) => act('/act', { vote: +b.dataset.id });
-// ----- Yes or no (crewdesk283) -----
+// ----- Yes or no -----
 const YN = { yes: ['ok', 'Yes'], no: ['', 'No'], sort: ['warn', 'Sort of'], skip: ['', 'Didn’t count'], wrong: ['', 'Not it'], right: ['ok', 'Got it'] };
 function yesno(r) {
   const g = r.g; if (r.state === 'done') return finalBox(r);
@@ -342,7 +342,7 @@ FORM.pgAsk = async (d) => { const r = await api('POST', R('/act'), { ask: d.ask 
 FORM.pgYnGuess = async (d) => { const r = await api('POST', R('/act'), { guess: d.guess }); const i = $('#pgRoom input[name=guess]'); if (i) i.value = ''; take(r.room); };
 ACT.pgAnswer = (b) => act('/act', { q: +b.dataset.q, answer: b.dataset.a });
 ACT.pgDropQ = (b) => act('/act', { q: +b.dataset.q, drop: true });
-// ----- Rank it (crewdesk283) -----
+// ----- Rank it -----
 const RK = { key: null, order: [0, 1, 2, 3, 4] };   // your order while you arrange it, kept across repaints
 const andList = (a) => (a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
 const nth = (n) => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
@@ -364,7 +364,7 @@ function rankit(r) {
 }
 ACT.pgRankMove = (b) => { const p = +b.dataset.p, q = p + +b.dataset.d; if (q < 0 || q > 4) return; [RK.order[p], RK.order[q]] = [RK.order[q], RK.order[p]]; paint(); };
 ACT.pgRankSend = () => act('/act', { order: RK.order.slice() });
-// ----- In order (crewdesk284) -----
+// ----- In order -----
 function inorder(r) {
   const g = r.g, done = r.state === 'done', myTurn = !done && g.turn && g.turn.me;
   const slot = (k) => (myTurn ? '<li class="pgslotli"><button class="pgslot" data-act="pgPlace" data-k="' + k + '">' + ic('plus') + ' Put it here</button></li>' : '');
@@ -379,7 +379,7 @@ function inorder(r) {
   return '<section class="card pad">' + head + last + card + (r.host ? '<button class="btn sm" data-act="pgHost" data-do="skip">Skip this turn</button>' : '') + line + '</section><section class="card pad">' + scoreBox(g) + '</section>';
 }
 ACT.pgPlace = (b) => act('/act', { place: +b.dataset.k });
-// ----- Popular answers (crewdesk284) -----
+// ----- Popular answers -----
 function popular(r) {
   const g = r.g, done = r.state === 'done', me = g.you.team;
   const teams = '<div class="pgteams">' + g.teams.map((t, s) => '<div class="pgteam t' + s + (g.phase === 'guess' && g.turn === s && !done ? ' turn' : '') + '"><b>' + TEAM[s] + ' <span class="pgpts">' + t.score + '</span></b>' +
@@ -405,7 +405,7 @@ function popular(r) {
 }
 FORM.pgPop = async (d) => { const r = await api('POST', R('/act'), { answer: d.answer }); const i = $('#pgRoom input[name=answer]'); if (i) i.value = ''; take(r.room); };
 FORM.pgPopGuess = async (d) => { const r = await api('POST', R('/act'), { guess: d.guess }); const i = $('#pgRoom input[name=guess]'); if (i) i.value = ''; take(r.room); };
-// ----- Missing letters (crewdesk285) -----
+// ----- Missing letters -----
 function letters(r) {
   const g = r.g; if (r.state === 'done') return finalBox(r);
   const shown = g.phase === 'reveal', myTurn = !shown && g.turn.me, sc = '<section class="card pad">' + scoreBox(g) + '</section>';
@@ -425,7 +425,7 @@ function letters(r) {
 }
 ACT.pgLetter = (b) => act('/act', { letter: b.dataset.c });
 FORM.pgSolve = async (d) => { const r = await api('POST', R('/act'), { solve: d.solve }); const i = $('#pgRoom input[name=solve]'); if (i) i.value = ''; take(r.room); };
-// ----- Crack the code (crewdesk285) -----
+// ----- Crack the code -----
 const CG = { key: null, guess: [] };   // the guess you're putting together, kept across repaints
 const peg = (c, extra) => '<span class="pgpeg pk' + c + (extra || '') + '">' + (c + 1) + '</span>';
 const marks = (row, n) => '<span class="pgmarks" title="' + row.exact + ' right, ' + row.near + ' right color, wrong spot">' + Array.from({ length: n }, (_, k) => '<i class="' + (k < row.exact ? 'x' : k < row.exact + row.near ? 'n' : '') + '"></i>').join('') + '</span>';
@@ -454,7 +454,7 @@ function code(r) {
 ACT.pgPegIn = (b) => { const k = CG.guess.findIndex((c) => c == null), at = k < 0 ? CG.guess.length : k; if (at >= 4) return; CG.guess[at] = +b.dataset.c; paint(); };
 ACT.pgPegOut = (b) => { CG.guess[+b.dataset.k] = null; paint(); };
 ACT.pgCodeSend = () => act('/act', { guess: CG.guess.slice(0, 4) });
-// ----- Sink the fleet (crewdesk285) -----
+// ----- Sink the fleet -----
 function fleetBoard(g, side, target) {
   const B = g.boards[side], N = g.N, shot = new Map(B.shots), seg = new Map();
   for (const s of B.ships) s.cells.forEach((i, k) => seg.set(i, { s, part: (k === 0 ? 's' : k === s.cells.length - 1 ? 'e' : 'm') + (s.across ? 'a' : 'd') }));

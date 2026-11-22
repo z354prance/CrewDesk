@@ -1,5 +1,5 @@
 'use strict';
-// Built-in content for Rank it (crewdesk283), written for CrewDesk: what to put in order, then five things. Light
+// Built-in content for Rank it, written for CrewDesk: what to put in order, then five things. Light
 // topics where people honestly disagree; nothing about people, politics, religion, health or money.
 // Each entry: [what to order, [five things]].
 const RANK = [

@@ -368,7 +368,7 @@ FORM.srvSave = async (d) => {
   body.sharedAddr = !!d.sharedAddr;
   await api('PATCH', '/api/admin/server-settings', body); toast('Saved.'); viewHealth();
 };
-// ---------- Server load (crewdesk279): CPU, memory and network, live while the Health page is open ----------
+// ---------- Server load: CPU, memory and network, live while the Health page is open ----------
 let HLOAD_T = null;
 function hSpark(series, max, cls) {   // the last 15 minutes as a small line; newest on the right
   const W = 180, Hh = 40, n = Math.max(2, series.length), pts = [];   // (less than 15 minutes since a restart: stretched over what there is)
@@ -478,7 +478,7 @@ async function filesAdminPaint() {
   S.filesStd = r.blockedDefault;
 }
 // Encryption of what CrewDesk sends away (Files on Nextcloud, the off-site copy, Download a backup) and of Files' contents and
-// pictures on this server's disk, with their nightly backups (crewdesk271). The key lives in its
+// pictures on this server's disk, with their nightly backups. The key lives in its
 // own folder on the server; the recovery key is shown here, behind the admin's password, to print and keep.
 let ENCTIMER = null;
 async function encPaint() {
@@ -572,7 +572,7 @@ ACT.fsLocal = async () => { if (!(await ask('Move every file back to this server
 ACT.fsForget = async () => { if (!(await ask('Forget this Nextcloud? CrewDesk stops using it. Its copies of the files stay on Nextcloud for you to delete there.', 'Forget it', true))) return; await api('POST', '/api/admin/files/storage/forget'); filesStorePaint(); };
 ACT.fsRetry = async () => { await api('POST', '/api/admin/files/storage/retry'); filesStorePaint(); };
 // virus scanning (optional): a ClamAV scanner next to CrewDesk
-// the scanner's own version and the definitions' (crewdesk281): with Update now, and a note when ClamAV itself is outdated
+// the scanner's own version and the definitions': with Update now, and a note when ClamAV itself is outdated
 const AV_STALE_DAYS = 3;
 function avVersionHtml(r) {
   const V = r.version, F = r.fresh || {}, days = V && V.defsAt ? Math.floor((Date.now() - V.defsAt) / 864e5) : null;

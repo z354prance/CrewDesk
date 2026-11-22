@@ -1,5 +1,5 @@
 'use strict';
-// In order (crewdesk284): dated events to place on a shared timeline. [year, what happened]
+// In order: dated events to place on a shared timeline. [year, what happened]
 // Written for CrewDesk from well-known, fixed dates. Kept light: nobody's death is an event.
 const EVENTS = [
   // ancient and medieval

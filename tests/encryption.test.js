@@ -1,5 +1,5 @@
 'use strict';
-// Encryption of what CrewDesk sends away (crewdesk270): the key outside the data folder and its recovery key, admins
+// Encryption of what CrewDesk sends away: the key outside the data folder and its recovery key, admins
 // only and behind their password; Files' copies on Nextcloud and the off-site copies encrypted, the plain ones already
 // there converted and checked first, and back again when it's turned off; a missing key never sends anything plain and
 // never deletes anything; an encrypted backup imports on another server with its recovery key.
@@ -47,7 +47,7 @@ function fakeNextcloud(user, pass) {
 const hasText = (map, text) => [...map.values()].some((b) => b.includes(Buffer.from(text)));
 const up = (c, sp, name, data) => c.req('POST', '/api/files/space/' + sp + '/upload?name=' + encodeURIComponent(name), Buffer.from(data), { 'Content-Type': 'application/octet-stream' });
 const keyFile = (srv) => path.join(srv.dir + '-keys', 'crewdesk.key');
-const sql = (srv, s, ...a) => { const d = new DatabaseSync(path.join(srv.dir, 'absence.db')); try { return d.prepare(s).all(...a); } finally { d.close(); } };
+const sql = (srv, s, ...a) => { const d = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); try { return d.prepare(s).all(...a); } finally { d.close(); } };
 
 test('the key and the switch', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
@@ -219,7 +219,7 @@ test('off-site copies and downloaded backups', async (t) => {
   // tonight's backup, as the nightly job makes it, and an older copy already off-site from before encryption
   const day = new Date().toLocaleDateString('en-CA'), bdir = path.join(a.dir, 'backups', day);
   fs.mkdirSync(path.join(bdir, 'images'), { recursive: true });
-  { const live = new DatabaseSync(path.join(a.dir, 'absence.db')); live.exec("VACUUM INTO '" + path.join(bdir, 'crewdesk.db') + "'"); live.close(); }
+  { const live = new DatabaseSync(path.join(a.dir, 'crewdesk.db')); live.exec("VACUUM INTO '" + path.join(bdir, 'crewdesk.db') + "'"); live.close(); }
   const there = (name) => nc.files.get('/remote.php/dav/files/crewdesk/Crewdesk backups/' + name);
   const names = () => [...nc.files.keys()].map((k) => k.replace('/remote.php/dav/files/crewdesk/Crewdesk backups/', '')).sort();
   const yday = new Date(Date.now() - 864e5).toLocaleDateString('en-CA');
@@ -231,7 +231,7 @@ test('off-site copies and downloaded backups', async (t) => {
   let rk;
   await t.test('turned on: tonight’s copy goes up encrypted, and the earlier ones are converted, checked first', async () => {
     rk = (await W.admin.post(E, { on: true, password: PW })).json.recoveryKey;
-    { const live = new DatabaseSync(path.join(a.dir, 'absence.db')); fs.rmSync(path.join(bdir, 'crewdesk.db')); live.exec("VACUUM INTO '" + path.join(bdir, 'crewdesk.db') + "'"); live.close(); }   // tonight's backup, made with encryption on
+    { const live = new DatabaseSync(path.join(a.dir, 'crewdesk.db')); fs.rmSync(path.join(bdir, 'crewdesk.db')); live.exec("VACUUM INTO '" + path.join(bdir, 'crewdesk.db') + "'"); live.close(); }   // tonight's backup, made with encryption on
     const ran = (await W.admin.post('/api/admin/offsite/run')).json.ran;
     assert.strictEqual(ran.ok, true, JSON.stringify(ran)); assert.strictEqual(ran.encrypted, true); assert.ok(ran.converted >= 2, JSON.stringify(ran));
     assert.deepStrictEqual(names(), ['crewdesk-' + day + '.tar.enc', 'crewdesk-' + yday + '.tar.enc', 'files/' + sha + '.enc'].sort());

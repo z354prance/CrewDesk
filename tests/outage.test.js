@@ -31,7 +31,7 @@ test('the outage board', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url), D = W.dept, base = '/api/outage/' + D;
   const { admin, tay, max, dina, lani, jake, olive } = W;
-  const db = () => new DatabaseSync(path.join(srv.dir, 'absence.db'));
+  const db = () => new DatabaseSync(path.join(srv.dir, 'crewdesk.db'));
   const board = async (c) => (await c.get(base)).json;
   let hosting, email, phone;
 

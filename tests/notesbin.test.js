@@ -50,7 +50,7 @@ test('recycle bin for days of notes', async (t) => {
     // deleting the 1x1 empties its bin; nothing about a removed day reaches the admin's log
     await W.tay.del(base + '/entries/' + (await W.tay.get(base)).json.entries[0].id);
     assert.equal((await W.tay.del(base)).status, 200);
-    const db = new DatabaseSync(path.join(srv.dir, 'absence.db'), { readOnly: true }); let n; try { n = db.prepare("SELECT COUNT(*) c FROM notes_removed WHERE scope='oneone'").get().c; } finally { db.close(); }
+    const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db'), { readOnly: true }); let n; try { n = db.prepare("SELECT COUNT(*) c FROM notes_removed WHERE scope='oneone'").get().c; } finally { db.close(); }
     assert.equal(n, 0);
     assert.ok(!/hold times|Queue was busy/.test(JSON.stringify((await W.admin.get('/api/admin/audit')).json.history)));
   });

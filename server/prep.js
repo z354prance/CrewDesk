@@ -1,5 +1,5 @@
 'use strict';
-// The 1x1 prep view (crewdesk278): before a 1x1, the agent's manager opens one page of what's happened since their last
+// The 1x1 prep view: before a 1x1, the agent's manager opens one page of what's happened since their last
 // 1x1 with them: follow-ups, goals, CARE reviews, Crosstrain levels, time over Break and Lunch limits (only when the
 // manager turns that on for their team), the latest Agent metrics week and a work anniversary coming up. Attendance is
 // worked out in the browser from the person's record, which the same people already read.

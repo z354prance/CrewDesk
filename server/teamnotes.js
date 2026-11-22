@@ -1553,7 +1553,7 @@ module.exports = function setupTeamNotes(x) {
     for (const id of snap.imgs || []) q("UPDATE note_images SET scope_id=? WHERE id=? AND scope='oneone'").run(snap.old, id);
   }
   const readImg = (file) => AR.readSync(IMG_DIR, file);   // a picture's bytes (team backups)
-  // the 1x1 prep view (server/prep.js, crewdesk278): a manager's tool. The agent's own manager (who writes this 1x1), and the
+  // the 1x1 prep view (server/prep.js): a manager's tool. The agent's own manager (who writes this 1x1), and the
   // director read-only. Never the agent, a shadow, a manager the team is shared with (they never open the 1x1) or admins.
   // Only an agent's 1x1 (never a director's with a manager), never Earlier 1x1s, never a held one for the manager who wrote it.
   function prepAccess(user, id) {

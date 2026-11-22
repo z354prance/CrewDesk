@@ -1,5 +1,5 @@
 'use strict';
-// Games, round 3 of the second six (crewdesk284): In order and Popular answers. The card's year isn't sent until it's
+// Games, round 3 of the second six: In order and Popular answers. The card's year isn't sent until it's
 // placed; turns, right and wrong spots, skipping. Answers stay hidden (no names, no board) until guessed; teams, misses, points.
 const test = require('node:test'), assert = require('node:assert/strict');
 const { startServer, seed, Client } = require('./helpers');

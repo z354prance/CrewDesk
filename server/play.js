@@ -14,18 +14,22 @@
 //    the tab then reads its own view of the room, so nobody is ever sent what they shouldn't see yet (other guesses,
 //    the rest of a story).
 //  - Each game is an entry in GAMES: start(room, opts), act(room, uid, body), skip(room), view(room, uid).
-//    Stage 1: Closest guess and Story chain (play-data.js). Stage 2: Trivia (play-trivia-1.js, -2.js), Bluff the answer
-//    and Word grid (play-words.js). Stage 3: Draw and guess and Sketch chain (play-draw.js); a drawing is a list of strokes.
-//    Round 4 (crewdesk282, play-more.js): Who wrote it? and The outsider. Round 5 (crewdesk283): Yes or no (play-more.js) and Rank it (play-rank.js).
+//    Optional: left(room, uid), finish(room). view() decides exactly what each player is sent.
+//  - The games and their built-in libraries (all written for CrewDesk; teams don't add their own):
+//      Closest guess, Story chain (play-data.js) · Trivia (play-trivia-1.js, play-trivia-2.js) · Bluff the answer,
+//      Word grid (play-words.js) · Draw and guess, Sketch chain (play-draw.js; a drawing is a list of strokes) ·
+//      Who wrote it?, The outsider, Yes or no (play-more.js) · Rank it (play-rank.js) · In order (play-order.js) ·
+//      Popular answers (play-popular.js) · Missing letters (play-phrases.js) · Crack the code and Sink the fleet (no
+//      library).
 const crypto = require('node:crypto');
 const { CLOSEST, STARTERS } = require('./play-data.js');
 const { BLUFF, WORDS } = require('./play-words.js');
 const { DRAW, SKETCH } = require('./play-draw.js');
-const { PROMPTS, OUTSIDER, THINGS } = require('./play-more.js');   // crewdesk282: Who wrote it? and The outsider; 283: Yes or no
-const { RANK } = require('./play-rank.js');   // crewdesk283: Rank it
-const { EVENTS } = require('./play-order.js');   // crewdesk284: In order
-const { POPULAR } = require('./play-popular.js');   // crewdesk284: Popular answers
-const { PHRASES } = require('./play-phrases.js');   // crewdesk285: Missing letters
+const { PROMPTS, OUTSIDER, THINGS } = require('./play-more.js');   // Who wrote it?, The outsider and Yes or no
+const { RANK } = require('./play-rank.js');   // Rank it
+const { EVENTS } = require('./play-order.js');   // In order
+const { POPULAR } = require('./play-popular.js');   // Popular answers
+const { PHRASES } = require('./play-phrases.js');   // Missing letters
 const TRIVIA = { ...require('./play-trivia-1.js'), ...require('./play-trivia-2.js') };   // ten categories, sixty questions each
 module.exports = function setupPlay(x) {
   const { q, now, route, bad, deny, HttpError, audit, personTeams, MODS } = x;
@@ -330,7 +334,7 @@ module.exports = function setupPlay(x) {
           answered: [...g.wrote.keys()].filter((id) => room.players.has(id)), waiting: g.order.filter((id) => room.players.has(id)).length };
       },
     },
-    // ----- Who wrote it? (crewdesk282) -----
+    // ----- Who wrote it? -----
     // Everyone answers a light prompt. The answers come up together without names; each player says who they think wrote
     // each one (never their own). A point for each right match, and a point to the writer for each person their answer fooled.
     // Nobody is sent who wrote what until the reveal.
@@ -390,7 +394,7 @@ module.exports = function setupPlay(x) {
           scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
       },
     },
-    // ----- The outsider (crewdesk282) -----
+    // ----- The outsider -----
     // Everyone but one gets the same secret word; the outsider only knows the category. One-word hints in turn, then a vote.
     // Caught, the outsider gets one guess at the word to win anyway. Nobody but the outsider is told who it is; the word is
     // never sent to the outsider; votes stay hidden until the reveal.
@@ -479,7 +483,7 @@ module.exports = function setupPlay(x) {
           scores };
       },
     },
-    // ----- Yes or no (crewdesk283) -----
+    // ----- Yes or no -----
     // One player (taking turns) gets a secret thing; everyone sees its category. The others ask yes-or-no questions and the
     // answerer clicks Yes, No or Sort of; anyone can try a guess, and a wrong guess uses up a question too. The thing is
     // only ever sent to the answerer until the round ends.
@@ -541,7 +545,7 @@ module.exports = function setupPlay(x) {
           scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
       },
     },
-    // ----- Rank it (crewdesk283) -----
+    // ----- Rank it -----
     // Everyone puts the same five things in order, in secret. The room's order is everyone's average; a point for each
     // thing you put where the room did. The reveal shows the room's order and the thing the room disagreed on most.
     rankit: {
@@ -582,7 +586,7 @@ module.exports = function setupPlay(x) {
           scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
       },
     },
-    // ----- In order (crewdesk284) -----
+    // ----- In order -----
     // Players take turns placing a dated event on one shared timeline. The year shows once it's placed. Right spot: a
     // point. Wrong spot: it goes where it belongs and the next player goes. Everyone sees the card; only the year is held back.
     inorder: {
@@ -619,7 +623,7 @@ module.exports = function setupPlay(x) {
           scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
       },
     },
-    // ----- Popular answers (crewdesk284) -----
+    // ----- Popular answers -----
     // Everyone answers a prompt in secret. The room's most common answers (up to six) make a hidden board. Two random teams
     // take turns naming one; a hit is worth as many points as people gave it. A team is out after three misses. Answers
     // never show with names, and nobody is sent the board before it's guessed or the round ends.
@@ -693,7 +697,7 @@ module.exports = function setupPlay(x) {
           teams: [0, 1].map((s) => ({ score: g.totals[s], members: this.members(room, s).map((id) => ({ id, name: nameOf(room, id), me: id === uid })) })) };
       },
     },
-    // ----- Missing letters (crewdesk285) -----
+    // ----- Missing letters -----
     // A hidden phrase and its category. Players take turns calling a letter: a consonant scores a point for each time it
     // shows, a vowel scores nothing; either way a letter that's there keeps your turn. Solving it scores 5 plus a point
     // for each letter still hidden. Nobody is sent the phrase, only the letters called so far, until it's solved.
@@ -745,7 +749,7 @@ module.exports = function setupPlay(x) {
           scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
       },
     },
-    // ----- Crack the code (crewdesk285) -----
+    // ----- Crack the code -----
     // A hidden code of four pegs in six colors (repeats allowed). Each guess gets back how many pegs are the right color in
     // the right spot, and how many are a right color in the wrong spot. Race: everyone cracks the same code on their own
     // board, and nobody is sent anyone else's guesses until the code shows. Together: the room shares one board and takes
@@ -809,7 +813,7 @@ module.exports = function setupPlay(x) {
           scores: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, score: g.scores.get(p.id) || 0 })).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) };
       },
     },
-    // ----- Sink the fleet (crewdesk285) -----
+    // ----- Sink the fleet -----
     // Two random teams, each with a hidden fleet on a square grid. Teams take turns calling a square on the other team's
     // grid; a hit fires again, a miss passes the turn. A ship shows to the other team only once it's sunk. Sink them all
     // to win. Nobody is sent the other team's fleet until it's sunk or the game ends.

@@ -1,5 +1,5 @@
 'use strict';
-// Encryption of what CrewDesk keeps on its own disk (crewdesk271): Files' contents (data/files), pictures and call
+// Encryption of what CrewDesk keeps on its own disk: Files' contents (data/files), pictures and call
 // recordings (data/images), and their copies in the nightly backups. The same switch, key and format as what's sent
 // away (server/encryption.js, server/cde.js). The database itself stays as it is (encrypt the machine's disk for that).
 //

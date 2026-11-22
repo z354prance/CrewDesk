@@ -1,5 +1,5 @@
 'use strict';
-// Popular answers (crewdesk284): everyone answers in secret, then two teams try to name the room's most common answers.
+// Popular answers: everyone answers in secret, then two teams try to name the room's most common answers.
 // Written for CrewDesk. Each prompt has lots of likely answers, and none asks anything personal.
 const POPULAR = [
   // around the house

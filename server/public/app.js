@@ -681,7 +681,7 @@ function viewSignup() {
 FORM.signup = async (d) => { if (d.password !== d.password2) throw new Error('The passwords don\u2019t match.'); await api('POST', '/api/signup', d); await loadMe(); location.hash = homeHash(); route(); toast('Welcome! Your account is ready.'); };
 FORM.login = async (d) => {
   let r; try { r = await api('POST', '/api/login', d); } catch (e) {
-    // locked after too many wrong passwords: offer to tell the people who can give a temporary password (crewdesk277)
+    // locked after too many wrong passwords: offer to tell the people who can give a temporary password
     const h = $('#lockHelp'); if (h && e.locked) { S.lockUser = d.username; h.innerHTML = '<p class="lockhelp">Forgot your password? <button type="button" class="linkbtn" data-act="forgotPw">Let my manager know</button></p>'; const n = $('.forgotnote'); if (n) n.hidden = true; }
     throw e;
   }

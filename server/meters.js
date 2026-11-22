@@ -1,5 +1,5 @@
 'use strict';
-// Server load for Admin › Health (crewdesk279): CPU, memory and network, sampled every 5 seconds, the last 15 minutes kept
+// Server load for Admin › Health: CPU, memory and network, sampled every 5 seconds, the last 15 minutes kept
 // in memory (nothing written to disk). In a container (Docker, Kubernetes) it reads the container's own numbers from its
 // control group, so ClamAV and the snapshot helper running beside the app count too, and the limits are the container's.
 // Both cgroup layouts are read (v2, and the older v1); outside a container it falls back to this process and the machine.

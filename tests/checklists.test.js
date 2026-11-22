@@ -8,7 +8,7 @@ const { startServer, seed, day } = require('./helpers');
 test('checklists', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url);
-  const sql = (fn) => { const d = new DatabaseSync(path.join(srv.dir, 'absence.db')); try { return fn(d); } finally { d.close(); } };
+  const sql = (fn) => { const d = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); try { return fn(d); } finally { d.close(); } };
   const all = async (c) => (await c.get('/api/checklists')).json, one = async (c, id) => (await all(c)).lists.find((l) => l.id === id);
   const today = (await all(W.jake)).today, dowToday = new Date(today + 'T00:00:00Z').getUTCDay();
   const add = async (c, name, sched, items) => (await c.post('/api/checklists', { name, sched, items })).json.list;

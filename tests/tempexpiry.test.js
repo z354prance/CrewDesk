@@ -10,7 +10,7 @@ test('a temporary password stops working after 7 days', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crewdesk-tempexpiry-')); let srv = await startServer({ DATA_DIR: dir });
   t.after(async () => { await srv.stop(); if (path.resolve(dir).startsWith(path.resolve(os.tmpdir()) + path.sep)) fs.rmSync(dir, { recursive: true, force: true }); });
   const W = await seed(srv.url), I = W.ids;
-  const sql = (s, ...a) => { const db = new DatabaseSync(path.join(dir, 'absence.db')); try { db.exec('PRAGMA busy_timeout=5000'); return s.trim().toUpperCase().startsWith('SELECT') ? db.prepare(s).get(...a) : db.prepare(s).run(...a); } finally { db.close(); } };
+  const sql = (s, ...a) => { const db = new DatabaseSync(path.join(dir, 'crewdesk.db')); try { db.exec('PRAGMA busy_timeout=5000'); return s.trim().toUpperCase().startsWith('SELECT') ? db.prepare(s).get(...a) : db.prepare(s).run(...a); } finally { db.close(); } };
   const until = (id) => sql('SELECT must_change, temp_until FROM users WHERE id=?', id);
   const login = (username, password) => new Client(srv.url).post('/api/login', { username, password });
   const expire = (id) => sql('UPDATE users SET temp_until=? WHERE id=?', Date.now() - 1000, id);

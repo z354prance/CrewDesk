@@ -1,5 +1,5 @@
 'use strict';
-// Encryption of what CrewDesk sends away (crewdesk270): Files kept on Nextcloud, the off-site copies and "Download a
+// Encryption of what CrewDesk sends away: Files kept on Nextcloud, the off-site copies and "Download a
 // backup". Admins turn it on under Storage & backups › Encryption; it's off to start, and nothing changes until then.
 // The format is server/cde.js.
 //

@@ -4,7 +4,7 @@
 // and Files' contents go up once each, by their SHA-256 (only new ones), in files/. Kept by the same 7 days / 4 weeks /
 // 6 months rule as the backups here. Plain files, so a restore needs nothing but the copy: Import takes the .tar, then
 // "Bring back files" here fetches Files' contents, each checked by its SHA-256.
-// With encryption on (crewdesk270, server/encryption.js) everything goes up encrypted: crewdesk-<date>.tar.enc and
+// With encryption on (server/encryption.js) everything goes up encrypted: crewdesk-<date>.tar.enc and
 // files/<sha>.enc (Import asks for the recovery key). What's already there is turned into encrypted copies after each
 // night's copy, each read back and checked before the plain one is removed; turning it off turns them back.
 module.exports = function setupOffsite(x) {

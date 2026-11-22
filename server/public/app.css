@@ -608,13 +608,13 @@ body.fpdragging .fprow[data-fdrop]{box-shadow:inset 0 0 0 1px color-mix(in srgb,
 .sgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
 .avver{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:12px;padding:12px 16px;border:1px solid var(--line2);border-radius:12px;font-size:14px}
 .avverl{display:flex;flex-direction:column;gap:4px}.avverl .sub{font-size:13px;display:flex;align-items:center;gap:6px}
-/* Games: Who wrote it? and The outsider (crewdesk282) */
+/* Games: Who wrote it? and The outsider */
 .pgwho{display:flex;flex-direction:column;gap:8px;margin-top:8px}.pgwhorow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border:1px solid var(--line2);border-radius:12px}
 .pgwhorow.mine{background:var(--panel2)}.pgwhotext{font-size:15px;display:flex;flex-direction:column;gap:4px}.pgwhotext small{font-size:13px;color:var(--muted)}.pgwhorow select{max-width:220px}
 .pgsecret{display:flex;flex-direction:column;gap:4px;padding:12px 16px;border-radius:12px;border:1px solid var(--line2);margin:8px 0 12px}.pgsecret>b{font-size:24px}.pgsecret>span{font-size:13px;color:var(--muted)}
 .pgsecret.out{border-color:var(--amber)}.pgsecret.out>b{font-size:20px;color:var(--amber)}.pgsecret>span b{color:var(--ink)}
 .pgohints{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.pgoh{display:flex;flex-direction:column;padding:8px 12px;border:1px solid var(--line2);border-radius:12px;min-width:96px}.pgoh small{font-size:12px;color:var(--muted)}.pgoh b{font-size:16px}.pgoh.me{border-color:var(--accent)}
-/* Games: Yes or no and Rank it (crewdesk283) */
+/* Games: Yes or no and Rank it */
 .pgqlog{list-style:none;margin:8px 0 12px;padding:0;display:flex;flex-direction:column;gap:4px;max-height:360px;overflow:auto}.pgqlog li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid var(--line2);border-radius:12px;font-size:14px}
 .pgqlog li>span:first-child{display:flex;flex-direction:column;gap:2px}.pgqlog small{font-size:12px;color:var(--muted)}.pgqlog li.guess{border-style:dashed}.pgyn{gap:4px;flex:none}
 .pgrank{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;max-width:520px}.pgrank li{display:flex;align-items:center;gap:12px;padding:8px 12px;border:1px solid var(--line2);border-radius:12px}
@@ -1322,14 +1322,14 @@ label.btn{display:inline-flex;align-items:center;cursor:pointer}
 .sthead{display:flex;align-items:baseline;gap:12px;padding:16px 20px 0;text-decoration:none;color:inherit}.sthead h2{margin:0}.sthead .sub{font-size:13px}
 .starrow{margin-left:auto;font-size:22px;line-height:1;color:var(--faint);transition:transform .15s}.sthead:hover .starrow{transform:translateX(3px);color:var(--accent)}
 .stsum{padding:12px 20px 16px;display:flex;flex-direction:column;gap:12px}
-/* Admin › Health › Server load (crewdesk279) */
+/* Admin › Health › Server load */
 .hlts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:8px}
 .hlt{border:1px solid var(--line2);border-radius:12px;padding:12px 16px 8px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .hltk{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}.hltv{font-size:24px;line-height:1.2}.hlt .sub{font-size:13px}
 .hlt.warn .hltv{color:var(--amber)}.hlt.bad .hltv{color:var(--red)}.hltv .hin,.hltv .hout{font-size:16px;display:inline-flex;align-items:center;gap:6px;margin-right:12px}.hltv .hin::before,.hltv .hout::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ch0)}.hltv .hout::before{background:var(--ch4)}
 .hspark{width:100%;height:44px;margin-top:4px}.hspark polyline{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
 .hspark .l0{stroke:var(--ch0)}.hspark .l1{stroke:var(--ch1)}.hspark .l2{stroke:var(--ch0)}.hspark .l3{stroke:var(--ch4)}.hlnote{margin:12px 0 0;font-size:13px}
-/* 1x1 prep (crewdesk278) */
+/* 1x1 prep */
 .prepbody{display:flex;flex-direction:column;gap:14px;max-height:62vh;overflow:auto;margin-top:10px;padding-right:4px}
 .prepsec{border:1px solid var(--line2);border-radius:12px;padding:10px 14px}.prepsec h3{font-size:14px;margin:0 0 6px;display:flex;align-items:center;gap:7px}.prepsec h3 .ic{color:var(--accent)}
 .prepit{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line2);font-size:14px;line-height:1.45}.prepsec h3+.prepit{border-top:0}
@@ -2152,7 +2152,7 @@ svg.spark{overflow:visible;vertical-align:middle}
 .calcell.today .n{box-shadow:0 4px 10px -4px var(--accent)}
 .calcell:hover{background:color-mix(in srgb,var(--accent) 5%,var(--panel2))}
 
-/* ===== Home cards (crewdesk135): the Today card, Add a card, Team today, Your department ===== */
+/* ===== Home cards: the Today card, Add a card, Team today, Your department ===== */
 .dhead{align-items:flex-start;gap:12px 18px}.dhead h1{letter-spacing:-.03em}.dfirst{color:var(--accent)}.dhead .sub{margin-top:4px}
 .dhead .qacts{margin:0;justify-content:flex-end}.dhead .qbtn{height:34px;text-decoration:none}
 
@@ -2315,7 +2315,7 @@ svg.spark{overflow:visible;vertical-align:middle}
 .tdstem{top:41px}
 
 .tdmid{top:16px;height:32px}
-/* ===== Today card, G3 (crewdesk139): a line on now and next, then named bars on an hour ruler ===== */
+/* ===== Today card, G3: a line on now and next, then named bars on an hour ruler ===== */
 .tdsumrow{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
 .tdsum{margin:0;font-size:16px;color:var(--muted);line-height:1.45}.tdsum b{color:var(--ink)}.tdsum .ic{color:var(--teal);vertical-align:-3px}
 .tdnx{color:var(--teal);font-weight:700}
@@ -2499,7 +2499,7 @@ nav.side .me .fbbtn:hover span,nav.side .me .fbbtn:focus-visible span{text-decor
 .cdnav .ic{transform:rotate(90deg)}.cdnav.next .ic{transform:rotate(-90deg)}.cdnav:hover:not(:disabled){border-color:var(--accent-line);color:var(--accent)}.cdnav:disabled{opacity:.35;cursor:default}
 .cdpgno{text-align:center;color:var(--muted);font-size:13px;margin:12px 0 0}
 
-/* ===== Housekeeping (crewdesk160): My team, Department right now, folded cards, next holidays ===== */
+/* ===== Housekeeping: My team, Department right now, folded cards, next holidays ===== */
 .dmyteam{padding:10px 0;display:flex;flex-direction:column;gap:8px}.dmyteam+.dmyteam{border-top:1px solid var(--line2)}
 .dmthead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.dmthead a{color:var(--ink);text-decoration:none}.dmthead a:hover b{color:var(--accent)}
 .dmtstats{display:flex;gap:10px;flex-wrap:wrap}.dmtstats>span{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border-radius:var(--r-md);background:var(--panel2);min-width:120px}
@@ -2522,7 +2522,7 @@ nav.side .me .fbbtn:hover span,nav.side .me .fbbtn:focus-visible span{text-decor
 .tdview button .ic{width:14px;height:14px}.tdview button.on{background:var(--panel);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
 .tdcards .stgrid{margin-top:10px}
 .remrow.notday{opacity:.6}
-/* My checklist, Celebrations, start dates (crewdesk162) */
+/* My checklist, Celebrations, start dates */
 .dchk{display:flex;flex-direction:column}.dchkrow{display:flex;align-items:flex-start;gap:10px;padding:8px 2px;cursor:pointer;font-size:14px}.dchkrow+.dchkrow{border-top:1px solid var(--line2)}
 .dchkrow input{margin-top:3px;width:16px;height:16px;accent-color:var(--accent);flex:none}.dchkrow span{display:flex;flex-direction:column;gap:1px;min-width:0}.dchkrow small{font-size:12px}
 .dceleb .cdhrow .stk{width:30px;height:30px}
@@ -2792,7 +2792,7 @@ nav.side::-webkit-scrollbar-thumb{background:transparent;border-radius:var(--r-x
 nav.side:hover::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--navlink) 45%,transparent)}
 nav.side::-webkit-scrollbar-button{display:none;height:0}
 
-/* ---- consistency pass (crewdesk209): icons in place of typed glyphs, one delete-button rule ---- */
+/* ---- consistency pass: icons in place of typed glyphs, one delete-button rule ---- */
 .linkbtn.danger{color:var(--red)}
 .ibtn .ic{width:16px;height:16px;vertical-align:0}
 .wbdx{display:inline-flex;align-items:center;justify-content:center;font-size:inherit}.wbdx .ic{width:20px;height:20px;vertical-align:0}

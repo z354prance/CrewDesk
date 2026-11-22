@@ -1,5 +1,5 @@
 'use strict';
-// The 1x1 prep view (crewdesk278): a manager's page of what's happened since their last 1x1 with an agent. The agent's own
+// The 1x1 prep view: a manager's page of what's happened since their last 1x1 with an agent. The agent's own
 // manager, and the director read-only; never the agent, another manager (even one the team is shared with), teammates or
 // admins, and never a director's 1x1 with a manager. Only what's new since the last 1x1. Time over Break and Lunch limits
 // only once the team's manager turns it on. Opening it logs nothing.
@@ -11,7 +11,7 @@ const { startServer, seed, day } = require('./helpers');
 test('1x1 prep', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url), A = W.teams.A, D = W.dept, I = W.ids;
-  const sql = (s, ...a) => { const d = new DatabaseSync(path.join(srv.dir, 'absence.db')); try { return s.trim().toUpperCase().startsWith('SELECT') ? d.prepare(s).all(...a) : d.prepare(s).run(...a); } finally { d.close(); } };
+  const sql = (s, ...a) => { const d = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); try { return s.trim().toUpperCase().startsWith('SELECT') ? d.prepare(s).all(...a) : d.prepare(s).run(...a); } finally { d.close(); } };
   const NOW = Date.now() + Number(process.env.CREWDESK_CLOCK_OFFSET || 0), H = 36e5;
   const th = (await W.tay.post('/api/oneones', { agentId: I.jake })).json.id, P = '/api/oneones/' + th + '/prep';
 

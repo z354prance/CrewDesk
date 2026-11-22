@@ -56,7 +56,7 @@ test('CARE reviews', async (t) => {
     }
     const log = JSON.stringify((await W.admin.get('/api/admin/audit')).json.history);
     assert.ok(!log.includes('care'), 'not in the admin’s activity log');
-    const db = new DatabaseSync(path.join(srv.dir, 'absence.db'), { readOnly: true }); let rows; try { rows = db.prepare("SELECT detail FROM audit WHERE action LIKE 'oneone.care%'").all(); } finally { db.close(); }
+    const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db'), { readOnly: true }); let rows; try { rows = db.prepare("SELECT detail FROM audit WHERE action LIKE 'oneone.care%'").all(); } finally { db.close(); }
     assert.ok(rows.length >= 1); assert.ok(!JSON.stringify(rows).match(/Great opening|accounts\.example/), 'the audit log never holds what a review says');
   });
 
@@ -162,7 +162,7 @@ test('CARE reviews', async (t) => {
     const dth = (await W.dina.post('/api/oneones', { agentId: I.tay })).json.id;
     assert.equal((await W.dina.put('/api/oneones/' + dth + '/care', all([3, 3, 3, 3]))).status, 400);
     assert.equal((await W.tay.del('/api/oneones/' + th)).status, 200);
-    const db = new DatabaseSync(path.join(srv.dir, 'absence.db'), { readOnly: true }); let n; try { n = db.prepare('SELECT COUNT(*) c FROM care_reviews').get().c; } finally { db.close(); }
+    const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db'), { readOnly: true }); let n; try { n = db.prepare('SELECT COUNT(*) c FROM care_reviews').get().c; } finally { db.close(); }
     assert.equal(n, 0);
   });
 });

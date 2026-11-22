@@ -1,5 +1,5 @@
 'use strict';
-// CrewDesk's encrypted file format, "CDE1" (crewdesk270). No CrewDesk state here: just the format, so it can be tested
+// CrewDesk's encrypted file format, "CDE1". No CrewDesk state here: just the format, so it can be tested
 // on its own and used by anything that keeps or sends bytes (server/encryption.js has the key and the settings).
 //
 //   header, 32 bytes:  "CDENC1\n\0" · the key's id (8 bytes) · a random salt (16 bytes)

@@ -110,7 +110,7 @@ test('moving an agent to another team or department', async (t) => {
   });
 
   await t.test('what else changes: shifts from today, Crosstrain levels across departments; Undo restores them', async () => {
-    const { DatabaseSync } = require('node:sqlite'), path = require('node:path'), db = () => new DatabaseSync(path.join(srv.dir, 'absence.db'));
+    const { DatabaseSync } = require('node:sqlite'), path = require('node:path'), db = () => new DatabaseSync(path.join(srv.dir, 'crewdesk.db'));
     const op = I.olivePerson; assert.equal((await W.admin.post('/api/people/' + op + '/move', { teamId: A })).status, 200);   // Olive joins Team A
     { const d = db(); for (const dy of [day(-2), day(0), day(3)]) d.prepare("INSERT INTO sc_days(team_id,user_id,day,layer,start,end,updated_at) VALUES(?,?,?,'pub',540,1020,0)").run(A, I.olive, dy);
       d.prepare('INSERT INTO xt_skills(department_id,name,created_at) VALUES(?,?,0)').run(D, 'Billing'); const sk = d.prepare('SELECT id FROM xt_skills').get().id; d.prepare('INSERT INTO xt_levels(skill_id,person_id,level,set_at) VALUES(?,?,2,0)').run(sk, op); d.close(); }

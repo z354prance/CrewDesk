@@ -20,6 +20,6 @@ for (const sig of ['SIGTERM', 'SIGINT']) test('stops cleanly on ' + sig, async (
   assert.deepStrictEqual(r, { code: 0, signal: null }, 'it exits by itself, not killed:\n' + log);
   assert.ok(Date.now() - t0 < 5000, 'right away');
   assert.match(log, new RegExp('CrewDesk stopping \\(' + sig + '\\)'));
-  assert.ok(!fs.existsSync(path.join(dir, 'absence.db-wal')) || fs.statSync(path.join(dir, 'absence.db-wal')).size === 0, 'the database was closed, nothing left waiting in its write-ahead file');
-  assert.ok(fs.statSync(path.join(dir, 'absence.db')).size > 0);
+  assert.ok(!fs.existsSync(path.join(dir, 'crewdesk.db-wal')) || fs.statSync(path.join(dir, 'crewdesk.db-wal')).size === 0, 'the database was closed, nothing left waiting in its write-ahead file');
+  assert.ok(fs.statSync(path.join(dir, 'crewdesk.db')).size > 0);
 });

@@ -9,7 +9,7 @@ const { startServer, Client } = require('./helpers');
 
 test('legacy role and sharing migrations preserve records and references', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crewdesk-upgrade-'));
-  let db = new DatabaseSync(path.join(dir, 'absence.db'));
+  let db = new DatabaseSync(path.join(dir, 'crewdesk.db'));
   db.exec(`CREATE TABLE users (
     id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
     pass_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('agent','manager','admin')),
@@ -27,7 +27,7 @@ test('legacy role and sharing migrations preserve records and references', async
   db.close();
   const srv = await startServer({ DATA_DIR: dir }); t.after(() => srv.stop());
   assert.equal((await new Client(srv.url).get('/api/setup')).json.needed, false);
-  db = new DatabaseSync(path.join(dir, 'absence.db')); t.after(() => db.close());
+  db = new DatabaseSync(path.join(dir, 'crewdesk.db')); t.after(() => db.close());
   assert.equal(db.prepare('SELECT name FROM users WHERE id=1').get().name, 'Legacy Manager');
   assert.equal(db.prepare('SELECT owner_id FROM teams WHERE id=1').get().owner_id, 1);
   assert.equal(db.prepare('SELECT level FROM team_access WHERE team_id=1 AND user_id=2').get().level, 'full');

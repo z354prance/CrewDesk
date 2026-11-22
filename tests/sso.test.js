@@ -130,7 +130,7 @@ test('single sign-on', async (t) => {
   });
 
   await t.test('an account with two-step sign-in needs its code to link; a temporary password works', async () => {
-    const db = new DatabaseSync(path.join(srv.dir, 'absence.db')); try { db.prepare("UPDATE users SET totp_enabled=1, totp_secret='JBSWY3DPEHPK3PXP' WHERE username='lani'").run(); } finally { db.close(); }
+    const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); try { db.prepare("UPDATE users SET totp_enabled=1, totp_secret='JBSWY3DPEHPK3PXP' WHERE username='lani'").run(); } finally { db.close(); }
     const as = await fresh({ sub: 'kc-lani', preferred_username: 'someone.else' });
     assert.deepStrictEqual((await answer(as, 'link', { username: 'lani', password: W.PW })).json, { next: 'code' });
     assert.strictEqual((await answer(as, 'link', { username: 'lani', password: W.PW, code: '000000' })).status, 401);

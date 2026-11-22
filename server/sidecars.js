@@ -74,10 +74,10 @@ module.exports = function setupSidecars(x) {
     const maxMb = Math.ceil(+getSetting('files_max_file', String(200 * 1024 ** 2)) / 1024 ** 2) + 10;
     fs.writeFileSync(path.join(AV_DIR, 'clamd.conf'), ['Foreground yes', 'TCPSocket ' + AV_PORT, 'TCPAddr 127.0.0.1', 'DatabaseDirectory ' + AV_DIR, 'SelfCheck 3600',
       'StreamMaxLength ' + maxMb + 'M', 'MaxFileSize ' + maxMb + 'M', 'MaxScanSize ' + (maxMb * 2) + 'M', 'LogTime yes', 'PidFile ' + path.join(AV_DIR, 'clamd.pid')].join('\n') + '\n');
-    // NotifyClamd: after each update freshclam tells clamd to reload, so new definitions are used at once (crewdesk281)
+    // NotifyClamd: after each update freshclam tells clamd to reload, so new definitions are used at once
     fs.writeFileSync(path.join(AV_DIR, 'freshclam.conf'), ['DatabaseDirectory ' + AV_DIR, 'DatabaseMirror database.clamav.net', 'Checks 4', 'Foreground yes', 'PidFile ' + path.join(AV_DIR, 'freshclam.pid'), 'NotifyClamd ' + path.join(AV_DIR, 'clamd.conf')].join('\n') + '\n');
   }
-  // what freshclam has said (crewdesk281): when it last checked, whether that worked, and whether ClamAV itself is outdated.
+  // what freshclam has said: when it last checked, whether that worked, and whether ClamAV itself is outdated.
   // The program comes with the Docker image, so it updates when the image is rebuilt; only the definitions update here.
   const fc = { checked: null, ok: null, msg: '', outdated: null, updating: false, manual: null };
   function fcLine(l) {

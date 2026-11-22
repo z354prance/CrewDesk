@@ -11,8 +11,8 @@ These steps work on any Linux host with Docker, on arm64 or x86. The image is bu
 
 ```sh
 sudo mkdir -p /srv/apps && cd /srv/apps
-sudo git clone <your-repo-url> absence-tracker
-cd absence-tracker
+sudo git clone <your-repo-url> crewdesk
+cd crewdesk
 ```
 
 (For a private repository, sign in with a GitHub personal access token when Git asks for a password, or clone over SSH.)
@@ -46,7 +46,7 @@ Point your reverse proxy at `http://127.0.0.1:8087`. The app reads `X-Forwarded-
 **Caddy** (gets certificates automatically):
 
 ```
-absence.example.com {
+crewdesk.example.com {
     reverse_proxy 127.0.0.1:8087
 }
 ```
@@ -56,7 +56,7 @@ absence.example.com {
 ```nginx
 server {
     listen 443 ssl;
-    server_name absence.example.com;
+    server_name crewdesk.example.com;
     # ssl_certificate / ssl_certificate_key ...
 
     location / {
@@ -85,9 +85,9 @@ Managers give their agents temporary passwords, directors their department's age
 As a last resort, with no codes left, recover an admin on the machine CrewDesk runs on:
 
 ```sh
-sudo docker exec absence-tracker node server/recover-admin.js                     # lists the admin accounts
-sudo docker exec absence-tracker node server/recover-admin.js <username>          # prints a temporary password
-sudo docker exec absence-tracker node server/recover-admin.js <username> --two-step   # also turns off two-step sign-in
+sudo docker exec crewdesk node server/recover-admin.js                     # lists the admin accounts
+sudo docker exec crewdesk node server/recover-admin.js <username>          # prints a temporary password
+sudo docker exec crewdesk node server/recover-admin.js <username> --two-step   # also turns off two-step sign-in
 ```
 
 It only works for admin accounts, signs that admin out everywhere, turns the account back on if it was turned off, and is recorded in the activity log.
@@ -95,14 +95,39 @@ It only works for admin accounts, signs that admin out everywhere, turns the acc
 ## Updating
 
 ```sh
-cd /srv/apps/absence-tracker
-sudo cp data/absence.db "data/before-update-$(date +%F).db"   # optional safety copy
+cd /srv/apps/crewdesk
+sudo cp data/crewdesk.db "data/before-update-$(date +%F).db"   # optional safety copy
 sudo git pull
 sudo docker compose build --pull --build-arg PKG_REFRESH="$(date +%F)"   # fresh base image and packages (newest ClamAV)
 sudo docker compose up -d
 ```
 
 Your data in `data/` is never touched by an update.
+
+### Updating an install from before the rename (Absence Tracker)
+
+CrewDesk used to be called Absence Tracker. An install from then has the container, image and Compose service named
+`absence-tracker`, often a folder called `/srv/apps/absence-tracker`, and the database in `data/absence.db`.
+
+- **The database renames itself.** On its first start after the update, CrewDesk renames `data/absence.db` to
+  `data/crewdesk.db` (and its `-wal`/`-shm` files, if any), and logs `Renamed data/absence.db to data/crewdesk.db`.
+  Backups have always held `crewdesk.db`, and a restore takes either name. Nothing else changes, and nothing to do.
+- **The container's name changes** to `crewdesk`, because `docker-compose.yml` now says so. Stop the old one first, or
+  both will want port 8087:
+
+  ```sh
+  cd /srv/apps/absence-tracker
+  sudo docker compose down --remove-orphans      # stops the old absence-tracker container (data is kept)
+  sudo git pull
+  sudo docker compose build --pull --build-arg PKG_REFRESH="$(date +%F)" && sudo docker compose up -d
+  sudo docker image rm absence-tracker:latest     # the old image, no longer used
+  ```
+
+- **The folder** can keep its old name. To rename it, do it between `down` and `up`
+  (`sudo mv /srv/apps/absence-tracker /srv/apps/crewdesk`), and update anything that points at the old path: a
+  Dockge or Portainer stack, backup scripts, a reverse proxy that serves files from it.
+- **Calendar sync** is unaffected. Synced events keep IDs ending in `@absence-tracker` on purpose: changing them would
+  make every calendar app remove and re-add them.
 
 ## Backups
 
@@ -118,14 +143,14 @@ Your data in `data/` is never touched by an update.
 **Restore a backup:**
 
 ```sh
-cd /srv/apps/absence-tracker
+cd /srv/apps/crewdesk
 sudo docker compose down
-sudo cp data/absence.db data/absence-replaced-$(date +%F).db
-sudo cp data/backups/2026-10-20/crewdesk.db data/absence.db
+sudo cp data/crewdesk.db data/crewdesk-replaced-$(date +%F).db
+sudo cp data/backups/2026-10-20/crewdesk.db data/crewdesk.db
 sudo cp -n data/backups/2026-10-20/images/* data/images/ 2>/dev/null   # puts back any pictures removed since
 sudo cp -n data/backups/2026-10-20/files/* data/files/ 2>/dev/null     # and any Files contents
-sudo rm -f data/absence.db-wal data/absence.db-shm
-sudo chown -R 1000:1000 data/absence.db data/images data/files
+sudo rm -f data/crewdesk.db-wal data/crewdesk.db-shm
+sudo chown -R 1000:1000 data/crewdesk.db data/images data/files
 sudo docker compose up -d
 ```
 
@@ -253,6 +278,7 @@ The variables below still work. One that is set here wins, and its field under S
 | `BACKUP_KEEP_MONTHLY` | `6` | Months to keep one backup for. |
 | `PORT` | `8080` | Port inside the container (change the `ports:` mapping instead). |
 | `DATA_DIR` | `/data` | Where the database lives inside the container. |
+| `KEY_DIR` | `keys` next to the data folder (`/keys` in the container) | Where the encryption key lives. Keep it off the data disk's backups; see *Encryption*. |
 | `CALDAV_SECRET_KEY` | (key file) | Optional: 64 hex characters used to encrypt saved calendar passwords and the single sign-on client secret instead of `data/secret.key`. |
 | `NODE_EXTRA_CA_CERTS` | (none) | Optional: path to a PEM file with a company's certificate authority, for an internal calendar or Keycloak server. |
 | `CALDAV_ALLOW_LOCAL` | `false` | Allow connected calendars on this same machine (localhost). |

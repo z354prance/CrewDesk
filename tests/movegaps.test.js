@@ -73,7 +73,7 @@ test('moves in two steps, waiting people, admin links and late joiners', async (
     const sent = async (c) => (await c.get('/api/moves/notices')).json.items.filter((x) => x.kind === 'sent');
     const mine = await sent(W.tay); assert.equal(mine.length, 1); assert.equal(mine[0].id, id); assert.equal(mine[0].name, 'Pat Pine'); assert.equal(mine[0].department, 'Sales'); assert.ok(mine[0].until > Date.now() - 86400e3);
     for (const c of [cora.s, erin.s, drew.s, W.dina, pat.s, W.admin]) assert.deepEqual(await sent(c), []);
-    const { DatabaseSync } = require('node:sqlite'), path = require('node:path'), db = new DatabaseSync(path.join(srv.dir, 'absence.db'));
+    const { DatabaseSync } = require('node:sqlite'), path = require('node:path'), db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db'));
     db.prepare('UPDATE person_moves SET at=at-? WHERE id=?').run(23 * 3600e3, id);
     assert.equal((await W.tay.post('/api/moves/' + id + '/undo')).status, 200, 'inside a day');
     assert.deepEqual(await sent(W.tay), [], 'taken back: nothing left to take back');

@@ -9,7 +9,7 @@ const DAY = 86400e3;
 test('whoever can give someone a new temporary password is reminded before it runs out', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url), I = W.ids;
-  const setUntil = (id, ms) => { const db = new DatabaseSync(path.join(srv.dir, 'absence.db')); try { db.exec('PRAGMA busy_timeout=5000'); db.prepare('UPDATE users SET temp_until=? WHERE id=?').run(ms, id); } finally { db.close(); } };
+  const setUntil = (id, ms) => { const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); try { db.exec('PRAGMA busy_timeout=5000'); db.prepare('UPDATE users SET temp_until=? WHERE id=?').run(ms, id); } finally { db.close(); } };
   const list = async (c) => (await c.get('/api/temp-passwords')).json;
   assert.deepEqual(await list(W.olive), { people: [], count: 0 }, 'agents get nothing');
   assert.equal((await W.tay.post('/api/users/' + I.lani + '/temp-password')).status, 200);

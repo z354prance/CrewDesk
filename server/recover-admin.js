@@ -2,13 +2,13 @@
 // Admin recovery, run on the server itself: for when the only admin (or every admin) forgot their password or lost
 // their two-step phone. Nobody inside CrewDesk can reset an admin except another admin, so this works from the machine
 // CrewDesk runs on, which only its owner can reach. On the server:
-//   sudo docker exec -it absence-tracker node server/recover-admin.js                 lists the admin accounts
-//   sudo docker exec -it absence-tracker node server/recover-admin.js <username>      gives that admin a temporary password
-//   sudo docker exec -it absence-tracker node server/recover-admin.js <username> --two-step   also turns off two-step sign-in
+//   sudo docker exec -it crewdesk node server/recover-admin.js                 lists the admin accounts
+//   sudo docker exec -it crewdesk node server/recover-admin.js <username>      gives that admin a temporary password
+//   sudo docker exec -it crewdesk node server/recover-admin.js <username> --two-step   also turns off two-step sign-in
 // Only admin accounts: everyone else is reset inside CrewDesk. The admin's activity log records it.
 const path = require('node:path'), crypto = require('node:crypto'), fs = require('node:fs');
 const { DatabaseSync } = require('node:sqlite');
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data'), file = path.join(DATA_DIR, 'absence.db');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data'), file = ['crewdesk.db', 'absence.db'].map((f) => path.join(DATA_DIR, f)).find((f) => fs.existsSync(f)) || path.join(DATA_DIR, 'crewdesk.db');   // absence.db: its name before CrewDesk renames it on start
 const out = (s) => process.stdout.write(s + '\n');
 if (!fs.existsSync(file)) { out('There is no CrewDesk database in ' + DATA_DIR + '.'); process.exit(1); }
 const db = new DatabaseSync(file); db.exec('PRAGMA busy_timeout=5000');

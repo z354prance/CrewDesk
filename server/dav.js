@@ -286,6 +286,8 @@ module.exports = function setupDav(x) {
     if (calName === 'absences') {
       if (!user.person_id) return [];
       return q('SELECT * FROM entries WHERE person_id=? AND deleted=0 AND date>=? ORDER BY date').all(user.person_id, ds(new Date(Date.now() - 1100 * 86400e3))).map((e) => {
+        // '@absence-tracker' is the app's old name. It stays: calendar apps match events by this ID, so changing it
+        // would make every synced calendar drop its events and add them again.
         const body = simpleIcs('absence-' + e.id + '@absence-tracker', e.date, addDays(e.date, 1), (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + ': ' + e.type + ' (' + e.hours + ' h)', e.note, e.cat === 'absent' ? 'Absent' : 'Pre-planned', e.updated_at || e.created_at);
         return { href: 'absence-' + e.id + '.ics', body, etag: etagOf(body), modified: e.updated_at || e.created_at };
       });

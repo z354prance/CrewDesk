@@ -17,12 +17,22 @@ const SESSION_IDLE_MS = 8 * 3600e3;          // signed out after 8 h without act
 const SESSION_MAX_MS = 12 * 3600e3;          // and 12 h after signing in, no matter what (decided Nov 18; "keep me signed in" is gone)
 
 fs.mkdirSync(path.join(DATA_DIR, 'backups'), { recursive: true });
+const DB_FILE = path.join(DATA_DIR, 'crewdesk.db');
+// Before the rename to CrewDesk the database was data/absence.db. On the first start after updating, it's renamed
+// (with its -wal and -shm files, if the last stop left any, so nothing waiting in them is lost). Nothing else changes.
+{
+  const old = path.join(DATA_DIR, 'absence.db');
+  if (fs.existsSync(old) && !fs.existsSync(DB_FILE)) {
+    for (const x of ['', '-wal', '-shm']) if (fs.existsSync(old + x)) fs.renameSync(old + x, DB_FILE + x);
+    console.log('Renamed data/absence.db to data/crewdesk.db');
+  }
+}
 // A restore uploaded through the app is checked, saved as restore/pending.db, and swapped in here on the next start,
 // before anything opens the database. The data it replaces is kept in backups/before-restore-<time>.db.
 const RESTORE_DIR = path.join(DATA_DIR, 'restore');
 let RESTORED = null;
 {
-  const pending = path.join(RESTORE_DIR, 'pending.db'), live = path.join(DATA_DIR, 'absence.db');
+  const pending = path.join(RESTORE_DIR, 'pending.db'), live = DB_FILE;
   if (fs.existsSync(pending)) {
     const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
     if (fs.existsSync(live)) fs.renameSync(live, path.join(DATA_DIR, 'backups', 'before-restore-' + stamp + '.db'));
@@ -33,7 +43,7 @@ let RESTORED = null;
     console.log('Restored data from a backup' + (fs.existsSync(path.join(DATA_DIR, 'backups', 'before-restore-' + stamp + '.db')) ? '; the old data is in backups/before-restore-' + stamp + '.db' : ''));
   }
 }
-const db = new DatabaseSync(path.join(DATA_DIR, 'absence.db'));
+const db = new DatabaseSync(DB_FILE);
 // WAL with synchronous=NORMAL: far fewer forced disk flushes. A power cut can lose the last moments of changes,
 // never corrupt the database.
 db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
@@ -47,7 +57,7 @@ CREATE TABLE IF NOT EXISTS users(
   created_at INTEGER NOT NULL, last_login INTEGER);
 CREATE TABLE IF NOT EXISTS recovery_codes(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER, PRIMARY KEY(user_id, code_hash));
 CREATE TABLE IF NOT EXISTS pw_requests(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL,
-  done_at INTEGER, done_by INTEGER, done_how TEXT);   -- "forgot my password" from a locked sign-in (crewdesk277)
+  done_at INTEGER, done_by INTEGER, done_how TEXT);   -- "forgot my password" from a locked sign-in
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   stage TEXT NOT NULL, remember INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, last_seen INTEGER NOT NULL, expires INTEGER NOT NULL);
@@ -1221,7 +1231,7 @@ route('GET', '/api/temp-passwords', ({ user }) => {
   const people = rows.filter((u) => canResetPassword(user, u)).map((u) => ({ id: u.id, name: u.name, until: u.temp_until, expired: u.temp_until < now(), never: !u.last_login }));
   return { people, count: people.length };
 });
-// ---------- "Forgot your password?" from a locked sign-in (crewdesk277) ----------
+// ---------- "Forgot your password?" from a locked sign-in ----------
 // After too many wrong passwords the sign-in page offers a link. It tells the people who can give that person a temporary
 // password: their manager and director (canResetPassword) and the admins. One open request a person; the first one to give a
 // temporary password closes it for everyone, live, so nobody gives a second. Signing in after all closes it too. A request
@@ -1530,7 +1540,7 @@ route('GET', '/api/admin/overview', ({ user }) => {
     signup: signupOpen(),
     teams: { total: teams.length, noManager: teams.filter((t) => !t.owner_id || t.odis).map((t) => ({ id: t.id, name: t.name })), departments: q('SELECT COUNT(*) c FROM departments').get().c, noDirector: q('SELECT id, name FROM departments WHERE director_id IS NULL ORDER BY name').all(), withDirector: teams.filter((t) => t.director_id).length },
     unassigned: q("SELECT COUNT(*) c FROM people p LEFT JOIN users u ON u.person_id=p.id WHERE p.team_id IS NULL AND p.deleted=0 AND (u.id IS NULL OR u.role='agent')").get().c,
-    storage: { db: ['absence.db', 'absence.db-wal'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0), disk },
+    storage: { db: ['crewdesk.db', 'crewdesk.db-wal'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0), disk },
     backups: { count: bk.length, last: bk.length ? bk[0].date : null },
     activity: historyRows(ADMIN_AUDIT, [], 8),
   };
@@ -1563,7 +1573,7 @@ route('GET', '/api/admin/backup', { raw: true }, async ({ user, res }) => {
 });
 route('GET', '/api/admin/storage', ({ user }) => {
   requireAdmin(user);
-  const dbBytes = ['absence.db', 'absence.db-wal', 'absence.db-shm'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0);
+  const dbBytes = ['crewdesk.db', 'crewdesk.db-wal', 'crewdesk.db-shm'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0);
   const live = new Set(); for (const f of fs.readdirSync(TNX.IMG_DIR)) { try { live.add(fs.statSync(path.join(TNX.IMG_DIR, f)).ino); } catch {} }
   const seen = new Set(live), backups = listBackups().map((b) => { const st = fs.statSync(b.full); return { name: b.name, date: b.date, extra: st.isDirectory() ? dirSize(b.full, seen) : st.size, old: !st.isDirectory() }; });
   let disk = null; try { const f = fs.statfsSync(DATA_DIR); disk = { total: f.blocks * f.bsize, free: f.bavail * f.bsize }; } catch {}

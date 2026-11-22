@@ -1,8 +1,10 @@
 # Working on CrewDesk (notes for AI assistants and developers)
 
-CrewDesk is a small self-hosted web app for a support crew: attendance on a rolling 6-month window, team notes,
-private 1x1s, a personal calendar/notes planner, and CalDAV sync. Read `docs/ARCHITECTURE.md` before changing
-anything structural; this file is the short list of rules.
+CrewDesk is a small self-hosted web app for a support crew: attendance on a rolling 6-month window, team and
+department notes, private 1x1s, schedules and team status, files, chat, games and a personal calendar/notes planner
+with CalDAV sync. Read `docs/ARCHITECTURE.md` before changing anything structural, and `docs/DECISIONS.md` before
+changing how a feature behaves (it says what was decided and why, and which ideas were turned down). This file is the
+list of rules.
 
 ## Ground rules
 
@@ -256,8 +258,8 @@ anything structural; this file is the short list of rules.
 - **Managers on the schedule** (`plannedOf()` in `schedules.js`): the team's manager has a row (`mgr: true`, first in `agents`) planned like an agent's, on their first team with Schedules (`mgrHome`); their other teams show it read-only in `extras`. The director sees it; agents only through the whole-team view. Managers are left out of coverage, adherence, late starts, Spread breaks and schedule notices (those use `agentsOf`).
 - **Three columns on Home** (`prefs.home3`, Account › Personalization, off to start): on a Home at least 1340px wide the grid gets a third column (`.dtiles.c3`, container query in app.css); a 2-column card takes two of the three. Edit layout stays on two columns, and the saved layout doesn't change.
 - **Home layout** (`homeTiles()`/`homeSize()` in `app-home.js`): a CSS grid with fixed row units (`HOME_ROW`) packed `dense`; each card is 1–2 columns and 2–4 rows (1 for the reminders strip; `homeMinH()`) (`prefs.home.size`, checked by `cleanHome()`), scrolling inside. Edit layout moves cards by pointer drag and resizes from the corner. Older `half/full/short/tall/fold` lists are still read as fallbacks; there is no folding any more (decided Nov 12).
-- **Games** (`server/play.js`, libraries `server/play-data.js`, front end `public/play.js`, lazy-loaded; team module `games`; plan and decisions in the project doc
-  `claude/multiplayer-games-plan.md`): rooms a team plays in together, on their own page. **Never tied to Messages** (Zulip may replace it). A team's manager turns it on. Anyone on the
+- **Games** (`server/play.js`, libraries `server/play-*.js`, front end `public/play.js`, lazy-loaded; team module `games`; the games and
+  their rules are listed at the top of `server/play.js`, decisions in `docs/DECISIONS.md`): rooms a team plays in together, on their own page. **Never tied to Messages** (Zulip may replace it). A team's manager turns it on. Anyone on the
   team (its agents, home or extra, and its manager) opens a room and walks into the team's rooms; anyone else with the link **asks** and the opener decides; an outsider's view of a room
   is `{ outside, asked, canJoin }` and nothing else; **never admins**. **Rooms live in memory only** (`rooms` Map): nothing a game holds is stored, backed up or logged, scores go when the
   room closes (the opener, two idle hours, Games turned off, or a restart). The log gets `play.opened` and no more (hidden from the admin's log). Live: `/api/play/stream?room=N` only
@@ -291,7 +293,7 @@ anything structural; this file is the short list of rules.
 - **Notes headers** (team, department, Leadership): the picture runs across the top and the blurb sits under it (`.tn-head`, Nov 18). Its height is `logo_h` on the board tables (60 to 600 px, NULL = automatic; `PUT …/board { logoH }`), set by whoever manages the notes dragging the picture's bottom edge (`.tn-grip`); `logo_size` is a leftover column, not read.
 - **Pictures in notes can be resized** (Nov 18): clicking a picture in the editor shows a corner handle to drag (`.rimgh`, `edImgGrip()`) and the `.rimg` bar with presets (`edImgBar()`); the size is `style="width:N%"` on the `<img>`, and the sanitizer keeps exactly that (10 to 99 percent), nothing else from the style.
 - **Moves history** (Nov 19; `GET /api/moves/history`, Teams overview › Actions): **the department's director only** (never managers, agents or admins): moves into, out of or inside the department for six months, with who moved and placed them and any take-back. **Never a note**; a move out names the department, not the team they were placed on there. The Home "waiting to be placed" row carries `since` (the longest wait). A held 1x1 (`held_dept`) reaches the agent and the director as `held: true` and is labeled "Waiting for a manager". Health's **What CrewDesk sees** (`seenBy(req)`) is the admin's own request only: nothing stored.
-- **Moving an agent** (`server/transfer.js`, table `person_moves`; decided Nov 18; plan in the project's `claude/agent-transfer-roadmap.md`): the team's
+- **Moving an agent** (`server/transfer.js`, table `person_moves`; decided Nov 18): the team's
   **own manager** (owner; never a share, a shadow or an admin through these routes) moves an agent to another team in the department
   (`POST /api/people/:id/transfer { teamId, note }`) or sends them to another department (`{ deptId, note }`), where its director or a
   manager who owns a team in it places them (`GET /api/moves/waiting`, `POST /api/moves/:id/place`). Immediate, no approval. The waiting
@@ -421,5 +423,7 @@ DATA_DIR=./data-dev COOKIE_SECURE=false node server/server.js   # run locally on
 
 ## Deploying
 
-The owner deploys with Docker (`docker-compose.yml`, see `DEPLOY.md`). Data lives in `data/` (database, pictures,
-backups, `secret.key`) and is never committed.
+CrewDesk runs in Docker (`docker-compose.yml`, see `DEPLOY.md`; Kubernetes in `deploy/k8s/`). Data lives in `data/`
+(the database `crewdesk.db`, pictures, Files' contents, backups, `secret.key`) and the encryption key in `keys/`; neither
+is ever committed. The database was once `absence.db` (the app was called Absence Tracker): `server/server.js` renames
+it on start, and synced calendar events keep their `@absence-tracker` IDs on purpose (see `server/dav.js`).

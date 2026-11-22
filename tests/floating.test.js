@@ -72,7 +72,7 @@ test('floating breaks and lunch', async (t) => {
 
   await t.test('what’s been taken: the board shows the lead and the agent, never other agents', async () => {
     // Lani had lunch 8–8:30 (before her window) and a break 8:45–9
-    const db = new DatabaseSync(path.join(srv.dir, 'absence.db'));
+    const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db'));
     const id = (n) => db.prepare('SELECT id FROM st_types WHERE team_id=? AND name=?').get(A, n).id;
     db.prepare('INSERT INTO st_log(user_id,team_id,type_id,from_at,to_at) VALUES(?,?,?,?,?)').run(W.ids.lani, A, id('Lunch'), at(8), at(8, 30));
     db.prepare('INSERT INTO st_log(user_id,team_id,type_id,from_at,to_at) VALUES(?,?,?,?,?)').run(W.ids.lani, A, id('Break'), at(8, 45), at(9));
@@ -126,17 +126,17 @@ test('teams on a 60-minute lunch move to 30, once', async (t) => {
   await W.tay.put('/api/teams/' + W.teams.A + '/modules', { status: true }); await W.max.put('/api/teams/' + W.teams.B + '/modules', { status: true });
   await W.tay.put(sbA + '/options', { lunchLimit: 60 }); await W.max.put(sbB + '/options', { lunchLimit: 45 });
   // a copy of the database from before the change: limits as saved, and the switch not done yet
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crewdesk-lunch-')), db = new DatabaseSync(path.join(srv.dir, 'absence.db'));
-  db.exec("DELETE FROM app_settings WHERE key='st_lunch30'"); db.exec("VACUUM INTO '" + path.join(dir, 'absence.db').replace(/'/g, "''") + "'"); db.close();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crewdesk-lunch-')), db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db'));
+  db.exec("DELETE FROM app_settings WHERE key='st_lunch30'"); db.exec("VACUUM INTO '" + path.join(dir, 'crewdesk.db').replace(/'/g, "''") + "'"); db.close();
   for (const f of ['secret.key']) if (fs.existsSync(path.join(srv.dir, f))) fs.copyFileSync(path.join(srv.dir, f), path.join(dir, f));
   const s2 = await startServer({ TZ: 'America/Chicago', DATA_DIR: dir }); t.after(async () => { await s2.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const lim = () => { const d = new DatabaseSync(path.join(dir, 'absence.db'), { readOnly: true }); const r = Object.fromEntries(d.prepare('SELECT team_id, lunch_limit FROM st_settings').all().map((x) => [x.team_id, x.lunch_limit])); d.close(); return r; };
+  const lim = () => { const d = new DatabaseSync(path.join(dir, 'crewdesk.db'), { readOnly: true }); const r = Object.fromEntries(d.prepare('SELECT team_id, lunch_limit FROM st_settings').all().map((x) => [x.team_id, x.lunch_limit])); d.close(); return r; };
   assert.strictEqual(lim()[W.teams.A], 30, 'Team A was on 60: now 30');
   assert.strictEqual(lim()[W.teams.B], 45, 'Team B chose 45: kept');
   // a manager who picks 60 again keeps it: the switch happens only once
-  const d = new DatabaseSync(path.join(dir, 'absence.db')), dir3 = fs.mkdtempSync(path.join(os.tmpdir(), 'crewdesk-lunch-'));
-  d.prepare('UPDATE st_settings SET lunch_limit=60 WHERE team_id=?').run(W.teams.A); d.exec("VACUUM INTO '" + path.join(dir3, 'absence.db').replace(/'/g, "''") + "'"); d.close();
+  const d = new DatabaseSync(path.join(dir, 'crewdesk.db')), dir3 = fs.mkdtempSync(path.join(os.tmpdir(), 'crewdesk-lunch-'));
+  d.prepare('UPDATE st_settings SET lunch_limit=60 WHERE team_id=?').run(W.teams.A); d.exec("VACUUM INTO '" + path.join(dir3, 'crewdesk.db').replace(/'/g, "''") + "'"); d.close();
   const s3 = await startServer({ TZ: 'America/Chicago', DATA_DIR: dir3 }); t.after(async () => { await s3.stop(); fs.rmSync(dir3, { recursive: true, force: true }); });
-  const d3 = new DatabaseSync(path.join(dir3, 'absence.db'), { readOnly: true });
+  const d3 = new DatabaseSync(path.join(dir3, 'crewdesk.db'), { readOnly: true });
   assert.strictEqual(d3.prepare('SELECT lunch_limit l FROM st_settings WHERE team_id=?').get(W.teams.A).l, 60); d3.close();
 });

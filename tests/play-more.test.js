@@ -1,5 +1,5 @@
 'use strict';
-// Games, round 4 (crewdesk282): Who wrote it? and The outsider. Nobody is sent who wrote what before the reveal; the
+// Games, round 4: Who wrote it? and The outsider. Nobody is sent who wrote what before the reveal; the
 // outsider is never sent the word, and nobody else is told who the outsider is; votes stay hidden; scoring; the libraries.
 const test = require('node:test'), assert = require('node:assert/strict');
 const { startServer, seed, Client } = require('./helpers');
