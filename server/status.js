@@ -529,6 +529,8 @@ module.exports = function setupStatus(x) {
     q("UPDATE mgr_presence SET state='offline', since=? WHERE state<>'offline' AND last_seen<?").run(now(), now() - IDLE); q("DELETE FROM mgr_presence WHERE user_id IN (SELECT id FROM users WHERE role<>'manager' OR disabled=1)").run(); };
   setInterval(() => { try { mgrSweep(); } catch (e) { console.error(e); } }, Math.min(60e3, IDLE / 3)).unref();
   const mgrState = (r) => ({ state: r.state, name: MGR[r.state][0], color: MGR[r.state][1], since: r.since, limit: r.state === 'break' ? r.break_min : r.state === 'lunch' ? r.lunch_min : null });
+  // a manager's shared status, for the people who see it (My department): { name, base, color }, or null when they don't share it
+  const mgrStatus = (id) => { const r = mgrRow(id); return r && r.shared ? { name: MGR[r.state][0], base: r.state, color: MGR[r.state][1] } : null; };
   function mgrMe(user) {
     if (user.role !== 'manager') return { on: false };
     const r = mgrRow(user.id);
@@ -635,5 +637,5 @@ module.exports = function setupStatus(x) {
     }
     return n;
   }
-  return { onBuildWork, signedIn, signedOut, current, limits, overMs, teams, exportStatus, importStatus, sweep, segments, _test: { set, curOf } };
+  return { mgrStatus, onBuildWork, signedIn, signedOut, current, limits, overMs, teams, exportStatus, importStatus, sweep, segments, _test: { set, curOf } };
 };

@@ -3167,8 +3167,8 @@ button.fngmm{cursor:pointer;border-color:var(--accent)}button.fngmm:hover{border
 .dtleg span { display: inline-flex; align-items: center; gap: 4px; }
 .dtleg i { width: 12px; height: 3px; border-radius: var(--r-pill); display: inline-block; }
 tr.dtdept th, tr.dtdept td { font-weight: 650; }
-/* My department: a tree. The director on top, a line down into the department's frame, and in each team a line from
-   the manager down to the agents. */
+/* My department: the director on top, a line down into the department's frame, and in each team a line from the manager
+   down to the agents. */
 .orgdept { display: flex; flex-direction: column; align-items: center; margin-bottom: 24px; }
 .orghead { display: flex; flex-direction: column; align-items: center; }
 .orgboss { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); box-shadow: 0 1px 2px var(--line); }
@@ -3181,11 +3181,12 @@ tr.dtdept th, tr.dtdept td { font-weight: 650; }
 .orgteam h3 { font-size: 15px; margin: 0; overflow-wrap: anywhere; }   /* the name gets the card's whole width; the count goes under it */
 .orgteam .orgcount { font-size: 12px; margin: 2px 0 12px; }
 .orgnomgr { font-size: 13px; margin: 0; }
-/* the manager's line down to their agents, with a short branch to each */
-.orgagents { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 0 10px; padding-left: 16px; border-left: 2px solid var(--line); }
+/* the manager's line down to their agents, with a short branch to each. Rows are spaced so a status ring (4px around the
+   picture) never touches the next one, and each branch stops at the ring. */
+.orgagents { display: flex; flex-direction: column; gap: 14px; margin: 6px 0 0 10px; padding: 8px 0 4px 18px; border-left: 2px solid var(--line); }
 .orgagents .orgp { position: relative; }
-.orgagents .orgp::before { content: ''; position: absolute; left: -16px; top: 50%; width: 12px; border-top: 2px solid var(--line); }
-.orgagents .orgp:last-child::after { content: ''; position: absolute; left: -18px; top: calc(50% + 2px); bottom: -4px; width: 2px; background: var(--panel); }   /* the line stops at the last agent */
+.orgagents .orgp::before { content: ''; position: absolute; left: -18px; top: 50%; width: 12px; border-top: 2px solid var(--line); }
+.orgagents .orgp:last-child::after { content: ''; position: absolute; left: -20px; top: calc(50% + 2px); bottom: -8px; width: 2px; background: var(--panel); }   /* the line stops at the last agent */
 .orgp { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .orgn { display: flex; flex-direction: column; }
 .orgp.me b { color: var(--accent); }

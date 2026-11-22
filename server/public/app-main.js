@@ -65,7 +65,7 @@ async function viewOrg() {
   const pic = (p, size) => (p.status && p.status.color ? '<span class="orgav on" style="--st:' + esc(p.status.color) + '" title="' + esc(p.name + ': ' + p.status.name) + '">' : '<span class="orgav">') + av(p.name, size, p.id) + '</span>';
   const who = (p, role) => '<div class="orgp' + (p.id === S.me.id ? ' me' : '') + '">' + pic(p, 'sm') + '<span class="orgn"><b>' + esc(p.name) + me(p) + '</b>' + (role ? '<small class="muted">' + role + '</small>' : '') + '</span></div>';
   const n = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
-  // a tree: the director at the top, a line down into the department, and in each team the manager with a line down to the agents
+  // the director at the top, a line down into the department's frame, and in each team the manager with a line down to the agents
   const body = d.orgs.length ? d.orgs.map((o) => {
     const agents = o.teams.reduce((k, t) => k + t.agents.length, 0), label = esc(o.name) + ' · ' + n(o.teams.length, 'team') + ' · ' + n(agents, 'agent');
     return '<section class="orgdept">' + (o.director ? '<div class="orghead"><div class="orgboss' + (o.director.id === S.me.id ? ' me' : '') + '">' + av(o.director.name, 'lg', o.director.id) + '<span class="orgn"><b>' + esc(o.director.name) + me(o.director) + '</b><small class="muted">Director, ' + esc(o.name) + '</small></span></div><span class="orgstem" aria-hidden="true"></span></div>' : '') +

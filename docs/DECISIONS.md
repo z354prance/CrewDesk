@@ -131,7 +131,8 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   in a department reads who's who (director, teams, managers, agents): names and teams only. Everyone's current Team
   status shows as a ring around their picture, to everyone in the department (the owner's call, Nov 22; Messages still
   shows status only to people who see that team's board): just the status's name and color, for teams that use Team
-  status, never its history, notes or times. Never admins.
+  status, never its history, notes or times. A manager's ring shows when they share their status (already seen across
+  the department). Never admins.
 - A person's checklists show on their own Calendar on the days they're for; planner data stays owner-only.
 - The director's Teams overview draws the department's six-month trend and each team's side by side, from the
   teams' attendance the director already reads (no new route).

@@ -33,6 +33,12 @@ test('org chart, checklists on the calendar', async (t) => {
     const C = (await W.admin.post('/api/admin/teams', { name: 'Team C', ownerId: W.ids.max })).json.id; await W.admin.patch('/api/teams/' + C, { departmentId: W.dept });
     assert.ok(await seen(W.max), 'a manager of another team in the department');
     const st = await seen(W.jake); assert.deepEqual(Object.keys(st).sort(), ['base', 'color', 'name'], 'its name and color only');
+    // a manager's ring: only when they share their status
+    const mgr = (c) => c.get('/api/org').then((r) => r.json.orgs.flatMap((o) => o.teams).find((x) => x.id === A).manager.status);
+    assert.equal(await mgr(W.jake), null, 'not sharing: no ring');
+    assert.equal((await W.tay.put('/api/presence/me', { shared: true })).status, 200); assert.equal((await W.tay.put('/api/presence/me', { state: 'meeting' })).status, 200);
+    assert.deepEqual(await mgr(W.jake), { name: 'Meeting', base: 'meeting', color: '#DB2777' });
+    assert.equal((await W.tay.put('/api/presence/me', { shared: false })).status, 200); assert.equal(await mgr(W.max), null, 'stopped sharing: gone');
     assert.equal((await W.tay.put('/api/teams/' + A + '/modules', { status: false })).status, 200);
     assert.equal(await seen(W.jake), null, 'not for a team that doesn’t use Team status');
   });

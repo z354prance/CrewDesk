@@ -2288,7 +2288,9 @@ route('GET', '/api/org', ({ user }) => {
   const nm = (id) => (id ? (q('SELECT name FROM users WHERE id=? AND disabled=0').get(id) || {}).name || null : null);
   const stOf = (id) => { const s = STATUS ? STATUS.current(id) : null; if (!s || !MODS.isOn(s.team, 'status')) return null;
     const c = q('SELECT t.color FROM st_current c JOIN st_types t ON t.id=c.type_id WHERE c.user_id=?').get(id); return { name: s.name, base: s.base, color: c ? c.color : null }; };
-  const teamOut = (t) => ({ id: t.id, name: t.name, manager: t.owner_id ? { id: t.owner_id, name: nm(t.owner_id), status: stOf(t.owner_id) } : null,
+  // a manager's own status, when they share it (it's seen across the department anyway, under Messages and on Home)
+  const mgrOf = (id) => (STATUS && STATUS.mgrStatus ? STATUS.mgrStatus(id) : null);
+  const teamOut = (t) => ({ id: t.id, name: t.name, manager: t.owner_id ? { id: t.owner_id, name: nm(t.owner_id), status: mgrOf(t.owner_id) || stOf(t.owner_id) } : null,
     agents: q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(t.id).map((a) => ({ id: a.id, name: a.name, status: stOf(a.id) })) });
   return { orgs: MSG.circles(user).map((c) => {
     if (c[0] === 'd') { const d = q('SELECT id, name, director_id FROM departments WHERE id=?').get(+c.slice(1)); if (!d) return null;
