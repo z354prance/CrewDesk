@@ -94,7 +94,9 @@ function teamActions(team, canManage) {
     (canManage ? it('importTeam', 'Import', 'data-id="' + team.id + '"') : ''));
 }
 // the whole team at a glance: the team average by month, where people sit on the scale, and what's coming up
-function teamOverview(rows, people, title) {
+// alt: the director's by-team chart (deptTrend). When given, a toggle switches the chart between the department's
+// average and each team's line; the boxes under it stay the same.
+function teamOverview(rows, people, title, alt) {
   if (!rows.length) return '';
   const avg = (xs) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : 0), key = S.showTrue ? 'tv' : 'rv';
   const pts = trendPoints({}, []).map((p, i) => ({ d: p.d, v: avg(rows.map((r) => r.tr[i])) }));
@@ -104,8 +106,13 @@ function teamOverview(rows, people, title) {
   const ahead = all.filter((e) => e.cat === 'planned' && e.date > t && e.date <= t30), outToday = [...new Set(all.filter((e) => e.date === t).map((e) => e.who))];
   const best = rows.filter((r) => r.v - r.was <= -0.002).length, worse = rows.filter((r) => r.v - r.was >= 0.002).length;
   const missed = rows.reduce((a, r) => a + r.c.missed, 0), plannedHrs = rows.reduce((a, r) => a + r.c.pto, 0);
-  return '<section class="card pad tov"><div class="cardhead" style="padding:0 0 6px;border:0"><h2>' + (title || 'How the team is doing') + '</h2><span class="muted" style="font-size:12px">' + (title ? 'Average of everyone on your teams' : 'Team average') + ' ' + (S.showTrue ? 'absent (true)' : 'absent') + ', month by month</span></div>' +
-    trendChart(pts) +
+  const kind = S.showTrue ? 'absent (true)' : 'absent', sub = (title ? 'Average of everyone on your teams' : 'Team average') + ' ' + kind + ', month by month';
+  const v = alt && S.tovView === 'teams' ? 'teams' : 'dept', part = (k, html) => '<div class="tovv" data-v="' + k + '"' + (v === k ? '' : ' hidden') + '>' + html + '</div>';
+  const head = !alt ? '<span class="muted" style="font-size:12px">' + sub + '</span>'
+    : '<span class="row" style="gap:12px;align-items:center"><span class="muted" style="font-size:12px"><span class="tovv" data-v="dept"' + (v === 'dept' ? '' : ' hidden') + '>' + sub + '</span><span class="tovv" data-v="teams"' + (v === 'teams' ? '' : ' hidden') + '>Each team’s average ' + kind + ' at the end of each month</span></span>' +
+      '<span class="seg shseg" role="group" aria-label="Chart">' + [['dept', 'Department'], ['teams', 'By team']].map(([k, l]) => '<button type="button" class="' + (v === k ? 'on' : '') + '" data-act="tovView" data-v="' + k + '">' + l + '</button>').join('') + '</span></span>';
+  return '<section class="card pad tov"><div class="cardhead" style="padding:0 0 6px;border:0"><h2>' + (title || 'How the team is doing') + '</h2>' + head + '</div>' +
+    (alt ? part('dept', trendChart(pts)) + part('teams', alt) : trendChart(pts)) +
     '<div class="tovgrid">' +
       '<div class="tovbox"><span class="tl">' + (title ? 'Average now' : 'Team average now') + '</span><b class="tv lvt' + lv(now) + '">' + pct(now) + '</b><span class="ts">' + (Math.abs(diff) < 0.01 ? 'About the same as 2 weeks ago' : (diff < 0 ? ic('arrowdown') : ic('arrowup')) + ' ' + Math.abs(diff).toFixed(2) + ' pts since 2 weeks ago') + '</span>' +
         '<span class="ts">' + (best ? best + ' improving' : '') + (best && worse ? ' · ' : '') + (worse ? worse + ' slipping' : '') + (!best && !worse ? 'No one has moved much' : '') + '</span></div>' +
@@ -140,15 +147,15 @@ async function viewDirector() {
       stat('At risk', '<span style="color:' + (per.some((x) => x.risk) ? 'var(--c2)' : 'inherit') + '">' + per.reduce((n, x) => n + x.risk, 0) + '</span>', thp(TH.risk) + ' up to ' + thp(TH.crit)) +
       stat('Critical', '<span style="color:' + (per.some((x) => x.crit) ? 'var(--red)' : 'inherit') + '">' + per.reduce((n, x) => n + x.crit, 0) + '</span>', thp(TH.crit) + ' or higher') +
       stat('Average absent', pct(A), 'everyone on your teams') + '</section>' +
-    teamOverview(all, allPeople, 'How your teams are doing') +
-    deptTrend(per, all) +
+    teamOverview(all, allPeople, 'How your teams are doing', deptTrend(per, all)) +
     '<section class="card"><div class="cardhead"><h2>Your teams</h2><span class="muted" style="font-size:12px">Highest average first</span></div><div class="scroll"><table class="dirtbl"><thead><tr><th>Team</th>' + (manyDeps ? '<th>Department</th>' : '') + '<th>Manager</th><th class="num">Agents</th><th>Average</th><th>Last 2 weeks</th><th class="num">At risk</th><th class="num">Critical</th><th>6-month trend</th><th class="num">Out today</th></tr></thead><tbody>' +
       per.map((x) => { const d = (x.avg - x.was) * 100; return '<tr class="dirrow" data-act="dirOpen" data-id="' + x.t.id + '" tabindex="0"><td><a href="#/team/' + x.t.id + '" style="color:inherit;font-weight:650;text-decoration:none">' + esc(x.t.name) + '</a></td>' + (manyDeps ? '<td class="muted">' + esc(x.t.department || '') + '</td>' : '') + '<td>' + (x.t.owner ? esc(x.t.owner) : '<span style="color:var(--c2)">No manager</span>') + '</td><td class="num">' + x.rows.length + '</td>' +
         '<td>' + (x.rows.length ? '<span class="badge lv' + lv(x.avg) + '">' + pct(x.avg) + '</span>' : '<span class="muted">—</span>') + '</td><td class="muted">' + (!x.rows.length ? '' : Math.abs(d) < 0.01 ? 'About the same' : (d < 0 ? ic('arrowdown') : ic('arrowup')) + ' ' + Math.abs(d).toFixed(2) + ' pts') + '</td>' +
         '<td class="num">' + (x.risk ? '<b style="color:var(--c2)">' + x.risk + '</b>' : 0) + '</td><td class="num">' + (x.crit ? '<b style="color:var(--red)">' + x.crit + '</b>' : 0) + '</td><td>' + (x.rows.length ? spark(x.tr) : '') + '</td><td class="num">' + x.out + '</td></tr>'; }).join('') +
     '</tbody></table></div></section>' + unassignedCard(teams));
 }
-// the department's six-month trend and each team's, on one chart and in a table (the director's Teams overview only)
+// the department's six-month trend and each team's, on one chart and in a table: the "By team" side of the director's
+// "How your teams are doing" card. Empty with fewer than two teams that have agents (then there's no toggle).
 function deptTrend(per, all) {
   const teams = per.filter((x) => x.rows.length); if (teams.length < 2) return '';
   const avg = (xs) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : 0), months = trendPoints({}, []).map((p) => p.d);
@@ -162,12 +169,15 @@ function deptTrend(per, all) {
   for (const l of lines.slice(1).concat(lines[0])) g += '<polyline points="' + l.tr.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1) + '').join(' ') + '" fill="none" style="stroke:' + l.col + '" stroke-width="' + l.w + '" stroke-linejoin="round"><title>' + esc(l.name) + '</title></polyline>' +
     l.tr.map((v, i) => '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="' + (l.w + 1) + '" style="fill:var(--panel);stroke:' + l.col + '" stroke-width="2"><title>' + esc(l.name) + ', ' + (i === months.length - 1 ? 'today' : MON[months[i].getMonth()]) + ': ' + v.toFixed(2) + '%</title></circle>').join('');
   const cell = (v) => '<td class="num"><span class="badge lv' + lv(v / 100) + '">' + v.toFixed(2) + '%</span></td>';
-  return '<section class="card pad"><div class="between" style="align-items:baseline"><h2>Department and teams, 6 months</h2><span class="muted" style="font-size:12px">Average ' + (S.showTrue ? 'absent (true)' : 'absent') + ' at the end of each month</span></div>' +
-    '<div class="dtleg">' + lines.map((l) => '<span><i style="background:' + l.col + '"></i>' + esc(l.name) + '</span>').join('') + '</div>' +
+  return '<div class="dtleg">' + lines.map((l) => '<span><i style="background:' + l.col + '"></i>' + esc(l.name) + '</span>').join('') + '</div>' +
     '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="The department’s and each team’s average absent by month">' + g + '</svg>' +
     '<div class="scroll"><table class="dirtbl"><thead><tr><th></th>' + months.map((d, i) => '<th class="num">' + (i === months.length - 1 ? 'Today' : MON[d.getMonth()]) + '</th>').join('') + '</tr></thead><tbody>' +
-      lines.map((l, k) => '<tr' + (k ? '' : ' class="dtdept"') + '><th scope="row"><span class="dtleg"><span><i style="background:' + l.col + '"></i>' + esc(l.name) + '</span></span></th>' + l.tr.map(cell).join('') + '</tr>').join('') + '</tbody></table></div></section>';
+      lines.map((l, k) => '<tr' + (k ? '' : ' class="dtdept"') + '><th scope="row"><span class="dtleg"><span><i style="background:' + l.col + '"></i>' + esc(l.name) + '</span></span></th>' + l.tr.map(cell).join('') + '</tr>').join('') + '</tbody></table></div>';
 }
+// switch the director's chart between the department line and each team's; kept for the rest of the visit
+ACT.tovView = (b) => { S.tovView = b.dataset.v; const card = b.closest('.tov');
+  card.querySelectorAll('.tovv').forEach((x) => { x.hidden = x.dataset.v !== S.tovView; });
+  card.querySelectorAll('[data-act="tovView"]').forEach((x) => x.classList.toggle('on', x === b)); };
 ACT.dirOpen = (b) => { location.hash = '#/team/' + b.dataset.id; };
 
 // ---------- director: managers and teams ----------

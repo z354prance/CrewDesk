@@ -60,7 +60,8 @@ test('org chart, checklists on the calendar', async (t) => {
 
   await t.test('the department trend needs nothing new from the server', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'public', 'app-attendance.js'), 'utf8');
-    assert.match(src, /function deptTrend\(per, all\)/); assert.match(src, /deptTrend\(per, all\) \+/);
+    assert.match(src, /function deptTrend\(per, all\)/); assert.match(src, /teamOverview\(all, allPeople, 'How your teams are doing', deptTrend\(per, all\)\)/, 'one card with a toggle');
+    assert.match(src, /ACT\.tovView = /); assert.ok(!src.includes('Department and teams, 6 months'), 'no second card');
     assert.ok(!/api\('GET', '\/api\/[^']*trend/.test(src), 'drawn from the teams the director already reads');
   });
 });

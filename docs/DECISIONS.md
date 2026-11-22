@@ -135,7 +135,8 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   the department). Never admins.
 - A person's checklists show on their own Calendar on the days they're for; planner data stays owner-only.
 - The director's Teams overview draws the department's six-month trend and each team's side by side, from the
-  teams' attendance the director already reads (no new route).
+  teams' attendance the director already reads (no new route). It's the "By team" side of a toggle on the "How your teams are
+  doing" card rather than a second card, since both charts show the same six months.
 
 ## Parked (designed or discussed, not built)
 
