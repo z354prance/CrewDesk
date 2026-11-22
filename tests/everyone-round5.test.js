@@ -1,6 +1,6 @@
 'use strict';
 // Everyone, Nov 22:
-//  - Org chart: who's who in your department, names and teams only; a status dot only where you'd see that team's board
+//  - My department (an org chart): who's who in your department, names and teams only; a status dot only where you'd see that team's board
 //    anyway. Everyone in the department; a team outside one shows alone; never admins
 //  - your checklists on your own Calendar, on the days they're for (owner-only, like all planner data)
 //  - the director's department trend is drawn in the browser from data the director already reads (no new route)

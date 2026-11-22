@@ -5,7 +5,7 @@ A map of how CrewDesk is put together, for developers and AI assistants. The rul
 ## The pieces
 
 ```
-server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore, the org chart (/api/org)
+server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore, My department, an org chart (/api/org)
 server/teamnotes.js    team notes (one rich page per team per day), 1x1s, pictures, the HTML sanitizer, director status
 server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords)
 server/extcal.js       CalDAV client: shows a person's other calendars (any CalDAV server) read-only in CrewDesk

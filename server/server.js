@@ -2279,7 +2279,7 @@ pruneExtras();   // extra teams that stopped qualifying while the server was dow
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, perAddr, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck });
 
-// ---------- Org chart (decided Nov 22): who's who in your department, read-only. Names and teams only: the director, each
+// ---------- My department, an org chart (decided Nov 22): who's who in your department, read-only. Names and teams only: the director, each
 // team with its manager and agents. A status dot only where the team uses Team status and only for people who already see
 // that team's board (as in Messages). Everyone in the department; never admins. A team outside a department shows alone.
 route('GET', '/api/org', ({ user }) => {

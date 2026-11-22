@@ -57,16 +57,16 @@ function obSettingsRows(x, back) {
     '<div class="lookrow"><div><b>Outage team</b><p class="sub">' + esc(OB_CREW(x.crew)) + (x.crew.teams.length || x.crew.users.length ? '.' : '') + ' They can add services and set states along with you.</p></div><button class="btn" data-act="obCrew" data-dept="' + x.id + '"' + (back ? ' data-back="' + back + '"' : '') + '>Choose…</button></div>';
 }
 const obModCard = (d, back) => '<div class="lookrow"><div><b>Outage board</b><p class="sub">A status board of the services your department relies on, like Hosting, Email and Phone. You and the Outage team mark one Degraded, Down or in Maintenance with what’s happening and what to do; everyone in the department sees it, and a card shows on Home while something is out.' + (d.on ? ' <a href="#/outage/' + d.id + '">Open the board</a>' : '') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="obModule" data-dept="' + d.id + '"' + (d.on ? ' checked' : '') + ' aria-label="Outage board for ' + esc(d.name) + '"></label></div>' + (d.on ? obSettingsRows(d, back) : '');
-// ---------- Org chart: who's who in your department (names and teams only; a status dot where you'd see it anyway) ----------
+// ---------- My department: who's who in your department (names and teams only; a status dot where you'd see it anyway) ----------
 async function viewOrg() {
-  let d; try { d = await api('GET', '/api/org'); } catch (e) { return shell('org', '<h1>Org chart</h1><div class="card pad emptyc"><p class="sub">' + esc(e.message) + '</p></div>'); }
+  let d; try { d = await api('GET', '/api/org'); } catch (e) { return shell('org', '<h1>My department</h1><div class="card pad emptyc"><p class="sub">' + esc(e.message) + '</p></div>'); }
   const sdot = (s) => (s && s.color ? '<span class="stdot" style="--st:' + esc(s.color) + '" title="' + esc(s.name) + '" aria-hidden="true"></span>' : '');
-  const who = (p, role) => '<div class="orgp' + (p.id === S.me.id ? ' me' : '') + '">' + av(p.name, 'sm', p.id) + '<span><b>' + sdot(p.status) + esc(p.name) + (p.id === S.me.id ? ' <span class="muted">(you)</span>' : '') + '</b>' + (role ? '<small class="muted">' + role + '</small>' : '') + '</span></div>';
+  const who = (p, role) => '<div class="orgp' + (p.id === S.me.id ? ' me' : '') + '">' + av(p.name, 'sm', p.id) + '<span class="orgn"><b>' + sdot(p.status) + esc(p.name) + (p.id === S.me.id ? ' <span class="muted">(you)</span>' : '') + '</b>' + (role ? '<small class="muted">' + role + '</small>' : '') + '</span></div>';
   const body = d.orgs.length ? d.orgs.map((o) => '<section class="orgdept"><h2>' + esc(o.name) + '</h2>' + (o.director ? '<div class="orgtop">' + who(o.director, 'Director') + '</div>' : '') +
-    '<div class="orggrid">' + o.teams.map((t) => '<section class="card pad orgteam"><h3>' + esc(t.name) + ' <span class="muted">' + t.agents.length + (t.agents.length === 1 ? ' agent' : ' agents') + '</span></h3>' +
+    '<div class="orggrid">' + o.teams.map((t) => '<section class="card pad orgteam"><h3><span>' + esc(t.name) + '</span><span class="muted">' + t.agents.length + (t.agents.length === 1 ? ' agent' : ' agents') + '</span></h3>' +
       (t.manager ? who(t.manager, 'Manager') : '<p class="sub" style="font-size:13px">No manager yet</p>') + '<div class="orgagents">' + t.agents.map((a) => who(a)).join('') + '</div></section>').join('') + '</div></section>').join('')
     : '<div class="card pad">' + emptyBlock('users', 'You’re not on a team yet, so there’s no one to show.') + '</div>';
-  shell('org', '<header><h1>Org chart' + helpLink('org-chart') + '</h1><p class="sub">Who’s who in your department: names and teams.</p></header>' + body);
+  shell('org', '<header><h1>My department' + helpLink('org-chart') + '</h1><p class="sub">Who’s who in your department: names and teams.</p></header>' + body);
 }
 // ---------- shared notes (team module): saved notes for the team, by month and in folders ----------
 const SN = { team: null, d: null, cur: null, view: 'all', q: '', preview: true, timer: null };
