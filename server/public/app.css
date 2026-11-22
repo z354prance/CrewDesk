@@ -3126,3 +3126,58 @@ button.fngmm{cursor:pointer;border-color:var(--accent)}button.fngmm:hover{border
 .pgclock{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;padding:2px 10px;border-radius:var(--r-sm);background:var(--accent-soft)}.pgclock.low{color:var(--red)}
 .pgfeed{margin-top:12px;max-width:800px;display:flex;flex-direction:column;gap:2px;font-size:14px}.pgfeed p{margin:0;display:flex;gap:6px;align-items:center}.pgfeed .ok{color:var(--green)}.pgfeed .ok svg{width:14px;height:14px}
 .pgchain figure{margin:0 0 12px}.pgchain figcaption{font-size:12px;margin-top:4px}.pgchain .pgcanvas{max-width:520px}
+
+/* Earlier versions of a note: the list on the left, the chosen one on the right */
+.histgrid { display: grid; grid-template-columns: 220px 1fr; gap: 16px; min-height: 320px; max-height: 60vh; }
+.histlist { display: flex; flex-direction: column; gap: 4px; overflow: auto; }
+.histitem { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); color: var(--ink); cursor: pointer; font: inherit; font-size: 13px; }
+.histitem.on { border-color: var(--accent); background: var(--accent-soft); }
+.histprev { overflow: auto; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 12px 16px; background: var(--panel); }
+
+/* To-do lists in notes: a box before each item; a ticked one is struck through */
+.rich ul.todo, .rbody ul.todo { list-style: none; padding-left: 0; }
+.rich ul.todo > li, .rbody ul.todo > li { position: relative; padding-left: 28px; }
+.rich ul.todo > li::before, .rbody ul.todo > li::before { content: ''; position: absolute; left: 0; top: 4px; width: 16px; height: 16px; border: 1.5px solid var(--muted); border-radius: var(--r-xxs); background: var(--panel); box-sizing: border-box; cursor: pointer; }
+.rich ul.todo > li.done::before, .rbody ul.todo > li.done::before { background: var(--accent); border-color: var(--accent); }
+.rich ul.todo > li.done::after, .rbody ul.todo > li.done::after { content: ''; position: absolute; left: 5px; top: 6px; width: 5px; height: 9px; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.rich ul.todo > li.done, .rbody ul.todo > li.done { color: var(--muted); text-decoration: line-through; }
+.rich ul.todo > li.done > *, .rbody ul.todo > li.done > * { text-decoration: line-through; }
+.tn-body.cantick ul.todo > li::before { cursor: pointer; }
+.cpcarry { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--accent-soft); border-bottom: 1px solid var(--line); font-size: 13px; }
+.oolate { color: var(--red); }
+/* Schedules: a week's change history */
+.sctag.sh { background: var(--accent-soft); color: var(--accent-deep); }
+.scchgrp { margin-top: 16px; }
+.scchgrp h3 { font-size: 14px; margin: 0 0 8px; }
+/* Bulletin: a must-read announcement, and the "Must read" box in the form */
+.blmust { border-left: 3px solid var(--amber); }
+.cdcheck { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 4px 0 8px; }
+.cdcheck input { margin-top: 2px; }
+/* Messages: messages waiting to send later, under the box */
+.mglater { display: flex; flex-direction: column; gap: 4px; padding: 0 16px 8px; font-size: 12px; color: var(--muted); }
+.mglrow { display: flex; align-items: center; gap: 8px; }
+.mglrow svg { width: 14px; height: 14px; flex: none; }
+.mglrow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Crosstrain Matrix: a training plan under an In training box */
+.xtplan { display: block; margin: 2px auto 0; padding: 0 6px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap; }
+.xtplan.ro { color: var(--muted); cursor: default; }
+.xtplan.late { color: var(--red); font-weight: 600; }
+/* Teams overview (directors): the department's and each team's trend */
+.dtleg { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin: 8px 0; }
+.dtleg span { display: inline-flex; align-items: center; gap: 4px; }
+.dtleg i { width: 12px; height: 3px; border-radius: var(--r-pill); display: inline-block; }
+tr.dtdept th, tr.dtdept td { font-weight: 650; }
+/* Org chart */
+.orgdept { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
+.orgtop { display: flex; }
+.orgtop .orgp { padding: 8px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
+.orggrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.orgteam h3 { font-size: 15px; margin: 0 0 8px; }
+.orgteam h3 .muted { font-size: 12px; font-weight: 400; }
+.orgagents { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.orgp { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.orgp > span { display: flex; flex-direction: column; }
+.orgp.me b { color: var(--accent); }
+/* Calendar: your checklists on the days they're for */
+.chip.list { background: var(--accent-soft); color: var(--accent-deep); }
+.chip.list.done { text-decoration: line-through; opacity: .7; }

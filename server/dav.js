@@ -13,7 +13,7 @@
 const crypto = require('node:crypto');
 
 module.exports = function setupDav(x) {
-  const { q, now, sha256, rateLimit, perAddr = (n) => n, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate, categories, addCategory, HEX } = x;
+  const { q, now, sha256, rateLimit, rateFull = () => false, perAddr = (n) => n, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate, categories, addCategory, HEX } = x;
   const PRODID = '-//CrewDesk//CrewDesk//EN';
   const fs = require('node:fs'), path = require('node:path'), DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
   // Troubleshooting log of what calendar apps send: on while data/dav-debug-on exists (tools\20/21 switch it), or with DAV_DEBUG_LOG set.
@@ -343,6 +343,8 @@ module.exports = function setupDav(x) {
   // ---------- auth ----------
   function authUser(req) {
     const h = req.headers.authorization || '', m = h.match(/^Basic\s+(.+)$/i); if (!m) return null;
+    // too many wrong tries from this address: refused before the password is even checked, so a right guess doesn't get in either
+    if (rateFull('dav:' + clientIp(req), perAddr(30), 15 * 60e3)) throw new HttpError(429, 'Too many failed sign-ins. Wait a few minutes.');
     const raw = Buffer.from(m[1], 'base64').toString('utf8'), i = raw.indexOf(':'); if (i < 1) return null;
     const username = raw.slice(0, i), pw = raw.slice(i + 1).trim().toLowerCase();
     const u = q('SELECT * FROM users WHERE username=?').get(username);
@@ -386,7 +388,7 @@ module.exports = function setupDav(x) {
       const user = authUser(req);
       if (!user) dlog('-- 401 ' + req.method + ' ' + p + '\n');
       if (!user) return send(res, 401, 'Sign in with your tracker username and a calendar app password (CrewDesk > Calendar > Connect a calendar app).', { 'WWW-Authenticate': 'Basic realm="Crewdesk calendar", charset="UTF-8"', 'Content-Type': 'text/plain; charset=utf-8' });
-      const parts = p.replace(/^\/dav\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+      let parts; try { parts = p.replace(/^\/dav\/?/, '').split('/').filter(Boolean).map(decodeURIComponent); } catch { return send(res, 400, 'That address isn’t valid.', { 'Content-Type': 'text/plain' }); }
       const CALS = calList(user);
       const me = user.username, base = '/dav/', principal = '/dav/principals/' + encodeURIComponent(me) + '/', home = '/dav/calendars/' + encodeURIComponent(me) + '/';
       // which resource is this?
@@ -490,7 +492,8 @@ module.exports = function setupDav(x) {
           // "this occurrence only" changes arrive as extra VEVENTs with RECURRENCE-ID: skip that day in the series
           // and store the changed day as its own event (cancelled ones are just skipped)
           const overrides = evs.filter((v) => v !== master && prop(v, 'RECURRENCE-ID'));
-          for (const ov of overrides) fields.exceptions.push(readDT(prop(ov, 'RECURRENCE-ID')).date);
+          const ovDay = (ov) => { const r = readDT(prop(ov, 'RECURRENCE-ID')); if (!r) throw new DavError(400, 'A changed day of a repeating event has no date CrewDesk can read.', 'valid-calendar-data'); return r.date; };
+          for (const ov of overrides) fields.exceptions.push(ovDay(ov));
           if (prop(master, 'RECURRENCE-ID') && !evs.some((v) => !prop(v, 'RECURRENCE-ID'))) unsupported('a single changed day without its repeating event');
           let e;
           try { e = cleanEvent({ ...fields, exceptions: [...new Set(fields.exceptions)] }); }
@@ -503,7 +506,7 @@ module.exports = function setupDav(x) {
           } else insertEvent(user.id, e, uid, kind.name);
           for (const ov of overrides) {
             if ((prop(ov, 'STATUS') || {}).value === 'CANCELLED') continue;
-            const ouid = uid + '-' + compact(readDT(prop(ov, 'RECURRENCE-ID')).date);
+            const ouid = uid + '-' + compact(ovDay(ov));
             let oe; try { oe = cleanEvent({ ...fromVevent(ov, existing), category_id: CALS[kind.cal].catId, repeat: 'none', interval: 1, weekdays: [], until: null, exceptions: [] }); } catch (err) { throw new DavError(403, err.message, 'valid-calendar-object-resource'); }
             const prev = q('SELECT id FROM cal_events WHERE user_id=? AND uid=?').get(user.id, ouid);
             if (prev) updateEvent(user.id, prev.id, oe); else insertEvent(user.id, oe, ouid, ouid + '.ics');

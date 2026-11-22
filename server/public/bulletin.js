@@ -5,7 +5,8 @@
 (() => {
 const { ACT, CHANGE, FORM, $, modal, closeModal, toast, api, esc, shell, S, helpLink, av, ask, route, md, parse, nice, todayD } = window.CD;
 const B = { d: null, tab: 'news' };
-const TABS = [['news', 'Announcements'], ['polls', 'Polls'], ['links', 'Quick links']];
+const TABS = [['news', 'Announcements'], ['polls', 'Polls'], ['links', 'Quick links'], ['archive', 'Archive']];
+const whenTxt = (ms) => { const d = new Date(ms); return atTxt(ms) + ', ' + timeOf(d); };
 const yr = (s) => parse(s).getFullYear() !== todayD().getFullYear() ? ', ' + parse(s).getFullYear() : '';
 const dayTxt = (s) => nice(parse(s)) + yr(s);
 const atTxt = (ms) => { const d = new Date(ms), s = d.toLocaleDateString('en-CA'); return dayTxt(s); };
@@ -27,14 +28,16 @@ async function view(tab) {
   try { B.d = await api('GET', '/api/bulletin'); } catch (e) { return shell('bulletin', '<h1>Bulletin</h1><div class="card pad emptyc"><p class="sub">' + esc(e.message) + '</p></div>'); }
   S.nav.bullN = count(B.d); paintBadges();
   const d = B.d, can = d.canPost.length > 0, of = (k) => d.posts.filter((p) => p.kind === k);
-  const n = { news: of('announce').filter((p) => !p.read && !p.mine).length, polls: of('poll').filter((p) => !p.closed && p.myChoice == null && !p.mine).length, links: 0 };
+  const n = { news: of('announce').filter((p) => !p.read && !p.mine).length, polls: of('poll').filter((p) => !p.closed && p.myChoice == null && !p.mine).length, links: 0, archive: 0 };
   const tabs = '<div class="tabs" role="tablist">' + TABS.map(([k, l]) => '<a role="tab" class="' + (B.tab === k ? 'on' : '') + '" href="#/bulletin' + (k === 'news' ? '' : '/' + k) + '">' + l + (n[k] ? ' <span class="nbadge">' + n[k] + '</span>' : '') + '</a>').join('') + '</div>';
-  const lead = d.canPost.some((x) => !x.shadow), canHere = B.tab === 'links' ? lead : can;   // a manager's shadow posts announcements and polls, never links
+  const lead = d.canPost.some((x) => !x.shadow), canHere = B.tab === 'archive' ? false : B.tab === 'links' ? lead : can;   // a manager's shadow posts announcements and polls, never links
   const add = canHere ? '<button class="btn primary" data-act="blNew" data-kind="' + ({ news: 'announce', polls: 'poll', links: 'link' })[B.tab] + '">' + ic(B.tab === 'links' ? 'link' : B.tab === 'polls' ? 'chart' : 'megaphone') + ' ' + ({ news: 'New announcement', polls: 'New poll', links: 'Add a link' })[B.tab] + '</button>' : '';
   let body;
   if (B.tab === 'news') { const xs = of('announce'); body = xs.length ? xs.map(newsHtml).join('') : empty('megaphone', can ? 'Post news for your team or the whole department. You’ll see who has read it.' : 'Announcements from your manager and director show up here.'); }
   else if (B.tab === 'polls') { const xs = of('poll').sort((a, b) => a.closed - b.closed || b.at - a.at); body = xs.length ? xs.map(pollHtml).join('') : empty('chart', can ? 'Ask your team one quick question, like where to go for the team lunch. Votes are anonymous: everyone sees the totals when it closes.' : 'Polls from your manager and director show up here.'); }
-  else body = linksHtml(of('link'), can);
+  else if (B.tab === 'links') body = linksHtml(of('link'), can);
+  else { let A = null; try { A = await api('GET', '/api/bulletin/archive'); } catch { /* shown empty */ }
+    body = A && A.posts.length ? '<p class="sub" style="font-size:13px;margin:0">Announcements past their end date and polls closed over a week ago move here on their own.</p>' + A.posts.map((p) => (p.kind === 'poll' ? pollHtml(p) : newsHtml(p)).replace(/<button class="btn sm primary" data-act="blRead"[^>]*>.*?<\/button>/, '')).join('') : empty('archive', 'Announcements past their end date and polls closed over a week ago move here on their own.'); }
   shell('bulletin', '<header class="between"><h1>Bulletin' + helpLink('bulletin') + '</h1><div class="row">' + add + '</div></header>' + tabs + '<div class="blwrap">' + body + '</div>');
 }
 const empty = (i, t) => '<div class="card pad emptyc"><span class="emptyart">' + ic(i) + '</span><p class="sub">' + t + '</p></div>';
@@ -43,11 +46,11 @@ const tools = (p, extra) => p.canEdit ? '<span class="bltools">' + (extra || '')
 
 function newsHtml(p) {
   const rb = p.readBy ? p.readBy.filter((r) => r.read).length : 0;
-  return '<article class="card pad blpost' + (!p.read && !p.mine ? ' unread' : '') + '"><div class="between"><h2>' + esc(p.title) + (!p.read && !p.mine ? ' <span class="pill ok">New</span>' : '') + '</h2>' + tools(p) + '</div>' + meta(p) +
+  return '<article class="card pad blpost' + (!p.read && !p.mine ? ' unread' : '') + (p.must ? ' blmust' : '') + '"><div class="between"><h2>' + esc(p.title) + (p.must ? ' <span class="pill warn">Must read</span>' : '') + (!p.read && !p.mine ? ' <span class="pill ok">New</span>' : '') + (p.later ? ' <span class="pill">' + ic('calendar') + ' Posts ' + esc(whenTxt(p.later)) + '</span>' : '') + '</h2>' + tools(p) + '</div>' + meta(p) +
     (p.body ? '<div class="nprev blbody">' + md(p.body) + '</div>' : '') +
     '<div class="blfoot">' + (p.until ? '<span class="muted">Shows until ' + dayTxt(p.until) + '</span>' : '') + '<span class="cdgrow"></span>' +
-    (p.readBy ? '<button class="linkbtn" data-act="blReaders" data-id="' + p.id + '">' + ic('eye') + ' Read by ' + rb + ' of ' + p.readBy.length + '</button>' : '') +
-    (!p.read && !p.mine ? '<button class="btn sm primary" data-act="blRead" data-id="' + p.id + '">' + ic('checkc') + ' Got it</button>' : p.mine ? '' : '<span class="cdsigned">' + ic('checkc') + ' Read</span>') + '</div></article>';
+    (p.readBy && !p.later ? '<button class="linkbtn" data-act="blReaders" data-id="' + p.id + '">' + ic('eye') + ' Read by ' + rb + ' of ' + p.readBy.length + (p.must && p.notRead ? ' · <b class="oolate">' + p.notRead + ' haven’t</b>' : '') + '</button>' : '') +
+    (!p.read && !p.mine ? '<button class="btn sm primary" data-act="blRead" data-id="' + p.id + '">' + ic('checkc') + (p.must ? ' I’ve read this' : ' Got it') + '</button>' : p.mine ? '' : '<span class="cdsigned">' + ic('checkc') + ' Read</span>') + '</div></article>';
 }
 function bars(p) {
   const tot = p.results.reduce((a, b) => a + b, 0), top = Math.max(...p.results);
@@ -59,7 +62,7 @@ function pollHtml(p) {
   const choices = open ? '<div class="blopts">' + p.options.map((o, i) => '<button class="blopt' + (p.myChoice === i ? ' on' : '') + '" data-act="blVote" data-id="' + p.id + '" data-i="' + i + '">' + '<span class="blradio"></span>' + esc(o) + '</button>').join('') + '</div>' : '';
   const when = open ? (p.until ? 'Closes ' + dayTxt(p.until) : 'Open until ' + (p.mine ? 'you close it' : 'it’s closed')) : 'Closed';
   const res = p.results && (!open || p.canEdit) ? (open ? '<p class="blsee">Results so far. Only you and the other leads see these until the poll closes.</p>' : '') + bars(p) : '';
-  return '<article class="card pad blpost blpoll' + (open ? '' : ' closed') + '"><div class="between"><h2>' + esc(p.question || p.title) + '</h2>' + tools(p, p.canEdit ? '<button class="linkbtn" data-act="blClose" data-id="' + p.id + '" data-open="' + (open ? 1 : 0) + '">' + (open ? 'Close poll' : 'Reopen') + '</button>' : '') + '</div>' + meta(p) +
+  return '<article class="card pad blpost blpoll' + (open ? '' : ' closed') + '"><div class="between"><h2>' + esc(p.question || p.title) + (p.later ? ' <span class="pill">' + ic('calendar') + ' Posts ' + esc(whenTxt(p.later)) + '</span>' : '') + '</h2>' + tools(p, p.canEdit ? '<button class="linkbtn" data-act="blClose" data-id="' + p.id + '" data-open="' + (open ? 1 : 0) + '">' + (open ? 'Close poll' : 'Reopen') + '</button>' : '') + '</div>' + meta(p) +
     (p.body ? '<div class="nprev blbody">' + md(p.body) + '</div>' : '') + choices + res +
     '<div class="blfoot"><span class="muted">' + when + ' · ' + p.voters + ' of ' + p.audience + ' answered · anonymous</span></div></article>';
 }
@@ -108,18 +111,22 @@ function form(kind, p) {
     '<label class="f">' + L[1] + '<input name="title" maxlength="160" required placeholder="' + esc(L[2]) + '" value="' + esc(p ? p.title : '') + '"></label>' +
     (kind === 'link' ? '<label class="f">Web address<input name="url" type="url" required placeholder="https://" value="' + esc(p ? p.url : '') + '"></label><label class="f">Note <small class="muted">(optional)</small><input name="body" maxlength="200" value="' + esc(p ? p.body : '') + '"></label>'
       : '<div class="f"><span>' + (kind === 'poll' ? 'More about it <small class="muted">(optional)</small>' : 'Message') + '</span>' + fmtBar('blBody', true) + '<textarea id="blBody" name="body" class="ta" rows="' + (kind === 'poll' ? 2 : 6) + '">' + esc(p ? p.body : '') + '</textarea></div>') +
-    opts + until + (kind === 'announce' && !p ? '<p class="muted" style="font-size:13px;margin:0">Everyone it’s for sees it on Home until they click <b>Got it</b>. You’ll see who has.</p>' : kind === 'poll' && !p ? '<p class="muted" style="font-size:13px;margin:0">Votes are anonymous. You see the totals as they come in; everyone else sees them once it closes.</p>' : '') +
+    opts + until + (kind === 'announce' ? '<label class="cdcheck"><input type="checkbox" name="must"' + (p && p.must ? ' checked' : '') + '> <span><b>Must read</b>: everyone it’s for is asked to say they’ve read it, and you see who hasn’t</span></label>' : '') +
+    (kind !== 'link' && (!p || p.later) && !(sc.length && sc.every((s) => s.shadow)) ? '<label class="f">Post it later <small class="muted">(optional; leave empty to post now)</small><input type="datetime-local" name="later" value="' + (p && p.later ? localDT(p.later) : '') + '"></label>' : '') + (kind === 'announce' && !p ? '<p class="muted" style="font-size:13px;margin:0">Everyone it’s for sees it on Home until they click <b>Got it</b>. You’ll see who has.</p>' : kind === 'poll' && !p ? '<p class="muted" style="font-size:13px;margin:0">Votes are anonymous. You see the totals as they come in; everyone else sees them once it closes.</p>' : '') +
     '<div class="err"></div><div class="row end"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">' + (p ? 'Save' : kind === 'link' ? 'Add link' : 'Post') + '</button></div></form>');
 }
 ACT.blOptAdd = () => { const box = $('#blOpts'), n = box.querySelectorAll('input').length; if (n >= 8) return toast('A poll can have up to 8 answers.');
   box.insertAdjacentHTML('beforeend', '<input name="o' + n + '" maxlength="100" placeholder="Answer ' + (n + 1) + '">'); box.lastElementChild.focus(); };
+const localDT = (ms) => { const x = new Date(ms), p = (n) => String(n).padStart(2, '0'); return x.getFullYear() + '-' + p(x.getMonth() + 1) + '-' + p(x.getDate()) + 'T' + p(x.getHours()) + ':' + p(x.getMinutes()); };
 FORM.blSave = async (d, f) => {
   const kind = f.dataset.kind, id = f.dataset.id, b = { title: d.title, body: d.body || '' };
   if (kind === 'link') b.url = d.url; else b.until = d.until || null;
+  if (kind === 'announce') b.must = !!f.querySelector('input[name=must]:checked');
+  if (f.querySelector('input[name=later]')) b.later = d.later ? new Date(d.later).getTime() : null;
   if (kind === 'poll' && !f.querySelector('#blOpts input[disabled]')) b.options = Object.keys(d).filter((k) => /^o\d$/.test(k)).sort().map((k) => d[k]);
   const r = id ? await api('PATCH', '/api/bulletin/' + id, b) : await api('POST', '/api/bulletin', Object.assign(b, { kind, scope: d.scope }));
   if (r && r.draft) { closeModal(); toast('Sent to your manager to review. It’s on your Shadow tasks card.'); return; }   // a manager's shadow, drafts first
-  closeModal(); toast(id ? 'Saved.' : kind === 'link' ? 'Link added.' : 'Posted.');
+  closeModal(); toast(b.later ? 'Saved. It posts ' + whenTxt(b.later) + '; only you see it until then.' : id ? 'Saved.' : kind === 'link' ? 'Link added.' : 'Posted.');
   if (!id && location.hash.startsWith('#/bulletin')) location.hash = '#/bulletin' + ({ announce: '', poll: '/polls', link: '/links' })[kind]; afterChange();
 };
 

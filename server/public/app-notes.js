@@ -40,7 +40,7 @@ function editorHtml(id, opts) {
     '<div class="rtb" role="toolbar" aria-label="Formatting">' + b('bold', '<b>B</b>', 'Bold') + b('italic', '<i>I</i>', 'Italic') + b('underline', '<u>U</u>', 'Underline') + b('strikeThrough', '<s>S</s>', 'Strikethrough') + '<span class="tsep"></span>' +
       menu('color', '<span class="tcolor">A</span>', 'Text color', TXT_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="foreColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' text"></button>').join('')) +
       menu('hl', '<span class="thl">▮</span>', 'Highlight', HL_COLORS.map(([c, n]) => '<button type="button" class="sw3" style="background:' + c + '" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="' + c + '" title="' + n + '" aria-label="' + n + ' highlight"></button>').join('') + '<button type="button" class="tbtn sm2" data-act="edCmd" data-ed="' + id + '" data-cmd="hiliteColor" data-v="transparent">None</button>') +
-      '<span class="tsep"></span>' + b('insertUnorderedList', ic('list'), 'Bulleted list') + b('insertOrderedList', ic('olist'), 'Numbered list') + menu('head', 'H', 'Heading', '<span class="tpoptitle">Heading size</span>' + [['h2', 'Large heading'], ['h3', 'Medium heading'], ['h4', 'Small heading'], ['p', 'Normal text']].map(([t, n]) => '<button type="button" class="mlist hsz-' + t + '" data-act="edCmd" data-ed="' + id + '" data-cmd="head" data-v="' + t + '">' + n + '</button>').join('')) + b('blockquote', ic('quote'), 'Quote') + b('link', ic('link'), 'Link') + (S.nav.files ? '<button type="button" class="tbtn" data-act="edAttach" data-ed="' + id + '" title="Attach from Files" aria-label="Attach from Files">' + ic('clip') + '</button>' : '') + (opts.tables ? menu('table', ic('table') + ' Table', 'Table or chart', '<span class="tpoptitle">Add a table or chart</span>' + CH_KINDS.map(([v, l]) => '<button type="button" class="mlist" data-act="edTable" data-ed="' + id + '" data-v="' + v + '">' + ic(({ '': 'table', bar: 'chart', line: 'linechart', pie: 'pie' })[v]) + ' ' + (v ? l : 'Table') + '</button>').join('') + '<span class="tpophint">Charts start with sample numbers to type over. You can also copy cells from Excel or Google Sheets and paste them in.</span>') : '') + (opts.upload ? '<label class="tbtn tpic" title="Add a picture (or paste or drop one in)" aria-label="Add a picture">' + ic('image') + '<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="edImg" data-ed="' + id + '" hidden></label>' : '') + '<span class="tsep"></span>' +
+      '<span class="tsep"></span>' + b('insertUnorderedList', ic('list'), 'Bulleted list') + b('insertOrderedList', ic('olist'), 'Numbered list') + b('todo', ic('checkc'), 'To-do list') + menu('head', 'H', 'Heading', '<span class="tpoptitle">Heading size</span>' + [['h2', 'Large heading'], ['h3', 'Medium heading'], ['h4', 'Small heading'], ['p', 'Normal text']].map(([t, n]) => '<button type="button" class="mlist hsz-' + t + '" data-act="edCmd" data-ed="' + id + '" data-cmd="head" data-v="' + t + '">' + n + '</button>').join('')) + b('blockquote', ic('quote'), 'Quote') + b('link', ic('link'), 'Link') + (S.nav.files ? '<button type="button" class="tbtn" data-act="edAttach" data-ed="' + id + '" title="Attach from Files" aria-label="Attach from Files">' + ic('clip') + '</button>' : '') + (opts.tables ? menu('table', ic('table') + ' Table', 'Table or chart', '<span class="tpoptitle">Add a table or chart</span>' + CH_KINDS.map(([v, l]) => '<button type="button" class="mlist" data-act="edTable" data-ed="' + id + '" data-v="' + v + '">' + ic(({ '': 'table', bar: 'chart', line: 'linechart', pie: 'pie' })[v]) + ' ' + (v ? l : 'Table') + '</button>').join('') + '<span class="tpophint">Charts start with sample numbers to type over. You can also copy cells from Excel or Google Sheets and paste them in.</span>') : '') + (opts.upload ? '<label class="tbtn tpic" title="Add a picture (or paste or drop one in)" aria-label="Add a picture">' + ic('image') + '<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="edImg" data-ed="' + id + '" hidden></label>' : '') + '<span class="tsep"></span>' +
       (opts.pills === false ? '' : menu('pill', ic('chart') + ' Stat', 'Stat pill', '<span class="tpoptitle">Stat pill color</span>' + PILL_COLORS.map(([c, n]) => '<button type="button" class="pillbtn stat' + (c ? ' stat-' + c : '') + '" data-act="edPill" data-ed="' + id + '" data-v="' + c + '">' + n + '</button>').join(''))) +
       menu('emoji', ic('smile'), 'Emoji', '<span class="emgrid">' + EMOJI.map((e) => '<button type="button" data-act="edEmoji" data-ed="' + id + '" data-v="' + e + '">' + e + '</button>').join('') + '</span>') +
       (opts.members && opts.members.length ? menu('mention', '@', 'Mention someone', opts.members.map((m) => '<button type="button" class="mlist" data-act="edMention" data-ed="' + id + '" data-id="' + m.id + '" data-u="' + esc(m.username) + '">' + esc(m.name) + ' <span class="muted">@' + esc(m.username) + '</span></button>').join('')) : '') +
@@ -57,6 +57,7 @@ function editorHtml(id, opts) {
       '<li><b>Shout-outs:</b> type <b>@</b> (or click @) to mention a teammate; it’s highlighted for them.</li>' +
       (opts.upload ? '<li><b>Pictures:</b> click ' + ic('image') + ', or paste or drag a picture in. Big photos are shrunk for you. Click a picture in a post to see it full size.</li>' : '') +
       (opts.tables ? '<li><b>Tables and charts:</b> click <b>Table</b>, or paste cells from Excel or Google Sheets. Click in a table to add rows and columns or show it as a bar, line or pie chart (first column = labels, the next columns = numbers).</li>' : '') +
+      '<li><b>To-do lists:</b> click ' + ic('checkc') + ' to start one, or to turn a bulleted list into one. Click an item’s box to tick it.</li>' +
       '<li><b>Emoji:</b> ' + ic('smile') + ' in the toolbar, or your keyboard’s emoji panel (Windows key + period).</li></ul><button type="button" class="linkbtn" data-act="edHelpHide" data-ed="' + id + '">Hide tips</button></div>') +
     '<div class="rbody" contenteditable="true" role="textbox" aria-multiline="true" aria-label="' + esc(opts.label || 'Notes') + '" data-ph="' + esc(opts.placeholder || 'Write here…') + '"></div></div>';
 }
@@ -112,6 +113,10 @@ function mountEditor(id, opts) {
   const saveRange = () => { const s = window.getSelection(); if (s.rangeCount && body.contains(s.anchorNode)) ED[id].range = s.getRangeAt(0).cloneRange(); };
   ['keyup', 'mouseup', 'input', 'focus'].forEach((t) => body.addEventListener(t, saveRange));
   body.addEventListener('click', (e) => edImgBar(id, e.target.tagName === 'IMG' ? e.target : null));   // a picture: its size bar
+  body.addEventListener('mousedown', (e) => {   // a to-do item: a click on its box ticks it
+    const li = e.target.closest && e.target.closest('ul.todo > li'); if (!li || !body.contains(li) || e.clientX - li.getBoundingClientRect().left > 24) return;
+    e.preventDefault(); li.classList.toggle('done'); body.dispatchEvent(new Event('input'));
+  });
   body.addEventListener('keyup', () => { if (ED[id] && ED[id].img && !body.contains(ED[id].img)) edImgBar(id, null); else edImgGrip(id); });
   body.addEventListener('scroll', () => edImgGrip(id)); body.addEventListener('input', () => edImgGrip(id));
   body.addEventListener('input', () => { body.classList.toggle('empty', !body.textContent.trim() && !body.querySelector('li,.stat,img,table')); if (opts.tables) { clearTimeout(ED[id].chT); ED[id].chT = setTimeout(() => drawCharts(body, true), 250); } opts.onChange && opts.onChange(); });
@@ -340,6 +345,11 @@ ACT.edCmd = async (b) => {
   if (cmd === 'head') document.execCommand('formatBlock', false, ['h2', 'h3', 'h4'].includes(b.dataset.v) ? b.dataset.v : 'p');
   else if (cmd === 'blockquote') document.execCommand('formatBlock', false, 'blockquote');
   else if (cmd === 'link') await edLink(id);
+  else if (cmd === 'todo') {   // a to-do list: turn the list the cursor is in into one (or back), else start a new one
+    const s = window.getSelection(), n = s.rangeCount ? s.anchorNode : null, el = n && (n.nodeType === 1 ? n : n.parentElement), ul = el && el.closest('ul,ol');
+    if (ul && ED[id].body.contains(ul)) { if (ul.tagName === 'UL') ul.classList.toggle('todo'); else { const u = document.createElement('ul'); u.className = 'todo'; while (ul.firstChild) u.appendChild(ul.firstChild); ul.replaceWith(u); } }
+    else { document.execCommand('insertUnorderedList'); const s2 = window.getSelection(), n2 = s2.anchorNode, e2 = n2 && (n2.nodeType === 1 ? n2 : n2.parentElement), u2 = e2 && e2.closest('ul'); if (u2) u2.classList.add('todo'); }
+  }
   else if (cmd === 'hiliteColor') { if (!document.execCommand('hiliteColor', false, b.dataset.v)) document.execCommand('backColor', false, b.dataset.v); }
   else document.execCommand(cmd, false, b.dataset.v || null);
   ED[id].body.dispatchEvent(new Event('input'));
@@ -440,7 +450,7 @@ async function openComposer(date) {
   el.innerHTML = '<header class="cph" data-drag="1">' + ic('pencil') + '<label class="sr" for="cpDate">Date</label><input type="date" id="cpDate" value="' + date + '" data-change="cpDate">' +
     '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.template ? '<button class="btn sm" data-act="cpTemplate" title="Start from the team’s daily template">Use template</button>' : '') + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + niceY(r.previous.date) + ' notes">Start from last notes</button>' : '') +
     '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
-    '<div class="cpwarn" id="cpWarn" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, audio: sc.audio, tables: true, nums: !!(sc.care || sc.metricsTeam), care: sc.care ? { rubric: isMgr() && S.nav.leads && S.nav.leads.length } : null, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) + (sc.care ? '<div id="cpCare" class="cpcare" hidden></div>' : '') +
+    '<div class="cpwarn" id="cpWarn" hidden></div><div class="cpcarry" id="cpCarry" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, audio: sc.audio, tables: true, nums: !!(sc.care || sc.metricsTeam), care: sc.care ? { rubric: isMgr() && S.nav.leads && S.nav.leads.length } : null, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) + (sc.care ? '<div id="cpCare" class="cpcare" hidden></div>' : '') +
     '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + niceY(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + niceY(date) + (r.template ? ', started from the team’s template' : '')) + '</span>' +
     (r.canTemplate && sc.tplBase ? '<button class="linkbtn" data-act="cpSaveTpl" title="New days start from what’s in the box">Save as template</button>' : '') + '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>' +
     '<span class="cpgrip l" data-resize="l" title="Drag to resize. Double-click for the normal size." aria-hidden="true"></span><span class="cpgrip r" data-resize="r" title="Drag to resize. Double-click for the normal size." aria-hidden="true"></span>';
@@ -450,6 +460,7 @@ async function openComposer(date) {
     warn.innerHTML = 'You have an unsaved draft for this day from ' + when(draft.at) + '. <button class="linkbtn" data-act="cpDraft">Restore it</button> · <button class="linkbtn danger" data-act="cpDraftDrop">Discard</button>';
     CP.draft = draft;
   }
+  cpCarryOffer(sc, date, r);
   const pos = cpPos(); if (pos && window.innerWidth > 760) { el.style.left = Math.min(pos.x, window.innerWidth - 120) + 'px'; el.style.top = Math.min(pos.y, window.innerHeight - 80) + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
   cpSizeApply(el);
   el.hidden = false; cpPill(false); ED.cpEd.body.focus();
@@ -501,6 +512,25 @@ CHANGE.cpDate = async (el) => {
   await openComposer(to);
   if (carry && CP.version == null && CP.scope === sc && CP.date === to) { setEditorHtml('cpEd', carry); CP.dirty = true; if (saveDraft()) lsSet(draftKey(from), ''); }
 };
+// Carry forward (team notes): today's notes offer the to-do items left unticked in the last day's notes, at the top.
+// Items already in today's notes (same words) aren't offered again.
+function cpCarryOffer(sc, date, r) {
+  const box = $('#cpCarry'); if (!box) return; box.hidden = true; CP.carry = null;
+  if (!sc.carry || date !== sc.today || !r.previous) return;
+  const tmp = document.createElement('div'); tmp.innerHTML = r.previous.html;
+  const have = new Set(); const cur = document.createElement('div'); cur.innerHTML = r.note ? r.note.html : ''; cur.querySelectorAll('li').forEach((li) => have.add(li.textContent.trim()));
+  const open = [...tmp.querySelectorAll('ul.todo > li:not(.done)')].filter((li) => li.textContent.trim() && !have.has(li.textContent.trim()) && !li.closest('li.done'));
+  if (!open.length) return;
+  CP.carry = open.map((li) => { const c = li.cloneNode(true); c.querySelectorAll('ul,ol').forEach((x) => x.remove()); return c.innerHTML; });
+  box.innerHTML = ic('checkc') + '<span>' + open.length + ' to-do item' + (open.length === 1 ? '' : 's') + ' still open from ' + esc(niceY(r.previous.date)) + '.</span><button class="btn sm" data-act="cpCarry">Add ' + (open.length === 1 ? 'it' : 'them') + ' at the top</button><button class="linkbtn" data-act="cpCarryNo">No thanks</button>';
+  box.hidden = false;
+}
+ACT.cpCarry = () => {
+  if (!CP.carry) return;
+  setEditorHtml('cpEd', '<ul class="todo">' + CP.carry.map((h) => '<li>' + h + '</li>').join('') + '</ul>' + (editorValue('cpEd') || '<p><br></p>'));
+  CP.dirty = true; saveDraft(); $('#cpCarry').hidden = true; CP.carry = null;
+};
+ACT.cpCarryNo = () => { $('#cpCarry').hidden = true; CP.carry = null; };
 ACT.cpYesterday = async () => {
   if (!CP.previous) return;
   if (editorValue('cpEd') && !(await ask('Replace what’s in the box with the layout from ' + niceY(CP.previous.date) + '?', 'Replace', false))) return;
@@ -680,7 +710,8 @@ const navNotesLinks = (a) => { const inner =
   (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '') +
   (S.nav.leads && S.nav.leads.length ? a('#/lead-notes', 'Leadership notes <span class="nbadge" id="bLead" hidden></span>', 'leadnotes', 'leadnotes') : '') +
   (S.nav.bulletin ? a('#/bulletin', 'Bulletin <span class="nbadge" id="bBull" hidden></span>', 'bulletin', 'megaphone') : '') +
-  (S.nav.cards ? a('#/cards', 'Cards <span class="nbadge" id="bCards" hidden></span>', 'cards', 'gift') : '');
+  (S.nav.cards ? a('#/cards', 'Cards <span class="nbadge" id="bCards" hidden></span>', 'cards', 'gift') : '') +
+  (S.nav.cards ? a('#/org', 'Org chart', 'org', 'users') : '');
   const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'floppy') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +  (S.nav.status && S.nav.status.some((t) => t.role === 'agent') ? a('#/status', 'Team status', 'status', 'status') : '')   /* leads: Team status lives in Today */ + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') + (S.nav.outage && S.nav.outage.length ? a('#/outage', 'Outage board <span class="nbadge out" id="bOut" hidden></span>', 'outage', 'alert') : '') + (S.nav.metrics && S.nav.metrics.length ? a('#/metrics', 'Agent metrics', 'metrics', 'linechart') : '') + (S.nav.mymx && S.nav.mymx.length ? a('#/my-metrics', 'My metrics', 'mymetrics', 'linechart') : '') + (S.nav.games && S.nav.games.length ? a('#/games', 'Games', 'games', 'dice') : '');   // Choose modules isn't here: it's under Team overview › Actions, Getting set up and the search box
   return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Modules</p>' + mods + '</div>' : ''); };
 
@@ -716,7 +747,7 @@ async function viewTeamNotes(teamId, extra) {
     '<div id="tnList">' + (d.notes.length ? d.notes.map((n) => noteCard(n, d)).join('') : '<div class="card pad emptyc"><span class="emptyart">' + ic('teamnotes') + '</span><p class="sub">' + (TN.q ? 'Nothing matches.' : 'No notes yet.' + (A.write ? ' Click <b>Add today’s notes</b> to post the first one.' : '')) + '</p></div>') + '</div>' +
     (d.older && !TN.q ? '<button class="btn noprint" data-act="tnOlder" style="align-self:flex-start">Load older notes</button>' : ''));
   paintBadges();
-  if (A.write) setComposerScope({ key: 'team' + team.id, metricsTeam: (S.nav.metrics || []).some((m) => m.id === team.id) ? team.id : null, tplBase: '/api/teams/' + team.id, upload: '/api/teams/' + team.id + '/images', title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
+  if (A.write) setComposerScope({ key: 'team' + team.id, carry: true, metricsTeam: (S.nav.metrics || []).some((m) => m.id === team.id) ? team.id : null, tplBase: '/api/teams/' + team.id, upload: '/api/teams/' + team.id + '/images', title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
     load: (date) => api('GET', '/api/teams/' + team.id + '/notes/day?date=' + date),
     save: (date, html, version, force) => api('PUT', '/api/teams/' + team.id + '/notes/day', { date, html, version, force }),
     move: (from, to, version) => api('POST', '/api/teams/' + team.id + '/notes/move', { from, to, version }).then((r) => r.note.version),
@@ -787,8 +818,8 @@ function noteCard(n, d) {
     (n.unseen ? '<span class="new-flag">' + (n.mentionsMe ? '@ you' : 'New') + '</span>' : '') + '</div>' +
     '<article class="card tn-post' + (n.unseen ? ' unseen' : '') + '"><div class="tn-meta"><span class="whoav">' + av(n.contributors[0] || n.updated_by || '?', 'sm') + '<span><b>' + (n.contributors.length ? n.contributors.map((x) => shName(x, n.shadows)).join(', ') : shName(n.updated_by || '', n.shadows)) + '</b>' +
       (n.updated_by ? ' · last edited by ' + shName(n.updated_by, n.shadows) + ' ' + when(n.updated_at) : '') + '</span></span><span class="noprint">' +
-      (d.access.write ? '<button class="btn sm" data-act="tnEdit" data-date="' + n.date + '">Edit</button> ' : '') + (mgr ? '<button class="ibtn del" data-act="tnDel" data-id="' + n.id + '" aria-label="Delete this day’s notes">' + ic('close') + '</button>' : '') + '</span></div>' +
-    '<div class="tn-body rich">' + meMention(n.html) + '</div>' +
+      (n.history ? '<button class="btn sm" data-act="histOpen" data-url="' + TN.base + '/notes/history?date=' + n.date + '" data-day="' + TN.base + '/notes/day' + '" data-date="' + n.date + '" title="Earlier versions">' + ic('history') + '</button> ' : '') + (d.access.write ? '<button class="btn sm" data-act="tnEdit" data-date="' + n.date + '">Edit</button> ' : '') + (mgr ? '<button class="ibtn del" data-act="tnDel" data-id="' + n.id + '" aria-label="Delete this day’s notes">' + ic('close') + '</button>' : '') + '</span></div>' +
+    '<div class="tn-body rich' + (d.access.write && /class="todo"/.test(n.html) ? ' cantick" data-tick="' + n.date : '') + '">' + meMention(n.html) + '</div>' +
     '<div class="reacts noprint">' + d.reactions.map((e) => { const r = n.reactions.find((x) => x.emoji === e); return r ? '<button class="react' + (r.mine ? ' on' : '') + '" data-act="tnReact" data-id="' + n.id + '" data-e="' + e + '" title="' + esc(r.names.join(', ')) + '">' + e + ' ' + r.count + '</button>' : ''; }).join('') +
       '<span class="tmenu"><button class="react add" data-act="tnReactMenu" data-id="' + n.id + '" aria-label="Add a reaction">' + ic('smile') + '+</button><span class="tpop" id="rp' + n.id + '" hidden>' + d.reactions.map((e) => '<button data-act="tnReact" data-id="' + n.id + '" data-e="' + e + '">' + e + '</button>').join('') + '</span></span>' +
       (mgr ? '<button class="seen linkbtn" data-act="tnSeen" data-id="' + n.id + '">Seen by ' + n.seenCount + ' of ' + Math.max(0, d.memberCount - 1) + '</button>' : '<span class="seen">Seen by ' + n.seenCount + '</span>') + '</div></article>';
@@ -856,6 +887,46 @@ ACT.shareStop = async (b) => { if (!(await ask('Stop sharing with ' + b.dataset.
 ACT.tnOthers = () => { location.hash = '#/team-notes/others'; };
 ACT.tnTeam = (b) => { location.hash = '#/team-notes/' + b.dataset.id; };
 ACT.tnEdit = (b) => openComposer(b.dataset.date);
+// ticking a to-do item right on the page (team, department and Leadership notes), for whoever can write the notes
+document.addEventListener('click', async (e) => {
+  const li = e.target.closest && e.target.closest('.tn-body.cantick ul.todo > li'); if (!li || e.clientX - li.getBoundingClientRect().left > 24) return;
+  const box = li.closest('.tn-body'), i = [...box.querySelectorAll('ul.todo > li')].indexOf(li), done = !li.classList.contains('done');
+  li.classList.toggle('done', done);
+  try { await api('POST', TN.base + '/notes/todo', { date: box.dataset.tick, i, done }); } catch (err) { li.classList.toggle('done', !done); toast(err.message); }
+});
+// ---------- Earlier versions of a note: team, department and Leadership notes, 1x1 days, Shared notes ----------
+// The server keeps what a note said before each sitting of edits (server/versions.js). The list is read by whoever reads the
+// note; Restore goes through the note's normal save (so a shadow's restore is a draft, and a 1x1 day from before a move stays
+// as it is), and keeps what it replaces, so Undo is one more restore.
+const HIST = { ctx: null };
+ACT.histOpen = async (b) => {
+  if (typeof flushShared === 'function' && b.dataset.kind === 'shared') flushShared();
+  try { const r = await api('GET', b.dataset.url); HIST.ctx = { ...b.dataset, versions: r.versions, canRestore: r.canRestore, pick: 0 }; histPaint(); } catch (e) { toast(e.message); }
+};
+ACT.histPick = (b) => { HIST.ctx.pick = +b.dataset.i; histPaint(); };
+function histPaint() {
+  const H = HIST.ctx, v = H.versions[H.pick], shared = H.kind === 'shared';
+  const when2 = (at) => { const d = new Date(at); return nice(d) + ', ' + timeOf(d); };
+  modal('<h2>Earlier versions</h2><p class="sub" style="margin-bottom:12px">What it said before each round of edits, newest first. The newest ' + 50 + ' are kept.</p>' +
+    (!H.versions.length ? '<div class="emptyc"><span class="emptyart">' + ic('history') + '</span><p class="sub">No earlier versions.</p></div>' :
+      '<div class="histgrid"><div class="histlist">' + H.versions.map((x, i) => '<button class="histitem' + (i === H.pick ? ' on' : '') + '" data-act="histPick" data-i="' + i + '"><b>' + esc(when2(x.at)) + '</b><span class="muted">' + esc(x.by || 'Someone') + '</span></button>').join('') + '</div>' +
+      '<div class="histprev rich">' + (shared ? (v.title ? '<h3>' + esc(v.title) + '</h3>' : '') + md(v.html) : meMention(v.html)) + '</div></div>') +
+    '<div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px"><button class="btn" data-act="closeModal">Close</button>' + (H.canRestore && v ? '<button class="btn primary" data-act="histRestore">Restore this version</button>' : '') + '</div>', true);
+}
+async function histPut(H, v) {
+  if (H.kind === 'shared') return api('PATCH', H.url.replace(/\/history$/, ''), { title: v.title || '', body: v.html, restore: true });
+  const cur = (await api('GET', H.day + '?date=' + H.date)).note;
+  return api('PUT', H.day, { date: H.date, html: v.html, version: cur ? cur.version : 0, restore: true });
+}
+const histReload = (H) => (H.kind === 'shared' && typeof snReload === 'function' ? snReload() : route());
+ACT.histRestore = async () => {
+  const H = HIST.ctx, v = H.versions[H.pick]; let r;
+  try { r = await histPut(H, v); } catch (e) { return toast(e.message); }
+  closeModal(); histReload(H);
+  if (r && r.draft) return toast('Sent to your manager as a draft, like your other edits here.');
+  toast('Restored the version from ' + nice(new Date(v.at)) + '.', { label: 'Undo', fn: async () => {
+    try { const l = await api('GET', H.url); if (l.versions[0]) await histPut(H, l.versions[0]); histReload(H); toast('Put back.'); } catch (e) { toast(e.message); } } });
+};
 FORM.tnSearch = (d) => { TN.q = d.q.trim(); TN.around = null; route(); };
 ACT.tnClear = () => { TN.q = ''; TN.around = null; route(); };
 CHANGE.tnJump = (el) => { TN.q = ''; TN.around = el.value || null; route(); };
@@ -1186,21 +1257,28 @@ CHANGE.ooPrepOver = async (el) => {
 };
 function ooThreadHtml(t, th, other) {
   if (th) OO.th = th;
-  return (t && t.role === 'director' && t.personId ? '<a href="#/person/' + t.personId + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(other.name) + '’s record</a>' : '') + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' || t.role === 'shadow' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + (t.held ? ' <span class="pill warn" title="' + esc(other.name) + '’s new team has no manager yet. ' + esc(t.manager ? t.manager.name : 'The earlier manager') + ' no longer sees this 1x1; it goes to the team’s manager once it has one.">Waiting for a manager</span>' : '') + '</h2><span class="row noprint" style="gap:8px"><form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + ((t.role === 'manager' && !t.peer) || t.role === 'director' ? '<button class="btn" data-act="ooPrep" title="What’s happened since your last 1x1">' + ic('list') + ' Prep</button>' : '') + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn" data-act="nbin" data-base="/api/oneones/' + t.id + '" title="Days you deleted in the last 30 days">' + ic('archive') + ' Recycle bin</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'shadow' ? '<span class="pill info">' + ic('learn') + ' Helping until ' + nice(new Date(t.until)) + '</span><button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : t.role === 'director' ? '<span class="pill">Director view · read-only</span>' : t.peer ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today && e.notes) ? 'Edit your notes for today' : 'Add your notes') + '</button>' : '<span class="pill">Read-only</span>') + '</span></div>' +
+  return (t && t.role === 'director' && t.personId ? '<a href="#/person/' + t.personId + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + esc(other.name) + '’s record</a>' : '') + (t ? '<div class="between" style="align-items:center"><h2 style="font-size:18px">' + (t.role === 'director' || t.role === 'shadow' ? '1x1: ' + esc(other.name) + ' and ' + esc(t.manager ? t.manager.name : 'their manager') : '1x1 with ' + esc(other.name)) + (t.held ? ' <span class="pill warn" title="' + esc(other.name) + '’s new team has no manager yet. ' + esc(t.manager ? t.manager.name : 'The earlier manager') + ' no longer sees this 1x1; it goes to the team’s manager once it has one.">Waiting for a manager</span>' : '') + '</h2><span class="row noprint" style="gap:8px">' + (t.role === 'manager' && t.due ? '<label class="sr" for="ooRh">How often you meet</label><select id="ooRh" data-change="ooRhythm" data-id="' + t.id + '" data-was="' + t.due.rhythm + '" style="height:34px" title="How often you meet. Only you see this.">' + Object.entries(OO_RH).map(([k, v]) => '<option value="' + k + '"' + (t.due.rhythm === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' : '') + '<form data-form="ooSearch" class="row" style="gap:6px"><input name="q" type="search" placeholder="Search" value="' + esc(OO.q) + '" style="width:180px;height:34px" aria-label="Search this 1x1"></form>' + ((t.role === 'manager' && !t.peer) || t.role === 'director' ? '<button class="btn" data-act="ooPrep" title="What’s happened since your last 1x1">' + ic('list') + ' Prep</button>' : '') + (t.role === 'manager' ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' + '<button class="btn" data-act="ooImport" data-name="' + esc(other.name) + '">Import notes</button>' + '<button class="btn" data-act="nbin" data-base="/api/oneones/' + t.id + '" title="Days you deleted in the last 30 days">' + ic('archive') + ' Recycle bin</button>' + '<button class="btn danger" data-act="ooDrop" data-name="' + esc(other.name) + '" data-n="' + th.entries.length + '">Delete 1x1</button>' : t.role === 'shadow' ? '<span class="pill info">' + ic('learn') + ' Helping until ' + nice(new Date(t.until)) + '</span><button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : t.role === 'director' ? '<span class="pill">Director view · read-only</span>' : t.peer ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (th.entries.some((e) => e.date === th.today && e.notes) ? 'Edit your notes for today' : 'Add your notes') + '</button>' : '<span class="pill">Read-only</span>') + '</span></div>' +
         (t.role === 'manager' && !t.peer && window.CDSHADOW ? '<div id="ooAsk" class="noprint"></div>' : '') +   // Manager shadow: ask this agent to let a shadow help
         (OO.q ? '' : ooGoalsHtml(t, th.goals || [], { live: true }) + ooFollowHtml(t, th.followups || [])) + careMonth(th.care) +
         (th.entries.length ? th.entries.map((e) => { const dt = parse(e.date); return '<div class="tn-day">' + WD[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate() + (dt.getFullYear() !== new Date().getFullYear() ? ', ' + dt.getFullYear() : '') + (e.unseen || (e.notes && e.notes.unseen) ? '<span class="new-flag">New</span>' : '') + '</div>' +
           (!e.html ? (t.peer && t.role === 'agent' ? '<p class="sub oonone">' + esc(other.name.split(' ')[0]) + ' hasn’t written notes for this day yet.</p>' : '') + ooMgrNotes(t, e, other) + careBlock(e.care, t.id, (t.role === 'manager' || t.role === 'shadow') && !(e.care && e.care.handed)) : '') + (!e.html ? '' :
           '<article class="card tn-post"><div class="tn-meta"><span class="whoav">' + av(e.contributors[0] || '?', 'sm') + '<span><b>' + e.contributors.map((c) => shName(c, e.shadows)).join(' &amp; ') + '</b>' + (e.updated_by ? ' · last edited by ' + shName(e.updated_by, e.shadows) + ' ' + when(e.updated_at) : '') + '</span></span><span class="noprint">' + (e.otherSeen ? '<span class="muted" title="' + esc(other.name) + ' has seen the latest version">' + ic('checkc') + ' Seen by ' + esc(other.name.split(' ')[0]) + '</span> ' : '') +
-          (e.handed ? '<span class="pill" title="Written before they joined your team. It can’t be changed.">Before the move</span>' : t.role === 'manager' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">' + ic('close') + '</button>' : t.role === 'shadow' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>' + ooMgrNotes(t, e, other) + careBlock(e.care, t.id, (t.role === 'manager' || t.role === 'shadow') && !(e.care && e.care.handed))); }).join('')
+          (e.history ? '<button class="btn sm" data-act="histOpen" data-url="' + '/api/oneones/' + t.id + '/history?date=' + e.date + '" data-day="' + '/api/oneones/' + t.id + '/day' + '" data-date="' + e.date + '" title="Earlier versions">' + ic('history') + '</button> ' : '') + (e.handed ? '<span class="pill" title="Written before they joined your team. It can’t be changed.">Before the move</span>' : t.role === 'manager' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button> <button class="ibtn del" data-act="ooDel" data-id="' + e.id + '" aria-label="Delete">' + ic('close') + '</button>' : t.role === 'shadow' ? '<button class="btn sm" data-act="tnEdit" data-date="' + e.date + '">Edit</button>' : '') + '</span></div><div class="tn-body rich">' + meMention(e.html) + '</div></article>' + ooMgrNotes(t, e, other) + careBlock(e.care, t.id, (t.role === 'manager' || t.role === 'shadow') && !(e.care && e.care.handed))); }).join('')
           : '<div class="card pad emptyc"><span class="emptyart">' + ic('oneones') + '</span><p class="sub">' + (OO.q ? 'Nothing matches.' : (t.peer && t.role === 'agent' ? 'No notes yet. Use <b>Add your notes</b> to prepare for your next 1x1 or respond to one. ' + esc(other.name.split(' ')[0]) + ' can read them.' : t.role === 'manager' ? 'No notes yet. Use <b>Add today’s notes</b> to start: goals, wins, things to work on, follow-ups. ' + esc(other.name.split(' ')[0]) + ' can read them but not change them.' : 'No notes yet. Your manager\u2019s notes from your 1x1s will show up here.')) + '</p></div>') : '');
 }
 // managers and directors land here: a card for everyone they hold 1x1s with, and how this week is going
+// how often a manager meets an agent (the 1x1's rhythm); only the manager sees it
+const OO_RH = { week: 'Every week', '2weeks': 'Every two weeks', month: 'Every month' };
+CHANGE.ooRhythm = async (el) => {
+  const id = el.dataset.id, before = el.dataset.was || 'week';
+  try { await api('PUT', '/api/oneones/' + id + '/rhythm', { rhythm: el.value }); toast('You meet ' + OO_RH[el.value].toLowerCase() + '.', { label: 'Undo', fn: async () => { await api('PUT', '/api/oneones/' + id + '/rhythm', { rhythm: before }); route(); } }); route(); } catch (e) { toast(e.message); el.value = before; }
+};
 async function viewOneOnesPicker() {
   const L = OO.list = await api('GET', '/api/oneones'), td = todayD(), mon = iso(addDays(td, -((td.getDay() + 6) % 7)));
   const mine = (uid) => L.threads.find((x) => x.role === 'manager' && x.with.id === uid);
   const card = (p, th, sub, up) => {
-    const st = up ? ['muted', 'Your director’s notes, read-only'] : !th ? ['muted', 'No 1x1s yet'] : th.last && th.last >= mon ? ['dok', '' + ic('checkc') + ' 1x1 this week'] : th.skipWeek === mon ? ['muted', 'Skipped this week'] : ['oodue', 'Due this week'];
+    const ds = th && th.due ? th.due.state : null, every = th && th.due && th.due.rhythm !== 'week' ? ' · ' + OO_RH[th.due.rhythm].toLowerCase() : '';
+    const st = up ? ['muted', 'Your director’s notes, read-only'] : !th ? ['muted', 'No 1x1s yet'] : ds === 'done' ? ['dok', '' + ic('checkc') + ' 1x1 this week'] : ds === 'skipped' ? ['muted', 'Skipped this week'] : ds === 'later' ? ['muted', 'Next one the week of ' + nice(parse(th.due.next)) + every] : ds === 'overdue' ? ['oodue oolate', 'Overdue' + every] : ['oodue', 'Due this week' + every];
     return '<button class="tnpick card oopick" data-act="ooPick"' + (th ? ' data-id="' + th.id + '"' : ' data-uid="' + p.id + '"') + '>' +
       '<span class="tnpick-top">' + av(p.name, 'lg') + '<span><b>' + esc(p.name) + '</b><span class="muted" style="display:block;font-size:13px">' + esc(sub || '') + '</span></span>' +
       (th && th.unread ? '<span class="nbadge" title="Unread">' + th.unread + '</span>' : '') + '</span>' +
@@ -1213,7 +1291,7 @@ async function viewOneOnesPicker() {
   const gone = L.threads.filter((x) => x.role === 'manager' && !L.canStart.some((a) => a.id === x.with.id));   // e.g. someone who moved off my teams
   const up = L.threads.filter((x) => x.role === 'agent');   // a manager's own 1x1s with their director
   const keys = Object.keys(groups).sort(), grid = (h) => '<div class="tnpicks">' + h + '</div>', h2 = (t) => '<h2 style="font-size:16px;margin:8px 0 -4px">' + esc(t) + '</h2>';
-  const due = L.canStart.filter((a) => { const th = mine(a.id); return (!a.cross || th) && !(th && ((th.last && th.last >= mon) || th.skipWeek === mon)); }).length;   // a cross-skilled agent only counts once you've started a 1x1 with them
+  const due = L.canStart.filter((a) => { const th = mine(a.id); return (!a.cross || th) && !(th && th.due && ['done', 'skipped', 'later'].includes(th.due.state)); }).length;   // a cross-skilled agent only counts once you've started a 1x1 with them
   shell('oneones', '<header><h1>1x1s' + helpLink(isDir() ? 'oneones-director' : isMgr() ? 'oneones-manager' : 'oneones-agent') + '</h1><p class="sub">' + (isDir() ? 'Your 1x1s with your managers. Only you and that manager see them. To read an agent’s 1x1s, open the agent from their team.' : 'Private notes you keep for each of your agents. Only you, that agent and your director (read-only) see them; admins can’t.') +
       (L.canStart.length ? ' <b>' + (due ? due + ' still due this week.' : 'All done this week.') + '</b>' : '') + '</p></header>' +
     (L.canStart.length ? keys.map((k) => ((keys.length > 1 || cross.length) && k ? h2(k) : '') + grid(groups[k].join(''))).join('') +

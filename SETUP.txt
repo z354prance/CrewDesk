@@ -41,6 +41,7 @@ Going live
   HTTPS. DEPLOY.md has examples.
   The first person to open the site creates the admin account, so do that right away, then make
   the admin's recovery codes (Account) and keep them somewhere safe.
+  Admin > Health then lists what's left to set up and ticks each one off as it's done.
   After that, the User guide in the app's sidebar walks admins, directors and managers through
   their parts: teams and departments, sign-in options, modules, backups and Health.
 

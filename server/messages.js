@@ -38,7 +38,10 @@ module.exports = function setupMessages(x) {
   if (!q('PRAGMA table_info(msg_members)').all().some((c) => c.name === 'muted')) db.exec('ALTER TABLE msg_members ADD COLUMN muted INTEGER NOT NULL DEFAULT 0');
   db.exec(`CREATE TABLE IF NOT EXISTS msg_reacts(msg_id INTEGER NOT NULL REFERENCES msg_msgs(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     kind TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(msg_id, user_id, kind))`);
-  const REACTS = ['like', 'check', 'thanks', 'laugh', 'eyes', 'party'], MAX_FILES = 5;
+  // send later (Nov 22): a message waits here until its time, then goes out as if just sent. Only its writer sees it waiting.
+  db.exec(`CREATE TABLE IF NOT EXISTS msg_later(id INTEGER PRIMARY KEY, conv_id INTEGER NOT NULL REFERENCES msg_convs(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL, files TEXT NOT NULL DEFAULT '[]', send_at INTEGER NOT NULL, created_at INTEGER NOT NULL)`);
+  const REACTS = ['like', 'check', 'thanks', 'laugh', 'eyes', 'party'], MAX_FILES = 5, LATER_MAX = 30 * 864e5, LATER_EACH = 20;
   const DAY = 864e5, KEEP = +process.env.MSG_KEEP_MS || 30 * DAY, UNDO = +process.env.MSG_UNDO_MS || 10 * 60e3;   // the env settings are for tests
   const MAX_GROUP = 12, MAX_PINS = 50, MAX_LEN = 4000, PAGE = 60;
   const rev = () => q('UPDATE msg_rev SET v=v+1 WHERE k=1 RETURNING v').get().v;
@@ -296,7 +299,7 @@ module.exports = function setupMessages(x) {
   });
   // one chat: its people, the latest messages (or older ones with ?before=), and its pins
   route('GET', '/api/messages/convs/:id', ({ user, params, url }) => {
-    const { c, m } = open(user, params.id);
+    const { c, m } = open(user, params.id); sendDue(c.id);
     const before = +url.searchParams.get('before') || Number.MAX_SAFE_INTEGER;
     const rows = q('SELECT * FROM msg_msgs WHERE conv_id=? AND id>? AND id<? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?').all(c.id, m.since_id, before, PAGE + 1);
     const more = rows.length > PAGE; if (more) rows.pop();
@@ -310,13 +313,41 @@ module.exports = function setupMessages(x) {
     return { conv: convOut(c, user, m), messages: msgsOut(rows, user), pins: pinsOut(c, m, user), rev: curRev(), full: rows.length >= 500 };
   });
   const cleanBody = (v) => { const s = String(v ?? '').replace(/\r\n?/g, '\n').trim(); if (!s.trim()) bad('Write a message first.'); if (s.length > MAX_LEN) bad('That message is too long. Keep it under ' + MAX_LEN.toLocaleString() + ' characters.'); return s; };
-  route('POST', '/api/messages/convs/:id/messages', ({ user, params, body }) => {
-    const { c } = open(user, params.id); rateLimit('msg:' + user.id, 90, 60e3);
-    if (c.kind === 'direct') { const other = activeIds(c.id).find((id) => id !== user.id); if (!other || !reachable(user, userById(other))) throw new HttpError(403, 'You can’t message this person any more. They’re not in your department now.'); }
+  const directOk = (user, c) => { if (c.kind !== 'direct') return true; const other = activeIds(c.id).find((id) => id !== user.id); return !!other && reachable(user, userById(other)); };
+  function cleanSend(user, c, body) {   // what a message holds, checked: its text and the Files it attaches
+    if (!directOk(user, c)) throw new HttpError(403, 'You can’t message this person any more. They’re not in your department now.');
     const files = [...new Set((Array.isArray(body && body.files) ? body.files : []).map(Number).filter((n) => n > 0))];
     if (files.length > MAX_FILES) bad('Attach up to ' + MAX_FILES + ' files to a message.');
     if (files.some((id) => !FILES || !FILES.canOpen(user, id))) bad('You can only attach files you can open in Files.');
-    const text = files.length && !String((body && body.body) || '').trim() ? '' : cleanBody(body && body.body);
+    return { files, text: files.length && !String((body && body.body) || '').trim() ? '' : cleanBody(body && body.body) };
+  }
+  // messages sent later: each one whose time has come goes out (checked again: its writer still in the chat, still allowed to
+  // write to that person, and the files still theirs to share). One that can't go any more is dropped.
+  function sendDue(convId) {
+    const due = convId ? q('SELECT * FROM msg_later WHERE conv_id=? AND send_at<=? ORDER BY send_at, id').all(convId, now()) : q('SELECT * FROM msg_later WHERE send_at<=? ORDER BY send_at, id').all(now());
+    for (const l of due) {
+      q('DELETE FROM msg_later WHERE id=?').run(l.id);
+      try {
+        const u = userById(l.user_id), c = q('SELECT * FROM msg_convs WHERE id=?').get(l.conv_id); if (!u || !c || !member(c.id, u.id) || !enabled(u)) continue;
+        const s = cleanSend(u, c, { body: l.body, files: JSON.parse(l.files || '[]') }); post(u, c, s.text, s.files, null);
+      } catch { /* it can't be sent any more */ }
+    }
+  }
+  const laterOut = (user, convId) => q('SELECT id, body, files, send_at FROM msg_later WHERE conv_id=? AND user_id=? ORDER BY send_at, id').all(convId, user.id).map((l) => ({ id: l.id, body: l.body, files: JSON.parse(l.files || '[]').length, at: l.send_at }));
+  route('GET', '/api/messages/convs/:id/later', ({ user, params }) => { const { c } = open(user, params.id); return { later: laterOut(user, c.id) }; });
+  route('POST', '/api/messages/convs/:id/later', ({ user, params, body }) => {   // { body, files, at }
+    const { c } = open(user, params.id), at = Math.round(+(body && body.at)); rateLimit('msg:' + user.id, 90, 60e3);
+    if (!(at >= now() + 60e3)) bad('Pick a time at least a minute from now.'); if (at > now() + LATER_MAX) bad('Pick a time within the next 30 days.');
+    if (q('SELECT COUNT(*) c FROM msg_later WHERE user_id=?').get(user.id).c >= LATER_EACH) bad('You have ' + LATER_EACH + ' messages waiting to send. Send or cancel one first.');
+    const s = cleanSend(user, c, body);
+    q('INSERT INTO msg_later(conv_id,user_id,body,files,send_at,created_at) VALUES(?,?,?,?,?,?)').run(c.id, user.id, s.text, JSON.stringify(s.files), at, now());
+    return { later: laterOut(user, c.id) };
+  });
+  route('DELETE', '/api/messages/later/:lid', ({ user, params }) => {   // cancel: back to the writer's box, so it isn't lost
+    const l = q('SELECT * FROM msg_later WHERE id=? AND user_id=?').get(+params.lid, user.id); if (!l) throw new HttpError(404, 'That message has already gone out.');
+    q('DELETE FROM msg_later WHERE id=?').run(l.id); return { body: l.body, files: JSON.parse(l.files || '[]'), later: laterOut(user, l.conv_id) };
+  });
+  function post(user, c, text, files, nonce) {
     const row = tx(() => {
       const r = rev(), id = q("INSERT INTO msg_msgs(conv_id,user_id,kind,body,created_at,rev,files) VALUES(?,?,'text',?,?,?,?)").run(c.id, user.id, text, now(), r, JSON.stringify(files)).lastInsertRowid;
       saveMentions(id, c.id, text, user.id);
@@ -325,7 +356,12 @@ module.exports = function setupMessages(x) {
       q('UPDATE msg_members SET read_id=? WHERE conv_id=? AND user_id=?').run(id, c.id, user.id);
       return q('SELECT * FROM msg_msgs WHERE id=?').get(id);
     });
-    pushMsg(c.id, row, body && typeof body.nonce === 'string' ? body.nonce.slice(0, 40) : null);
+    pushMsg(c.id, row, nonce);
+    return row;
+  }
+  route('POST', '/api/messages/convs/:id/messages', ({ user, params, body }) => {
+    const { c } = open(user, params.id); rateLimit('msg:' + user.id, 90, 60e3);
+    const s = cleanSend(user, c, body), row = post(user, c, s.text, s.files, body && typeof body.nonce === 'string' ? body.nonce.slice(0, 40) : null);
     return { message: msgsOut([row], user)[0], rev: row.rev };
   });
   const ownMsg = (user, params) => {
@@ -486,10 +522,11 @@ module.exports = function setupMessages(x) {
     q('DELETE FROM msg_members WHERE left_at IS NOT NULL AND left_at<?').run(cut);
     q("DELETE FROM msg_convs WHERE kind<>'team' AND NOT EXISTS(SELECT 1 FROM msg_members m WHERE m.conv_id=msg_convs.id)").run();
     q('DELETE FROM msg_msgs WHERE created_at<? AND pinned_at IS NULL').run(now() - KEEP);
+    sendDue();
     // a group whose remover's account was deleted: the longest-standing member takes over
     for (const c of q("SELECT id FROM msg_convs c WHERE kind='group' AND (owner_id IS NULL OR NOT EXISTS(SELECT 1 FROM msg_members m WHERE m.conv_id=c.id AND m.user_id=c.owner_id AND m.left_at IS NULL)) AND EXISTS(SELECT 1 FROM msg_members m WHERE m.conv_id=c.id AND m.left_at IS NULL)").all()) passOwner(c.id);
   }
   try { sweep(); } catch (e) { console.error(e); }
   setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, Math.max(500, Math.min(60e3, Math.min(KEEP, UNDO) / 4))).unref();
-  return { enabled, circles, reachable, sweep, search, syncTeam, inCircle, push };
+  return { enabled, circles, reachable, sweep, search, syncTeam, inCircle, push, statusOf };
 };

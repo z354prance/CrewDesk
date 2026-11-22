@@ -7,7 +7,7 @@
 // notes (no pictures). Readers: the team's agents, its manager, its director (read-only) and managers it's shared
 // with ("notes and attendance" reads, "full cover" writes). Writers: the manager plus agents they choose.
 module.exports = function setupModules(x) {
-  const { db, q, now, route, personTeams, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin } = x;
+  const { VERS, db, q, now, route, personTeams, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin } = x;
   const NB = x.NB;   // the notes recycle bin (notebin.js), reached when used
   db.exec(`
   CREATE TABLE IF NOT EXISTS team_modules(team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, module TEXT NOT NULL,
@@ -148,7 +148,7 @@ module.exports = function setupModules(x) {
     return { title, body };
   };
   if (!q('PRAGMA table_info(snotes)').all().some((c) => c.name === 'template')) db.exec('ALTER TABLE snotes ADD COLUMN template INTEGER NOT NULL DEFAULT 0');
-  const noteOut = (n, names) => ({ id: n.id, title: n.title, body: n.body, folderId: n.folder_id, pinned: !!n.pinned, template: !!n.template, createdAt: n.created_at, updatedAt: n.updated_at, by: names.get(n.created_by) || null, editedBy: names.get(n.updated_by) || null });
+  const noteOut = (n, names) => ({ id: n.id, title: n.title, body: n.body, history: VERS.count('shared', n.id), folderId: n.folder_id, pinned: !!n.pinned, template: !!n.template, createdAt: n.created_at, updatedAt: n.updated_at, by: names.get(n.created_by) || null, editedBy: names.get(n.updated_by) || null });
   const FK = x.folderKit('snote_folders', 'team_id', 'snotes', 'team_id', true); setImmediate(() => NB().setKit('s', FK));   // folders that nest (server.js)
   const folderOf = (teamId, fid) => FK.own(teamId, fid);
 
@@ -177,8 +177,13 @@ module.exports = function setupModules(x) {
     const n = q('SELECT * FROM snotes WHERE id=? AND team_id=?').get(+params.nid, t.id); if (!n) deny();
     const c = clean(b, n), fid = b.folderId !== undefined ? folderOf(t.id, b.folderId) : n.folder_id, pinned = b.pinned !== undefined ? (b.pinned ? 1 : 0) : n.pinned;
     const tpl = b.template !== undefined ? (b.template ? 1 : 0) : n.template || 0;   // the team's templates: writers start new shared notes from them
+    if (c.title !== n.title || c.body !== n.body) VERS.keep('shared', n, user.id, !!b.restore);   // what it said before, for Earlier versions
     q('UPDATE snotes SET title=?, body=?, folder_id=?, pinned=?, template=?, updated_by=?, updated_at=? WHERE id=?').run(c.title, c.body, fid, pinned, tpl, user.id, now(), n.id);
     return { ok: true };
+  });
+  route('GET', '/api/teams/:id/shared-notes/:nid/history', ({ user, params }) => {   // earlier versions: whoever reads the team's shared notes
+    const a = need(user, params.id, 'read'), n = q('SELECT id FROM snotes WHERE id=? AND team_id=?').get(+params.nid, a.team.id); if (!n) deny();
+    return { versions: VERS.list('shared', n.id), canRestore: !!a.write };
   });
   route('DELETE', '/api/teams/:id/shared-notes/:nid', ({ user, params }) => {
     const a = need(user, params.id, 'write'), t = a.team;

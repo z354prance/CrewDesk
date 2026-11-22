@@ -90,6 +90,9 @@ list of rules.
   backs up a whole department (`/api/departments/:id/backup`): teams matched by name, missing ones created in the
   department, never taking over a same-named team outside it.
   Imports add what's missing and never change or delete existing data. Imported pictures are checked by their bytes.
+  People in a file are only ever matched to people on the team being restored (the roster first; then Schedules, Team status
+  and Agent metrics only for those on it), and restored shifts are checked like ones planned on the grid. CalDAV sign-in
+  (`server/dav.js`) checks the address's wrong-password count before the password, like the main sign-in.
   Audit entries for these hold counts only, and are hidden from the admin's log.
 - **Department notes** (`/api/departments/:id/notes`, in `teamnotes.js`): every manager who owns a team in the
   department and its director read and write them (header and imports too); agents on its teams read them; nobody
@@ -175,11 +178,13 @@ list of rules.
   resumes only those on the way back (`BUILDS.statusPause/statusResume`). A status the manager added pauses too when its `st_types.pauses`
   is ticked (never the team's build status); it's read at each change, so a change to it applies from each agent's next status change. `status.*` audit entries are hidden from the admin's log.
   Notes on a day (`st_day_notes`, `/status/day-notes`): the agent writes on their own days (home team only), the team's manager on any of its agents' days; the agent, manager and
-  director read them, each person removes only their own (soft, for Undo); never shares or admins, and the audit log holds no text. On Break or Lunch, `/api/status/me` carries the limit and the server's clock for the pill's countdown.
+  director read them, each person removes only their own (soft, for Undo); never shares, admins or a shadow reading a teammate's days (a
+  Today shadow sees the history without the notes), and the audit log holds no text. On Break or Lunch, `/api/status/me` carries the limit and the server's clock for the pill's countdown.
 - **Schedules** (`server/schedules.js`, front end `public/schedules.js`; team module `schedules`, which keeps `status` on): the team's
   manager edits a draft (`sc_days` layer `draft`) and publishes it (layer `pub`); the director reads everything; an agent gets their own
   published days, and everyone's published days only when the manager turns on `sc_settings.team_view` (never a draft; time off
-  there is pre-planned type and hours, anything else just Off, never notes). Blocks use the team's Team status types. Spread breaks
+  there is pre-planned type and hours, anything else just Off, never notes). A manager's shadow (an agent) gets time off on the
+  planning grid the same way, never an absence's type; only the manager and the director see what it is. Blocks use the team's Team status types. Spread breaks
   (`/schedule/spread`) changes the draft only and returns the days as they were, for Undo (`/schedule/restore`). Publishing notes the
   changed days per agent (`sc_notices`) and rewrites their "Work schedule" Calendar events (`cal_events.source = schedule:<team>`).
   Published shifts are Website builds' working hours (`SCHED.shift` in `hoursFor`). `/api/people/:id/shifts` gives a shift's hours (lunch

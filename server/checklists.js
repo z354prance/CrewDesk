@@ -133,7 +133,21 @@ module.exports = function setupChecklists(x) {
     q('UPDATE cl_lists SET removed_at=NULL WHERE id=?').run(l.id); return { list: view(q('SELECT * FROM cl_lists WHERE id=?').get(l.id), user) };
   });
 
+  // the person's own Calendar (Nov 22): each day a checklist is for, in a range. Owner-only like everything here.
+  // A one-time list with a date shows on that date; a repeating one on each day it comes up. Paused lists don't show.
+  function onCalendar(user, from, to) {
+    const out = []; if (!isDay(from) || !isDay(to)) return out;
+    const days = []; for (let n = dnum(from); n <= dnum(to) && days.length < 400; n++) days.push(dstr(n));
+    for (const l of q('SELECT * FROM cl_lists WHERE user_id=? AND removed_at IS NULL AND paused=0 ORDER BY id').all(user.id)) {
+      const s = JSON.parse(l.sched || '{}'), ids = itemsOf(l.id).map((i) => i.id); if (!ids.length) continue;
+      const anchor = dayOf(user, l.created_at), put = (day, period) => out.push({ id: l.id, name: l.name, date: day, due: s.due || null, done: countOf(ids, period), total: ids.length });
+      if (s.kind === 'once' && s.date && s.date >= from && s.date <= to) put(s.date, 'once');
+      else if (s.kind === 'days' || s.kind === 'month') for (const d of days) if (d >= (s.start && s.start < anchor ? s.start : anchor) && occurs(s, d, anchor)) put(d, d);   // not before the list began
+    }
+    return out;
+  }
   return {
+    onCalendar,
     // for "Download my data": the lists and their items, not the ticks
     exportFor: (userId) => q('SELECT * FROM cl_lists WHERE user_id=? AND removed_at IS NULL ORDER BY id').all(userId).map((l) => ({ name: l.name, schedule: JSON.parse(l.sched || '{}'), paused: !!l.paused, items: itemsOf(l.id).map((i) => i.text) })),
     prune() {

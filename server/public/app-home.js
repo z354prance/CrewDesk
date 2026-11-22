@@ -127,7 +127,7 @@ function weekSummary(R) {
   const W = R.week, teams = (R.teams || []).filter((x) => x.d); if (!W || (!W.teams.length && !W.oneones.length)) return '';
   const key = 'at.week.' + S.me.id + '.' + W.from; if (lsGet(key, '') === '1') return '';
   const f = parse(W.from), l = parse(W.to), end = addDays(l, 1), wdays = []; for (let d = f; d <= l; d = addDays(d, 1)) if (isWorkday(d)) wdays.push(iso(d));
-  const LINES = [0.04, 0.05, 0.06], lines = [];
+  const LINES = [TH.risk, TH.mid, TH.crit], lines = [];
   for (const wt of W.teams) {
     const x = teams.find((y) => y.tm.id === wt.id), bits = [];
     if (x) {
@@ -142,9 +142,9 @@ function weekSummary(R) {
         else if (down) crossed.push('<a href="#/person/' + p.id + '">' + esc(p.name) + '</a> dropped under ' + Math.round(down * 100) + '%');
       }
       if (crossed.length) bits.push(crossed.join(', '));
-      // still under 4% but within a day's work of it now
-      const close = ppl.filter((p) => { const c = calc(p.settings, p.entries), v = S.showTrue ? c.tv : c.rv, base = S.showTrue ? c.scheduled : c.scheduled - c.pto; return v < 0.04 && base > 0 && 0.04 * base - c.missed <= 8; });
-      if (close.length) bits.push('<span class="dwarn">close to 4%: ' + close.map((p) => '<a href="#/person/' + p.id + '">' + esc(p.name) + '</a>').join(', ') + '</span>');
+      // still under the at-risk line but within a day's work of it now
+      const close = ppl.filter((p) => { const c = calc(p.settings, p.entries), v = S.showTrue ? c.tv : c.rv, base = S.showTrue ? c.scheduled : c.scheduled - c.pto; return v < TH.risk && base > 0 && TH.risk * base - c.missed <= 8; });
+      if (close.length) bits.push('<span class="dwarn">close to ' + thp(TH.risk) + ': ' + close.map((p) => '<a href="#/person/' + p.id + '">' + esc(p.name) + '</a>').join(', ') + '</span>');
     }
     const missing = wdays.filter((d) => !wt.notes.includes(d));
     bits.push(wdays.length ? 'Team notes on ' + (wdays.length - missing.length) + ' of ' + wdays.length + ' workdays' + (missing.length && missing.length < wdays.length ? ' <span class="muted">(not ' + missing.map((d) => WD[parse(d).getDay()].slice(0, 3)).join(', ') + ')</span>' : '') : 'No workdays');
@@ -169,6 +169,7 @@ async function viewDashboard() {
     cal: api('GET', '/api/cal?from=' + iso(addDays(t, -1)) + '&to=' + iso(addDays(t, 8))).catch(() => null),   // yesterday too: last night's shift may still be going
     pins: api('GET', '/api/notes').then((r) => { S.homeNotes = r.notes; return r.notes.filter((n) => n.pinned && !n.template); }).catch(() => []),
     oo: isMgr() ? api('GET', '/api/oneones').catch(() => null) : null,
+    must: isAdmin() ? null : api('GET', '/api/bulletin/mustread').catch(() => null),   // must-read announcements not read yet
     dst: isDir() ? api('GET', '/api/director/status').catch(() => null) : null,
     boards: isDir() && (S.nav.status || []).length ? Promise.all(S.nav.status.slice(0, 24).map((x) => api('GET', '/api/teams/' + x.id + '/status').catch(() => null))).then((xs) => xs.filter(Boolean)) : null,
     nav: api('GET', '/api/team-notes').catch(() => null),
@@ -242,15 +243,17 @@ async function viewDashboard() {
   // what's just unread is one line pointing to Catch up; the rest of this card is things to do
   if (ut || uo) arow(aic('inbox'), [ut ? '<b>' + ut + ' new team note' + (ut === 1 ? '' : 's') + '</b>' : '', uo ? '<b>' + uo + ' new 1x1 note' + (uo === 1 ? '' : 's') + '</b>' : ''].filter(Boolean).join(' and ') + (un.team && un.team.mention ? ', and you’re mentioned' : '') + ' to read', '<a class="btn sm" href="#/catch-up">Catch up</a>');
   for (const n of isDir() ? [] : S.nav.teams || []) if (n.write && !n.todayWritten) arow(aic('pencil'), 'Today’s notes for <b>' + esc(n.name) + '</b> aren’t written yet', '<button class="btn sm primary" data-act="dfWrite" data-team="' + n.id + '">Write today’s notes</button>');
+  for (const p of (R.must && R.must.posts) || []) arow(aic('megaphone'), '<b>Must read:</b> ' + esc(p.title) + '<span class="aprep">' + esc(p.by || 'Someone') + ' · ' + esc(p.where) + '</span>', '<a class="btn sm" href="#/bulletin">Read it</a>');
   let ooFoot = '';
   if (R.oo) {
     const mine = R.oo.threads.filter((x) => x.role === 'manager'), started = new Set(mine.map((x) => x.with.id));
-    const due = mine.filter((x) => !(x.last && x.last >= wk) && x.skipWeek !== wk), skipped = mine.filter((x) => x.skipWeek === wk && !(x.last && x.last >= wk)), done = mine.filter((x) => x.last && x.last >= wk);
-    due.sort((x, y) => x.with.name.localeCompare(y.with.name)).forEach((x) => arow(av(x.with.name, 'sm'), '1x1 with <b>' + esc(x.with.name) + '</b> is due this week' + (x.lastText ? '<span class="aprep">Last time (' + nice(parse(x.last)) + '): ' + esc(x.lastText) + '</span>' : ''), '<a class="btn sm" href="#/oneones/' + x.id + '">Open</a><button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="1">Skip this week</button>'));
+    const st = (x) => (x.due ? x.due.state : 'due');   // from the server: done, due, overdue, skipped, or later (not due this week, by the 1x1's rhythm)
+    const due = mine.filter((x) => ['due', 'overdue'].includes(st(x))), skipped = mine.filter((x) => st(x) === 'skipped'), done = mine.filter((x) => st(x) === 'done'), later = mine.filter((x) => st(x) === 'later');
+    due.sort((x, y) => (st(y) === 'overdue') - (st(x) === 'overdue') || x.with.name.localeCompare(y.with.name)).forEach((x) => arow(av(x.with.name, 'sm'), '1x1 with <b>' + esc(x.with.name) + '</b> ' + (st(x) === 'overdue' ? '<b class="oolate">is overdue</b>' + (x.due.next ? ' (due ' + nice(parse(x.due.next)) + ')' : '') : 'is due this week') + (x.lastText ? '<span class="aprep">Last time (' + nice(parse(x.last)) + '): ' + esc(x.lastText) + '</span>' : ''), '<a class="btn sm" href="#/oneones/' + x.id + '">Open</a><button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="1">Skip this week</button>'));
     R.oo.canStart.filter((a) => !started.has(a.id) && !a.cross).forEach((a) => arow(av(a.name, 'sm'), '<b>' + esc(a.name) + '</b> doesn’t have a 1x1 yet', '<button class="btn sm" data-act="ooStartQ" data-agent="' + a.id + '">Start one</button>'));
     const fu = mine.filter((x) => x.followups).sort((x, y) => y.followups - x.followups), fuN = fu.reduce((n, x) => n + x.followups, 0);
     if (fuN) arow(aic('checkc'), '<b>' + fuN + ' open 1x1 follow-up' + (fuN === 1 ? '' : 's') + '</b>: ' + fu.slice(0, 4).map((x) => '<a href="#/oneones/' + x.id + '">' + esc(x.with.name.split(' ')[0]) + '</a> (' + x.followups + ')').join(', ') + (fu.length > 4 ? ' and ' + (fu.length - 4) + ' more' : ''), '');
-    if (mine.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
+    if (mine.length - later.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length - later.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
   }
   if (R.nt && R.nt.can) arow(aic('teams'), '<b>You don’t run a team yet.</b> Name one and start adding your agents', '<a class="btn sm" href="#/attendance">Start your team</a>');
   if (isAdmin() && S.me.admin && S.me.admin.recoveryLeft <= 2) arow(aic('key'), S.me.admin.recoveryLeft ? 'Only <b>' + S.me.admin.recoveryLeft + ' recovery code' + (S.me.admin.recoveryLeft === 1 ? '' : 's') + '</b> left for your admin account' : '<b>Make recovery codes</b> for your admin account, so you can get back in if you forget your password', '<a class="btn sm" href="#/account">Account</a>');
@@ -310,11 +313,11 @@ async function viewDashboard() {
     const valOf = (pp, asOf) => { const c = calc(pp.settings, pp.entries, asOf); return S.showTrue ? c.tv : c.rv; };
     const avg = (v) => (v.length ? v.reduce((s2, x) => s2 + x, 0) / v.length : 0);
     const inToday = (ppl) => ppl.filter((p) => !p.entries.some((e) => e.date === ts && e.hours > 0)).length;
-    const allP = teams.flatMap((x) => x.d.people), allV = allP.map((p) => valOf(p)), atRisk = allV.filter((v) => v >= 0.04).length;
+    const allP = teams.flatMap((x) => x.d.people), allV = allP.map((p) => valOf(p)), atRisk = allV.filter((v) => v >= TH.risk).length;
     const spark = (ppl) => { const pts = []; for (let i = 7; i >= 0; i--) { const asOf = addDays(t, -7 * i); pts.push(avg(ppl.map((p) => valOf(p, asOf)))); }
-      const top = Math.max(0.06, ...pts); return '<svg class="ddspark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="' + pts.map((v, i) => (2 + i * (116 / 7)).toFixed(1) + ',' + (28 - (v / top) * 25).toFixed(1)).join(' ') + '" vector-effect="non-scaling-stroke"></polyline></svg>'; };
+      const top = Math.max(TH.crit, ...pts); return '<svg class="ddspark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="' + pts.map((v, i) => (2 + i * (116 / 7)).toFixed(1) + ',' + (28 - (v / top) * 25).toFixed(1)).join(' ') + '" vector-effect="non-scaling-stroke"></polyline></svg>'; };
     const cards = teams.slice().sort((a, b) => a.tm.name.localeCompare(b.tm.name)).map(({ tm, d }) => {
-      const v = d.people.map((p) => valOf(p)), a = avg(v), risk = v.filter((x) => x >= 0.04).length, crit = v.filter((x) => x >= 0.06).length, name = tm.owner || '';
+      const v = d.people.map((p) => valOf(p)), a = avg(v), risk = v.filter((x) => x >= TH.risk).length, crit = v.filter((x) => x >= TH.crit).length, name = tm.owner || '';
       const th = name ? my.find((x) => x.with.name === name) : null, st = R.dst && R.dst.teams.find((x) => x.id === tm.id);
       const oo = th ? (th.last && th.last >= wk ? '<span class="dok">' + ic('checkc') + ' Your 1x1 with ' + esc(name.split(' ')[0]) + ' is done this week</span>' : th.skipWeek === wk ? '<span class="muted">Your 1x1 with ' + esc(name.split(' ')[0]) + ' is skipped this week</span>' : '<span class="muted">Your 1x1 with ' + esc(name.split(' ')[0]) + ': ' + (th.last ? 'last ' + nice(parse(th.last)) : 'not held yet') + '</span>') : '';
       const bd = (R.boards || []).find((b) => b.team.id === tm.id), stOf = (p) => (bd && p.user_id ? bd.people.find((x) => x.id === p.user_id) : null);
@@ -343,13 +346,13 @@ async function viewDashboard() {
     const near = [];
     people.forEach((p) => {
       const c = calc(p.settings, p.entries), v = S.showTrue ? c.tv : c.rv, base = S.showTrue ? c.scheduled : c.scheduled - c.pto;
-      const th = [0.04, 0.05, 0.06].find((x) => x > v);
+      const th = [TH.risk, TH.mid, TH.crit].find((x) => x > v);
       if (th && base > 0) { const room = th * base - c.missed; if (room <= 8) near.push({ p, k: room, html: '<b>' + hrs(Math.max(0, Math.floor(room * 4) / 4)) + ' hrs</b> from ' + Math.round(th * 100) + '%', lv: 1, v }); }
-      if (v >= 0.04) { const pr = projection(p.settings, p.entries, 45), o = pr.out[0]; if (o) near.push({ p, k: 100 + (o.date - t) / 86400e3, html: 'drops under ' + Math.round(o.th * 100) + '% ' + inDays(o.date, t), lv: -1, v }); }
+      if (v >= TH.risk) { const pr = projection(p.settings, p.entries, 45), o = pr.out[0]; if (o) near.push({ p, k: 100 + (o.date - t) / 86400e3, html: 'drops under ' + Math.round(o.th * 100) + '% ' + inDays(o.date, t), lv: -1, v }); }
     });
     near.sort((a, b) => a.k - b.k);
     if (near.length) full.push(card('Close to a line', '', near.slice(0, 6).map((x) => '<a class="dnear" href="#/person/' + x.p.id + '"><span class="whoav">' + av(x.p.name, 'sm') + '<b>' + esc(x.p.name) + '</b><span class="muted"> · ' + pct(x.v) + '</span></span><span class="' + (x.lv < 0 ? 'dgood' : 'dwarn') + '">' + x.html + '</span></a>').join('')));
-    else calm.push('No one is close to 4%, 5% or 6%');
+    else calm.push('No one is close to ' + thp(TH.risk) + ', ' + thp(TH.mid) + ' or ' + thp(TH.crit));
     // team shout-outs this week (from @mentions in team notes)
     const sh = R.extra && R.extra.shout ? R.extra.shout : [];
     if (sh.length) full.splice(full.length - 1, 0, card('Shout-outs this week', '', '<p class="dsub2">Who was @mentioned in team notes over the last 7 days</p>' + sh.map((x) => '<div class="doo"><span class="whoav">' + av(x.name, 'sm') + esc(x.name) + '</span><span class="dshn">' + x.n + ' ' + ic('sparkle') + '</span></div>').join('')));
@@ -359,9 +362,9 @@ async function viewDashboard() {
       const ppl = d.people, offT = (p) => p.entries.filter((e) => e.date === ts && e.hours > 0);
       const abs = ppl.filter((p) => offT(p).some((e) => e.cat === 'absent')).length, pre = ppl.filter((p) => !offT(p).some((e) => e.cat === 'absent') && offT(p).some((e) => e.cat === 'planned')).length;
       const backs = ppl.map((p) => ({ p, st: offStreak(p.entries, t) })).filter((x) => x.st && x.st.to === pw);
-      const vals = ppl.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; }), crit = vals.filter((v) => v >= 0.06).length, risk = vals.filter((v) => v >= 0.04 && v < 0.06).length, n = nt.find((x) => x.id === tm.id);
+      const vals = ppl.map((pp) => { const c = calc(pp.settings, pp.entries); return S.showTrue ? c.tv : c.rv; }), crit = vals.filter((v) => v >= TH.crit).length, risk = vals.filter((v) => v >= TH.risk && v < TH.crit).length, n = nt.find((x) => x.id === tm.id);
       return '<div class="dmyteam"><div class="dmthead"><a href="#/team/' + tm.id + '"><b>' + esc(tm.name) + '</b><span class="muted"> · ' + ppl.length + ' agent' + (ppl.length === 1 ? '' : 's') + '</span></a><span class="dtpills">' +
-          (crit ? '<span class="pill bad">' + crit + ' critical</span>' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under 4%</span>' : '') + '</span></div>' +
+          (crit ? '<span class="pill bad">' + crit + ' critical</span>' : '') + (risk ? '<span class="pill warn">' + risk + ' at risk</span>' : '') + (!crit && !risk ? '<span class="pill ok">All under ' + thp(TH.risk) + '</span>' : '') + '</span></div>' +
         '<div class="dmtstats"><span><small>In today</small>' + (todayIsWork ? '<b>' + (ppl.length - abs - pre) + ' of ' + ppl.length + '</b>' + (abs ? '<em class="dwarn">' + abs + ' absent</em>' : '') + (pre ? '<em>' + pre + ' pre-planned</em>' : '') : '<b class="muted">Not a workday</b>') + '</span>' +
           (n && n.write ? '<span><small>Today’s notes</small>' + (n.todayWritten ? '<b class="dok">' + ic('checkc') + ' Written</b>' : '<b class="muted">Not yet</b>') + '</span>' : '') + '</div>' +
         (backs.length ? '<span class="dback1">Back today: ' + backs.map((x) => '<a class="whoav" href="#/person/' + x.p.id + '">' + av(x.p.name, 'sm') + esc(x.p.name) + ' <span class="muted">(off ' + rangeTxt(x.st.from, x.st.to) + ')</span></a>').join(' ') + '</span>' : '') + '</div>';
@@ -400,28 +403,29 @@ async function viewDashboard() {
   const me = [];
   if (R.mine) {
     const p = R.mine.person, c = calc(p.settings, R.mine.entries), v = S.showTrue ? c.tv : c.rv, pr = projection(p.settings, R.mine.entries, 400);
-    const nxt = pr.out.find((o) => o.th === 0.04) || pr.out[0], base = S.showTrue ? c.scheduled : c.scheduled - c.pto, room = 0.04 * base - c.missed;
+    const nxt = pr.out.find((o) => o.th === TH.risk) || pr.out[0], base = S.showTrue ? c.scheduled : c.scheduled - c.pto, room = TH.risk * base - c.missed;
     // good news: back under a line today, or an entry falls off tomorrow
     let nudge = '';
     const vy = (S.showTrue ? 'tv' : 'rv'), yv = calc(p.settings, R.mine.entries, addDays(t, -1))[vy], tv2 = calc(p.settings, R.mine.entries, addDays(t, 1), true)[vy];
-    const crossed = [0.06, 0.05, 0.04].find((th) => yv >= th && v < th);
+    const crossed = [TH.crit, TH.mid, TH.risk].find((th) => yv >= th && v < th);
     if (crossed) nudge = ic('sparkle') + ' You’re back under ' + Math.round(crossed * 100) + '% as of today.';
     else { const drops = R.mine.entries.filter((e) => e.cat === 'absent' && iso(fallOff(e.date, c.s.months)) === iso(addDays(t, 1))); if (drops.length && tv2 < v) nudge = ic('sparkle') + ' Your ' + nice(parse(drops[0].date)) + ' absence drops off tomorrow, which puts you at ' + pct(tv2) + '.'; }
-    // a ring from 0 to 8%: its track is shaded where the lines are (under 4%, 4% to 6%, 6% and up), the arc is where you are;
+    // a ring from 0 to a third past the critical line (8% with the usual lines): its track is shaded where the lines are
+    // (under at risk, at risk, critical and up), the arc is where you are;
     // beside it, where that stands and two small figures (like the other cards' tiles)
-    const bd = band(v), STATE = ['Under 4%', 'At risk', 'Critical'], RAD = 50, CR = 2 * Math.PI * RAD, fr = Math.min(v, 0.08) / 0.08;
+    const bd = band(v), STATE = ['Under ' + thp(TH.risk), 'At risk', 'Critical'], RAD = 50, CR = 2 * Math.PI * RAD, top = TH.crit * 4 / 3, fr = Math.min(v, top) / top, zr = TH.risk / top, zc = TH.crit / top;
     const arc = (a, b, cls) => '<circle cx="60" cy="60" r="' + RAD + '" class="' + cls + '" stroke-dasharray="' + Math.max(0, (b - a) * CR).toFixed(1) + ' ' + CR.toFixed(1) + '" stroke-dashoffset="' + (-a * CR).toFixed(1) + '"></circle>';
-    const ring = '<svg class="dring dlv' + bd + '" viewBox="0 0 120 120" role="img" aria-label="' + pct(v) + ' absent. At risk at 4%, critical at 6%."><g transform="rotate(-90 60 60)">' +
-      arc(0.006, 0.494, 'dz0') + arc(0.506, 0.744, 'dz1') + arc(0.756, 0.994, 'dz2') + (fr > 0.004 ? arc(0, fr, 'dval') : '') + '</g>' +
+    const ring = '<svg class="dring dlv' + bd + '" viewBox="0 0 120 120" role="img" aria-label="' + pct(v) + ' absent. At risk at ' + thp(TH.risk) + ', critical at ' + thp(TH.crit) + '."><g transform="rotate(-90 60 60)">' +
+      arc(0.006, zr - 0.006, 'dz0') + arc(zr + 0.006, zc - 0.006, 'dz1') + arc(zc + 0.006, 0.994, 'dz2') + (fr > 0.004 ? arc(0, fr, 'dval') : '') + '</g>' +
       '<text x="60" y="61" text-anchor="middle" class="dringn">' + pct(v) + '</text><text x="60" y="79" text-anchor="middle" class="dringl">absent</text></svg>';
-    const roomTxt = v < 0.04 ? (room >= 0.25 ? hrs(Math.floor(room * 4) / 4) + (Math.floor(room * 4) === 4 ? ' hr' : ' hrs') : 'None') : null;
+    const roomTxt = v < TH.risk ? (room >= 0.25 ? hrs(Math.floor(room * 4) / 4) + (Math.floor(room * 4) === 4 ? ' hr' : ' hrs') : 'None') : null;
     const tiles = [roomTxt != null ? ['You can still miss', '<b>' + roomTxt + '</b>'] : nxt ? ['Back under ' + Math.round(nxt.th * 100) + '% on', '<b>' + nice(nxt.date) + '</b>'] : null,
       c.next ? ['Next drop-off', '<b>' + nice(c.next) + '</b>'] : null].filter(Boolean);
     me.push({ k: 'myatt', label: 'My attendance', html: card('My attendance', link('#/me', 'Open attendance'), (nudge ? '<p class="dnudge">' + nudge + '</p>' : '') +
       '<div class="darow2">' + ring + '<div class="daside"><div class="dahead"><span class="dastate lv' + bd + '">' + STATE[bd] + '</span><span class="dalab">over the last ' + c.s.months + ' months</span></div>' +
       (tiles.length ? '<div class="ddstats dastats" style="grid-template-columns:repeat(' + tiles.length + ',minmax(0,1fr))">' + tiles.map((x) => '<span><small>' + x[0] + '</small>' + x[1] + '</span>').join('') + '</div>' : '') +
-      '<p class="dakey"><span class="dzk dz1"></span>At risk at 4%<span class="dzk dz2"></span>Critical at 6%</p>' +
-      (roomTxt === 'None' ? '<p class="dasent">You’re right at 4%, so any more time missed puts you over.</p>' : '') + '</div></div>') });
+      '<p class="dakey"><span class="dzk dz1"></span>At risk at ' + thp(TH.risk) + '<span class="dzk dz2"></span>Critical at ' + thp(TH.crit) + '</p>' +
+      (roomTxt === 'None' ? '<p class="dasent">You’re right at ' + thp(TH.risk) + ', so any more time missed puts you over.</p>' : '') + '</div></div>') });
   }
   const offs = R.mine ? R.mine.entries.filter((e) => e.date >= ts && e.hours > 0).map((e) => ({ d: parse(e.date), name: e.cat === 'absent' ? 'Absent' : 'Pre-planned', sub: hrs(e.hours) + ' hrs' + (e.type ? ' · ' + esc(e.type) : ''), kind: e.cat === 'absent' ? 'abs' : 'pto' })) : [];
   const hols = holidaysBetween(t, addDays(t, 120)).map((h) => ({ d: h.date, name: esc(h.name), sub: 'Company holiday', kind: 'hol' }));

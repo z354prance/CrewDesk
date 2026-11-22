@@ -100,8 +100,28 @@ async function openConv(id) {
     const t = $('#mg' + want); if (t) { t.scrollIntoView({ block: 'center' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1800); } else toast('That message isn’t here any more.');
   }
   const ta = $('#mgText'); if (ta) { ta.value = lsGet(DRAFT(id), ''); grow(ta); ta.focus(); }
-  markRead();
+  markRead(); laterLoad(id);
 }
+// ---------- send later: messages waiting for their time (only their writer sees them) ----------
+const pad2 = (n) => String(n).padStart(2, '0'), localDT = (ms) => { const x = new Date(ms); return x.getFullYear() + '-' + pad2(x.getMonth() + 1) + '-' + pad2(x.getDate()) + 'T' + pad2(x.getHours()) + ':' + pad2(x.getMinutes()); };
+async function laterLoad(id) { try { const r = await api('GET', '/api/messages/convs/' + id + '/later'); if (M.cur === id) laterPaint(r.later); } catch { /* none */ } }
+function laterPaint(list) {
+  M.later = list || []; const bar = $('#mgLaterBar'); if (!bar) return; bar.hidden = !M.later.length;
+  bar.innerHTML = M.later.map((l) => '<div class="mglrow">' + ic('calendar') + '<span><b>Sends ' + esc(dayLabel(l.at) + ' at ' + tm(l.at)) + ':</b> ' + esc(l.body.length > 80 ? l.body.slice(0, 80) + '…' : l.body || (l.files + ' file' + (l.files === 1 ? '' : 's'))) + '</span><button type="button" class="linkbtn" data-act="mgLaterCancel" data-id="' + l.id + '">Cancel</button></div>').join('');
+}
+ACT.mgLater = () => {
+  const ta = $('#mgText'), text = (ta.value || '').trim(); if (!text && !M.attach.length) return toast('Write the message first, then pick when it goes.');
+  const soon = new Date(Date.now() + 60 * 60e3); soon.setMinutes(0, 0, 0);
+  modal('<h2>Send later</h2><p class="sub">It goes out at that time as if you sent it then. Until it does, only you see it, here under the box.</p><form data-form="mgLaterSave"><label class="f">When<input type="datetime-local" name="at" required value="' + localDT(soon.getTime()) + '"></label><div class="err"></div><div class="row end"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Schedule it</button></div></form>');
+};
+FORM.mgLaterSave = async (d) => {
+  const ta = $('#mgText'), conv = M.d.conv.id, at = new Date(d.at).getTime();
+  const r = await api('POST', '/api/messages/convs/' + conv + '/later', { body: (ta.value || '').trim(), files: M.attach.map((f) => f.id), at });
+  closeModal(); ta.value = ''; grow(ta); lsSet(DRAFT(conv), ''); M.attach = []; paintAttach(); laterPaint(r.later); toast('It sends ' + dayLabel(at) + ' at ' + tm(at) + '.');
+};
+ACT.mgLaterCancel = async (b) => {
+  try { const r = await api('DELETE', '/api/messages/later/' + b.dataset.id); laterPaint(r.later); const ta = $('#mgText'); if (ta && !ta.value.trim()) { ta.value = r.body; grow(ta); ta.focus(); } toast('Cancelled. The message is back in the box.'); } catch (e) { toast(e.message); }
+};
 function paintChat() {
   const box = $('#mgChat'); if (!box) return;
   if (!M.cur || !M.d) { box.innerHTML = M.cur ? '<div class="mgempty"><p class="sub">Loading…</p></div>' : '<div class="mgempty emptyc"><span class="emptyart">' + ic('chat') + '</span><p class="sub">' + (M.convs.length ? 'Choose a chat on the left, or start a new one.' : 'Message anyone in your department. Start with <b>New message</b> and type a name.') + '</p><button class="btn primary" data-act="mgNew">New message</button></div>'; return; }
@@ -111,7 +131,7 @@ function paintChat() {
     '<span class="mghbtns"><button class="btn sm' + (M.pinsOpen ? ' on' : '') + '" data-act="mgPins" aria-pressed="' + M.pinsOpen + '" title="Pinned messages" aria-label="Pinned messages">' + ic('pin') + '<span class="mgbl"> Pinned</span>' + (np ? ' <span class="mgcount">' + np + '</span>' : '') + '</button><button class="btn sm" data-act="mgPeople" title="' + (c.kind === 'direct' ? 'Options' : 'People') + '" aria-label="' + (c.kind === 'direct' ? 'Options' : 'People') + '">' + ic('users') + '<span class="mgbl"> ' + (c.kind === 'direct' ? 'Options' : 'People') + '</span></button></span></header>' +
     '<div class="mgbodywrap"><div class="mgmain"><div class="mgscroll" id="mgScroll"><div class="mglistm" id="mgMsgs">' + msgsHtml() + '</div></div>' +
     '<button type="button" class="mgjump" id="mgJump" data-act="mgJump" hidden>New messages ↓</button>' +
-    '<div class="mgattach" id="mgAttach"></div><form class="mgcompose" data-form="mgSend">' + (S.nav.files ? '<button type="button" class="btn mgclip" data-act="mgAttach" title="Attach from Files" aria-label="Attach from Files">' + ic('clip') + '</button>' : '') + '<textarea id="mgText" name="body" rows="1" maxlength="4000" placeholder="Message ' + esc(o ? o.name.split(' ')[0] : c.name) + '" aria-label="Write a message"></textarea><button class="btn primary" type="submit" aria-label="Send">Send</button></form>' +
+    '<div class="mgattach" id="mgAttach"></div><form class="mgcompose" data-form="mgSend">' + (S.nav.files ? '<button type="button" class="btn mgclip" data-act="mgAttach" title="Attach from Files" aria-label="Attach from Files">' + ic('clip') + '</button>' : '') + '<textarea id="mgText" name="body" rows="1" maxlength="4000" placeholder="Message ' + esc(o ? o.name.split(' ')[0] : c.name) + '" aria-label="Write a message"></textarea><button type="button" class="btn mgclip" data-act="mgLater" title="Send later" aria-label="Send later">' + ic('calendar') + '</button><button class="btn primary" type="submit" aria-label="Send">Send</button></form><div class="mglater" id="mgLaterBar" hidden></div>' +
     '<div class="mgatpop" id="mgAtPop" role="listbox" hidden></div><p class="mghint">Enter sends · Shift+Enter for a new line · @ mentions someone · ↑ edits your last message</p></div>' + (M.pinsOpen ? pinsHtml() : '') + '</div>';
   const sc = $('#mgScroll'); sc.addEventListener('scroll', onScroll, { passive: true });
 }

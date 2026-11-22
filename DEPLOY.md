@@ -199,7 +199,7 @@ before the plain one is removed. The database itself stays as it is (encrypt the
   recovery key** under Encryption puts it back. A key that's replaced is kept beside it as `crewdesk.key.replaced-<time>`.
 - The older `data/secret.key` (it encrypts saved passwords for calendars, Nextcloud and single sign-on) stays where it is.
 
-*Admin* → **Health** shows the last backup, the weekly restore check (a throwaway copy of the newest backup is opened and checked), the off-site copy, drive space and the version running.
+*Admin* → **Health** starts with **Getting CrewDesk set up**, a list for a new owner that ticks itself off (time zone, company holidays, how people sign in, off-site backups, encryption, recovery codes for every admin). Below it, it shows the last backup, the weekly restore check (a throwaway copy of the newest backup is opened and checked), the off-site copy, drive space and the version running.
 
 ## Moving to a new machine (or handing the data to someone else)
 
@@ -255,6 +255,7 @@ What happens when someone signs in this way:
 - Accounts made by single sign-on have no password. People can set one under Account, or an admin can reset it, so they can still sign in if Keycloak is down.
 - Signing out of CrewDesk leaves them signed in to Keycloak. To sign them out there too, tick **Signing out of CrewDesk also signs the person out of Keycloak** on the card. Leave it off when Keycloak signs people in to other company sites, or they are signed out of all of them.
 - Keycloak handles its own two-step sign-in; CrewDesk's two-step codes apply to password sign-ins.
+- **When someone leaves**, turning them off in Keycloak doesn't reach CrewDesk, and their CrewDesk password (if they have one) still works. **Health › Single sign-on** lists linked accounts that haven't signed in through Keycloak for 30 days; turn off the ones for people who left under **Users & roles**.
 
 Things to know:
 - **Both the browser and the CrewDesk server must reach Keycloak.** The browser is sent to Keycloak to sign in, and the server talks to Keycloak directly to finish the sign-in. With an internal certificate, set `NODE_EXTRA_CA_CERTS` as for connected calendars.

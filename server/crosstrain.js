@@ -24,6 +24,10 @@ module.exports = function setupCrosstrain(x) {
     set_by INTEGER, set_at INTEGER NOT NULL, PRIMARY KEY(skill_id, person_id));
   CREATE INDEX IF NOT EXISTS xt_levels_person ON xt_levels(person_id);`);
   if (!q('PRAGMA table_info(xt_levels)').all().some((c) => c.name === 'by_shadow')) db.exec('ALTER TABLE xt_levels ADD COLUMN by_shadow INTEGER NOT NULL DEFAULT 0');   // set by a manager's shadow: stays labeled
+  // training plans (Nov 22): someone In training on a skill can have a trainer (a person in the department) and a target date.
+  // Leads only: never a shadow, agents or admins. A plan goes when the level changes from In training.
+  for (const [col, def] of [['trainer_pid', 'INTEGER'], ['due', 'TEXT']]) if (!q('PRAGMA table_info(xt_levels)').all().some((c) => c.name === col)) db.exec('ALTER TABLE xt_levels ADD COLUMN ' + col + ' ' + def);
+  const pad2 = (n) => String(n).padStart(2, '0'), todayS = () => { const d = new Date(now()); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
   const MAX_SKILLS = 60, LEVELS = [1, 2, 3];
 
   // the departments someone leads: a director's own, and those a manager owns a team in
@@ -43,14 +47,15 @@ module.exports = function setupCrosstrain(x) {
   // a manager's shadow given the Crosstrain Matrix part: their home team (in a department), and whether they set levels
   const shadowTeam = (user) => { const t = SH && user.role === 'agent' ? SH.teamFor(user, 'crosstrain') : null; const team = t ? q('SELECT id, name, owner_id, director_id, department_id FROM teams WHERE id=?').get(t) : null;
     return team && team.department_id ? { team, write: SH.can(user, team.id, 'crosstrain', 'write') } : null; };
-  const levelOut = (r) => ({ level: r.level, at: r.set_at, ...(r.by_shadow ? { shadow: true } : {}) });
+  const levelOut = (r, leads) => ({ level: r.level, at: r.set_at, ...(r.by_shadow ? { shadow: true } : {}),
+    ...(leads && r.level === 1 && (r.trainer_pid || r.due) ? { plan: { trainer: r.trainer_pid ? (q('SELECT name FROM people WHERE id=?').get(r.trainer_pid) || {}).name || null : null, trainerId: r.trainer_pid || null, due: r.due || null, overdue: !!r.due && r.due < todayS() } } : {}) });
   // only: a shadow's view (their own team's table, nothing else of the department's)
   function deptOut(user, d, only) {
     const skills = skillsOf(d.id), ids = skills.map((s) => s.id);
     const teams = q('SELECT id, name, owner_id, director_id FROM teams WHERE department_id=? ORDER BY name COLLATE NOCASE').all(d.id).filter((t) => !only || t.id === only.team.id).map((t) => {
       const people = roster(t.id).map((p) => ({ id: p.id, name: p.name, levels: {}, ...(only && p.id === user.person_id ? { own: true } : {}) }));
-      if (ids.length && people.length) for (const r of q(`SELECT skill_id, person_id, level, set_at, by_shadow FROM xt_levels WHERE skill_id IN (${ids.map(() => '?').join(',')}) AND person_id IN (${people.map(() => '?').join(',')})`).all(...ids, ...people.map((p) => p.id)))
-        people.find((p) => p.id === r.person_id).levels[r.skill_id] = levelOut(r);
+      if (ids.length && people.length) for (const r of q(`SELECT skill_id, person_id, level, set_at, by_shadow, trainer_pid, due FROM xt_levels WHERE skill_id IN (${ids.map(() => '?').join(',')}) AND person_id IN (${people.map(() => '?').join(',')})`).all(...ids, ...people.map((p) => p.id)))
+        people.find((p) => p.id === r.person_id).levels[r.skill_id] = levelOut(r, !only);
       return { id: t.id, name: t.name, canSet: only ? only.write : canSetTeam(user, t), people };
     });
     return { id: d.id, name: d.name, canSkills: !only, ...(only ? { shadow: true } : {}), skills: skills.map(skillOut), retired: only ? [] : q('SELECT id, name FROM xt_skills WHERE department_id=? AND retired_at IS NOT NULL ORDER BY retired_at DESC LIMIT 20').all(d.id), teams };
@@ -108,10 +113,29 @@ module.exports = function setupCrosstrain(x) {
     if (level !== 0 && !LEVELS.includes(level)) bad('Choose In training, Trained or Can train others.');
     const at = body && Number.isFinite(+body.at) && +body.at > 0 && +body.at <= now() ? Math.round(+body.at) : now();
     if (!level) q('DELETE FROM xt_levels WHERE skill_id=? AND person_id=?').run(s.id, p.id);
-    else q('INSERT INTO xt_levels(skill_id,person_id,level,set_by,set_at,by_shadow) VALUES(?,?,?,?,?,?) ON CONFLICT(skill_id,person_id) DO UPDATE SET level=excluded.level, set_by=excluded.set_by, set_at=excluded.set_at, by_shadow=excluded.by_shadow').run(s.id, p.id, level, user.id, at, sh ? 1 : 0);
+    else q('INSERT INTO xt_levels(skill_id,person_id,level,set_by,set_at,by_shadow) VALUES(?,?,?,?,?,?) ON CONFLICT(skill_id,person_id) DO UPDATE SET level=excluded.level, set_by=excluded.set_by, set_at=excluded.set_at, by_shadow=excluded.by_shadow, trainer_pid=CASE WHEN excluded.level=1 THEN xt_levels.trainer_pid END, due=CASE WHEN excluded.level=1 THEN xt_levels.due END').run(s.id, p.id, level, user.id, at, sh ? 1 : 0);
     if (sh) SH.did(user, t.id, 'crosstrain', { link: '#/crosstrain' });   // on the manager's Shadow activity list; the audit line is shadow.crosstrain
     else audit(user.id, 'crosstrain.level_set', { team: t.id });   // no names, skills or levels
     return { level: level ? { level, at, ...(sh ? { shadow: true } : {}) } : null };
+  });
+
+  // ---------- a training plan: { trainer (a person id in the department, or null), due ('YYYY-MM-DD' or null) } ----------
+  route('PUT', '/api/crosstrain/skills/:id/people/:pid/plan', ({ user, params, body }) => {
+    if (user.role === 'agent') deny();   // leads only, never a shadow
+    const s = skillFor(user, params.id), B = body || {};
+    const p = q('SELECT p.id, p.team_id FROM people p WHERE p.id=? AND p.deleted=0').get(+params.pid), t = p && p.team_id ? q('SELECT id, owner_id, director_id, department_id FROM teams WHERE id=?').get(p.team_id) : null;
+    if (!t || t.department_id !== s.department_id) deny(); if (!canSetTeam(user, t)) throw new HttpError(403, 'Their own manager or the director sets this.');
+    const l = q('SELECT * FROM xt_levels WHERE skill_id=? AND person_id=?').get(s.id, p.id); if (!l || l.level !== 1) bad('Set them to In training first.');
+    let trainer = null; if (B.trainer) { const tp = q('SELECT p.id FROM people p JOIN teams t ON t.id=p.team_id AND t.department_id=? WHERE p.id=? AND p.deleted=0').get(s.department_id, +B.trainer); if (!tp) bad('Choose someone in the department to train them.'); if (tp.id === p.id) bad('Choose someone else to train them.'); trainer = tp.id; }
+    const due = B.due ? (/^\d{4}-\d{2}-\d{2}$/.test(B.due) ? B.due : bad('Pick a target date.')) : null;
+    q('UPDATE xt_levels SET trainer_pid=?, due=? WHERE skill_id=? AND person_id=?').run(trainer, due, s.id, p.id);
+    audit(user.id, 'crosstrain.plan_set', { team: t.id });   // no names, skills or dates
+    return { level: levelOut(q('SELECT * FROM xt_levels WHERE skill_id=? AND person_id=?').get(s.id, p.id), true) };
+  });
+  // the department's people a lead can pick as a trainer (names only)
+  route('GET', '/api/crosstrain/:id/people', ({ user, params }) => {
+    if (user.role === 'agent') deny(); const d = needDept(user, params.id);
+    return { people: q('SELECT p.id, p.name FROM people p JOIN teams t ON t.id=p.team_id AND t.department_id=? WHERE p.deleted=0 ORDER BY p.name COLLATE NOCASE').all(d.id) };
   });
 
   // ---------- the schedule: days where people are scheduled but nobody trained on a skill that needs someone every day ----------

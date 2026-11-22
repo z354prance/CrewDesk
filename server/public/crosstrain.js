@@ -11,7 +11,10 @@ const skill = (id) => dept().skills.find((s) => s.id === +id);
 // it opens from Team overview (directors: Teams overview), so that stays lit in the sidebar and there's a way back
 const toHome = !isMgr() && !shMod('attendance');   // a shadow without Team overview comes in from their Shadow tasks card on Home
 const BACK = '<a href="' + (toHome ? '#/home' : '#/attendance') + '" style="font-size:13px;text-decoration:none" class="noprint">← ' + (toHome ? 'Home' : isDir() ? 'Teams overview' : 'Team overview') + '</a>';
-const since = (lv) => (lv ? LEVEL[lv.level][0] + ' since ' + nice(zd(lv.at)) + (lv.shadow ? ' (set by a shadow)' : '') : 'Not trained');
+const since = (lv) => (lv ? LEVEL[lv.level][0] + ' since ' + nice(zd(lv.at)) + (lv.shadow ? ' (set by a shadow)' : '') + (lv.plan ? (lv.plan.trainer ? ', trained by ' + lv.plan.trainer : '') + (lv.plan.due ? ', target ' + nice(parse(lv.plan.due)) + (lv.plan.overdue ? ' (past it)' : '') : '') : '') : 'Not trained');
+const parse = window.CD.parse;
+// a training plan under an In training box (leads only): who trains them and by when; past its date it's marked
+const planBtn = (lv, s, p) => (lv && lv.level === 1 && !dept().shadow ? '<button class="xtplan' + (lv.plan && lv.plan.overdue ? ' late' : '') + '" data-act="xtPlan" data-skill="' + s.id + '" data-person="' + p.id + '">' + (lv.plan ? esc([lv.plan.trainer ? lv.plan.trainer.split(' ')[0] : '', lv.plan.due ? 'by ' + nice(parse(lv.plan.due)) : ''].filter(Boolean).join(' · ')) : '+ Plan') + '</button>' : '');
 
 async function view(deptId) {
   try { XT.d = await api('GET', '/api/crosstrain'); } catch (e) { return shell(toHome ? 'home' : 'attendance', BACK + '<header><h1>Crosstrain Matrix</h1></header><div class="card pad emptyc"><p class="sub">' + esc(e.message) + '</p></div>'); }
@@ -30,7 +33,8 @@ function paint() {
   let body;
   if (!D.skills.length) body = '<div class="card pad">' + emptyBlock('grid', D.canSkills ? 'No skills yet. Add the queues, channels or products your people get trained on, then mark who’s trained on each.' : 'No skills yet. Your manager adds them.') + '</div>';
   else if (!people) body = '<div class="card pad">' + emptyBlock('users', 'No agents on ' + esc(D.name) + '’s teams yet.') + '</div>';
-  else body = D.teams.filter((t) => t.people.length).map((t) => teamCard(D, t)).join('') + legend;
+  else { const late = D.teams.flatMap((t) => t.people.flatMap((p) => D.skills.filter((s) => p.levels[s.id] && p.levels[s.id].plan && p.levels[s.id].plan.overdue).map((s) => esc(p.name.split(' ')[0]) + ' on ' + esc(s.name))));
+    body = (late.length ? '<div class="banner warn">' + ic('alert') + ' ' + late.length + ' training plan' + (late.length === 1 ? ' is' : 's are') + ' past the target date: ' + late.slice(0, 6).join(', ') + (late.length > 6 ? ' and ' + (late.length - 6) + ' more' : '') + '.</div>' : '') + D.teams.filter((t) => t.people.length).map((t) => teamCard(D, t)).join('') + legend; }
   const back = D.retired && D.retired.length ? '<p class="sub" style="font-size:13px">Retired: ' + D.retired.map((s) => esc(s.name) + ' <button class="linkbtn" data-act="xtBack" data-id="' + s.id + '">Bring back</button>').join(' · ') + '</p>' : '';
   shell(toHome ? 'home' : 'attendance', BACK + '<header class="between"><div>' + '<h1>Crosstrain Matrix' + helpLink('crosstrain') + '</h1><p class="sub">' + (D.shadow ? 'Who’s trained on what on your team. You see this as your manager’s shadow.' : 'Who’s trained on what in <b>' + esc(D.name) + '</b>. Only the director and the department’s managers see this.') + '</p></div>' + actions + '</header>' + body + back);
 }
@@ -38,13 +42,28 @@ function teamCard(D, t) {
   const cell = (p, s) => { const lv = p.levels[s.id], cls = lv ? LEVEL[lv.level][1] : 'l0';
     return '<td class="xtcell ' + cls + (lv && lv.shadow ? ' bysh' : '') + '" title="' + esc(p.name + ', ' + s.name + ': ' + since(lv)) + '">' + (t.canSet && !p.own
       ? '<select data-change="xtLevel" data-skill="' + s.id + '" data-person="' + p.id + '" aria-label="' + esc(p.name + ', ' + s.name) + '"><option value="0">–</option>' + [1, 2, 3].map((n) => '<option value="' + n + '"' + (lv && lv.level === n ? ' selected' : '') + '>' + LEVEL[n][0] + '</option>').join('') + '</select>'
-      : '<span>' + (lv ? LEVEL[lv.level][0] : '–') + '</span>') + '</td>'; };
+      : '<span>' + (lv ? LEVEL[lv.level][0] : '–') + '</span>') + (t.canSet && !p.own ? planBtn(lv, s, p) : lv && lv.plan ? '<small class="xtplan ro' + (lv.plan.overdue ? ' late' : '') + '">' + esc(lv.plan.due ? 'by ' + nice(parse(lv.plan.due)) : lv.plan.trainer || '') + '</small>' : '') + '</td>'; };
   const count = (s) => t.people.filter((p) => p.levels[s.id] && p.levels[s.id].level >= 2).length;
   return '<section class="card xtcard"><div class="cardhead"><h2>' + esc(t.name) + '</h2><span class="muted" style="font-size:12px">' + (t.canSet ? t.people.length + (t.people.length === 1 ? ' agent' : ' agents') + (D.shadow ? ' · your own row is your manager’s to set' : '') : 'Set by their manager · read-only') + '</span></div>' +
     '<div class="scroll"><table class="xtgrid"><thead><tr><th>Agent</th>' + D.skills.map((s) => '<th>' + (D.canSkills ? '<button class="linkbtn xtskill" data-act="xtSkill" data-id="' + s.id + '" title="Rename, reorder or retire">' + esc(s.name) + '</button>' : '<span class="xtskill">' + esc(s.name) + '</span>') + (s.cover ? '<span class="sctag warn" title="The schedule flags a day with nobody trained on this">Every day</span>' : '') + '</th>').join('') + '</tr></thead><tbody>' +
     t.people.map((p) => '<tr><th scope="row"><span class="scname">' + av(p.name, 'sm') + '<span>' + esc(p.name) + '</span></span></th>' + D.skills.map((s) => cell(p, s)).join('') + '</tr>').join('') +
     '</tbody><tfoot><tr><th scope="row">Trained</th>' + D.skills.map((s) => { const n = count(s); return '<td class="' + (n ? '' : 'xtnone') + '">' + n + ' of ' + t.people.length + '</td>'; }).join('') + '</tr></tfoot></table></div></section>';
 }
+ACT.xtPlan = async (b) => {
+  const sid = +b.dataset.skill, pid = +b.dataset.person, D = dept(), p = D.teams.flatMap((t) => t.people).find((x) => x.id === pid), lv = p && p.levels[sid], s = skill(sid); if (!lv) return;
+  let ppl = []; try { ppl = (await api('GET', '/api/crosstrain/' + D.id + '/people')).people.filter((x) => x.id !== pid); } catch (e) { return toast(e.message); }
+  const can = new Set(D.teams.flatMap((t) => t.people).filter((x) => x.levels[sid] && x.levels[sid].level === 3).map((x) => x.id));
+  modal('<h2>Training plan</h2><p class="sub">' + esc(p.name) + ' on ' + esc(s.name) + '. Only the department’s leads see this.</p><form data-form="xtPlanSave" class="cdform" data-skill="' + sid + '" data-person="' + pid + '">' +
+    '<label class="f">Trained by<select name="trainer"><option value="">Nobody set</option>' + ppl.map((x) => '<option value="' + x.id + '"' + (lv.plan && lv.plan.trainerId === x.id ? ' selected' : '') + '>' + esc(x.name) + (can.has(x.id) ? ' (can train others)' : '') + '</option>').join('') + '</select></label>' +
+    '<label class="f">Target date<input type="date" name="due" value="' + esc(lv.plan && lv.plan.due || '') + '"></label><div class="err"></div><div class="row end">' + (lv.plan ? '<button type="button" class="btn" data-act="xtPlanClear" data-skill="' + sid + '" data-person="' + pid + '" style="margin-right:auto">Remove plan</button>' : '') + '<button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Save</button></div></form>');
+};
+async function planPut(sid, pid, body) {
+  const p = dept().teams.flatMap((t) => t.people).find((x) => x.id === pid), before = p.levels[sid] && p.levels[sid].plan;
+  const r = await api('PUT', '/api/crosstrain/skills/' + sid + '/people/' + pid + '/plan', body); p.levels[sid] = r.level; closeModal(); paint();
+  toast(body.trainer || body.due ? 'Training plan saved.' : 'Training plan removed.', { label: 'Undo', fn: async () => { const b = await api('PUT', '/api/crosstrain/skills/' + sid + '/people/' + pid + '/plan', { trainer: before ? before.trainerId : null, due: before ? before.due : null }); p.levels[sid] = b.level; paint(); } });
+}
+FORM.xtPlanSave = (d, f) => planPut(+f.dataset.skill, +f.dataset.person, { trainer: d.trainer ? +d.trainer : null, due: d.due || null });
+ACT.xtPlanClear = (b) => planPut(+b.dataset.skill, +b.dataset.person, { trainer: null, due: null });
 const setDept = (d) => { const i = XT.d.depts.findIndex((x) => x.id === d.id); if (i >= 0) XT.d.depts[i] = d; paint(); };
 
 CHANGE.xtDept = (el) => { location.hash = '#/crosstrain/' + el.value; };

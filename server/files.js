@@ -432,9 +432,11 @@ module.exports = function setupFiles(x) {
           if (ex.sha === got.sha) return { node: ex, same: true };
           q('INSERT INTO file_versions(node_id,sha,size,mime,created_by,created_at) VALUES(?,?,?,?,?,?)').run(ex.id, ex.sha, ex.size, ex.mime, ex.updated_by, ex.updated_at);
           q('UPDATE file_nodes SET sha=?, size=?, mime=?, updated_by=?, updated_at=? WHERE id=?').run(got.sha, got.size, mime, user.id, now(), ex.id);
+          setImmediate(() => indexText().catch(() => {}));
           return { node: nodeById(ex.id), replaced: true };
         }
         const id = q("INSERT INTO file_nodes(space_id,parent_id,kind,name,sha,size,mime,created_by,created_at,updated_by,updated_at) VALUES(?,?,'file',?,?,?,?,?,?,?,?)").run(s.id, parent ? parent.id : null, name, got.sha, got.size, mime, user.id, now(), user.id, now()).lastInsertRowid;
+        setImmediate(() => indexText().catch(() => {}));   // its words, for Search everything
         return { node: nodeById(id) };
       });
       FS.put(got.tmp, got.sha, got.size, got.crc);
@@ -721,6 +723,68 @@ module.exports = function setupFiles(x) {
     for (const n of sharedWithMe(user)) if (likeMatch(n.name, like)) res.push({ id: n.id, kind: n.kind, name: n.name, space: 'shared', folder: n.kind === 'folder' ? n.id : null, where: 'Shared with me', at: n.updated_at });
     return res.sort((a, b) => b.at - a.at).slice(0, take);
   }
+  // ---------- the words inside documents, for Search everything (Nov 22) ----------
+  // Word (.docx), plain text, Markdown and CSV files: their text, held in memory only (never written to the database or to
+  // disk, so Files kept encrypted stay encrypted at rest), keyed by contents. Filled in the background a few files at a time
+  // after a start and after each upload. A file over 10 MB, or one that can't be read, isn't searched inside.
+  const TEXT_EXT = new Set(['docx', 'txt', 'md', 'markdown', 'csv']), TEXT_MAX = 10 * 1024 * 1024, TEXT_KEEP = 200000, TEXT = new Map(), TEXT_SKIP = new Set();
+  let textBusy = false, textAgain = false;
+  // one member of a zip (a .docx is one): stored or deflated
+  function unzipOne(buf, want) {
+    const sig = Buffer.from([0x50, 0x4b, 0x05, 0x06]), e = buf.lastIndexOf(sig); if (e < 0) return null;
+    let p = buf.readUInt32LE(e + 16); const count = buf.readUInt16LE(e + 10);
+    for (let i = 0; i < count && p + 46 <= buf.length; i++) {
+      if (buf.readUInt32LE(p) !== 0x02014b50) return null;
+      const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), nlen = buf.readUInt16LE(p + 28), xlen = buf.readUInt16LE(p + 30), clen = buf.readUInt16LE(p + 32), lho = buf.readUInt32LE(p + 42);
+      if (buf.toString('utf8', p + 46, p + 46 + nlen) === want) {
+        const start = lho + 30 + buf.readUInt16LE(lho + 26) + buf.readUInt16LE(lho + 28), data = buf.subarray(start, start + csize);
+        return method === 0 ? data : method === 8 ? zlib.inflateRawSync(data, { maxOutputLength: 64 * 1024 * 1024 }) : null;
+      }
+      p += 46 + nlen + xlen + clen;
+    }
+    return null;
+  }
+  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  function textOf(name, buf) {
+    const ext = extOf(name);
+    if (ext === 'docx') { const xml = unzipOne(buf, 'word/document.xml'); if (!xml) return null;
+      return xml.toString('utf8').replace(/<\/w:p>/g, '\n').replace(/<w:(tab|br)\/>/g, ' ').replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|apos);/g, (m, k) => ENT[k]).replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n)); }
+    return buf.toString('utf8');
+  }
+  async function indexText() {
+    if (textBusy) { textAgain = true; return; } textBusy = true;
+    try {
+      do {
+        textAgain = false;
+        for (const n of q("SELECT DISTINCT sha, name FROM file_nodes WHERE kind='file' AND deleted_at IS NULL AND sha IS NOT NULL AND size<=?").all(TEXT_MAX)) {
+          if (TEXT.has(n.sha) || TEXT_SKIP.has(n.sha) || !TEXT_EXT.has(extOf(n.name))) continue;
+          try {
+            if (!FS.has(n.sha)) { TEXT_SKIP.add(n.sha); continue; }
+            const chunks = []; for await (const c of await FS.open(n.sha)) chunks.push(c);
+            const t = textOf(n.name, Buffer.concat(chunks)); if (t == null) TEXT_SKIP.add(n.sha); else TEXT.set(n.sha, t.replace(/\s+/g, ' ').slice(0, TEXT_KEEP));
+          } catch { TEXT_SKIP.add(n.sha); }
+          await new Promise((r) => setImmediate(r));   // a little at a time
+        }
+      } while (textAgain);
+    } finally { textBusy = false; }
+  }
+  setTimeout(() => indexText().catch(() => {}), 20e3).unref();
+  setInterval(() => indexText().catch(() => {}), 10 * 60e3).unref();
+  // files whose text has the words, among the files this person can open: { id, name, space, folder, where, at, text }
+  function searchText(user, low, take) {
+    const L = levels(user); if (!L.on || !TEXT.size) return [];
+    const spaces = [].concat(L.me && L.me.id ? [L.me] : [], L.teams, L.depts.filter((d) => d.id), L.leads || []), res = [], seen = new Set();
+    const hit = (n) => { const t = n.sha && TEXT.get(n.sha); return t && t.toLowerCase().includes(low) ? t : null; };
+    for (const x of spaces) {
+      const s = spaceById(x.id);
+      for (const n of q("SELECT * FROM file_nodes WHERE space_id=? AND kind='file' AND deleted_at IS NULL AND sha IS NOT NULL ORDER BY updated_at DESC").all(s.id)) {
+        if (res.length > take * 3) break; const t = hit(n); if (!t || seen.has(n.id) || !access(user, s, n).see) continue; seen.add(n.id);
+        res.push({ id: n.id, name: n.name, space: s.id, folder: n.parent_id, where: (x.kind === 'user' ? 'My files' : x.kind === 'lead' ? x.name + ' leadership' : x.name) + chain(n).slice(1).reverse().map((p) => ' / ' + p.name).join(''), at: n.updated_at, text: t });
+      }
+    }
+    for (const n of sharedWithMe(user)) { const t = n.kind === 'file' && hit(n); if (t && !seen.has(n.id)) res.push({ id: n.id, name: n.name, space: 'shared', folder: null, where: 'Shared with me', at: n.updated_at, text: t }); }
+    return res.sort((a, b) => b.at - a.at).slice(0, take);
+  }
   const likeMatch = (name, like) => name.toLowerCase().includes(like.slice(1, -1).replace(/\\(.)/g, '$1').toLowerCase());
   // ---------- for Website builds (server/builds.js): it checks who may, these do the storing ----------
   const KEEP = [];   // other modules' lists of bytes they still use (website snapshots), so the nightly sweep keeps them
@@ -756,5 +820,5 @@ module.exports = function setupFiles(x) {
   }
   // a file someone can open right now (for links in Messages): its name, or null when they can't see it
   const canOpen = (user, id) => { try { const n = nodeById(id); if (!user || !n || n.deleted_at || n.kind !== 'file') return null; const s = spaceById(n.space_id); if (!s || !isEnabled(s) || !access(user, s, n).see) return null; return { id: n.id, name: n.name, inline: INLINE.has(n.mime), size: n.size }; } catch { return null; } };
-  return { canOpen, searchNames, FILE_DIR, FS, nightly, sweepBlobs, teamDeleted, deptDeleted, backupInto, hasMyFiles, KEEP, teamOn, saveForBuild, saveBytes, readBytes, receivePicture, nodeInfo, sendNode, sendBlob, _test: { sniff, access, extOf } };
+  return { canOpen, searchNames, searchText, indexText, FILE_DIR, FS, nightly, sweepBlobs, teamDeleted, deptDeleted, backupInto, hasMyFiles, KEEP, teamOn, saveForBuild, saveBytes, readBytes, receivePicture, nodeInfo, sendNode, sendBlob, _test: { sniff, access, extOf } };
 };

@@ -26,7 +26,7 @@ status, files, chat, and a personal calendar for everyone. One Node.js process a
 
 **Attendance** (a tracker, not a request/approval system), on a rolling six-month window:
 - Absent % = hours missed ÷ (hours scheduled − pre-planned); the "true" number (missed ÷ scheduled) is one click away.
-  Levels: under 4% green, 4% yellow, 5% orange, 6% critical.
+  Levels: under 4% green, 4% yellow, 5% orange, 6% critical (the company's admins can move these lines).
 - A person's record with history and restore, a six-month trend, "when you'll be back under 6% / 4%", what-if,
   bulk entry, and the company's Time Off Requests file imported per agent or per team.
 - Team overview, monthly report (print and CSV), PTO limits and a Department time off calendar (pre-planned only).
@@ -36,6 +36,8 @@ status, files, chat, and a personal calendar for everyone. One Node.js process a
   search, print, import from Word). Department notes and Leadership notes work the same way.
 - 1x1s: private notes between a manager and one agent, with follow-ups, CARE reviews (a department rubric) and a
   1x1 prep view for the manager. The director reads them; nobody else does.
+- Every kind of note keeps earlier versions (restore with Undo) and can hold to-do lists; 1x1s have a rhythm
+  (every week, two weeks or month) that drives what's due.
 - Manager shadow: a manager lets an agent help with chosen parts of the job; everything a shadow writes is labeled.
 
 **Team tools** (modules a manager turns on per team): Team status, Schedules, Today, Website builds, Agent metrics
@@ -49,7 +51,8 @@ with calendar apps, other calendars shown read-only, break cards on Home, and a 
 **Running it:** individual sign-ins with optional two-step codes or single sign-on (Keycloak or any OpenID Connect
 provider), self sign-up, nightly backups kept 7 days / 4 weeks / 6 months with a weekly restore check, optional
 off-site copies on Nextcloud, optional encryption of files and backups at rest, virus scanning for Files (ClamAV),
-website snapshots (Chromium), and a Health page with server load. Everything is in the image; nothing calls out to
+website snapshots (Chromium), a Health page with server load and a set-up list that ticks itself off, and one page
+listing what CrewDesk keeps and for how long. Everything is in the image; nothing calls out to
 third-party services unless an admin sets it up.
 
 ## Tech

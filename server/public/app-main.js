@@ -8,7 +8,7 @@ async function recordDeviceZone() { let z = null; try { z = Intl.DateTimeFormat(
 let signOutTimer = null;
 function signOutWarn(ms) { clearTimeout(signOutTimer); if (!(ms > 0)) return; const at = Date.now() + ms;
   signOutTimer = setTimeout(() => { if (S.me) toast('You’ll be signed out at ' + timeOf(zd(at)) + ', 12 hours after you signed in. Save anything you’re writing, then sign in again.'); }, Math.max(0, ms - 10 * 60e3)); }
-async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; signOutWarn(r.signOutIn); applyLook(); await recordDeviceZone(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
+async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; if (r.lines) Object.assign(TH, r.lines); signOutWarn(r.signOutIn); applyLook(); await recordDeviceZone(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
 let routing = 0;
 // soft gray placeholders shown while a page's information loads
 function skeleton(h) {
@@ -52,10 +52,22 @@ async function viewModules() {
 const OB_CREW = (c) => { const t = c.teams.map((x) => x.name), n = c.users.length; return !t.length && !n ? 'Just you and your managers for now.' : t.join(', ') + (t.length && n ? ' and ' : '') + (n ? n + (n === 1 ? ' person' : ' people') : ''); };
 function obSettingsRows(x, back) {
   return '<div class="lookrow"><div><b>Report an issue</b><p class="sub">Lets anyone in the department flag a problem. You and the Outage team see who reported, and can turn a report into an outage.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="obReports" data-dept="' + x.id + '"' + (x.reports ? ' checked' : '') + ' aria-label="Report an issue"></label></div>' +
+    '<div class="lookrow"><div><b>Outage summaries</b><p class="sub">When an outage closes, a one-page timeline of it for you and the other leads: how bad it got, how long, every update and who made it.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="obSummaries" data-dept="' + x.id + '"' + (x.summaries ? ' checked' : '') + ' aria-label="Outage summaries"></label></div>' +
     '<div class="lookrow"><div><b>History</b><p class="sub">How long finished outages stay on the board.</p></div><select data-change="obKeep" data-dept="' + x.id + '" aria-label="How long to keep history">' + [7, 14, 30].map((n) => '<option value="' + n + '"' + (x.keepDays === n ? ' selected' : '') + '>' + n + ' days</option>').join('') + '</select></div>' +
     '<div class="lookrow"><div><b>Outage team</b><p class="sub">' + esc(OB_CREW(x.crew)) + (x.crew.teams.length || x.crew.users.length ? '.' : '') + ' They can add services and set states along with you.</p></div><button class="btn" data-act="obCrew" data-dept="' + x.id + '"' + (back ? ' data-back="' + back + '"' : '') + '>Choose…</button></div>';
 }
 const obModCard = (d, back) => '<div class="lookrow"><div><b>Outage board</b><p class="sub">A status board of the services your department relies on, like Hosting, Email and Phone. You and the Outage team mark one Degraded, Down or in Maintenance with what’s happening and what to do; everyone in the department sees it, and a card shows on Home while something is out.' + (d.on ? ' <a href="#/outage/' + d.id + '">Open the board</a>' : '') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="obModule" data-dept="' + d.id + '"' + (d.on ? ' checked' : '') + ' aria-label="Outage board for ' + esc(d.name) + '"></label></div>' + (d.on ? obSettingsRows(d, back) : '');
+// ---------- Org chart: who's who in your department (names and teams only; a status dot where you'd see it anyway) ----------
+async function viewOrg() {
+  let d; try { d = await api('GET', '/api/org'); } catch (e) { return shell('org', '<h1>Org chart</h1><div class="card pad emptyc"><p class="sub">' + esc(e.message) + '</p></div>'); }
+  const sdot = (s) => (s && s.color ? '<span class="stdot" style="--st:' + esc(s.color) + '" title="' + esc(s.name) + '" aria-hidden="true"></span>' : '');
+  const who = (p, role) => '<div class="orgp' + (p.id === S.me.id ? ' me' : '') + '">' + av(p.name, 'sm', p.id) + '<span><b>' + sdot(p.status) + esc(p.name) + (p.id === S.me.id ? ' <span class="muted">(you)</span>' : '') + '</b>' + (role ? '<small class="muted">' + role + '</small>' : '') + '</span></div>';
+  const body = d.orgs.length ? d.orgs.map((o) => '<section class="orgdept"><h2>' + esc(o.name) + '</h2>' + (o.director ? '<div class="orgtop">' + who(o.director, 'Director') + '</div>' : '') +
+    '<div class="orggrid">' + o.teams.map((t) => '<section class="card pad orgteam"><h3>' + esc(t.name) + ' <span class="muted">' + t.agents.length + (t.agents.length === 1 ? ' agent' : ' agents') + '</span></h3>' +
+      (t.manager ? who(t.manager, 'Manager') : '<p class="sub" style="font-size:13px">No manager yet</p>') + '<div class="orgagents">' + t.agents.map((a) => who(a)).join('') + '</div></section>').join('') + '</div></section>').join('')
+    : '<div class="card pad">' + emptyBlock('users', 'You’re not on a team yet, so there’s no one to show.') + '</div>';
+  shell('org', '<header><h1>Org chart' + helpLink('org-chart') + '</h1><p class="sub">Who’s who in your department: names and teams.</p></header>' + body);
+}
 // ---------- shared notes (team module): saved notes for the team, by month and in folders ----------
 const SN = { team: null, d: null, cur: null, view: 'all', q: '', preview: true, timer: null };
 const snMonth = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
@@ -115,7 +127,8 @@ function snList() {
 function snEditor() {
   const box = $('#snEditor'), n = SN.d.notes.find((x) => x.id === SN.cur), W = SN.d.canWrite;
   if (!n) { box.innerHTML = emptyBlock('snotes', SN.d.notes.length ? 'Pick a note to read it.' : W ? 'Start the first note with <b>New note</b>.' : 'Nothing here yet.'); return; }
-  const meta = '<p class="muted snmeta">' + (n.by ? 'By ' + esc(n.by) + ' · ' : '') + 'started ' + MON[new Date(n.createdAt).getMonth()] + ' ' + new Date(n.createdAt).getDate() + ', ' + new Date(n.createdAt).getFullYear() + (n.editedBy && n.updatedAt > n.createdAt + 60e3 ? ' · last edited by ' + esc(n.editedBy) + ' ' + when(n.updatedAt) : '') + '</p>';
+  const hist = n.history ? ' · <button class="linkbtn" data-act="histOpen" data-kind="shared" data-url="/api/teams/' + SN.team + '/shared-notes/' + n.id + '/history">Earlier versions</button>' : '';
+  const meta = '<p class="muted snmeta">' + (n.by ? 'By ' + esc(n.by) + ' · ' : '') + 'started ' + MON[new Date(n.createdAt).getMonth()] + ' ' + new Date(n.createdAt).getDate() + ', ' + new Date(n.createdAt).getFullYear() + (n.editedBy && n.updatedAt > n.createdAt + 60e3 ? ' · last edited by ' + esc(n.editedBy) + ' ' + when(n.updatedAt) : '') + hist + '</p>';
   if (!W) { box.innerHTML = '<div class="nbar snro"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button></div><h2 class="snread">' + esc(noteTitle(n)) + '</h2>' + meta + '<div class="nprev">' + md(n.body) + '</div>'; return; }
   const edit = !SN.preview;
   box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button>' + (n.template ? '<button class="btn sm primary" data-act="snFromTpl">' + ic('copy') + ' Use this template</button>' : '<button class="btn sm" data-act="snPin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>') +
@@ -413,7 +426,8 @@ async function route() {
     else if ((r = m(/^#\/status(?:\/(\d+))?(?:\/(board|history|settings))?$/))) await window.CDSTATUS.viewStatus(r[1], r[2]);
     else if ((r = m(/^#\/messages(?:\/(\d+))?$/))) await window.CDMSG.viewMessages(r[1]);
     else if ((r = m(/^#\/cards(?:\/(\d+))?$/)) && !isAdmin()) await window.CDCARDS.view(r[1]);
-    else if ((r = m(/^#\/bulletin(?:\/(polls|links))?$/)) && !isAdmin() && window.CDBULLETIN) await window.CDBULLETIN.view(r[1] || 'news');
+    else if (h === '#/org' && !isAdmin()) await viewOrg();
+    else if ((r = m(/^#\/bulletin(?:\/(polls|links|archive))?$/)) && !isAdmin() && window.CDBULLETIN) await window.CDBULLETIN.view(r[1] || 'news');
     else if ((r = m(/^#\/crosstrain(?:\/(\d+))?$/)) && (isMgr() || shMod('crosstrain'))) { await needJs('crosstrain'); await window.CDXT.view(r[1]); }   // Crosstrain Matrix (leads, and a shadow given that part)
     else if ((r = m(/^#\/care\/rubric\/(\d+)\/(\d{4}-\d{2}-\d{2})(?:\/(call|email))?$/)) && !isAdmin()) { await needJs('care'); await window.CDCARE.viewRubric(r[1], r[2], r[3]); }   // the CARE rubric to read, from a review in a 1x1
     else if ((r = m(/^#\/care\/rubrics(?:\/(\d+))?(?:\/(call|email))?$/)) && isMgr()) { await needJs('care'); await window.CDCARE.viewEdit(r[1], r[2]); }   // a department's leads edit its CARE rubrics

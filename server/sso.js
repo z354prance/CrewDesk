@@ -257,6 +257,16 @@ module.exports = function setupSso(x) {
   const undone = new Map();   // user id -> the removed link, for 10 minutes
   const linksOut = () => q('SELECT l.user_id, l.username AS linkedAs, l.created, l.last_used, u.name, u.username, u.role, u.pass_hash FROM sso_links l JOIN users u ON u.id=l.user_id ORDER BY u.name COLLATE NOCASE').all()
     .map((r) => ({ id: r.user_id, name: r.name, username: r.username, role: r.role, as: r.linkedAs, since: r.created, lastUsed: r.last_used, hasPassword: String(r.pass_hash).startsWith('scrypt$') }));
+  // Health › Single sign-on: linked accounts nobody has signed in to through the provider for 30 days. Someone who left the
+  // company is usually turned off in Keycloak first; CrewDesk can't hear that (a refused person never comes back here), so
+  // this list is how an admin spots accounts to turn off. Only for accounts still on.
+  const STALE_DAYS = 30;
+  route('GET', '/api/admin/sso/stale', ({ user }) => {
+    requireAdmin(user); if (!ready()) return { on: false, days: STALE_DAYS, people: [] };
+    const rows = q('SELECT l.user_id, l.username AS linkedAs, l.created, l.last_used, u.name, u.username, u.role FROM sso_links l JOIN users u ON u.id=l.user_id AND u.disabled=0 WHERE COALESCE(l.last_used, l.created)<? ORDER BY COALESCE(l.last_used, l.created)').all(now() - STALE_DAYS * 864e5);
+    return { on: true, days: STALE_DAYS, linked: q('SELECT COUNT(*) c FROM sso_links l JOIN users u ON u.id=l.user_id AND u.disabled=0').get().c,
+      people: rows.map((r) => ({ id: r.user_id, name: r.name, username: r.username, role: r.role, as: r.linkedAs, lastUsed: r.last_used || r.created })) };
+  });
   route('GET', '/api/admin/sso/links', ({ user }) => { requireAdmin(user); return { links: linksOut() }; });
   route('DELETE', '/api/admin/sso/links/:id', ({ user, params }) => {
     requireAdmin(user); const l = q('SELECT * FROM sso_links WHERE user_id=?').get(+params.id); if (!l) deny();

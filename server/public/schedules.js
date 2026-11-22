@@ -51,7 +51,8 @@ async function viewSchedule(tid, week, tab) {
   SC.d = await api('GET', base() + '?week=' + SC.week);
   if (SC.d.role === 'agent') return paintMine(ts);
   // time off against the team's and the department's limits (a heads-up on each day; leads only)
-  SC.pto = SC.d.role !== 'agent' ? await api('GET', '/api/teams/' + team.id + '/pto?from=' + SC.d.days[0] + '&to=' + SC.d.days[6]).catch(() => null) : null;
+  // PTO limits are for the manager and the director only (the server refuses a shadow)
+  SC.pto = SC.d.role !== 'agent' && SC.d.role !== 'shadow' ? await api('GET', '/api/teams/' + team.id + '/pto?from=' + SC.d.days[0] + '&to=' + SC.d.days[6]).catch(() => null) : null;
   const d = SC.d, M = d.role === 'manager', E = M || !!d.canPlan, last = addDays(SC.week, 6), href = (w, t) => '#/schedule/' + team.id + '/' + w + (t && t !== 'week' ? '/' + t : '');
   const range = MON[parseDay(SC.week).getMonth()] + ' ' + parseDay(SC.week).getDate() + ' – ' + (parseDay(last).getMonth() !== parseDay(SC.week).getMonth() ? MON[parseDay(last).getMonth()] + ' ' : '') + parseDay(last).getDate();
   const state = d.published ? (d.dirty ? '<span class="pill warn">Changes not published</span>' : '<span class="pill ok">Published</span>') : '<span class="pill">Draft</span>';
@@ -60,7 +61,7 @@ async function viewSchedule(tid, week, tab) {
       '<p class="sctz">' + (M ? '<label>Times in <select data-change="scTz" aria-label="The time zone this schedule is planned in">' + tzOptions(d.tz) + '</select></label>' : 'Times are in ' + esc(tzName(d.tz)) + '.') + '</p></div>' +
       (ts.length > 1 ? '<select data-change="scTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') + '</header>' +
     '<div class="scbar"><div class="scweek"><a class="btn sm" href="' + href(addDays(SC.week, -7), SC.tab) + '" aria-label="Previous week">‹</a><b>' + range + '</b><a class="btn sm" href="' + href(addDays(SC.week, 7), SC.tab) + '" aria-label="Next week">›</a>' + (SC.week !== mondayOf(today()) ? '<a class="linkbtn" href="' + href(mondayOf(today()), SC.tab) + '">This week</a>' : '') + state +
-      (d.published ? '<span class="sub" style="font-size:13px">' + 'Published ' + window.CD.when(d.publishedAt).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + (d.publishedBy ? ' by ' + esc(d.publishedBy) : '') + '</span>' : '') + '</div>' +
+      (d.history ? '<button class="btn sm" data-act="scChanges">' + ic('history') + ' Changes</button>' : '') + (d.published ? '<span class="sub" style="font-size:13px">' + 'Published ' + window.CD.when(d.publishedAt).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + (d.publishedBy ? ' by ' + esc(d.publishedBy) : '') + '</span>' : '') + '</div>' +
       (E ? '<div class="row">' + (M ? '<button class="btn' + (d.repeat && d.repeat.on ? ' screpon' : '') + '" data-act="scRepeat" aria-pressed="' + !!(d.repeat && d.repeat.on) + '">' + ic('repeat') + ' Auto repeat: ' + (d.repeat && d.repeat.on ? 'on' : 'off') + '</button>' : '') + '<div class="flmenu"><button class="btn" data-act="scFillMenu" aria-haspopup="true">Fill ' + ic('chevdown') + '</button><div class="flmpop" id="scFill" hidden><button class="flmi" data-act="scFill" data-from="lastweek">Copy last week</button><button class="flmi" data-act="scFill" data-from="default">Use default weeks</button></div></div>' +
         (M || d.canPublish ? '<button class="btn primary" data-act="scPublish"' + (d.dirty ? '' : ' disabled') + '>' + (d.published ? 'Publish changes' : 'Publish') + '</button>' : '<span class="pill">Your manager publishes</span>') + '</div>' : '') + '</div>' +
     '<nav class="wbtabs" aria-label="Schedule">' + tb('week', 'Week') + tb('coverage', 'Coverage') + tb('adherence', 'Scheduled vs actual') + '</nav><div id="scBody" class="stbody"></div>');
@@ -112,9 +113,9 @@ function paintGrid() {
   const cell = (g, day) => {
     const dr = (d.draft[g.id] || {})[day], pb = (d.pub[g.id] || {})[day], x = dr || null, off = (d.timeoff[g.id] || {})[day] || [];
     const changed = d.published && JSON.stringify(dr || null) !== JSON.stringify(pb || null);
-    const planned = off.filter((e) => e.cat === 'planned'), absent = off.filter((e) => e.cat === 'absent');
+    const planned = off.filter((e) => e.cat === 'planned'), absent = off.filter((e) => e.cat === 'absent'), offOnly = off.some((e) => e.cat === 'off');   // 'off': a shadow sees only that they're off
     const over = x && !x.off && planned.reduce((n, e) => n + e.hours, 0) >= 4;
-    const tags = planned.map((e) => '<span class="sctag pto" title="' + esc(e.type) + '">' + esc(e.type) + ' ' + e.hours + 'h</span>').join('') + absent.map((e) => '<span class="sctag abs" title="' + esc(e.type) + '">Absent ' + e.hours + 'h</span>').join('');
+    const tags = planned.map((e) => '<span class="sctag pto" title="' + esc(e.type) + '">' + esc(e.type) + ' ' + e.hours + 'h</span>').join('') + absent.map((e) => '<span class="sctag abs" title="' + esc(e.type) + '">Absent ' + e.hours + 'h</span>').join('') + (offOnly ? '<span class="sctag abs">Off</span>' : '');
     const inner = !x ? (E ? '<span class="scadd">+</span>' : '<span class="muted">–</span>') : x.off ? '<span class="scoff">Off</span>' : '<b>' + hm(x.start) + '–' + hmE(x.end) + '</b>' + miniBar(x);
     const clash = runsInto(g.id, day);   // an overnight shift that runs into the next day's shift (or last night's into this one)
     return '<td class="' + (day === td ? 'sctoday' : '') + '"><button class="sccell' + (SC.picking && SC.sel.has(g.id + '|' + day) ? ' picked' : '') + (x && !x.off ? ' on' : '') + (changed ? ' changed' : '') + (over ? ' warn' : '') + '"' + (E ? ' data-act="' + (SC.picking ? 'scPick' : 'scEdit') + '" data-u="' + g.id + '" data-day="' + day + '"' + (SC.picking ? ' aria-pressed="' + SC.sel.has(g.id + '|' + day) + '"' : '') : ' disabled') + ' aria-label="' + esc(g.name) + ', ' + nice(day) + '"' + (x && !x.off && g.tz && g.tz !== d.tz ? ' title="For ' + esc(g.name) + ': ' + localRange(g.tz, day, x) + '"' : '') + '>' + inner + tags + (over ? '<span class="sctag warn">Scheduled over time off</span>' : '') + (clash ? '<span class="sctag warn">' + esc(clash) + '</span>' : '') + (x && (d.auto[g.id] || {})[day] ? '<span class="sctag rep" title="Filled by auto repeat">' + ic('repeat') + ' Repeat</span>' : '') + (changed ? '<span class="scchg" title="Not published yet"></span>' : '') + '</button></td>';
@@ -131,7 +132,7 @@ function paintGrid() {
       '<button class="btn sm" data-act="scPtoLimit">' + ic('calendar') + ' Time off limit: ' + (SC.pto && SC.pto.team.people ? SC.pto.team.people + ' ' + (SC.pto.team.people === 1 ? 'person' : 'people') : 'none') + '</button>' +
       '<button class="btn sm" data-act="scHomeAdh" aria-pressed="' + !!d.homeAdh + '" title="Add a Schedule adherence card to your Home: how closely the team kept to the schedule last week, and who’s late or over a limit now">' + ic('linechart') + ' Adherence on Home: ' + (d.homeAdh ? 'on' : 'off') + '</button></div>');
   const R = d.repeat || { on: false };
-  const repNote = R.on ? '<p class="scfloat">' + ic('repeat') + '<span><b>Auto repeat is on:</b> the week of ' + nice(R.from) + ' repeats for ' + R.people + (R.people === 1 ? ' person' : ' people') + '. On ' + nice(R.fillsOn) + ', the week of ' + nice(R.next) + ' is filled from it and published, on days nobody has planned yet. Company holidays are left empty.</span></p>' : '';
+  const repNote = R.on ? '<p class="scfloat">' + ic('repeat') + '<span><b>Auto repeat is on:</b> the week of ' + nice(R.from) + ' repeats for ' + R.people + (R.people === 1 ? ' person' : ' people') + '. On ' + nice(R.fillsOn) + ', the week of ' + nice(R.next) + ' is filled from it and published, on days nobody has planned yet. Company holidays, and days with a full day of pre-planned time off, are left empty.</span></p>' : '';
   const floatNote = repNote + (F.on ? '<p class="scfloat">' + ic('hourglass') + '<span><b>Floating breaks and lunch:</b> ' + floatRule(F, d.breakLengths) + '</span></p>' : '') +
     (d.teamView ? '<p class="scfloat">' + ic('eye') + '<span><b>The team can see the schedule:</b> agents see everyone’s published week, not your draft. Pre-planned time off shows its type and hours, other time off just says Off, and notes are never shown.</span></p>' : '');
   $('#scBody').innerHTML = tools + floatNote + (d.agents.length ? '<section class="card scgridcard' + (SC.picking ? ' picking' : '') + '"><div class="scroll"><table class="scgrid"><thead><tr><th>Agent</th>' + d.days.map((day) => '<th class="' + (day === td ? 'sctoday' : '') + '">' + nice(day).replace(',', '') + holTag(day) + xtTag(day) + ptoTag(day) + '</th>').join('') + '</tr></thead><tbody>' +
@@ -140,6 +141,17 @@ function paintGrid() {
     '<p class="sub" style="font-size:13px">' + (E ? 'Click a day to plan it. ' : '') + 'Time off already in CrewDesk shows on each day. ' + (d.published ? 'A dot means a change that isn’t published yet.' : 'Nothing here is seen by agents until it’s published.') + '</p>'
     : '<div class="card pad"><p class="sub">No agents on this team yet.</p></div>' + extraRows(d, td));
 }
+// the change history of a published week: who changed which days, when (the manager and the director)
+ACT.scChanges = async () => {
+  let r; try { r = await api('GET', base() + '/changes?week=' + SC.week); } catch (e) { return toast(e.message); }
+  const T = (id) => (r.types || []).find((t) => t.id === id), shift = (x) => (!x ? 'Nothing planned' : x.off ? 'Off' : hm(x.start) + '–' + hmE(x.end) + (x.blocks && x.blocks.length ? ' (' + x.blocks.map((k) => (T(k.type) || { name: '?' }).name).filter((v, i, a) => a.indexOf(v) === i).join(', ') + ')' : ''));
+  const who = (n, sh) => esc(n || 'Auto repeat') + (sh ? ' <span class="sctag sh">shadow</span>' : '');
+  modal('<h2>Changes to the week of ' + nice(SC.week) + '</h2><p class="sub">What changed each time the week was published, newest first. Only you' + (SC.d.role === 'director' ? ', the team’s manager' : ' and your director') + ' see this.</p>' +
+    (r.groups.length ? r.groups.map((g) => '<section class="scchgrp"><h3>' + window.CD.when(g.at) + ' · ' + (g.kind === 'repeat' ? 'Filled by auto repeat' : g.kind === 'first' ? 'First published' : 'Published') + (g.kind !== 'repeat' ? ' by ' + who(g.by, g.byShadow) : '') + '</h3>' +
+      (g.items.length ? '<table><thead><tr><th>Who</th><th>Day</th><th>Before</th><th>After</th><th>Planned by</th></tr></thead><tbody>' + g.items.map((x) => '<tr><td><b>' + esc(x.name || '') + '</b></td><td class="nowrap">' + nice(x.day) + '</td><td class="muted">' + esc(shift(x.before)) + '</td><td>' + esc(shift(x.after)) + '</td><td>' + who(x.plannedBy, x.shadow) + '</td></tr>').join('') + '</tbody></table>' : '<p class="sub" style="font-size:13px">' + (g.kind === 'first' ? 'Everyone’s week as planned then.' : 'No days changed.') + '</p>') + '</section>').join('')
+      : '<div class="emptyc"><span class="emptyart">' + ic('history') + '</span><p class="sub">No changes yet.</p></div>') +
+    '<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" data-act="closeModal">Close</button></div>', true);
+};
 // the team's manager has a row too (their own shifts), marked so it's not mistaken for an agent's
 const mgrTag = (g) => (g.mgr ? ' <span class="sctag mgr">Manager</span>' : '');
 // cross-trained agents on this team as an extra team: their published shifts from their home team, read-only, and "Off" for time off
@@ -276,7 +288,7 @@ function paintEditor() {
   const E = SC.ed, off = (SC.d.timeoff[E.g.id] || {})[E.day] || [], others = SC.d.days.filter((x) => x !== E.day);
   modal('<div id="scEd"' + (E.dirty ? ' data-dirty="1"' : '') + '><h2>' + esc(E.g.name) + ' · ' + nice(E.day) + '</h2><p class="sub sctzline">Times in ' + esc(tzName(SC.d.tz)) + '</p>' +
     (SC.d.floating && SC.d.floating.on ? '<p class="sub scfloated">' + ic('hourglass') + ' Floating breaks and lunch are on: agents take them when they need to, so they aren’t planned here.</p>' : '') +
-    (off.length ? '<div class="banner info" style="margin-bottom:12px">Already in CrewDesk: ' + off.map((e) => (e.cat === 'planned' ? 'Pre-planned ' : 'Absent ') + esc(e.type) + ' ' + e.hours + 'h').join(', ') + '.</div>' : '') +
+    (off.length ? '<div class="banner info" style="margin-bottom:12px">Already in CrewDesk: ' + off.map((e) => (e.cat === 'off' ? 'Off' : (e.cat === 'planned' ? 'Pre-planned ' : 'Absent ') + esc(e.type) + ' ' + e.hours + 'h')).join(', ') + '.</div>' : '') +
     '<div class="row scshift"><label class="f">Shift starts<input type="time" step="300" id="scS" value="' + (E.start == null ? '' : toT(E.start)) + '"' + (E.off ? ' disabled' : '') + '></label><label class="f">Ends<input type="time" step="300" id="scE" value="' + (E.end == null ? '' : toT(E.end % 1440)) + '"' + (E.off ? ' disabled' : '') + '></label>' +
       '<label class="scoffcb"><input type="checkbox" id="scOff"' + (E.off ? ' checked' : '') + ' data-change="scOff"> Day off</label>' +
       ((SC.d.templates || []).length && !E.off ? '<label class="f sctplpick">Template<select data-change="scUseTpl"><option value="">Use a template…</option>' + SC.d.templates.map((t) => '<option value="' + t.id + '">' + esc(t.name) + ' (' + hm(t.start) + '–' + hmE(t.end) + ')</option>').join('') + '</select></label>' : '') +
@@ -449,7 +461,7 @@ ACT.scRepeat = async () => {
     } catch (e) { toast(e.message); }
     return;
   }
-  modal('<h2>' + ic('repeat') + ' Auto repeat</h2><p>The week of <b>' + range(R.from) + '</b> repeats for ' + R.people + (R.people === 1 ? ' person' : ' people') + '. On <b>' + nice(R.fillsOn) + '</b>, the week of <b>' + range(R.next) + '</b> is filled from it and published. Company holidays are left empty.</p>' +
+  modal('<h2>' + ic('repeat') + ' Auto repeat</h2><p>The week of <b>' + range(R.from) + '</b> repeats for ' + R.people + (R.people === 1 ? ' person' : ' people') + '. On <b>' + nice(R.fillsOn) + '</b>, the week of <b>' + range(R.next) + '</b> is filled from it and published. Company holidays, and days with a full day of pre-planned time off, are left empty.</p>' +
     '<p class="sub">Only days nobody has planned yet are filled, so anything you plan ahead stays. Agents get the usual note on Home, and their calendars update. To change one person’s repeating day, click a day marked <b>Repeat</b> and choose <b>This day and the repeating week</b>.</p>' +
     '<div class="acts"><button class="btn danger" data-act="scRepeatOff" style="margin-right:auto">Turn off</button>' + (wk !== R.from ? '<button class="btn" data-act="scRepeatThis">Repeat ' + range(wk).replace(/^\w+, /, '') + ' instead</button>' : '') + '<button type="button" class="btn primary" data-act="closeModal">Done</button></div>');
 };

@@ -9,11 +9,11 @@ function attRows(people) { const key = S.showTrue ? 'tv' : 'rv'; return people.m
 const splitOK = () => window.matchMedia('(min-width:1180px)').matches;
 // each manager's own view of the team list (sort, who to show, which columns), kept on their account
 const VIEW_SORT = { absent: 'Highest absent first', name: 'Name, A to Z', missed: 'Most missed hours', pto: 'Most pre-planned', next: 'Next fall-off first' };
-const VIEW_SHOW = { all: 'Everyone', risk: 'At 4% or more', critical: 'At 6% or more', edited: 'Changed by the agent' };
+const VIEW_SHOW = { all: 'Everyone', get risk() { return 'At ' + thp(TH.risk) + ' or more'; }, get critical() { return 'At ' + thp(TH.crit) + ' or more'; }, edited: 'Changed by the agent' };
 const VIEW_COLS = { absent: 'Absent', missed: 'Missed hrs', pto: 'Pre-planned hrs', trend: '6-month trend', next: 'Next fall-off' };
 const attView = () => { const v = (S.me && S.me.prefs && S.me.prefs.att) || {}; return { sort: VIEW_SORT[v.sort] ? v.sort : 'absent', show: VIEW_SHOW[v.show] ? v.show : 'all', hide: Array.isArray(v.hide) ? v.hide.filter((k) => VIEW_COLS[k]) : [], care: !!v.care }; };   // care: the CARE average column, off until ticked
 function viewRows(rows, V) {
-  const f = rows.filter((r) => V.show === 'all' || (V.show === 'risk' && r.v >= 0.04) || (V.show === 'critical' && r.v >= 0.06) || (V.show === 'edited' && r.edited));
+  const f = rows.filter((r) => V.show === 'all' || (V.show === 'risk' && r.v >= TH.risk) || (V.show === 'critical' && r.v >= TH.crit) || (V.show === 'edited' && r.edited));
   const by = { absent: (a, b) => b.v - a.v, name: (a, b) => a.p.name.localeCompare(b.p.name), missed: (a, b) => b.c.missed - a.c.missed, pto: (a, b) => b.c.pto - a.c.pto, next: (a, b) => (a.c.next ? a.c.next.getTime() : 9e15) - (b.c.next ? b.c.next.getTime() : 9e15) }[V.sort];
   return f.slice().sort(by);
 }
@@ -56,8 +56,8 @@ async function viewHome(teamId, peekId) {
     (team.grant ? '<p class="banner info" style="margin:0">Shared with you' + (team.grant.by ? ' by <b>' + esc(team.grant.by) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[team.grant.level] || 'shared') + (team.grant.until ? ' until ' + nice(parse(team.grant.until)) : ', ongoing') + '. 1x1s aren’t shared.</p>' : '') +
     '<section class="stats" style="--n:5">' +
       stat('Agents', rows.length, esc(team.name)) +
-      stat('At risk', '<span style="color:' + (rows.some((r) => r.v >= 0.04 && r.v < 0.06) ? 'var(--c2)' : 'inherit') + '">' + rows.filter((r) => r.v >= 0.04 && r.v < 0.06).length + '</span>', '4% up to 6%') +
-      stat('Critical', '<span style="color:' + (rows.some((r) => r.v >= 0.06) ? 'var(--red)' : 'inherit') + '">' + rows.filter((r) => r.v >= 0.06).length + '</span>', '6% or higher') +
+      stat('At risk', '<span style="color:' + (rows.some((r) => r.v >= TH.risk && r.v < TH.crit) ? 'var(--c2)' : 'inherit') + '">' + rows.filter((r) => r.v >= TH.risk && r.v < TH.crit).length + '</span>', thp(TH.risk) + ' up to ' + thp(TH.crit)) +
+      stat('Critical', '<span style="color:' + (rows.some((r) => r.v >= TH.crit) ? 'var(--red)' : 'inherit') + '">' + rows.filter((r) => r.v >= TH.crit).length + '</span>', thp(TH.crit) + ' or higher') +
       stat('Team average absent', pct(avg), S.showTrue ? 'true (missed ÷ scheduled)' : 'as reported') + stat('Hours scheduled', any ? hrs(any.scheduled) : '—', any ? '(' + any.s.weeks + '×' + any.s.days + '×' + any.s.hours + ') − ' + hrs(any.holHrs) + ' holiday' : '') +
     '</section>' + teamOverview(rows, people) + (isDir() ? '<section class="card pad" id="dirOo" hidden></section>' : '') +
     '<div class="cols"><section class="card main"><div class="cardhead"><h2>' + esc(team.name) + ' · ' + all.length + (all.length === 1 ? ' agent' : ' agents') + (shown.length !== all.length ? ' <span class="muted" style="font-size:13px;font-weight:500">(' + shown.length + ' shown)</span>' : '') + '</h2>' + viewTools(V, careOk) + '</div>' +
@@ -99,7 +99,7 @@ function teamOverview(rows, people, title) {
   const avg = (xs) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : 0), key = S.showTrue ? 'tv' : 'rv';
   const pts = trendPoints({}, []).map((p, i) => ({ d: p.d, v: avg(rows.map((r) => r.tr[i])) }));
   const now = avg(rows.map((r) => r.v)), was = avg(rows.map((r) => r.was)), diff = (now - was) * 100;
-  const lvls = [0, 1, 2, 3].map((k) => rows.filter((r) => lv(r.v) === k).length), names = ['Under 4%', '4% to 5%', '5% to 6%', '6% or more'];
+  const lvls = [0, 1, 2, 3].map((k) => rows.filter((r) => lv(r.v) === k).length), names = ['Under ' + thp(TH.risk), thp(TH.risk) + ' to ' + thp(TH.mid), thp(TH.mid) + ' to ' + thp(TH.crit), thp(TH.crit) + ' or more'];
   const t = iso(todayD()), t30 = iso(addDays(todayD(), 30)), all = people.flatMap((p) => p.entries.map((e) => ({ ...e, who: p.name })));
   const ahead = all.filter((e) => e.cat === 'planned' && e.date > t && e.date <= t30), outToday = [...new Set(all.filter((e) => e.date === t).map((e) => e.who))];
   const best = rows.filter((r) => r.v - r.was <= -0.002).length, worse = rows.filter((r) => r.v - r.was >= 0.002).length;
@@ -129,7 +129,7 @@ async function viewDirector() {
   const det = await Promise.all(mine.map((t) => api('GET', '/api/teams/' + t.id).catch(() => ({ people: [] }))));
   const avg = (xs) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : 0), today = iso(todayD());
   const per = mine.map((t, i) => { const people = det[i].people || [], rows = attRows(people);
-    return { t, people, rows, avg: avg(rows.map((r) => r.v)), was: avg(rows.map((r) => r.was)), risk: rows.filter((r) => r.v >= 0.04 && r.v < 0.06).length, crit: rows.filter((r) => r.v >= 0.06).length,
+    return { t, people, rows, avg: avg(rows.map((r) => r.v)), was: avg(rows.map((r) => r.was)), risk: rows.filter((r) => r.v >= TH.risk && r.v < TH.crit).length, crit: rows.filter((r) => r.v >= TH.crit).length,
       tr: [0, 1, 2, 3, 4, 5].map((k) => avg(rows.map((r) => r.tr[k]))), out: people.filter((p) => p.entries.some((e) => e.date === today)).length }; });
   const all = per.flatMap((x) => x.rows), allPeople = per.flatMap((x) => x.people), A = avg(all.map((r) => r.v));
   per.sort((a, b) => b.avg - a.avg);
@@ -137,15 +137,36 @@ async function viewDirector() {
       '<div class="row noprint">' + ((isMgr() && S.nav.leads && S.nav.leads.length) || shMod('crosstrain') ? '<a class="btn" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none" href="#/crosstrain">' + ic('grid') + ' Crosstrain Matrix</a>' : '') + dirActions(mine) + '<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/director">Managers &amp; teams</a></div></header>' +
     '<section class="stats" style="--n:5">' + stat('Teams', mine.length, mine.filter((t) => !t.owner).length ? mine.filter((t) => !t.owner).length + ' without a manager' : 'All have a manager') +
       stat('Agents', all.length, 'across your teams') +
-      stat('At risk', '<span style="color:' + (per.some((x) => x.risk) ? 'var(--c2)' : 'inherit') + '">' + per.reduce((n, x) => n + x.risk, 0) + '</span>', '4% up to 6%') +
-      stat('Critical', '<span style="color:' + (per.some((x) => x.crit) ? 'var(--red)' : 'inherit') + '">' + per.reduce((n, x) => n + x.crit, 0) + '</span>', '6% or higher') +
+      stat('At risk', '<span style="color:' + (per.some((x) => x.risk) ? 'var(--c2)' : 'inherit') + '">' + per.reduce((n, x) => n + x.risk, 0) + '</span>', thp(TH.risk) + ' up to ' + thp(TH.crit)) +
+      stat('Critical', '<span style="color:' + (per.some((x) => x.crit) ? 'var(--red)' : 'inherit') + '">' + per.reduce((n, x) => n + x.crit, 0) + '</span>', thp(TH.crit) + ' or higher') +
       stat('Average absent', pct(A), 'everyone on your teams') + '</section>' +
     teamOverview(all, allPeople, 'How your teams are doing') +
+    deptTrend(per, all) +
     '<section class="card"><div class="cardhead"><h2>Your teams</h2><span class="muted" style="font-size:12px">Highest average first</span></div><div class="scroll"><table class="dirtbl"><thead><tr><th>Team</th>' + (manyDeps ? '<th>Department</th>' : '') + '<th>Manager</th><th class="num">Agents</th><th>Average</th><th>Last 2 weeks</th><th class="num">At risk</th><th class="num">Critical</th><th>6-month trend</th><th class="num">Out today</th></tr></thead><tbody>' +
       per.map((x) => { const d = (x.avg - x.was) * 100; return '<tr class="dirrow" data-act="dirOpen" data-id="' + x.t.id + '" tabindex="0"><td><a href="#/team/' + x.t.id + '" style="color:inherit;font-weight:650;text-decoration:none">' + esc(x.t.name) + '</a></td>' + (manyDeps ? '<td class="muted">' + esc(x.t.department || '') + '</td>' : '') + '<td>' + (x.t.owner ? esc(x.t.owner) : '<span style="color:var(--c2)">No manager</span>') + '</td><td class="num">' + x.rows.length + '</td>' +
         '<td>' + (x.rows.length ? '<span class="badge lv' + lv(x.avg) + '">' + pct(x.avg) + '</span>' : '<span class="muted">—</span>') + '</td><td class="muted">' + (!x.rows.length ? '' : Math.abs(d) < 0.01 ? 'About the same' : (d < 0 ? ic('arrowdown') : ic('arrowup')) + ' ' + Math.abs(d).toFixed(2) + ' pts') + '</td>' +
         '<td class="num">' + (x.risk ? '<b style="color:var(--c2)">' + x.risk + '</b>' : 0) + '</td><td class="num">' + (x.crit ? '<b style="color:var(--red)">' + x.crit + '</b>' : 0) + '</td><td>' + (x.rows.length ? spark(x.tr) : '') + '</td><td class="num">' + x.out + '</td></tr>'; }).join('') +
     '</tbody></table></div></section>' + unassignedCard(teams));
+}
+// the department's six-month trend and each team's, on one chart and in a table (the director's Teams overview only)
+function deptTrend(per, all) {
+  const teams = per.filter((x) => x.rows.length); if (teams.length < 2) return '';
+  const avg = (xs) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : 0), months = trendPoints({}, []).map((p) => p.d);
+  const dept = months.map((_, i) => avg(all.map((r) => r.tr[i]))), lines = [{ name: 'Department', tr: dept, col: 'var(--ink)', w: 3 }].concat(teams.map((x, i) => ({ name: x.t.name, tr: x.tr, col: 'var(--ch' + (i % 6) + ')', w: 2 })));
+  const W = 1000, H = 260, L = 50, R = 20, T = 16, B = 30, top = Math.max(TH.crit * 100 + 1, ...lines.flatMap((l) => l.tr)) * 1.1;
+  const X = (i) => L + i * ((W - L - R) / (months.length - 1)), Y = (v) => T + (H - T - B) * (1 - v / top);
+  let g = '';
+  for (let v = 0; v <= top; v += top > 10 ? 2 : 1) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v) + '" y2="' + Y(v) + '" style="stroke:var(--line2)"/><text x="' + (L - 8) + '" y="' + (Y(v) + 4) + '" text-anchor="end" font-size="12" style="fill:var(--faint)">' + v + '%</text>';
+  g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(TH.crit * 100) + '" y2="' + Y(TH.crit * 100) + '" style="stroke:var(--c3)" stroke-dasharray="5 5"/>';
+  months.forEach((d, i) => { g += '<text x="' + X(i) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="12" style="fill:var(--faint)">' + (i === months.length - 1 ? 'Today' : MON[d.getMonth()]) + '</text>'; });
+  for (const l of lines.slice(1).concat(lines[0])) g += '<polyline points="' + l.tr.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1) + '').join(' ') + '" fill="none" style="stroke:' + l.col + '" stroke-width="' + l.w + '" stroke-linejoin="round"><title>' + esc(l.name) + '</title></polyline>' +
+    l.tr.map((v, i) => '<circle cx="' + X(i) + '" cy="' + Y(v) + '" r="' + (l.w + 1) + '" style="fill:var(--panel);stroke:' + l.col + '" stroke-width="2"><title>' + esc(l.name) + ', ' + (i === months.length - 1 ? 'today' : MON[months[i].getMonth()]) + ': ' + v.toFixed(2) + '%</title></circle>').join('');
+  const cell = (v) => '<td class="num"><span class="badge lv' + lv(v / 100) + '">' + v.toFixed(2) + '%</span></td>';
+  return '<section class="card pad"><div class="between" style="align-items:baseline"><h2>Department and teams, 6 months</h2><span class="muted" style="font-size:12px">Average ' + (S.showTrue ? 'absent (true)' : 'absent') + ' at the end of each month</span></div>' +
+    '<div class="dtleg">' + lines.map((l) => '<span><i style="background:' + l.col + '"></i>' + esc(l.name) + '</span>').join('') + '</div>' +
+    '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="The department’s and each team’s average absent by month">' + g + '</svg>' +
+    '<div class="scroll"><table class="dirtbl"><thead><tr><th></th>' + months.map((d, i) => '<th class="num">' + (i === months.length - 1 ? 'Today' : MON[d.getMonth()]) + '</th>').join('') + '</tr></thead><tbody>' +
+      lines.map((l, k) => '<tr' + (k ? '' : ' class="dtdept"') + '><th scope="row"><span class="dtleg"><span><i style="background:' + l.col + '"></i>' + esc(l.name) + '</span></span></th>' + l.tr.map(cell).join('') + '</tr>').join('') + '</tbody></table></div></section>';
 }
 ACT.dirOpen = (b) => { location.hash = '#/team/' + b.dataset.id; };
 
@@ -213,12 +234,12 @@ CHANGE.bulkMove = async (el) => {
   toast('Moved ' + n + ' ' + (n === 1 ? 'person' : 'people') + (to ? '' : ' off the team') + '. Their history went with them.' + extrasNote({ extrasRemoved: gone })); S.sel.clear(); route();
 };
 function attentionCard(rows) {
-  const up = rows.filter((r) => band(r.v) > band(r.was)), down = rows.map((r) => ({ r, o: r.proj.out.find((o) => o.th !== 0.05) })).filter((x) => x.o);
+  const up = rows.filter((r) => band(r.v) > band(r.was)), down = rows.map((r) => ({ r, o: r.proj.out.find((o) => o.th !== TH.mid) })).filter((x) => x.o);
   if (!up.length && !down.length) return '';
   const link = (r) => '<a class="whoav" href="#/person/' + r.p.id + '" style="color:inherit;font-weight:600;text-decoration:none">' + av(r.p.name, 'sm') + esc(r.p.name) + '</a>';
   return '<section class="card pad"><h2 style="margin-bottom:8px">Needs attention</h2><div class="list">' +
-    up.map((r) => '<div>' + link(r) + ' moved into <b style="color:' + (band(r.v) === 2 ? 'var(--red)' : 'var(--c2)') + '">' + BAND[band(r.v)] + '</b><div class="muted" style="font-size:12px">' + pct(r.was) + ' two weeks ago → ' + pct(r.v) + ' now</div></div>').join('') +
-    down.map(({ r, o }) => '<div>' + link(r) + ' drops under ' + Math.round(o.th * 100) + '% on ' + nice(o.date) + '<div class="muted" style="font-size:12px">' + (o.th === 0.06 ? 'Leaves Critical' : 'Leaves At risk') + ' if no more time is missed</div></div>').join('') +
+    up.map((r) => '<div>' + link(r) + ' moved into <b style="color:' + (band(r.v) === 2 ? 'var(--red)' : 'var(--c2)') + '">' + bandName(band(r.v)) + '</b><div class="muted" style="font-size:12px">' + pct(r.was) + ' two weeks ago → ' + pct(r.v) + ' now</div></div>').join('') +
+    down.map(({ r, o }) => '<div>' + link(r) + ' drops under ' + thp(o.th) + ' on ' + nice(o.date) + '<div class="muted" style="font-size:12px">' + (o.th === 0.06 ? 'Leaves Critical' : 'Leaves At risk') + ' if no more time is missed</div></div>').join('') +
     '</div></section>';
 }
 FORM.startTeam = async (fd) => {
@@ -300,7 +321,7 @@ async function viewReport(teamId, ym) {
     '<header class="between"><div><h1>Monthly report</h1><p class="sub">' + title + ' · as of ' + niceY(end) + (end < last ? ' (month in progress)' : '') + '</p></div><div class="row noprint">' +
     '<label class="sr" for="repMonth">Month</label><select id="repMonth" data-change="repMonth" data-team="' + team.id + '" style="height:40px">' + months.map((x) => { const [yy, mm] = x.split('-'); return '<option value="' + x + '"' + (x === ym ? ' selected' : '') + '>' + MONTHS[mm - 1] + ' ' + yy + '</option>'; }).join('') + '</select>' +
     '<button class="btn" data-act="reportCsv">Export CSV</button><button class="btn primary" data-act="print">Print</button></div></header>' +
-    '<section class="stats" style="--n:5">' + stat('Agents', rows.length, esc(team.name)) + stat('At risk', rows.filter((r) => band(r.v) === 1).length, '4% up to 6%') + stat('Critical', rows.filter((r) => band(r.v) === 2).length, '6% or higher') +
+    '<section class="stats" style="--n:5">' + stat('Agents', rows.length, esc(team.name)) + stat('At risk', rows.filter((r) => band(r.v) === 1).length, thp(TH.risk) + ' up to ' + thp(TH.crit)) + stat('Critical', rows.filter((r) => band(r.v) === 2).length, thp(TH.crit) + ' or higher') +
       stat('Team average absent', pct(avg((r) => r.v)), 'Last month ' + pct(avg((r) => r.pv))) + stat('Hours missed this month', hrs(rows.reduce((a, r) => a + r.missed, 0)), hrs(rows.reduce((a, r) => a + r.planned, 0)) + ' hrs pre-planned') + '</section>' +
     '<section class="card"><div class="scroll"><table><thead><tr><th>Agent</th><th>' + (S.showTrue ? 'Absent (true)' : 'Absent') + ' at month end</th><th class="num">Change from last month</th><th class="num">Missed this month</th><th class="num">Pre-planned this month</th><th class="num">Missed in 6-month window</th></tr></thead><tbody>' +
     (rows.length ? rows.map((r) => '<tr><td><b>' + esc(r.p.name) + '</b></td><td><span class="badge lv' + lv(r.v) + '">' + pct(r.v) + '</span></td><td class="num">' + delta(r) + '</td><td class="num">' + hrs(r.missed) + '</td><td class="num">' + hrs(r.planned) + '</td><td class="num">' + hrs(r.win) + '</td></tr>').join('') : '<tr><td colspan="6" class="muted">No one on this team.</td></tr>') +
@@ -447,9 +468,9 @@ async function personOneOnes(person) {
 function outlook(settings, entries, own) {
   const p = projection(settings, entries), you = own ? 'you\u2019ll be' : 'they\u2019ll be', chip = (th, d) => '<span class="otl lv' + lv(th - 0.0001) + '">under ' + Math.round(th * 100) + '% on ' + nice(d) + (d.getFullYear() !== todayD().getFullYear() ? ', ' + d.getFullYear() : '') + '</span>';
   let body;
-  if (p.v < 0.04) body = 'Under 4% now.' + (p.next ? ' Next time to fall off: ' + nice(p.next) + '.' : '');
-  else if (!p.out.length) body = 'Stays at or above ' + (p.v >= 0.06 ? '6%' : '4%') + ' for at least the next two years, even with no more missed time.';
-  else body = 'If no more time is missed, ' + you + ' ' + p.out.filter((o) => o.th !== 0.05).map((o) => chip(o.th, o.date)).join(' then ') + '.';
+  if (p.v < TH.risk) body = 'Under ' + thp(TH.risk) + ' now.' + (p.next ? ' Next time to fall off: ' + nice(p.next) + '.' : '');
+  else if (!p.out.length) body = 'Stays at or above ' + (p.v >= TH.crit ? thp(TH.crit) : thp(TH.risk)) + ' for at least the next two years, even with no more missed time.';
+  else body = 'If no more time is missed, ' + you + ' ' + p.out.filter((o) => o.th !== TH.mid).map((o) => chip(o.th, o.date)).join(' then ') + '.';
   return '<p class="outlook">' + body + '</p>';
 }
 // time off on a day with a published shift starts at that shift's hours (lunch isn't counted); hours someone types stay as typed
@@ -516,7 +537,7 @@ function whatIf() {
   const sched = !range && sd[d.date] === 0 ? '<b>The schedule has ' + nice(parse(d.date)) + ' as a day off.</b> · ' : !range && sd[d.date] > 0 && !f.dataset.ownHours ? 'Hours from the published schedule (lunch not counted) · ' : '';
   const pn = ptoNote(list);
   box.innerHTML = pn + sched + (range && days.length ? '<b>' + days.length + ' workdays</b> (' + hrs(total) + ' hrs, ' + (fromSched ? 'hours and days off from the schedule' : 'weekends and holidays skipped') + ') · ' : range ? '<b>No workdays in that range.</b> · ' : '') +
-    (counted ? 'Absent would go from <span class="badge lv' + lv(before) + '">' + pct(before) + '</span> to <span class="badge lv' + lv(after) + '">' + pct(after) + '</span>' + (band(after) > band(before) ? ' <b style="color:var(--red)">· moves into ' + BAND[band(after)] + '</b>' : '') : 'This date is outside the current window, so it won’t change the %.');
+    (counted ? 'Absent would go from <span class="badge lv' + lv(before) + '">' + pct(before) + '</span> to <span class="badge lv' + lv(after) + '">' + pct(after) + '</span>' + (band(after) > band(before) ? ' <b style="color:var(--red)">· moves into ' + bandName(band(after)) + '</b>' : '') : 'This date is outside the current window, so it won’t change the %.');
 }
 document.addEventListener('input', (e) => {
   const f = e.target.closest('form[data-form=addEntry], form[data-form=qeAdd]'); if (!f) return;
@@ -784,6 +805,8 @@ function describe(h) {
     case 'feedback.reopened': return 'reopened feedback';
     case 'feedback.deleted': return 'deleted feedback';
     case 'feedback.replied': return 'replied to feedback' + (d.done ? ' and marked it done' : '');
+    case 'settings.holidays_ok': return 'confirmed the company holidays are right';
+    case 'settings.att_lines': return 'changed the attendance lines' + (d.after ? ' to ' + d.after.risk + '%, ' + d.after.mid + '% and ' + d.after.crit + '%' : '') + (d.before ? ' (from ' + d.before.risk + '%, ' + d.before.mid + '% and ' + d.before.crit + '%)' : '');
     case 'settings.feedback': return 'turned the Feedback button ' + (d.on ? 'on' : 'off');
     case 'settings.server': return 'changed server settings: ' + esc((d.changed || []).map((k) => ({ tz: 'the time zone', address: 'CrewDesk’s address', hops: 'proxies in front', keepDaily: 'nightly backups kept', keepWeekly: 'weekly backups kept', keepMonthly: 'monthly backups kept', certs: 'company certificates', sharedAddr: 'everyone from the same address' }[k] || k)).join(', '));
     default: return esc(h.action.replace(/[._]/g, ' ')) + (d.user ? ' · ' + esc(d.user) : '') + (d.name ? ' · ' + esc(d.name) : '');

@@ -301,7 +301,8 @@ CHANGE.move = async (el) => { if (!el.value) return; const r = await api('POST',
 
 // ---------- admin: holidays ----------
 async function viewHolidays() {
-  const { holidays } = await api('GET', '/api/holidays'); S.holidays = holidays;
+  const [{ holidays }, al] = await Promise.all([api('GET', '/api/holidays'), api('GET', '/api/admin/att-lines')]); S.holidays = holidays;
+  const L = al.lines, num = (k, label) => '<label class="f">' + label + '<span class="row" style="gap:6px;align-items:center"><input name="' + k + '" type="number" min="0.01" max="50" step="0.01" value="' + L[k] + '" required style="width:90px">%</span></label>';
   const rule = (h) => h.kind === 'fixed' ? MONTHS[h.month - 1] + ' ' + h.day + ', every year' : h.kind === 'nth' ? ['', '1st', '2nd', '3rd', '4th', 'Last'][h.nth] + ' ' + WD[h.weekday] + ' of ' + MONTHS[h.month - 1] : 'Once: ' + fmt(h.date);
   const t = todayD(), prev = holidaysBetween(t, addDays(edate(t, 12), -1)), tdy = iso(t);
   shell('holidays', '<header class="between"><div><h1>Holidays' + helpLink('admin-holidays') + '</h1><p class="sub">Company-wide. Holiday hours come out of everyone’s scheduled hours. A change only applies from its start date, so past windows keep their numbers.</p></div><button class="btn primary" data-act="holidayForm">Add holiday</button></header>' +
@@ -309,7 +310,9 @@ async function viewHolidays() {
       holidays.map((h) => { const retired = h.active_until && h.active_until < tdy; return '<tr' + (retired ? ' style="opacity:.55"' : '') + '><td><b>' + esc(h.name) + '</b></td><td>' + rule(h) + '</td><td>' + (h.kind === 'once' ? '—' : h.shift ? 'Nearest weekday' : 'No shift') + '</td><td class="num">' + hrs(h.hours) + '</td>' +
         '<td class="muted">' + (h.active_from > '2000-01-01' ? 'From ' + niceY(h.active_from) : 'Always') + (h.active_until ? (retired ? ' · ended ' : ' · until ') + niceY(h.active_until) : '') + '</td>' +
         '<td class="right nowrap"><button class="btn sm" data-act="holidayForm" data-id="' + h.id + '">Edit</button> ' + (h.active_until ? '<button class="btn sm" data-act="unretire" data-id="' + h.id + '">Restore</button>' : '<button class="btn sm" data-act="retire" data-id="' + h.id + '">Retire</button>') + '</td></tr>'; }).join('') +
-    '</tbody></table></section><aside class="aside"><section class="card pad"><h2 style="margin-bottom:8px">Next 12 months</h2><div class="list">' + (prev.length ? prev.map((p) => '<div class="between" style="align-items:center"><span><b>' + esc(p.name) + '</b></span><span class="muted">' + nice(p.date) + ', ' + p.date.getFullYear() + ' · ' + hrs(p.hours) + ' hrs</span></div>').join('') : '<div class="muted">None.</div>') +
+    '</tbody></table></section><aside class="aside"><section class="card pad"><h2 style="margin-bottom:4px">Attendance lines</h2><p class="sub" style="margin-bottom:12px">Company-wide. Where someone’s absent % turns at risk, passes the middle line and turns critical, everywhere in CrewDesk. You set the numbers only; you don’t see anyone’s attendance.</p>' +
+      '<form data-form="attLines" class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">' + num('risk', 'At risk') + num('mid', 'Middle line') + num('crit', 'Critical') + '<button class="btn">Save</button><div class="err"></div></form>' +
+      (L.risk !== al.defaults.risk || L.mid !== al.defaults.mid || L.crit !== al.defaults.crit ? '<p class="muted" style="margin-top:8px;font-size:12px">The starting lines were ' + al.defaults.risk + '%, ' + al.defaults.mid + '% and ' + al.defaults.crit + '%.</p>' : '') + '</section><section class="card pad"><h2 style="margin-bottom:8px">Next 12 months</h2><div class="list">' + (prev.length ? prev.map((p) => '<div class="between" style="align-items:center"><span><b>' + esc(p.name) + '</b></span><span class="muted">' + nice(p.date) + ', ' + p.date.getFullYear() + ' · ' + hrs(p.hours) + ' hrs</span></div>').join('') : '<div class="muted">None.</div>') +
       '</div><p class="sub" style="margin-top:8px;font-size:13px">Total ' + hrs(prev.reduce((a, p) => a + p.hours, 0)) + ' hrs.</p></section></aside></div>');
 }
 ACT.holidayForm = (b) => {
@@ -329,6 +332,12 @@ CHANGE.hkind = (el) => { document.querySelectorAll('#modalBody [data-k]').forEac
 FORM.holiday = async (d) => {
   const body = { name: d.name, kind: d.kind, hours: +d.hours, shift: d.shift, active_from: d.active_from || '2000-01-01', active_until: d.active_until || null, month: d.kind === 'nth' ? +d.nthMonth : +d.month, day: +d.day, nth: +d.nth, weekday: +d.weekday, date: d.date };
   await api(d.id ? 'PATCH' : 'POST', d.id ? '/api/admin/holidays/' + d.id : '/api/admin/holidays', body); closeModal(); toast('Holiday saved.'); route();
+};
+FORM.attLines = async (d) => {
+  const before = (await api('GET', '/api/admin/att-lines')).lines, r = await api('PUT', '/api/admin/att-lines', { risk: +d.risk, mid: +d.mid, crit: +d.crit });
+  Object.assign(TH, { risk: r.lines.risk / 100, mid: r.lines.mid / 100, crit: r.lines.crit / 100 }); route();
+  toast('Attendance lines saved: ' + r.lines.risk + '%, ' + r.lines.mid + '% and ' + r.lines.crit + '%. Everyone sees them the next time a page loads.', { label: 'Undo', fn: async () => {
+    const b = await api('PUT', '/api/admin/att-lines', before); Object.assign(TH, { risk: b.lines.risk / 100, mid: b.lines.mid / 100, crit: b.lines.crit / 100 }); route(); toast('Put back.'); } });
 };
 ACT.retire = async (b) => { await api('PATCH', '/api/admin/holidays/' + b.dataset.id, { active_until: iso(addDays(todayD(), -1)) }); toast('Retired from today. Past windows still count it.'); route(); };
 ACT.unretire = async (b) => { await api('PATCH', '/api/admin/holidays/' + b.dataset.id, { active_until: null }); toast('Holiday restored.'); route(); };
@@ -398,7 +407,7 @@ async function healthLoad() {
   HLOAD_T = setTimeout(() => { if (document.hidden) { HLOAD_T = setTimeout(healthLoad, 5000); return; } healthLoad(); }, 5000);
 }
 async function viewHealth() {
-  const [H, V] = await Promise.all([api('GET', '/api/admin/health'), api('GET', '/api/admin/server-settings')]); if (S.me.admin) S.me.admin.alerts = H.alerts;
+  const [H, V, SU, SS] = await Promise.all([api('GET', '/api/admin/health'), api('GET', '/api/admin/server-settings'), api('GET', '/api/admin/setup'), api('GET', '/api/admin/sso/stale')]); if (S.me.admin) S.me.admin.alerts = H.alerts;
   const d = H.disk, B = H.backups, ck = B.check, st = B.status, F = H.files, O = H.offsite, hp = H.helpers || {};
   const diskRow = d ? hRow('Drive', hState(d.level, d.level === 'ok' ? 'Plenty of room' : d.level === 'warn' ? 'Filling up' : 'Almost full'),
     '<b>' + bytesTxt(d.free) + '</b> free of ' + bytesTxt(d.total) + ' (' + d.used + '% used).' + (d.level !== 'ok' ? ' Free up room under <a href="#/admin/storage">Storage &amp; backups</a> (old pictures, fewer backups kept), or move CrewDesk to a bigger drive.' : '') +
@@ -425,6 +434,7 @@ async function viewHealth() {
     '<br>Connection from ' + code(sn.socket || 'unknown') + ' · X-Forwarded-For ' + (fwd.length ? code(sn.forwarded) : 'none') + (sn.proto ? ' · X-Forwarded-Proto ' + code(sn.proto) : '') + ' · Host ' + code(sn.host) + ' · ' + (sn.trust ? 'trusting ' + sn.hops + (sn.hops === 1 ? ' proxy' : ' proxies') : 'not trusting proxy headers') + '. Only for this request of yours; nothing is kept.');
   shell('health', '<header class="between"><div><h1>Health' + helpLink('admin-health') + '</h1><p class="sub">Everything that keeps CrewDesk running, at a glance. Sizes and dates only, never anyone’s data.</p></div><button class="btn noprint" data-act="healthRefresh">Refresh</button></header>' +
     (H.alerts.length ? '<div class="banner ' + (H.alerts.some((x) => x.level === 'bad') ? 'err' : 'warn') + '">' + H.alerts.map((x) => esc(x.text)).join(' ') + '</div>' : '<div class="banner ok">All good.</div>') +
+    setupCard(SU.steps) + ssoStaleCard(SS) +
     '<section class="card pad" id="hload"><h2>Server load</h2><div class="hload"><p class="sub">Measuring…</p></div></section>' +
     '<section class="card pad"><h2>Space</h2><div class="hrows">' + diskRow + hRow('CrewDesk’s data', '<span>' + bytesTxt(used.db + used.images + used.files) + '</span>', 'Database ' + bytesTxt(used.db) + ' · pictures ' + bytesTxt(used.images) + ' · files ' + bytesTxt(used.files) + ' · backups ' + bytesTxt(used.backups) + ' (unchanged pictures and files cost nothing extra in backups).') + '</div></section>' +
     '<section class="card pad"><h2>Backups</h2><div class="hrows">' + bkRow + ckRow + offRow + encRow + '</div></section>' +
@@ -432,8 +442,40 @@ async function viewHealth() {
       hRow('Version', '<span>' + esc(H.version) + '</span>', 'Running since ' + when(H.started).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + '. Only admins see this.') + snRow + '</div></section>' + srvSetCard(V));
   healthLoad();
 }
+// Health › Getting CrewDesk set up: ticks itself off as each thing is done; gone once all six are (or after Hide)
+function setupCard(D) {
+  const L = [
+    ['tz', 'Set the company’s time zone', 'Under <b>Server settings</b> below. Teams can still plan schedules in their own zone.', '#/admin/health'],
+    ['holidays', 'Check the company holidays', 'CrewDesk starts with the usual US holidays. Change them, or <button class="linkbtn" data-act="holidaysOk">they’re right</button>.', '#/admin/holidays'],
+    ['signin', 'Choose how people sign in', 'Turn on single sign-on (Keycloak), or have every admin use a two-step code.', '#/admin/users', 'goSignin'],
+    ['offsite', 'Copy backups off this server', 'A nightly copy to Nextcloud, so a dead drive doesn’t take the backups with it.', '#/admin/storage'],
+    ['encryption', 'Turn on encryption', 'Files, pictures and backups are encrypted, here and on Nextcloud.', '#/admin/storage'],
+    ['recovery', 'Print recovery codes for every admin', 'Each admin makes them under <b>Account</b>. Nobody inside CrewDesk can reset the last admin.', '#/account'],
+  ], left = L.filter((x) => !D[x[0]]).length;
+  if (!left || lsGet('cd.setupHide.' + S.me.id) === '1') return '';
+  return '<section class="card pad dsetup"><div class="between"><h2>Getting CrewDesk set up</h2><span class="row" style="gap:10px;align-items:center"><span class="muted" style="font-size:13px">' + (L.length - left) + ' of ' + L.length + ' done</span><button class="linkbtn" style="font-size:13px" data-act="setupCardHide">Hide</button></span></div>' +
+    '<div class="dsbar"><i style="width:' + ((L.length - left) / L.length * 100) + '%"></i></div><ol class="dsteps">' +
+    L.map(([k, t, sub, href, act]) => '<li class="' + (D[k] ? 'done' : '') + '"><span class="dsck" aria-hidden="true">' + (D[k] ? ic('checkc') : '') + '</span><div><a href="' + href + '"' + (act ? ' data-act="' + act + '"' : '') + '><b>' + t + '</b></a><p>' + sub + '</p></div></li>').join('') + '</ol></section>';
+}
+ACT.holidaysOk = async () => { await api('POST', '/api/admin/setup/holidays-ok'); toast('Holidays ticked off.'); route(); };
+ACT.setupCardHide = () => { lsSet('cd.setupHide.' + S.me.id, '1'); toast('Hidden.', { label: 'Undo', fn: () => { lsSet('cd.setupHide.' + S.me.id, ''); route(); } }); route(); };
+ACT.goSignin = (a, e) => { if (e) e.preventDefault(); S.utab = 'signin'; if (location.hash === '#/admin/users') route(); else location.hash = '#/admin/users'; };
+// Health › Single sign-on: linked accounts not seen through the provider for 30 days (only while single sign-on is on)
+function ssoStaleCard(X) {
+  if (!X || !X.on) return '';
+  const role = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' };
+  return '<section class="card pad"><h2>Single sign-on</h2><div class="hrows">' + hRow('Linked accounts', X.people.length ? hState('warn', X.people.length + ' not seen lately') : hState('ok', 'All seen lately'),
+    X.linked + ' account' + (X.linked === 1 ? ' is' : 's are') + ' linked to the company sign-in. ' + (X.people.length ? 'These haven’t signed in through it for ' + X.days + ' days. Someone who left is usually turned off in Keycloak first, and CrewDesk can’t hear that, so check them and turn off the accounts of people who left under <a href="#/admin/users">Users &amp; roles</a>. A password still signs them in until you do.' : 'Everyone has signed in through it in the last ' + X.days + ' days.')) + '</div>' +
+    (X.people.length ? '<table style="margin-top:12px"><thead><tr><th>Name</th><th>Role</th><th>Signs in as</th><th>Last seen</th></tr></thead><tbody>' + X.people.map((p) => '<tr><td><b>' + esc(p.name) + '</b> <span class="muted">' + esc(p.username) + '</span></td><td>' + (role[p.role] || '') + '</td><td>' + esc(p.as || '') + '</td><td class="nowrap">' + esc(nice(new Date(p.lastUsed))) + '</td></tr>').join('') + '</tbody></table>' : '') + '</section>';
+}
 ACT.healthRefresh = () => viewHealth();
 ACT.healthCheck = async (b) => { b.disabled = true; b.textContent = 'Checking…'; try { const r = await api('POST', '/api/admin/health/check'); toast(r.ok ? 'The newest backup passed.' : 'The check found a problem: ' + r.problems.join(' ')); } catch (e) { toast(e.message); } viewHealth(); };
+// What CrewDesk keeps and for how long (the list lives in server/retention.js)
+async function keepPaint() {
+  const el = $('#keepAdmin'); if (!el) return; const { items } = await api('GET', '/api/admin/retention');
+  el.innerHTML = '<h2 style="margin-bottom:4px">What CrewDesk keeps</h2><p class="sub" style="margin-bottom:12px">How long each kind of thing stays before CrewDesk clears it out on its own. Anything not here stays until someone deletes it.</p>' +
+    '<table><thead><tr><th>What</th><th>Kept</th><th>Where to change it</th></tr></thead><tbody>' + items.map((x) => '<tr><td><b>' + esc(x.what) + '</b>' + (x.note ? '<div class="muted" style="font-size:12px">' + esc(x.note) + '</div>' : '') + '</td><td class="nowrap">' + esc(x.keep) + '</td><td class="muted">' + (x.change ? esc(x.change) : 'Fixed') + '</td></tr>').join('') + '</tbody></table>';
+}
 async function viewStorage() {
   const st = await api('GET', '/api/admin/storage'), P = st.pictures, bk = st.backups, bkExtra = bk.reduce((n, b) => n + b.extra, 0);
   const crew = st.db + P.bytes + bkExtra, opt = P.toOptimize;
@@ -461,8 +503,8 @@ async function viewStorage() {
         '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
         '<div class="sbklist">' + bk.slice(0, 20).map((b) => '<div class="sbkr"><span>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</span><span class="num">' + bytesTxt(b.extra) + '</span></div>').join('') + '</div>' +
         (bk.some((b) => b.old) ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Older-format backups hold a full copy of everything, pictures included. They age out on the new schedule.</p>' : '') + '</section>' +
-    '</div><section class="card pad" id="encAdmin"></section><section class="card pad" id="offsiteAdmin"></section><section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section><section class="card pad" id="snapAdmin"></section>');
-  encPaint(); offsitePaint(); filesAdminPaint(); filesStorePaint(); filesScanPaint(); snapPaint();
+    '</div><section class="card pad" id="keepAdmin"></section><section class="card pad" id="encAdmin"></section><section class="card pad" id="offsiteAdmin"></section><section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section><section class="card pad" id="snapAdmin"></section>');
+  keepPaint(); encPaint(); offsitePaint(); filesAdminPaint(); filesStorePaint(); filesScanPaint(); snapPaint();
 }
 // Files: limits, blocked file types and how much each space uses (sizes only, never names or contents)
 async function filesAdminPaint() {

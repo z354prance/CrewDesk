@@ -232,18 +232,20 @@ module.exports = function setupStatus(x) {
     const ts = types(a.team.id).map(typeOut);
     const people = who.map((p) => { const by = ts.map((t) => ({ id: t.id, ms: tt.get(p.id + ':' + t.id) || 0 })).filter((x) => x.ms); return { id: p.id, name: p.name, left: !!p.left, by, total: by.filter((x) => ts.find((t) => t.id === x.id).base !== 'offline').reduce((s, x) => s + x.ms, 0) }; });
     // a day-by-day line for one person (theirs, or a manager picking someone)
+    // day notes: the agent's own, and the manager's and director's (never a shadow reading a teammate's: notes can hold reasons)
+    const notesOk = (id) => a.role !== 'agent' || id === user.id;
     let days = null; const pid = mine ? user.id : +url.searchParams.get('person');
     if (pid && who.some((w) => w.id === pid)) {
       days = []; for (let d = new Date(from); d.getTime() < to && days.length < 62; d.setDate(d.getDate() + 1)) {
         const a0 = d.getTime(), e = new Date(d); e.setDate(e.getDate() + 1); const m = totals('team_id=? AND user_id=?', [a.team.id, pid], a0, Math.min(e.getTime(), to));
         const by = ts.map((t) => ({ id: t.id, ms: m.get(pid + ':' + t.id) || 0 })).filter((x) => x.ms && ts.find((t) => t.id === x.id).base !== 'offline');
         const forced = q('SELECT f.at, f.until_at, u.name FROM st_forced f LEFT JOIN users u ON u.id=f.by_id WHERE f.team_id=? AND f.user_id=? AND f.undone=0 AND f.at>=? AND f.at<? ORDER BY f.at').all(a.team.id, pid, a0, e.getTime()).map((r) => ({ at: r.at, until: r.until_at || null, by: r.name || 'Their manager' }));
-        days.push({ day: a0, date: dayStr(d), by, spans: spansOf(a.team.id, pid, a0, Math.min(e.getTime(), to)), notes: dayNotes(a.team.id, pid, dayStr(d), user), forced });
+        days.push({ day: a0, date: dayStr(d), by, spans: spansOf(a.team.id, pid, a0, Math.min(e.getTime(), to)), notes: notesOk(pid) ? dayNotes(a.team.id, pid, dayStr(d), user) : [], forced });
       }
     }
     // how many notes each person has on days in this period, so a manager knows whose days to open
     const f0 = dayStr(new Date(from)), t0 = dayStr(new Date(to - 1)), nn = new Map(q('SELECT user_id, COUNT(*) c FROM st_day_notes WHERE team_id=? AND deleted_at IS NULL AND day BETWEEN ? AND ? GROUP BY user_id').all(a.team.id, f0, t0).map((r) => [r.user_id, r.c]));
-    for (const p of people) p.notes = nn.get(p.id) || 0;
+    for (const p of people) p.notes = notesOk(p.id) ? nn.get(p.id) || 0 : 0;
     // Set to Offline on an earlier day: the manager (or a read-write shadow), for an agent on this as their home team
     const pu = pid && !mine ? q('SELECT * FROM users WHERE id=? AND disabled=0').get(pid) : null;
     const canForce = !!(pu && (a.role === 'manager' || a.sh === 'write') && pu.role === 'agent' && teamOf(pu) === a.team.id && pu.id !== user.id);
@@ -612,7 +614,9 @@ module.exports = function setupStatus(x) {
       const m = x.base ? cur.find((c) => c.base === x.base) : cur.find((c) => !c.base && c.name.toLowerCase() === x.name.trim().toLowerCase());
       map.set(x.key, m ? m.id : q('INSERT INTO st_types(team_id,name,color,sort,retired,pauses,remind_min,remind_on,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run(t.id, x.name.trim().slice(0, 30), HEX.test(x.color) ? x.color : '#2F5BEA', sort++, x.retired ? 1 : 0, !x.base && x.pauses && x.key !== data.buildType ? 1 : 0, Number.isInteger(x.remind) && x.remind >= 0 && x.remind <= 480 ? x.remind : REMIND0, x.remindOn ? 1 : 0, now()).lastInsertRowid);   // an existing status keeps its own setting
     }
-    for (const r of plan) { const ty = map.get(r.type); if (ty) q('INSERT INTO st_log(user_id,team_id,type_id,from_at,to_at) VALUES(?,?,?,?,?)').run(r.u, t.id, ty, +r.from, +r.to); }
+    // only the team's own agents (the roster is restored first, so they're on the team by now); anyone else is left out
+    const ours = new Set(agentsOf(t.id).map((a) => a.id));
+    for (const r of plan) { const ty = map.get(r.type); if (ty && ours.has(r.u)) q('INSERT INTO st_log(user_id,team_id,type_id,from_at,to_at) VALUES(?,?,?,?,?)').run(r.u, t.id, ty, +r.from, +r.to); }
     if (data.buildType && map.get(data.buildType) && !q('SELECT 1 FROM st_settings WHERE team_id=?').get(t.id)) q('INSERT INTO st_settings(team_id,build_type,break_limit,lunch_limit,set_by,set_at) VALUES(?,?,15,30,?,?)').run(t.id, map.get(data.buildType), user.id, now());
     if (data.on && MODS.allowed('status')) MODS.turnOn(t.id, 'status', user.id);
     return res;

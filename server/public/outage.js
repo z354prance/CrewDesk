@@ -84,7 +84,7 @@ const tl = (ups, label) => (label ? '<details class="obtl"><summary>' + esc(labe
 
 function historyHtml(d) {
   const rows = d.history.map((h) => '<div class="obhist"><div class="obhrow">' + svcIcon(h.icon) + '<b>' + esc(h.name) + '</b> ' + (h.cancelled ? '<span class="pill">Cancelled</span>' : pill(h.state)) + '<span class="cdgrow"></span><span class="muted">' + (h.cancelled ? esc(whenTxt(h.resolvedAt)) : esc(h.planned ? span(h.startsAt, h.endsAt || h.resolvedAt) : whenTxt(h.startsAt) + ' · ' + dur(h.minutes))) + '</span>' +
-    (h.canUndo ? '<button class="linkbtn" data-act="obReopen" data-id="' + h.id + '">Undo</button>' : '') + '</div><p class="obwhat">' + nl(h.what) + '</p>' + (h.updates.length > 1 ? tl(h.updates, 'Timeline · ' + h.updates.length + ' updates') : '') + '</div>').join('');
+    (h.canUndo ? '<button class="linkbtn" data-act="obReopen" data-id="' + h.id + '">Undo</button>' : '') + (d.summaries ? '<button class="btn sm" data-act="obSummary" data-id="' + h.id + '">Summary</button>' : '') + '</div><p class="obwhat">' + nl(h.what) + '</p>' + (h.updates.length > 1 ? tl(h.updates, 'Timeline · ' + h.updates.length + ' updates') : '') + '</div>').join('');
   return '<section class="card pad"><div class="between"><h2>History</h2><span class="muted" style="font-size:13px">The last ' + d.keepDays + ' days</span></div>' + (rows || '<p class="sub" style="margin:8px 0 0">Nothing has been out in the last ' + d.keepDays + ' days.</p>') + '</section>';
 }
 function reportsHtml(d) {
@@ -218,6 +218,18 @@ const back = (el) => { const bx = $('#modal .modal'); OB.top = bx ? bx.scrollTop
 const after = async (tid) => { await redo(); if (tid) { await ACT.teamModules({ dataset: { team: tid } }); const bx = $('#modal .modal'); if (bx) bx.scrollTop = OB.top || 0; } };
 CHANGE.obModule = async (el) => { const tid = back(el); try { await api('PUT', '/api/outage/' + el.dataset.dept + '/module', { on: el.checked }); toast(el.checked ? 'The outage board is on for the department.' : 'Turned off. Everything in it is kept.'); closeModal(); await after(tid); } catch (e) { el.checked = !el.checked; toast(e.message); } };
 CHANGE.obReports = async (el) => { const tid = back(el); try { await api('PUT', '/api/outage/' + el.dataset.dept + '/settings', { reports: el.checked }); toast(el.checked ? 'People can report an issue.' : 'Report an issue is off.'); closeModal(); await after(tid); } catch (e) { el.checked = !el.checked; toast(e.message); } };
+CHANGE.obSummaries = async (el) => { const tid = back(el); try { await api('PUT', '/api/outage/' + el.dataset.dept + '/settings', { summaries: el.checked }); toast(el.checked ? 'Finished outages have a summary under History, for the leads.' : 'Outage summaries are off.'); closeModal(); await after(tid); } catch (e) { el.checked = !el.checked; toast(e.message); } };
+// one finished outage on one page, for the leads: printable
+ACT.obSummary = async (b) => {
+  let s; try { s = await api('GET', '/api/outage/incidents/' + b.dataset.id + '/summary'); } catch (e) { return toast(e.message); }
+  modal('<div class="obsum"><h2>' + svcIcon(s.icon) + ' ' + esc(s.service) + ': ' + (s.cancelled ? 'cancelled' : 'outage summary') + '</h2><p class="sub">' + esc(s.dept) + '</p>' +
+    '<div class="wbfacts">' + [['Worst it got', s.cancelled ? 'Cancelled' : pill(s.state)], ['Started', esc(whenTxt(s.startsAt))], ['Back up', esc(whenTxt(s.resolvedAt))], ['How long', s.cancelled ? '–' : esc(dur(s.minutes))], ['Reports that led to it', String(s.reports)]].map(([l, v]) => '<div class="wbfact"><span class="l">' + l + '</span><b>' + v + '</b></div>').join('') + '</div>' +
+    '<h3>What happened</h3><p>' + nl(s.what) + '</p>' + (s.todo ? '<h3>What agents were told to do</h3><p>' + nl(s.todo) + '</p>' : '') +
+    '<h3>Timeline</h3><table><thead><tr><th>When</th><th>What</th><th>Who</th></tr></thead><tbody>' + s.updates.map((u) => '<tr><td class="nowrap">' + esc(whenTxt(u.at)) + '</td><td>' + (KIND[u.kind] || esc(u.kind)) + (STATE[u.state] ? ' ' + pill(u.state) : '') + (u.what ? '<br>' + nl(u.what) : '') + '</td><td>' + esc(u.by || '') + '</td></tr>').join('') + '</tbody></table>' +
+    '<p class="sub" style="font-size:12px;margin-top:12px">Put on the board by ' + esc(s.by || 'someone') + (s.resolvedBy ? '; marked up by ' + esc(s.resolvedBy) : '') + '. Only the department’s leads see summaries.</p></div>' +
+    '<div class="row end noprint"><button class="btn" data-act="obSumPrint">Print</button><button class="btn primary" data-act="closeModal">Done</button></div>', true);
+};
+ACT.obSumPrint = () => window.print();
 CHANGE.obKeep = async (el) => { const tid = back(el); try { await api('PUT', '/api/outage/' + el.dataset.dept + '/settings', { keepDays: +el.value }); toast('History is kept for ' + el.value + ' days.'); closeModal(); await after(tid); } catch (e) { toast(e.message); route(); } };
 ACT.obCrew = async (b) => {
   const id = +b.dataset.dept; let d; try { d = await api('GET', '/api/outage/' + id); } catch (e) { return toast(e.message); }

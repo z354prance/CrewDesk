@@ -33,6 +33,11 @@ module.exports = function setupBuilds(x) {
   CREATE TABLE IF NOT EXISTS wb_settings(team_id INTEGER PRIMARY KEY REFERENCES teams(id) ON DELETE CASCADE, require_zip INTEGER NOT NULL DEFAULT 0, set_by INTEGER, set_at INTEGER);
   CREATE TABLE IF NOT EXISTS wb_seen(user_id INTEGER NOT NULL, event_id INTEGER NOT NULL, PRIMARY KEY(user_id, event_id));
   `);
+  // a checklist per build type (Nov 22), an option the manager turns on: each type has its steps, each build keeps its own
+  // ticks (steps: [{ t, done, by, at }]), and Complete waits until every step is ticked.
+  if (!q('PRAGMA table_info(wb_settings)').all().some((c) => c.name === 'checklists')) db.exec('ALTER TABLE wb_settings ADD COLUMN checklists INTEGER NOT NULL DEFAULT 0');
+  if (!q('PRAGMA table_info(wb_types)').all().some((c) => c.name === 'steps')) db.exec("ALTER TABLE wb_types ADD COLUMN steps TEXT NOT NULL DEFAULT '[]'");
+  if (!q('PRAGMA table_info(wb_builds)').all().some((c) => c.name === 'steps')) db.exec('ALTER TABLE wb_builds ADD COLUMN steps TEXT');
   const STARTER = ['Paid Build', 'Starter Build', 'Paid Build Revisions', 'CARE Plan Edits', 'Courtesy Build', 'Courtesy Edits'];
   const DEFAULT_DAYS = [null, [480, 1020], [480, 1020], [480, 1020], [480, 1020], [480, 1020], null];   // Sun..Sat: Mon–Fri, 8am–5pm
   FILES.KEEP.push(() => q('SELECT snap_sha FROM wb_builds WHERE snap_sha IS NOT NULL').all().map((r) => r.snap_sha));   // the nightly sweep keeps snapshots
@@ -112,6 +117,16 @@ module.exports = function setupBuilds(x) {
 
   // the manager's switches: whether a build needs a zip attached before it can be completed
   const needsZip = (teamId) => !!(q('SELECT require_zip FROM wb_settings WHERE team_id=?').get(teamId) || {}).require_zip;
+  const checklistsOn = (teamId) => !!(q('SELECT checklists FROM wb_settings WHERE team_id=?').get(teamId) || {}).checklists;
+  const typeSteps = (typeId) => { try { return JSON.parse((q('SELECT steps FROM wb_types WHERE id=?').get(typeId) || {}).steps || '[]'); } catch { return []; } };
+  // a build's steps: its own ticks, on its type's current steps (a step the type no longer has goes; a new one starts unticked).
+  // null when the option is off or the type has no steps.
+  function stepsOf(b) {
+    if (!checklistsOn(b.team_id)) return null;
+    const want = typeSteps(b.type_id); if (!want.length) return null;
+    let have = []; try { have = JSON.parse(b.steps || '[]'); } catch { /* none yet */ }
+    return want.map((t) => have.find((s) => s.t === t) || { t, done: false });
+  }
   const hasZip = (bid) => q('SELECT node_id FROM wb_files WHERE build_id=?').all(bid).some((f) => { const n = FILES.nodeInfo(f.node_id); return n && !n.deleted; });
 
   // ---------- the timeline ----------
@@ -255,6 +270,7 @@ module.exports = function setupBuilds(x) {
       },
       agents: t.mine || M || SW ? agentsOf(t.team.id).filter((a) => a.id !== b.agent_id) : [],
       snapshotsOn: !!(SNAP && SNAP.configured()), requireZip: needsZip(t.team.id), hasZip: hasZip(b.id),
+      steps: (stepsOf(b) || null) && stepsOf(b).map((s) => ({ t: s.t, done: !!s.done, by: s.by ? nameOf(s.by) : null, at: s.at || null })), canTick: t.mine || (M && b.status === 'active'),
     };
   });
   route('PATCH', '/api/teams/:id/builds/:bid', ({ user, params, body }) => {
@@ -285,8 +301,17 @@ module.exports = function setupBuilds(x) {
   };
   route('POST', '/api/teams/:id/builds/:bid/pause', clock('pause'));
   route('POST', '/api/teams/:id/builds/:bid/resume', clock('resume'));
+  // tick a step of the build's checklist: { done }. The agent working on it, or the manager, while it's in progress.
+  route('POST', '/api/teams/:id/builds/:bid/steps/:i', ({ user, params, body }) => {
+    const t = buildNeed(user, params.id, params.bid); if (!(t.mine || (t.role === 'manager' && t.b.status === 'active'))) throw new HttpError(403, 'Only the agent working on this build (or the manager) ticks its steps.');
+    const st = stepsOf(t.b), i = +params.i; if (!st) bad('This build has no checklist.'); if (!Number.isInteger(i) || !st[i]) bad('That step isn’t on the list any more.');
+    const on = !!(body && body.done); st[i] = on ? { t: st[i].t, done: true, by: user.id, at: now() } : { t: st[i].t, done: false };
+    q('UPDATE wb_builds SET steps=?, updated_at=? WHERE id=?').run(JSON.stringify(st), now(), t.b.id);
+    return { steps: st.map((s) => ({ t: s.t, done: !!s.done, by: s.by ? nameOf(s.by) : null, at: s.at || null })) };
+  });
   route('POST', '/api/teams/:id/builds/:bid/complete', ({ user, params }) => {
     const t = buildNeed(user, params.id, params.bid); if (!t.mine) throw new HttpError(403, 'Only the agent working on this build completes it.');
+    { const st = stepsOf(t.b), left = st ? st.filter((s) => !s.done).length : 0; if (left) bad('Tick every step of the checklist first (' + left + ' left).'); }
     if (needsZip(t.team.id) && !hasZip(t.b.id)) bad('Attach the build’s zip before completing it. Your manager asks for one on every build.');
     tx(() => { addEvent(t.b.id, 'complete', { by: user.id }); q("UPDATE wb_builds SET status='done', completed_at=?, completed_by=?, snap_state=?, updated_at=? WHERE id=?").run(now(), user.id, SNAP && SNAP.configured() ? 'taking' : 'none', now(), t.b.id); });
     audit(user.id, 'builds.completed', { team: t.team.id });
@@ -411,8 +436,8 @@ module.exports = function setupBuilds(x) {
     const rows = q('SELECT user_id, from_day, days FROM wb_hours WHERE team_id=? ORDER BY from_day DESC').all(t.team.id), today = dayOf(new Date());
     const cur = (uid) => { const r = rows.find((x) => x.user_id === uid && x.from_day <= today); return r ? (r.days ? JSON.parse(r.days) : null) : null; };
     return {
-      types: types(t.team.id).map((x) => ({ id: x.id, name: x.name, retired: !!x.retired, used: q('SELECT COUNT(*) c FROM wb_builds WHERE type_id=?').get(x.id).c })),
-      requireZip: needsZip(t.team.id), hours: cur(0) || DEFAULT_DAYS, agents: agentsOf(t.team.id).map((a) => ({ ...a, hours: cur(a.id) })), filesOn: FILES.teamOn(t.team.id), canEdit: t.role === 'manager',
+      types: types(t.team.id).map((x) => ({ id: x.id, name: x.name, retired: !!x.retired, used: q('SELECT COUNT(*) c FROM wb_builds WHERE type_id=?').get(x.id).c, steps: typeSteps(x.id) })),
+      requireZip: needsZip(t.team.id), checklists: checklistsOn(t.team.id), hours: cur(0) || DEFAULT_DAYS, agents: agentsOf(t.team.id).map((a) => ({ ...a, hours: cur(a.id) })), filesOn: FILES.teamOn(t.team.id), canEdit: t.role === 'manager',
     };
   });
   const typeNameOk = (teamId, v, except) => { const n = String(v || '').trim().slice(0, 60); if (!n) bad('Give the type a name.'); if (q('SELECT 1 FROM wb_types WHERE team_id=? AND name=? COLLATE NOCASE AND id<>?').get(teamId, n, except || 0)) bad('There’s already a type called “' + n + '”.'); return n; };
@@ -425,6 +450,11 @@ module.exports = function setupBuilds(x) {
     const t = teamNeed(user, params.id); managerOnly(t);
     const ty = q('SELECT * FROM wb_types WHERE id=? AND team_id=?').get(+params.tid, t.team.id); if (!ty) deny();
     const B = body || {}, name = B.name !== undefined ? typeNameOk(t.team.id, B.name, ty.id) : ty.name, retired = B.retired !== undefined ? (B.retired ? 1 : 0) : ty.retired;
+    if (B.steps !== undefined) {   // the type's checklist: up to 30 steps of 200 characters
+      const st = (Array.isArray(B.steps) ? B.steps : []).map((s) => String(s || '').trim()).filter(Boolean);
+      if (st.length > 30) bad('Keep it to 30 steps.'); if (st.some((s) => s.length > 200)) bad('Keep each step to 200 characters.'); if (new Set(st).size !== st.length) bad('Each step needs its own wording.');
+      q('UPDATE wb_types SET steps=? WHERE id=?').run(JSON.stringify(st), ty.id);
+    }
     if (retired && !ty.retired && q('SELECT COUNT(*) c FROM wb_types WHERE team_id=? AND retired=0').get(t.team.id).c <= 1) bad('Keep at least one type in use.');
     q('UPDATE wb_types SET name=?, retired=? WHERE id=?').run(name, retired, ty.id);
     return { ok: true };
@@ -436,11 +466,12 @@ module.exports = function setupBuilds(x) {
     tx(() => ids.forEach((id, i) => q('UPDATE wb_types SET sort=? WHERE id=?').run(i, id)));
     return { ok: true };
   });
-  route('PUT', '/api/teams/:id/builds/options', ({ user, params, body }) => {   // { requireZip }
-    const t = teamNeed(user, params.id); managerOnly(t); const on = !!(body && body.requireZip);
-    if (on && !FILES.teamOn(t.team.id)) bad('Turn on Files for the team first, so agents have somewhere to attach zips.');
-    q('INSERT INTO wb_settings(team_id,require_zip,set_by,set_at) VALUES(?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET require_zip=excluded.require_zip, set_by=excluded.set_by, set_at=excluded.set_at').run(t.team.id, on ? 1 : 0, user.id, now());
-    return { requireZip: on };
+  route('PUT', '/api/teams/:id/builds/options', ({ user, params, body }) => {   // { requireZip } and/or { checklists }
+    const t = teamNeed(user, params.id); managerOnly(t); const B = body || {}, on = B.requireZip !== undefined ? !!B.requireZip : needsZip(t.team.id), cl = B.checklists !== undefined ? !!B.checklists : checklistsOn(t.team.id);
+    if (on && B.requireZip !== undefined && !FILES.teamOn(t.team.id)) bad('Turn on Files for the team first, so agents have somewhere to attach zips.');
+    q('INSERT INTO wb_settings(team_id,require_zip,checklists,set_by,set_at) VALUES(?,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET require_zip=excluded.require_zip, checklists=excluded.checklists, set_by=excluded.set_by, set_at=excluded.set_at').run(t.team.id, on ? 1 : 0, cl ? 1 : 0, user.id, now());
+    if (B.checklists !== undefined) audit(user.id, 'builds.checklists', { team: t.team.id, detail: { on: cl } });
+    return { requireZip: on, checklists: cl };
   });
   route('PUT', '/api/teams/:id/builds/hours', ({ user, params, body }) => {   // { userId: 0 for the team, days: [7] | null to use the team's }
     const t = teamNeed(user, params.id); managerOnly(t);

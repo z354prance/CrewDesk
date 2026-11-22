@@ -86,7 +86,8 @@ async function openBuild(id) {
   const hist = b.history.length ? '<section class="wbsec"><h3>This site’s history</h3><ul class="wbhist">' + b.history.map((h) => '<li><button class="linkbtn" data-act="wbOpen" data-id="' + h.id + '">' + esc(h.type) + '</button> · ' + (h.status === 'done' ? 'completed ' + day(h.completedAt) : 'started ' + day(h.createdAt)) + ' · ' + esc(h.agent || '') + (h.reopened ? ' · reopened' : '') + (h.linked ? ' · <b>linked</b>' : '') + '</li>').join('') + '</ul></section>' : '';
   const acts = [];
   if (C.work) acts.push(b.running ? '<button class="btn" data-act="wbClock" data-id="' + b.id + '" data-k="pause">Pause</button>' : '<button class="btn primary" data-act="wbClock" data-id="' + b.id + '" data-k="resume">Resume</button>');
-  if (C.complete) acts.push('<button class="btn primary" data-act="wbComplete" data-id="' + b.id + '"' + (b.requireZip && !b.hasZip ? ' disabled title="Attach the zip first"' : '') + '>Complete</button>');
+  const stepsLeft = b.steps ? b.steps.filter((s) => !s.done).length : 0;
+  if (C.complete) acts.push('<button class="btn primary" data-act="wbComplete" data-id="' + b.id + '"' + (b.requireZip && !b.hasZip ? ' disabled title="Attach the zip first"' : stepsLeft ? ' disabled title="Tick every step of the checklist first"' : '') + '>Complete</button>');
   if (C.handoff) acts.push('<button class="btn" data-act="wbHand">Hand off</button>');
   if (C.reassign) acts.push('<button class="btn" data-act="wbReassign">Reassign</button>');
   if (C.edit) acts.push('<button class="btn" data-act="wbEdit">Edit</button>');
@@ -104,7 +105,7 @@ async function openBuild(id) {
       (b.note ? '<p class="wbnotefull">' + esc(b.note) + '</p>' : '') +
       (b.link ? '<p class="sub" style="font-size:13px">Linked to the earlier <button class="linkbtn" data-act="wbOpen" data-id="' + b.link.id + '">' + esc(b.link.type) + '</button>' + (b.link.completedAt ? ' completed ' + day(b.link.completedAt) : '') + '.</p>' : '') +
       (C.complete && b.requireZip && !b.hasZip ? '<div class="banner info">Attach the build’s zip under Files before you complete it. Your manager asks for one on every build.</div>' : '') +
-      snap + files +
+      stepsHtml(b) + snap + files +
       '<section class="wbsec"><div class="wbsechead"><h3>Timeline</h3>' + (C.timeline ? '<button class="linkbtn" data-act="wbAddPause">' + ic('plus') + ' Add a pause</button>' : '') + '</div><ul class="wbtl">' + b.timeline.map(ev).join('') + '</ul>' +
         '<p class="sub wbfine">Working time leaves out time outside working hours' + (b.role === 'agent' ? '' : ' (set under Settings)') + '. A reassign or hand-off pauses the clock until the new agent resumes it.' + (C.timeline ? ' Your changes are marked and the agent can see them.' : '') + '</p></section>' +
       hist + '</div>' +
@@ -223,15 +224,29 @@ async function paintDash() {
 }
 CHANGE.wbRange = (el) => { WB.range = el.value; paintDash(); };
 
+// a build's checklist (when the manager turned checklists on and its type has steps)
+function stepsHtml(b) {
+  if (!b.steps) return '';
+  const n = b.steps.filter((s) => s.done).length;
+  return '<section class="wbsec"><div class="wbsechead"><h3>Checklist</h3><span class="muted">' + n + ' of ' + b.steps.length + ' done</span></div><div class="dchk">' + b.steps.map((s, i) => '<label class="dchkrow' + (s.done ? ' done' : '') + '"><input type="checkbox" data-change="wbStep" data-i="' + i + '"' + (s.done ? ' checked' : '') + (b.canTick ? '' : ' disabled') + '><span><i class="onbt">' + esc(s.t) + '</i>' +
+    (s.done && s.by ? '<small class="muted">' + esc(s.by) + (s.at ? ' · ' + day(s.at) : '') + '</small>' : '') + '</span></label>').join('') + '</div>' + (n < b.steps.length && b.canTick && b.status === 'active' ? '<p class="sub wbfine">Complete waits until every step is ticked.</p>' : '') + '</section>';
+}
+CHANGE.wbStep = async (el) => {
+  const b = WB.open; if (!b) return;
+  try { await api('POST', base() + '/' + b.id + '/steps/' + el.dataset.i, { done: el.checked }); } catch (e) { el.checked = !el.checked; return toast(e.message); }
+  await openBuild(b.id);
+};
 // ---------- settings: build types and working hours ----------
 async function paintSettings() {
   const st = WB.st = await api('GET', base() + '/settings'), E = st.canEdit;
   const types = st.types.map((t, i) => '<div class="wbtype' + (t.retired ? ' retired' : '') + '"><input value="' + esc(t.name) + '" maxlength="60" aria-label="Type name" data-tid="' + t.id + '"' + (E ? '' : ' disabled') + '>' +
     '<span class="muted wbused">' + t.used + ' build' + (t.used === 1 ? '' : 's') + (t.retired ? ' · not offered' : '') + '</span>' +
+    (E && st.checklists ? '<button class="btn sm" data-act="wbSteps" data-tid="' + t.id + '">' + ic('checkc') + ' Steps' + (t.steps.length ? ' (' + t.steps.length + ')' : '') + '</button>' : !E && st.checklists && t.steps.length ? '<span class="muted">' + t.steps.length + ' steps</span>' : '') +
     (E ? '<button class="btn sm" data-act="wbTypeSave" data-tid="' + t.id + '">Rename</button><button class="btn sm" data-act="wbTypeMove" data-i="' + i + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Move up">↑</button><button class="btn sm" data-act="wbTypeMove" data-i="' + i + '" data-d="1"' + (i < st.types.length - 1 ? '' : ' disabled') + ' aria-label="Move down">↓</button>' +
       '<button class="btn sm" data-act="wbTypeRetire" data-tid="' + t.id + '" data-r="' + (t.retired ? 0 : 1) + '">' + (t.retired ? 'Offer again' : 'Stop offering') + '</button>' : '') + '</div>').join('');
   const grid = (days, key, dis) => '<div class="wbhours" data-key="' + key + '">' + [1, 2, 3, 4, 5, 6, 0].map((i) => { const w = days[i]; return '<label class="wbday"><input type="checkbox" data-day="' + i + '"' + (w ? ' checked' : '') + (dis ? ' disabled' : '') + '> ' + WD[i] + '</label><input type="time" data-from="' + i + '" value="' + hm(w ? w[0] : 480) + '"' + (dis ? ' disabled' : '') + ' aria-label="' + WD[i] + ' start"><span class="muted">to</span><input type="time" data-to="' + i + '" value="' + hm(w ? w[1] : 1020) + '"' + (dis ? ' disabled' : '') + ' aria-label="' + WD[i] + ' end">'; }).join('') + '</div>';
-  $('#wbBody').innerHTML = '<section class="card pad"><h2>Completing a build</h2><label class="wbopt"><input type="checkbox" data-change="wbReqZip"' + (st.requireZip ? ' checked' : '') + (E && (st.filesOn || st.requireZip) ? '' : ' disabled') + '><span><b>A zip has to be attached before a build can be completed</b><br><span class="sub" style="font-size:13px">' + (st.filesOn ? 'Agents see Complete greyed out until the build has a file attached.' : 'Needs the team’s Files turned on (Team overview › Actions › Modules).') + '</span></span></label></section>' +
+  $('#wbBody').innerHTML = '<section class="card pad"><h2>Completing a build</h2><label class="wbopt"><input type="checkbox" data-change="wbReqZip"' + (st.requireZip ? ' checked' : '') + (E && (st.filesOn || st.requireZip) ? '' : ' disabled') + '><span><b>A zip has to be attached before a build can be completed</b><br><span class="sub" style="font-size:13px">' + (st.filesOn ? 'Agents see Complete greyed out until the build has a file attached.' : 'Needs the team’s Files turned on (Team overview › Actions › Modules).') + '</span></span></label>' +
+      '<label class="wbopt"><input type="checkbox" data-change="wbChecklists"' + (st.checklists ? ' checked' : '') + (E ? '' : ' disabled') + '><span><b>A checklist for each build type</b><br><span class="sub" style="font-size:13px">Give each type its steps (under Build types, below). The agent ticks them off on the build, and Complete waits until every step is ticked.</span></span></label></section>' +
     '<section class="card pad"><h2>Build types</h2><p class="sub" style="font-size:13px;margin:4px 0 12px">What agents choose from when they start a build. A type you stop offering stays on the builds that have it, and in the filters.</p><div class="wbtypes">' + types + '</div>' +
       (E ? '<form class="row" data-form="wbTypeAdd" style="margin-top:12px"><input name="name" placeholder="New type" maxlength="60" required style="flex:1 1 200px"><button class="btn primary">Add type</button></form>' : '') + '</section>' +
     '<section class="card pad"><h2>Working hours</h2><p class="sub" style="font-size:13px;margin:4px 0 12px">Build time only counts during these hours, so nights and weekends don’t add up while a build sits unpaused. Changes count from today on; earlier days keep the hours they had.</p>' +
@@ -243,6 +258,12 @@ async function paintSettings() {
 }
 const readGrid = (key) => { const g = document.querySelector('.wbhours[data-key="' + key + '"]'), m = (v) => { const [h, mm] = v.split(':').map(Number); return h * 60 + mm; };
   return [0, 1, 2, 3, 4, 5, 6].map((i) => g.querySelector('[data-day="' + i + '"]').checked ? [m(g.querySelector('[data-from="' + i + '"]').value || '08:00'), m(g.querySelector('[data-to="' + i + '"]').value || '17:00')] : null); };
+CHANGE.wbChecklists = async (el) => { try { await api('PUT', base() + '/options', { checklists: el.checked }); toast(el.checked ? 'Checklists are on. Add steps to each build type.' : 'Checklists are off. Builds complete without them.'); await paintSettings(); } catch (e) { el.checked = !el.checked; toast(e.message); } };
+ACT.wbSteps = (el) => {
+  const t = WB.st.types.find((x) => x.id === +el.dataset.tid); if (!t) return;
+  modal('<h2>Steps for ' + esc(t.name) + '</h2><p class="sub">One step per line, in order. A build keeps the ticks of steps whose wording you keep.</p><form data-form="wbStepsSave" data-tid="' + t.id + '" class="cdform"><textarea name="steps" class="ta" rows="10" placeholder="Check the contact form\nTest on a phone\nSend the client the link">' + esc(t.steps.join('\n')) + '</textarea><div class="err"></div><div class="row end"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Save steps</button></div></form>');
+};
+FORM.wbStepsSave = async (d, f) => { await api('PATCH', base() + '/types/' + f.dataset.tid, { steps: String(d.steps || '').split('\n') }); closeModal(); toast('Steps saved.'); await paintSettings(); };
 CHANGE.wbReqZip = async (el) => { try { await api('PUT', base() + '/options', { requireZip: el.checked }); toast(el.checked ? 'A zip is now needed to complete a build.' : 'Builds can be completed without a zip.'); } catch (e) { el.checked = !el.checked; toast(e.message); } };
 ACT.wbHoursSave = async (el) => { try { await api('PUT', base() + '/hours', { userId: +el.dataset.key, days: readGrid(el.dataset.key) }); toast('Working hours saved. They count from today.'); } catch (e) { toast(e.message); } };
 CHANGE.wbOwnHours = async (el) => { try { await api('PUT', base() + '/hours', { userId: +el.dataset.uid, days: el.value === 'own' ? WB.st.hours : null }); await paintSettings(); toast(el.value === 'own' ? 'Set their hours below.' : 'They use the team’s hours now.'); } catch (e) { toast(e.message); } };

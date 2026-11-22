@@ -38,6 +38,13 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   reads earlier days but can't change them, and the old manager loses it. Across departments only the agent keeps
   reading it. On a move to a team with no manager, the agent holds the 1x1 until the team has one.
 - A moved agent stays in the old department's chats (decided Nov 19); they aren't removed or made read-only.
+- **Agents seeing teammates' upcoming time off** (decided Nov 22): when a manager turns on "the team can see the
+  schedule", agents see their teammates' pre-planned time off with its type and hours, so they can plan around who's
+  out. Any other time off shows only as "Off"; never notes or reasons. This is the one exception to "agents never see
+  attendance", and it's off unless the manager turns it on.
+- A manager's shadow is an agent, so it never sees more of the team's attendance than agents can: on the schedule,
+  pre-planned time off with its type and hours and anything else as "Off"; on Team status history, no notes on a
+  teammate's days.
 - Goals in a 1x1 follow the 1x1 rule; only the manager sets them; a shadow the agent let in may add progress notes,
   labeled. Goals never appear on Home.
 - CARE: the average on Team overview is the current month only, and only for the agent's own manager and the director.
@@ -62,8 +69,69 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   be read. Keep the key, or the recovery key, somewhere other than the data's backups.
 - The database upgrades in place on every start (add-column checks, `CREATE ... IF NOT EXISTS`); user data is never
   dropped. Older schemas are kept in `tests/fixtures/upgrades/` and tested.
+- What CrewDesk keeps, and for how long, is listed for admins under Storage & backups (`server/retention.js`). A test
+  compares each number with the constant in its module, so the page can't drift from the code.
 - The app was first called Absence Tracker. The database file was renamed to `crewdesk.db` (renamed automatically on
   start); calendar event IDs still end in `@absence-tracker` so synced calendars don't churn.
+
+**Running it at a company** (decided Nov 22)
+- The attendance lines (at risk, middle, critical; 4%, 5% and 6% to start) are one company-wide setting that only
+  admins change, on the Holidays page. Not per department or per team: it's a company rule. Admins set the numbers
+  only and still never see anyone's attendance; browsers get the lines with `/api/me` and do the math.
+- Health has a "Getting CrewDesk set up" list that ticks itself off: time zone, company holidays (changed, or
+  confirmed as right, since CrewDesk starts with US holidays), sign-in (single sign-on on, or a two-step code for every
+  admin), off-site backups, encryption, recovery codes for every admin.
+- Single sign-on: Health lists linked accounts not seen through the provider for 30 days, so an admin can turn off
+  the accounts of people who left. CrewDesk doesn't turn accounts off by itself: a person Keycloak refuses never comes
+  back to CrewDesk, so CrewDesk can't tell who was refused. A nightly check through Keycloak's admin API was turned
+  down (it would need a service account in Keycloak).
+
+**Notes** (decided Nov 22)
+- Earlier versions for all five kinds of notes (team, department, Leadership, 1x1 days, Shared notes). One version per
+  sitting: the same person saving again within 15 minutes adds nothing. The newest 50 per note are kept. The list is
+  read by exactly the people who read the note (for a 1x1: the manager and agent, the director read-only, a shadow the
+  agent let in, and only the agent after a move to another department). Restore goes through the note's normal save,
+  so a shadow's restore is a draft where drafts apply and 1x1 days from before a move stay read-only. Contents never go
+  in the activity log. Versions aren't in team or department backup files; they are in the nightly backups.
+- To-do lists in notes (`<ul class="todo">`): writers tick items on the page. Today's team notes offer the items left
+  unticked in the last day's notes ("carry forward"); nothing is copied unless the writer says so.
+- A 1x1's rhythm (every week, two weeks or month) is the manager's own setting; the agent sees nothing new. Weekly
+  works as before. The director's 1x1 overview still counts weeks.
+
+**Schedules** (decided Nov 22)
+- Auto repeat leaves a day empty when the agent has a full day of pre-planned time off on it (as many hours as the
+  repeating shift's work, lunch not counted). Part of a day still gets the shift.
+- Change history of a published week (each publish after the first, and auto repeat's fills): which days changed, from
+  what to what, who planned each day (a shadow labeled) and who published. The manager's and director's only; kept 400
+  days; not in team backups.
+
+**Modules** (decided Nov 22)
+- Bulletin: an announcement can be **must read** (it shows under Needs your attention until each person says they've
+  read it; the poster and other leads see who hasn't). Announcements and polls can **go up later**; until then only the
+  person who wrote them sees them (a shadow posts now, or asks the manager to). Ended announcements and polls closed over
+  a week ago move to an **Archive** tab, read by the same people as before.
+- Messages can be **sent later** (a minute to 30 days ahead, 20 waiting per person). Only the writer sees one waiting;
+  at its time it goes out as theirs, after the same checks as sending (still in the chat, still allowed to message that
+  person, files still theirs to share). One that can't go any more is dropped.
+- Website builds: **a checklist per build type** is an option the manager turns on. Each type has its steps; each build
+  keeps its own ticks; Complete waits for every step. The agent on the build ticks them, and the manager can while it's
+  in progress.
+- Crosstrain Matrix: a **training plan** (trainer from the department, target date) on In training; overdue ones are
+  flagged. The department's leads only; a shadow with the Crosstrain part never sees plans. A plan ends when the level
+  changes from In training.
+- Search everything looks **inside** Word (.docx), text, Markdown and CSV files, only among files the person can open.
+  The words are held in memory only, never in the database or on disk, so Files kept encrypted stay encrypted at rest;
+  after a restart they're read again in the background. Files over 10 MB and PDFs (no parser without add-on packages)
+  aren't searched inside.
+- Outage board: **outage summaries** are an option; each finished outage in History gets a printable one-page timeline
+  for the department's leads only (not the Outage team, not agents).
+
+**Everyone** (decided Nov 22)
+- Org chart: everyone in a department reads who's who (director, teams, managers, agents): names and teams only. A
+  Team status dot shows only for people whose team board the reader already sees, as in Messages. Never admins.
+- A person's checklists show on their own Calendar on the days they're for; planner data stays owner-only.
+- The director's Teams overview draws the department's six-month trend and each team's side by side, from the
+  teams' attendance the director already reads (no new route).
 
 ## Parked (designed or discussed, not built)
 
@@ -80,8 +148,6 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   throwaway Keycloak (`deploy/k8s/test/keycloak.yaml`).
 - **Date-dependent tests:** the suite runs on a fixed clock. `node scripts/test-year.js --step 7` runs it across a
   year; only a sample of days has been run so far.
-- **Deeper review** of `schedules.js`, `status.js` and `builds.js`: their routes and by-id permission checks were
-  probed, but not every branch was read line by line.
 - **Built-in content** (trivia, game libraries, break-card facts) was written from well-known facts and hasn't been
   reviewed by a second person. A wrong answer can only be fixed in the code.
 
@@ -102,6 +168,15 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
 - **Manager shadow:** on an extra team; Shared notes, Files or the Outage board as shadow parts.
 - **Metrics and builds:** metric targets, Agent metrics on agent records, the report average on My metrics, a Website
   builds turnaround report.
+- **Hours checks while planning** (contracted hours per agent, a week over or under them, under 10 hours of rest
+  between shifts): built Nov 22 and taken out the same day after negative reactions from the people using it. A database
+  from that day may still hold an unused `sc_hours` table; nothing reads it.
+- **Ideas offered Nov 22, not picked:** a maintenance notice, holidays per department, a read-only mode, a one-page
+  attendance summary for a 1x1, a notice when someone crosses a line, parked topics for the next 1x1, agents marking
+  when they can't work, printing or downloading the schedule week, re-checking skills on a schedule, review dates on
+  files, a director's one-page month, recently opened in search, saved views on Team overview, and leave balances
+  (the company's payroll system, Paycom, handles them). Running the restore check on demand already exists (Health ›
+  Check now).
 - **Outage board:** templates, extra "something changed" cues; a Known issues list per department.
 - **Messages:** Giphy search, reply snippets, opening Zulip in a tab, growing Messages into a Zulip replacement,
   CrewDesk creating or syncing Zulip channels, removing a moved agent from old chats.

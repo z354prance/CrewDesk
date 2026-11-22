@@ -14,7 +14,12 @@ module.exports = function setupBulletin(x) {
   CREATE TABLE IF NOT EXISTS onboarding(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS onboarding_items(id INTEGER PRIMARY KEY, list_id INTEGER NOT NULL REFERENCES onboarding(id) ON DELETE CASCADE, text TEXT NOT NULL, pos INTEGER NOT NULL, done_at INTEGER, done_by INTEGER);
   `);
-  const KINDS = ['announce', 'poll', 'link'];
+  // Nov 22: "must read" announcements (everyone is asked to say they've read it; the poster sees who hasn't), posts that go
+  // up later (publish_at: until then only the person who wrote it sees it), and an archive of announcements past their end
+  // date and polls closed over a week ago.
+  for (const [col, def] of [['must', 'INTEGER NOT NULL DEFAULT 0'], ['publish_at', 'INTEGER']]) if (!q('PRAGMA table_info(bl_posts)').all().some((c) => c.name === col)) db.exec('ALTER TABLE bl_posts ADD COLUMN ' + col + ' ' + def);
+  const KINDS = ['announce', 'poll', 'link'], LATER_MAX = 60 * 864e5;
+  const isUp = (p) => !p.publish_at || p.publish_at <= now();   // published (not waiting for its time)
   const userById = (id) => q("SELECT * FROM users WHERE id=? AND disabled=0 AND role<>'admin'").get(+id);
   const nameOf = (id) => (q('SELECT name FROM users WHERE id=?').get(id) || {}).name || null;
 
@@ -58,7 +63,7 @@ module.exports = function setupBulletin(x) {
     for (const c of MSG().circles(u)) if (c[0] === 'd' && canPost(u, c)) out.push({ scope: c, name: nameOfScope(c), kind: 'department' });
     return out;
   };
-  const visible = (u, p) => scopesOf(u).has(p.scope) || p.created_by === u.id;
+  const visible = (u, p) => p.created_by === u.id || (scopesOf(u).has(p.scope) && isUp(p));
   function needPost(u, id, write) {
     const p = q('SELECT * FROM bl_posts WHERE id=?').get(+id);
     if (!p || !visible(u, p) || (write && !(p.created_by === u.id || canPost(u, p.scope)))) throw new HttpError(404, 'That isn’t here any more.');
@@ -68,13 +73,13 @@ module.exports = function setupBulletin(x) {
   // ---------- reading ----------
   function out(u, p) {
     const o = { id: p.id, kind: p.kind, scope: p.scope, where: nameOfScope(p.scope), title: p.title, body: p.body, by: nameOf(p.created_by), mine: p.created_by === u.id,
-      canEdit: p.created_by === u.id || canPost(u, p.scope), at: p.created_at, until: p.until || null, ...(SH && SH.marked('bl', p.id).has(p.created_by) ? { byShadow: true } : {}) };
+      canEdit: p.created_by === u.id || canPost(u, p.scope), at: isUp(p) ? p.publish_at || p.created_at : p.created_at, until: p.until || null, must: !!p.must, ...(isUp(p) ? {} : { later: p.publish_at }), ...(SH && SH.marked('bl', p.id).has(p.created_by) ? { byShadow: true } : {}) };
     const lead = o.canEdit || !!shadowTeam(u, p.scope);   // a shadow with Bulletin sees what a lead sees
     if (p.kind === 'link') o.url = p.url;
     if (p.kind === 'announce') {
       o.read = !!q('SELECT 1 FROM bl_reads WHERE post_id=? AND user_id=?').get(p.id, u.id);
       if (lead) { const aud = audienceOf(p.scope).filter((x) => x.id !== p.created_by), seen = new Set(q('SELECT user_id FROM bl_reads WHERE post_id=?').all(p.id).map((r) => r.user_id));
-        o.readBy = aud.map((x) => ({ id: x.id, name: x.name, read: seen.has(x.id) })).sort((a, b) => a.name.localeCompare(b.name)); }
+        o.readBy = aud.map((x) => ({ id: x.id, name: x.name, read: seen.has(x.id) })).sort((a, b) => a.name.localeCompare(b.name)); o.notRead = o.readBy.filter((x) => !x.read).length; }
     }
     if (p.kind === 'poll') {
       const opts = JSON.parse(p.options || '[]'), votes = q('SELECT user_id, choice FROM bl_votes WHERE post_id=?').all(p.id), mine = votes.find((v) => v.user_id === u.id);
@@ -86,10 +91,27 @@ module.exports = function setupBulletin(x) {
   }
   route('GET', '/api/bulletin', ({ user }) => {
     if (user.role === 'admin') deny();
-    const sc = [...scopesOf(user)], ph = sc.map(() => '?').join(','), t = today(), weekAgo = Date.now() - 7 * 864e5;
+    const sc = [...scopesOf(user)], ph = sc.map(() => '?').join(','), t = today(), weekAgo = now() - 7 * 864e5;
     const rows = sc.length ? q(`SELECT * FROM bl_posts WHERE scope IN (${ph}) OR created_by=? ORDER BY CASE kind WHEN 'link' THEN pos END, created_at DESC`).all(...sc, user.id) : q('SELECT * FROM bl_posts WHERE created_by=? ORDER BY created_at DESC').all(user.id);
-    const live = rows.filter((p) => p.kind === 'link' || (p.kind === 'announce' ? !p.until || p.until >= t : !(p.closed_at || (p.until && p.until < t)) || Math.max(p.closed_at || 0, p.until ? Date.parse(p.until + 'T23:59:59') : 0) >= weekAgo || p.created_by === user.id));
+    const live = rows.filter((p) => isUp(p) || p.created_by === user.id).filter((p) => p.kind === 'link' || (p.kind === 'announce' ? !p.until || p.until >= t : !(p.closed_at || (p.until && p.until < t)) || Math.max(p.closed_at || 0, p.until ? Date.parse(p.until + 'T23:59:59') : 0) >= weekAgo || p.created_by === user.id));
     return { posts: live.map((p) => out(user, p)), canPost: postable(user), today: t };
+  });
+
+  // the archive: announcements past their end date and polls closed over a week ago, newest first (read-only)
+  route('GET', '/api/bulletin/archive', ({ user }) => {
+    if (user.role === 'admin') deny();
+    const sc = [...scopesOf(user)], t = today(), weekAgo = now() - 7 * 864e5; if (!sc.length) return { posts: [] };
+    const rows = q(`SELECT * FROM bl_posts WHERE scope IN (${sc.map(() => '?').join(',')}) AND kind<>'link' ORDER BY created_at DESC LIMIT 400`).all(...sc).filter(isUp)
+      .filter((p) => { if (p.kind === 'announce') return !!p.until && p.until < t;
+        const ended = Math.max(p.closed_at || 0, p.until && p.until < t ? Date.parse(p.until + 'T23:59:59') : 0); return ended > 0 && ended < weekAgo; });   // a poll: closed over a week ago
+    return { posts: rows.slice(0, 200).map((p) => out(user, p)) };
+  });
+  // must-read announcements this person hasn't said they've read (Home › Needs your attention)
+  route('GET', '/api/bulletin/mustread', ({ user }) => {
+    if (user.role === 'admin') deny();
+    const sc = [...scopesOf(user)], t = today(); if (!sc.length) return { posts: [] };
+    return { posts: q(`SELECT p.* FROM bl_posts p WHERE p.scope IN (${sc.map(() => '?').join(',')}) AND p.kind='announce' AND p.must=1 AND (p.until IS NULL OR p.until>=?) AND p.created_by IS NOT ? AND NOT EXISTS(SELECT 1 FROM bl_reads r WHERE r.post_id=p.id AND r.user_id=?)`).all(...sc, t, user.id, user.id)
+      .filter(isUp).map((p) => ({ id: p.id, title: p.title, where: nameOfScope(p.scope), by: nameOf(p.created_by) })) };
   });
 
   // ---------- posting ----------
@@ -105,6 +127,10 @@ module.exports = function setupBulletin(x) {
     const until = b.until !== undefined ? b.until : old?.until;
     if (until) { if (!isDate(until) || until < today()) bad(kind === 'poll' ? 'Pick when the poll closes (today or later).' : 'Pick a day, today or later.'); r.until = until; }
     else if (kind === 'poll') r.until = null;
+    r.must = kind === 'announce' && !!(b.must !== undefined ? b.must : old?.must) ? 1 : 0;
+    const later = b.later !== undefined ? b.later : old && old.publish_at > now() ? old.publish_at : null;   // a time to go up; a post that's up stays up
+    if (later) { const at = Math.round(+later); if (!(at > now() + 60e3) || at > now() + LATER_MAX) bad('Pick a time to post it, from a minute from now to 60 days ahead.'); if (r.until && Date.parse(r.until + 'T23:59:59') < at) bad('It would end before it goes up. Pick a later end date.'); r.publish_at = at; }
+    else r.publish_at = old && old.publish_at && old.publish_at <= now() ? old.publish_at : null;
     return r;
   }
   route('POST', '/api/bulletin', ({ user, body }) => {
@@ -112,9 +138,10 @@ module.exports = function setupBulletin(x) {
     const asShadow = !canPost(user, b.scope) && shadowWrites(user, b.scope); if (!canPost(user, b.scope) && !asShadow) deny();
     if (asShadow && kind === 'link') deny();
     const c = clean(kind, b), team = asShadow ? +b.scope.slice(1) : null;
+    if (asShadow && c.publish_at) bad('Post it now, or ask your manager to post it later.');
     if (asShadow && shadowTeam(user, b.scope).drafts) return { draft: SH.draft(user, team, 'bulletin', { kind, scope: b.scope, ...c }) };   // waits for the manager
     const pos = kind === 'link' ? ((q("SELECT MAX(pos) m FROM bl_posts WHERE kind='link' AND scope=?").get(b.scope) || {}).m ?? -1) + 1 : null;
-    const id = q('INSERT INTO bl_posts(kind,scope,title,body,url,options,until,pos,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(kind, b.scope, c.title, c.body, c.url, c.options, c.until, pos, user.id, now()).lastInsertRowid;
+    const id = q('INSERT INTO bl_posts(kind,scope,title,body,url,options,until,pos,created_by,created_at,must,publish_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(kind, b.scope, c.title, c.body, c.url, c.options, c.until, pos, user.id, now(), c.must, c.publish_at).lastInsertRowid;
     if (kind === 'announce') q('INSERT OR IGNORE INTO bl_reads(post_id,user_id,at) VALUES(?,?,?)').run(id, user.id, now());
     audit(user.id, 'bulletin.' + kind + '_posted', {});
     if (asShadow) SH.did(user, team, 'bulletin', { mark: ['bl', id], link: '#/bulletin' });
@@ -138,7 +165,7 @@ module.exports = function setupBulletin(x) {
     if (b.reopen) { q('UPDATE bl_posts SET closed_at=NULL WHERE id=?').run(p.id); return { ok: true }; }
     const c = clean(p.kind, b, p);
     if (p.kind === 'poll' && b.options && q('SELECT 1 FROM bl_votes WHERE post_id=?').get(p.id) && c.options !== p.options) bad('People have voted, so the answers can’t change. Close this poll and start another.');
-    q('UPDATE bl_posts SET title=?, body=?, url=?, options=?, until=? WHERE id=?').run(c.title, c.body, c.url, c.options, c.until, p.id);
+    q('UPDATE bl_posts SET title=?, body=?, url=?, options=?, until=?, must=?, publish_at=? WHERE id=?').run(c.title, c.body, c.url, c.options, c.until, c.must, c.publish_at, p.id);
     return { ok: true };
   });
   route('DELETE', '/api/bulletin/:id', ({ user, params }) => {
@@ -158,7 +185,7 @@ module.exports = function setupBulletin(x) {
   });
   route('PUT', '/api/bulletin/:id/vote', ({ user, params, body }) => {
     const p = needPost(user, params.id); if (p.kind !== 'poll') bad('That isn’t a poll.');
-    if (!scopesOf(user).has(p.scope)) deny();
+    if (!scopesOf(user).has(p.scope) || !isUp(p)) deny();
     if (p.closed_at || (p.until && p.until < today())) bad('This poll has closed.');
     const opts = JSON.parse(p.options || '[]'), c = body && body.choice;
     if (c == null) { q('DELETE FROM bl_votes WHERE post_id=? AND user_id=?').run(p.id, user.id); return { ok: true }; }

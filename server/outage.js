@@ -32,6 +32,8 @@ module.exports = function setupOutage(x) {
     state TEXT NOT NULL DEFAULT 'open', handled_by INTEGER, handled_at INTEGER, incident_id INTEGER);
   CREATE INDEX IF NOT EXISTS ob_reports_dept ON ob_reports(department_id, state);
   `);
+  // outage summaries (Nov 22): an option the leads turn on; then each finished outage has a one-page timeline, for the leads only
+  if (!q('PRAGMA table_info(ob_dept)').all().some((c) => c.name === 'summaries')) db.exec('ALTER TABLE ob_dept ADD COLUMN summaries INTEGER NOT NULL DEFAULT 0');
   const STATES = ['degraded', 'down', 'maintenance'], RANK = { down: 3, degraded: 2, maintenance: 1 };
   const KEEP = [7, 14, 30], DAY = 864e5, UNDO_MS = 10 * 60e3, MAX_SERVICES = 40;
   const ICON_LIST = ['globe', 'mail', 'phonein', 'chat', 'storage', 'key', 'link', 'files', 'building', 'lock', 'power', 'sms'];
@@ -137,7 +139,7 @@ module.exports = function setupOutage(x) {
     const ds = q('SELECT id, name FROM departments ORDER BY name COLLATE NOCASE').all().filter((d) => isLead(user, d.id));
     return { allowed: allowed(), departments: ds.map((d) => { const set = setup(d.id), on = !!(set && set.on_flag); return { id: d.id, name: d.name, on, ...(on ? settingsOf(d.id) : {}) }; }) };
   });
-  const settingsOf = (d) => { const set = setup(d), crew = crewList(d); return { reports: !!set.reports, keepDays: set.keep_days, crew }; };
+  const settingsOf = (d) => { const set = setup(d), crew = crewList(d); return { reports: !!set.reports, keepDays: set.keep_days, summaries: !!set.summaries, crew }; };
   const crewList = (d) => ({
     users: q(`SELECT u.id, u.name FROM ob_crew c JOIN users u ON u.id=c.user_id WHERE c.department_id=? AND u.disabled=0 ORDER BY u.name COLLATE NOCASE`).all(d),
     teams: q('SELECT t.id, t.name FROM ob_crew_teams ct JOIN teams t ON t.id=ct.team_id WHERE ct.department_id=? AND t.department_id=? ORDER BY t.name COLLATE NOCASE').all(d, d) });
@@ -152,7 +154,7 @@ module.exports = function setupOutage(x) {
         cancelled, planned: i.starts_at > i.resolved_at, minutes: cancelled ? 0 : Math.max(0, Math.round((i.resolved_at - i.starts_at) / 60e3)), fromReport: !!i.from_report, updates: ups,
         canUndo: role !== 'viewer' && i.resolved_by != null && now() - i.resolved_at < UNDO_MS && !openOf(i.service_id) };
     });
-    const out = { dept: { id: d.id, name: d.name }, role, run: role !== 'viewer', lead: role === 'lead', reports: !!set.reports, keepDays: keep, services, history, now: now(), icons: ICON_LIST };
+    const out = { dept: { id: d.id, name: d.name }, role, run: role !== 'viewer', lead: role === 'lead', reports: !!set.reports, keepDays: keep, services, history, now: now(), icons: ICON_LIST, ...(role === 'lead' ? { summaries: !!set.summaries } : {}) };
     const retired = q('SELECT id, name FROM ob_services WHERE department_id=? AND retired_at IS NOT NULL AND retired_at>? ORDER BY retired_at DESC').all(d.id, now() - UNDO_MS);
     if (role !== 'viewer') out.retired = retired;
     // reports: the people who run the board see every open one with who sent it; anyone else only their own
@@ -187,12 +189,24 @@ module.exports = function setupOutage(x) {
     audit(user.id, body && body.on ? 'outage.module_on' : 'outage.module_off', { detail: { department: d.id } });
     return { ok: true, ...(body && body.on ? settingsOf(d.id) : {}) };
   });
-  route('PUT', '/api/outage/:id/settings', ({ user, params, body }) => {   // { reports, keepDays }
+  route('PUT', '/api/outage/:id/settings', ({ user, params, body }) => {   // { reports, keepDays, summaries }
     const { d } = need(user, params.id, 'lead'), b = body || {};
+    if (b.summaries !== undefined) q('UPDATE ob_dept SET summaries=? WHERE department_id=?').run(b.summaries ? 1 : 0, d.id);
     if (b.reports !== undefined) q('UPDATE ob_dept SET reports=? WHERE department_id=?').run(b.reports ? 1 : 0, d.id);
     if (b.keepDays !== undefined) { if (!KEEP.includes(+b.keepDays)) bad('Keep history for 7, 14 or 30 days.'); q('UPDATE ob_dept SET keep_days=? WHERE department_id=?').run(+b.keepDays, d.id); }
     audit(user.id, 'outage.settings', { detail: { department: d.id } });
     return settingsOf(d.id);
+  });
+  // one finished outage on one page: the service, how bad it got, when it started and ended, how long, every update with who
+  // and when, and how many reports led to it. The department's leads, with summaries on; while it's in History.
+  route('GET', '/api/outage/incidents/:id/summary', ({ user, params }) => {
+    const i = q('SELECT i.*, s.department_id, s.name sname, s.icon sicon FROM ob_incidents i JOIN ob_services s ON s.id=i.service_id WHERE i.id=?').get(+params.id); if (!i) deny();
+    const { d, set } = need(user, i.department_id, 'lead'); if (!set.summaries) throw new HttpError(403, 'Outage summaries are off. Turn them on in the board’s settings.');
+    if (!i.resolved_at) bad('This outage is still going.');
+    const ups = updatesOf(i.id), peak = ups.reduce((m, u) => (u.state && RANK[u.state] > RANK[m] ? u.state : m), i.state), cancelled = ups.some((u) => u.kind === 'cancel');
+    return { dept: d.name, service: i.sname, icon: i.sicon, state: peak, what: i.what, todo: i.todo, startsAt: i.starts_at, endsAt: i.ends_at, resolvedAt: i.resolved_at, cancelled,
+      minutes: cancelled ? 0 : Math.max(0, Math.round((i.resolved_at - i.starts_at) / 60e3)), by: nameOf(i.created_by), resolvedBy: nameOf(i.resolved_by), fromReport: !!i.from_report,
+      reports: q('SELECT COUNT(*) c FROM ob_reports WHERE incident_id=?').get(i.id).c, updates: ups };
   });
   route('PUT', '/api/outage/:id/crew', ({ user, params, body }) => {   // { users: [ids], teams: [ids] }: replaces the Outage team
     const { d } = need(user, params.id, 'lead'), b = body || {};

@@ -279,6 +279,7 @@ function dayItems(k) {
     evs: d.events.filter((x) => x.occurs === k && visible(x)),
     note: d.dayNotes.find((n) => n.date === k),
     pto: ptoDay(k),
+    lists: (d.checklists || []).filter((x) => x.date === k),
   };
 }
 function renderCalGrid() {
@@ -288,7 +289,8 @@ function renderCalGrid() {
     const chips = it.hol.map((x) => '<div class="chip hol">' + esc(x.name) + '</div>')
       .concat(it.abs.map((x) => '<div class="chip ' + x.cat + '">' + esc(x.type) + ' ' + hrs(x.hours) + 'h</div>'))
       .concat(it.pto.map((p) => '<div class="chip pto' + (p.over ? ' over' : '') + '">Time off · ' + p.x.people.length + ', ' + hrs(p.x.hours) + 'h</div>'))
-      .concat(it.evs.map((e) => '<div class="chip"' + evStyle(e) + '>' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</div>'));
+      .concat(it.evs.map((e) => '<div class="chip"' + evStyle(e) + '>' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</div>'))
+      .concat(it.lists.map((x) => '<div class="chip list' + (x.done >= x.total ? ' done' : '') + '">' + (x.due ? tfmt(x.due) + ' ' : '') + esc(x.name) + '</div>'));
     h += '<button class="calcell' + (d.getMonth() !== PL.month.getMonth() ? ' other' : '') + (k === td ? ' today' : '') + (k === PL.sel ? ' sel' : '') + '" data-act="calPick" data-d="' + k + '" aria-label="' + nice(d) + (chips.length ? ', ' + chips.length + ' items' : '') + '">' +
       '<span class="n">' + d.getDate() + '</span>' + chips.slice(0, 3).join('') + (chips.length > 3 ? '<span class="more">+' + (chips.length - 3) + ' more</span>' : '') +
       (it.note && it.note.body.trim() ? '<span class="chip note">' + ic('notes') + ' ' + esc(it.note.title || it.note.body.split('\n')[0]) + '</span>' : '') + '</button>';
@@ -308,6 +310,7 @@ function renderCalDay() {
       (e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + repeatText(e) + (e.alerts.length ? ' · ' + ic('bell') + ' ' + e.alerts.length : '') + '</span>' +
       (e.details ? '<span class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</span>' : '') + '</button>').join('') : '<p class="muted" style="margin:0 0 8px">Nothing scheduled.</p>') +
     '<button class="btn sm" data-act="calNew" style="margin-top:4px">' + ic('plus') + ' Add event on this day</button>' +
+    (it.lists.length ? '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:18px 0 8px">Checklists</h2>' + it.lists.map((x) => '<a class="evrow" href="#/checklists"><b>' + ic('checkc') + ' ' + esc(x.name) + '</b><span class="muted">' + (x.due ? 'Due by ' + tfmt(x.due) + ' · ' : '') + x.done + ' of ' + x.total + ' done</span></a>').join('') : '') +
     '<h2 style="font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin:18px 0 8px">Day note</h2>' +
     fmtBar('dayNote', true) + '<textarea id="dayNote" class="ta" rows="5" placeholder="Jot something about this day…">' + esc(it.note ? it.note.body : '') + '</textarea><div class="muted" id="dayNoteState" style="font-size:12px;min-height:16px"></div>';
   const ta = $('#dayNote'); ta.dataset.d = k;

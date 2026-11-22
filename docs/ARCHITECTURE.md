@@ -5,7 +5,7 @@ A map of how CrewDesk is put together, for developers and AI assistants. The rul
 ## The pieces
 
 ```
-server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore
+server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore, the org chart (/api/org)
 server/teamnotes.js    team notes (one rich page per team per day), 1x1s, pictures, the HTML sanitizer, director status
 server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords)
 server/extcal.js       CalDAV client: shows a person's other calendars (any CalDAV server) read-only in CrewDesk
@@ -15,6 +15,8 @@ server/cde.js          the encrypted file format (AES-256-GCM in 64 KiB pieces, 
 server/atrest.js       Files' contents and pictures on this disk, plain or <name>.enc; converts them (and their backups) in the background
 server/hostsettings.js Health > Server settings: time zone, address, proxies in front, backups kept, company certificates (in place of environment variables)
 server/health.js       Admin > Health: disk, the nightly backup and its weekly restore check, file storage, the helpers, the version; sizes and states only
+server/versions.js     earlier versions of team, department and Leadership notes, 1x1 days and Shared notes (note_versions); each note's routes decide who reads them
+server/retention.js    Storage & backups › What CrewDesk keeps: how long each kind of thing stays (tests/handoff-admin.test.js checks it against the code)
 server/meters.js       Server load for Health: CPU, memory and network from the container's cgroup (v2 or v1), sampled every 5 s, 15 min in memory
 server/sidecars.js     starts and watches the helpers inside the Docker image while an admin has them on: the website snapshot helper and ClamAV
 server/snapshot.js     asks the snapshot helper (helper/snapshot/server.js, Chromium) for a full-page picture of a public website
@@ -23,10 +25,10 @@ server/offsite.js      off-site copies of the nightly backups on Nextcloud, kept
 server/recover-admin.js run on the server when every admin is locked out: lists admins, gives one a temporary password (see DEPLOY.md)
 server/teamdata.js     team and department backup & restore: JSON files with rosters, attendance, team notes, shared notes, 1x1s and pictures
 server/modules.js      team modules a manager turns on per team (admin switch for everyone), and the Shared notes module
-server/files.js        Files (a module): team, department, leadership and personal spaces, uploads, versions, recycle bin; bytes in data/files/<sha256>
-server/builds.js       Website builds (a team module an admin or the director turns on): builds, timeline, working hours, library, dashboard; zips via files.js
+server/files.js        Files (a module): team, department, leadership and personal spaces, uploads, versions, recycle bin; bytes in data/files/<sha256>; the words inside documents for search (in memory only)
+server/builds.js       Website builds (a team module an admin or the director turns on): builds, timeline, working hours, library, dashboard, an optional checklist per build type; zips via files.js
 server/status.js       Team status (a team module): statuses, the board, history (st_log), automatic Offline, pauses/resumes builds
-server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub (an overnight shift is stored on its start day with end past 1440, up to 16h), publish → notices + Work schedule calendar events, adherence, floating breaks
+server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub (an overnight shift is stored on its start day with end past 1440, up to 16h), publish → notices + Work schedule calendar events, adherence, floating breaks, auto repeat and the change history of published weeks (sc_changes)
 server/play.js         Games (a team module): rooms a team plays in together, kept in memory only; visitors ask to join; a small live stream per room
 server/play-data.js    the built-in libraries for Games: number questions for Closest guess, opening lines for Story chain
 server/play-trivia-1.js, play-trivia-2.js   Trivia: ten categories of sixty multiple-choice questions
@@ -41,22 +43,22 @@ server/metrics.js      Agent metrics (a team module): the weekly report's By Age
                        My metrics (team module mymetrics): an agent's own row only
 server/transfer.js     moving an agent to another team or department: what follows, who holds the 1x1, Undo, notices
 server/pto.js          PTO limits and the Department time off calendar: Pre-planned hours only; a heads-up, never a block
-server/bulletin.js     Bulletin: announcements with "read by", polls, quick links (team or department), and a new agent's onboarding checklist
-server/checklists.js   Checklists: each person's own lists with a schedule (owner-only planner data)
+server/bulletin.js     Bulletin: announcements with "read by" (or must read), polls, quick links, posts that go up later, the archive (team or department), and a new agent's onboarding checklist
+server/checklists.js   Checklists: each person's own lists with a schedule (owner-only planner data), shown on their own Calendar
 server/games.js        quick game cards: lights out, minesweeper, sliding tiles, make the number (daily boards), typing sprint, memory match; private scores
 server/sudoku.js       the mini sudoku's daily 6×6 grid, made from the date (one solution, same for everyone)
 server/fun.js          Home break cards: daily trivia (department board, card holders only), the daily word puzzle, private badges
 server/fundata.js      Their built-in trivia questions and puzzle words, and which one goes with a day
 server/feedback.js     the Feedback button (an admin turns it on): description + screenshot, read by admins on Home
 server/devdemo.js      the dev environment (admins): a made-up demo department, opened from Dev as its director, managers or agents
-server/messages.js     Messages (always on, no module switch): chats, members, pins, 30-day sweep, server-sent event stream (/api/messages/stream)
+server/messages.js     Messages (always on, no module switch): chats, members, pins, messages sent later (`msg_later`), 30-day sweep, server-sent event stream (/api/messages/stream)
 server/shadow.js       Manager shadow: per-agent module levels set by the team's manager, drafts the manager publishes, labels, Shadow activity
 server/notebin.js      Notes recycle bin (Personal notes and Shared notes): `note_bin` holds a deleted note's whole row as JSON for 30 days; restore re-inserts it (same id when free, folder only if it still exists); deleted folders are kept too (`item='f'`, restored by `folderKit.revive`); nightly `prune()`. Not in backups
 server/care.js         CARE reviews in 1x1s: department rubrics (`care_rubrics`, versioned), reviews (`care_reviews`), the month's average for Team overview
 server/care-rubric.js  the Call and Email rubrics a department starts with
-server/crosstrain.js   Crosstrain Matrix (leads only): a department's skills (`xt_skills`) and each agent's level on them (`xt_levels`); `uncovered()` for the schedule
+server/crosstrain.js   Crosstrain Matrix (leads only): a department's skills (`xt_skills`) and each agent's level on them (`xt_levels`, with a training plan on In training); `uncovered()` for the schedule
 server/prep.js         1x1 prep (a manager's tool): what's happened since the last 1x1, worked out when opened; `prep_settings` (Break/Lunch section per team)
-server/outage.js       Outage board (a department module, switch in `ob_dept`, not `team_modules`): services, incidents, updates, reports, Outage team, 7/14/30-day history
+server/outage.js       Outage board (a department module, switch in `ob_dept`, not `team_modules`): services, incidents, updates, reports, Outage team, 7/14/30-day history, optional outage summaries
 server/cards.js        Cards (always on): birthday and other cards, signatures (note + picture/GIF or sticker), birthdays; hidden from the recipient until the day
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags

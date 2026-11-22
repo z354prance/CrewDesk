@@ -725,7 +725,7 @@ route('POST', '/api/me/sessions/others', ({ user, sess }) => {
   if (n) audit(user.id, 'account.sessions_ended', { detail: { count: n } });
   return { ended: n, sessions: mySessions(user, sess) };
 });
-route('GET', '/api/me', ({ user, sess }) => ({ user: { ...publicUser(user), ...(sess.s.back_to ? { devAs: true } : {}), ...(user.role === 'admin' ? { dev: getSetting('dev_on') === '1' } : {}) }, signOutIn: Math.max(0, sess.s.created + SESSION_MAX_MS - now()) }));   // signOutIn: how long until the 12 hours are up
+route('GET', '/api/me', ({ user, sess }) => ({ user: { ...publicUser(user), ...(sess.s.back_to ? { devAs: true } : {}), ...(user.role === 'admin' ? { dev: getSetting('dev_on') === '1' } : {}) }, signOutIn: Math.max(0, sess.s.created + SESSION_MAX_MS - now()), lines: (({ risk, mid, crit }) => ({ risk: risk / 100, mid: mid / 100, crit: crit / 100 }))(attLines()) }));   // lines: the company's attendance lines, as fractions; signOutIn: how long until the 12 hours are up
 // ---------- profile pictures: optional, set by each person for themselves; shown to anyone signed in, in place of initials ----------
 db.exec('CREATE TABLE IF NOT EXISTS user_photos(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data BLOB NOT NULL, mime TEXT NOT NULL, updated_at INTEGER NOT NULL)');
 const PHOTO_MAX = 300 * 1024;
@@ -1502,6 +1502,19 @@ function cleanHoliday(b) {
   if (h.kind === 'once') { if (!isDate(b.date)) bad('Choose the date.'); h.date = b.date; h.shift = 0; }
   return h;
 }
+// ---------- attendance lines: at risk, the middle line, critical. One company-wide rule, set by admins (Holidays page).
+// Admins set the numbers only; they never see anyone's attendance. Every browser gets them with /api/me and does the math.
+const LINES_DEFAULT = { risk: 4, mid: 5, crit: 6 };
+const okLines = (v) => !!v && [v.risk, v.mid, v.crit].every((n) => typeof n === 'number' && Number.isFinite(n) && Math.round(n * 100) === n * 100) && v.risk > 0 && v.risk < v.mid && v.mid < v.crit && v.crit <= 50;
+function attLines() { try { const v = JSON.parse(getSetting('att_lines', 'null')); if (okLines(v)) return v; } catch { /* the starting lines */ } return { ...LINES_DEFAULT }; }
+route('GET', '/api/admin/att-lines', ({ user }) => { requireAdmin(user); return { lines: attLines(), defaults: LINES_DEFAULT }; });
+route('PUT', '/api/admin/att-lines', ({ user, body }) => {
+  requireAdmin(user);
+  const v = { risk: +(body && body.risk), mid: +(body && body.mid), crit: +(body && body.crit) };
+  if (!okLines(v)) bad('Each line has to be higher than the one before it, between 0% and 50%, with at most two decimals.');
+  const before = attLines(); setSetting('att_lines', JSON.stringify(v));
+  audit(user.id, 'settings.att_lines', { detail: { before, after: v } }); return { lines: v };
+});
 const H_COLS = ['name', 'kind', 'month', 'day', 'nth', 'weekday', 'date', 'hours', 'shift', 'active_from', 'active_until'];
 route('POST', '/api/admin/holidays', ({ user, body }) => {
   requireAdmin(user); const h = cleanHoliday(body);
@@ -1571,6 +1584,8 @@ route('GET', '/api/admin/backup', { raw: true }, async ({ user, res }) => {
     else await sendTar(res, dir, files.concat('manifest.json'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+const RETENTION = require('./retention.js');
+route('GET', '/api/admin/retention', ({ user }) => { requireAdmin(user); return { items: RETENTION({ backupKeep: () => ({ daily: KEEP.daily, weekly: KEEP.weekly, monthly: KEEP.monthly }) }) }; });
 route('GET', '/api/admin/storage', ({ user }) => {
   requireAdmin(user);
   const dbBytes = ['crewdesk.db', 'crewdesk.db-wal', 'crewdesk.db-shm'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0);
@@ -1782,7 +1797,8 @@ route('GET', '/api/cal', ({ user, url }) => {
   // the person's own absence entries, read-only
   const absences = user.person_id ? q('SELECT id, date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date').all(user.person_id, from, to) : [];
   const dayNotes = q('SELECT id, title, body, date FROM notes WHERE user_id=? AND date BETWEEN ? AND ? ORDER BY updated_at DESC').all(user.id, from, to);
-  return { events, absences, dayNotes, categories: cats.map(catOut), scopes: eventPostScopes(user) };
+  const checklists = LISTS ? LISTS.onCalendar(user, from, to) : [];   // the person's own checklists, on the days they're for
+  return { events, absences, dayNotes, checklists, categories: cats.map(catOut), scopes: eventPostScopes(user) };
 });
 // download my own events (all categories, or one) as a calendar file or a spreadsheet. Only ever the signed-in person's.
 route('GET', '/api/cal/export', { raw: true }, ({ user, url, res }) => {
@@ -2197,16 +2213,17 @@ SH = require('./shadow.js')({ db, q, now, route, bad, deny, HttpError, audit, tx
 const CRYPT = require('./encryption.js')({ q, now, route, requireAdmin, HttpError, getSetting, setSetting, audit, DATA_DIR, checkPassword });   // encryption of what CrewDesk sends away (Storage & backups › Encryption)
 const AR = require('./atrest.js')({ CRYPT, DATA_DIR });   // Files' contents and pictures on this disk: encrypted while encryption is on
 CRYPT.localStatus = AR.status;
-TNX = require('./teamnotes.js')({ SH, db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today, AR });
+const VERS = require('./versions.js')({ db, q, now, nameOf: (id) => (q('SELECT name FROM users WHERE id=?').get(id) || {}).name || 'Someone' });   // notes' earlier versions
+TNX = require('./teamnotes.js')({ VERS, SH, db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today, AR });
 NB = require('./notebin.js')({ db, q, now, route, bad, deny, tx });
-MODS = require('./modules.js')({ NB: () => NB,  db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX, SIDE: () => SIDE });
+MODS = require('./modules.js')({ VERS, NB: () => NB,  db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX, SIDE: () => SIDE });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });
 SIDE.setSnapNeed(() => MODS.buildsInUse());   // the website snapshot helper runs while any team uses Website builds   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
 FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, CRYPT, AR, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
 require('./devdemo.js')({ QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS, port: () => server.address().port });   // the dev environment (admins only)
 PICS = require('./teamdata.js')({ XT: () => XT, OUTAGE: () => OUTAGE, METRICS: () => METRICS, BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
-const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, perAddr, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
+const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, rateFull, perAddr, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 // ---------- search across everything: each kind of thing only where this person can already read it ----------
 route('GET', '/api/search', ({ user, url }) => {
   const term = String(url.searchParams.get('q') || '').trim().slice(0, 100);
@@ -2225,6 +2242,7 @@ route('GET', '/api/search', ({ user, url }) => {
   add('notes', 'Personal notes', q("SELECT id, title, body, updated_at FROM notes WHERE user_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT ?").all(user.id, like, like, TAKE + 1).map((n) => ({ id: n.id, title: n.title, snippet: snip(n.title.toLowerCase().includes(low) ? n.body || n.title : n.body) })));
   add('events', 'Calendar', q("SELECT id, title, date FROM cal_events WHERE user_id=? AND title LIKE ? ESCAPE '\\' ORDER BY date DESC LIMIT ?").all(user.id, like, TAKE + 1).map((e) => ({ id: e.id, title: e.title, date: e.date })));
   add('files', 'Files', FILES.searchNames(user, like, TAKE + 1).map((f) => ({ id: f.id, kind: f.kind, name: f.name, space: f.space, folder: f.folder, where: f.where })));
+  add('fileText', 'Inside files', FILES.searchText(user, low, TAKE + 1).map((f) => ({ id: f.id, name: f.name, space: f.space, folder: f.folder, where: f.where, snippet: snip(f.text) })));   // Word, text and Markdown files' words
   add('messages', 'Messages', MSG.search(user, like, TAKE + 1).map((x) => ({ conv: x.conv, id: x.id, where: x.where, by: x.by, at: x.at, snippet: snip(x.text) })));
   add('links', 'Quick links', BULL.searchLinks(user, low));
   add('outage', 'Outage board', OUTAGE.searchServices(user, like, TAKE + 1));
@@ -2260,6 +2278,38 @@ FUN = require('./fun.js')({ db, q, now, route, bad, deny, today, MSG: () => MSG,
 pruneExtras();   // extra teams that stopped qualifying while the server was down
 EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
 SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, perAddr, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck });
+
+// ---------- Org chart (decided Nov 22): who's who in your department, read-only. Names and teams only: the director, each
+// team with its manager and agents. A status dot only where the team uses Team status and only for people who already see
+// that team's board (as in Messages). Everyone in the department; never admins. A team outside a department shows alone.
+route('GET', '/api/org', ({ user }) => {
+  if (user.role === 'admin') deny();
+  const nm = (id) => (id ? (q('SELECT name FROM users WHERE id=? AND disabled=0').get(id) || {}).name || null : null);
+  const teamOut = (t) => ({ id: t.id, name: t.name, manager: t.owner_id ? { id: t.owner_id, name: nm(t.owner_id), status: MSG.statusOf(user, t.owner_id) } : null,
+    agents: q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(t.id).map((a) => ({ id: a.id, name: a.name, status: MSG.statusOf(user, a.id) })) });
+  return { orgs: MSG.circles(user).map((c) => {
+    if (c[0] === 'd') { const d = q('SELECT id, name, director_id FROM departments WHERE id=?').get(+c.slice(1)); if (!d) return null;
+      return { kind: 'department', name: d.name, director: d.director_id ? { id: d.director_id, name: nm(d.director_id) } : null, teams: q('SELECT id, name, owner_id FROM teams WHERE department_id=? ORDER BY name COLLATE NOCASE').all(d.id).map(teamOut) }; }
+    const t = q('SELECT id, name, owner_id FROM teams WHERE id=?').get(+c.slice(1)); return t ? { kind: 'team', name: t.name, director: null, teams: [teamOut(t)] } : null;
+  }).filter(Boolean) };
+});
+
+// ---------- Health › Getting CrewDesk set up: a list for a new IT owner that ticks itself off. Yes or no for each, nothing else.
+route('GET', '/api/admin/setup', ({ user }) => {
+  requireAdmin(user);
+  const admins = q("SELECT id, totp_enabled FROM users WHERE role='admin' AND disabled=0 AND demo=0").all();
+  const tryOr = (f) => { try { return !!f(); } catch { return false; } };
+  return { steps: {
+    tz: !!(getSetting('server_tz', '') || process.env.TZ),
+    holidays: getSetting('holidays_ok', '0') === '1' || !!q("SELECT 1 FROM audit WHERE action LIKE 'holiday.%' LIMIT 1").get(),   // CrewDesk starts with US holidays: changed, or confirmed as right
+    signin: !!SSO.ready() || (admins.length > 0 && admins.every((a) => a.totp_enabled)),
+    offsite: tryOr(() => OFFSITE && OFFSITE.info().on),
+    encryption: tryOr(() => HX.CRYPT && HX.CRYPT.info().state === 'on'),
+    recovery: admins.length > 0 && admins.every((a) => recoveryLeft(a.id) > 0),
+  } };
+});
+
+route('POST', '/api/admin/setup/holidays-ok', ({ user }) => { requireAdmin(user); setSetting('holidays_ok', '1'); audit(user.id, 'settings.holidays_ok', {}); return { ok: true }; });
 
 // ---------- HTTP server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };

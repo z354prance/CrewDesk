@@ -175,18 +175,22 @@ function calc(settings, entries, asOf, keepFuture) {
 }
 // When will the % drop below each threshold if no more time is missed?
 function projection(settings, entries, maxDays) {
-  const key = S.showTrue ? 'tv' : 'rv', t = todayD(), now = calc(settings, entries), ths = [0.06, 0.05, 0.04].filter((x) => now[key] >= x), out = [];
+  const key = S.showTrue ? 'tv' : 'rv', t = todayD(), now = calc(settings, entries), ths = [TH.crit, TH.mid, TH.risk].filter((x) => now[key] >= x), out = [];
   for (let i = 1; i <= (maxDays || 760) && ths.length; i++) { const d = addDays(t, i), v = calc(settings, entries, d, true)[key]; while (ths.length && v < ths[0]) out.push({ th: ths.shift(), date: d, v }); }
   return { v: now[key], next: now.next, out };
 }
-const band = (v) => (v >= 0.06 ? 2 : v >= 0.04 ? 1 : 0), BAND = ['under 4%', 'At risk', 'Critical'];
+// The company's attendance lines: at risk, the middle line, critical. An admin sets them for everyone (Admin › Company
+// rules); the server sends them with /api/me. These are the starting values until then.
+const TH = { risk: 0.04, mid: 0.05, crit: 0.06 };
+const thp = (x) => +(x * 100).toFixed(2) + '%';   // a line as people read it: 4%, 4.5%
+const band = (v) => (v >= TH.crit ? 2 : v >= TH.risk ? 1 : 0), bandName = (i) => ['under ' + thp(TH.risk), 'At risk', 'Critical'][i];
 function workdays(from, to, settings) {
   const s = Object.assign({}, DEFAULTS, settings || {}), a = parse(from), b = parse(to), hol = new Set(holidaysBetween(a, b).map((h) => iso(h.date))), out = [];
   for (let d = a; d <= b; d = addDays(d, 1)) { const w = d.getDay(); if ((s.days <= 5 && (w === 0 || w === 6)) || (s.days === 6 && w === 0) || hol.has(iso(d))) continue; out.push(iso(d)); }
   return out;
 }
 const fallOff = (date, months) => addDays(edate(parse(date), months), 1);
-const lv = (v) => (v >= 0.06 ? 3 : v >= 0.05 ? 2 : v >= 0.04 ? 1 : 0);
+const lv = (v) => (v >= TH.crit ? 3 : v >= TH.mid ? 2 : v >= TH.risk ? 1 : 0);
 const pct = (v) => (v * 100).toFixed(2) + '%';
 const hrs = (v) => (Math.round(v * 100) / 100).toLocaleString();
 function trendPoints(settings, entries) {
@@ -200,12 +204,12 @@ function trendChart(pts, boxW) {
   return '<div class="tchart" data-pts="' + esc(JSON.stringify(pts.map((p) => [iso(p.d), p.v]))) + '">' + trendSvg(pts, boxW) + '</div>';
 }
 function trendSvg(pts, boxW) {
-  const mw = boxW || (($('#main .page') || $('#main') || document.body).clientWidth - 90) || 1000, W = Math.max(300, Math.min(1000, Math.round(mw))), H = W < 560 ? 200 : 230, L = W < 560 ? 40 : 70, R = W < 560 ? 18 : 30, T = 24, B = 34, max = Math.max(7, Math.ceil(Math.max(...pts.map((p) => p.v)) + 1));
+  const mw = boxW || (($('#main .page') || $('#main') || document.body).clientWidth - 90) || 1000, W = Math.max(300, Math.min(1000, Math.round(mw))), H = W < 560 ? 200 : 230, L = W < 560 ? 40 : 70, R = W < 560 ? 18 : 30, T = 24, B = 34, max = Math.max(Math.ceil(TH.crit * 100) + 1, Math.ceil(Math.max(...pts.map((p) => p.v)) + 1));
   const x = (i) => L + i * ((W - L - R) / (pts.length - 1)), y = (v) => T + (H - T - B) * (1 - v / max);
   const col = ['var(--c0)', 'var(--c1)', 'var(--c2)', 'var(--c3)'];
   let g = '';
   for (let v = 0; v <= max; v += max > 10 ? 2 : 1) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" style="stroke:var(--line2)"/><text x="' + (L - 10) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="12" style="fill:var(--faint)">' + v + '%</text>';
-  g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(6) + '" y2="' + y(6) + '" style="stroke:var(--c3)" stroke-dasharray="5 5"/><text x="' + (L + 6) + '" y="' + (y(6) - 6) + '" text-anchor="start" font-size="11" font-weight="600" style="fill:var(--c3)">Critical 6%</text>';
+  g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(TH.crit * 100) + '" y2="' + y(TH.crit * 100) + '" style="stroke:var(--c3)" stroke-dasharray="5 5"/><text x="' + (L + 6) + '" y="' + (y(TH.crit * 100) - 6) + '" text-anchor="start" font-size="11" font-weight="600" style="fill:var(--c3)">Critical ' + thp(TH.crit) + '</text>';
   const line = pts.map((p, i) => x(i).toFixed(1) + ',' + y(p.v).toFixed(1)).join(' ');
   const gid = 'tg' + Math.random().toString(36).slice(2, 8);
   g += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent);stop-opacity:.22"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:0"/></linearGradient></defs>' +
@@ -307,6 +311,7 @@ const ICONS = {
   clip: 'M19.5 11.5 12 19a5 5 0 0 1-7-7l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4L14.5 7.5',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   quote: 'M5 17.5c0-4 .5-7 4-10M5 17.5h4.5v-5H5M14 17.5c0-4 .5-7 4-10M14 17.5h4.5v-5H14',
+  history: 'M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 7.5V12l3 2',
   repeat: 'M16.5 3 19.5 6l-3 3M4.5 11.5V10a4 4 0 0 1 4-4h11M7.5 21l-3-3 3-3M19.5 12.5V14a4 4 0 0 1-4 4h-11',
   checkc: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.7 2.7L16 9.6',
   hourglass: 'M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 8.5s-8 3.5-8 8.5M16 3.5c0 5-8 5-8 8.5s8 3.5 8 8.5',
@@ -495,13 +500,14 @@ document.addEventListener('keydown', (e) => {
   }
   keyG = e.key === 'g' && !e.shiftKey ? Date.now() : 0;
 });
-const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', leadNotes: 'leadnotes', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', builds: 'builds', links: 'link', outage: 'alert' };
+const SR_ICON = { messages: 'chat', teamNotes: 'teamnotes', deptNotes: 'building', leadNotes: 'leadnotes', oneones: 'oneones', shared: 'snotes', notes: 'notes', events: 'calendar', files: 'files', fileText: 'files', builds: 'builds', links: 'link', outage: 'alert' };
 const mark = (text, term) => { const t = esc(text || ''), q = esc(term); if (!q) return t; const i = t.toLowerCase().indexOf(q.toLowerCase()); return i < 0 ? t : t.slice(0, i) + '<mark>' + t.slice(i, i + q.length) + '</mark>' + t.slice(i + q.length); };
 async function viewSearch(term) {
   S.searchQ = term;
   const r = term.length >= 2 ? await api('GET', '/api/search?q=' + encodeURIComponent(term)) : { groups: [] };
   const go = (g, x, i) => '<button class="srow" data-act="srGo" data-g="' + g.kind + '" data-i="' + i + '">';
   const body = (g, x) => {
+    if (g.kind === 'fileText') return '<b>' + esc(x.name) + '</b><span class="sub">' + esc(x.where.replace(/ \/ [^/]*$/, '') || x.where) + '</span><span class="sub">' + mark(x.snippet, term) + '</span>';
     if (g.kind === 'files') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + (x.kind === 'folder' ? 'Folder in ' : 'In ') + esc(x.where.replace(/ \/ [^/]*$/, '') || x.where) + '</span>';
     if (g.kind === 'builds') return '<b>' + mark(x.name, term) + '</b><span class="sub">' + esc(x.type) + ' · ' + (x.status === 'done' ? 'Completed' : 'In progress') + ' · ' + esc(x.where) + '</span>' + (x.snippet ? '<span class="srsnip">' + mark(x.snippet, term) + '</span>' : '');
     if (g.kind === 'messages') return '<b>' + esc(x.where) + ' · ' + esc(x.by) + '</b><span class="srsnip">' + mark(x.snippet, term) + '</span><span class="sub">' + when(x.at) + '</span>';
@@ -532,6 +538,7 @@ ACT.srGo = (b) => {
   else if (g.kind === 'outage') location.hash = '#/outage/' + x.dept;
   else if (g.kind === 'links') window.open(x.url, '_blank', 'noopener');
   else if (g.kind === 'events') { const d = parse(x.date); PL.month = new Date(d.getFullYear(), d.getMonth(), 1); PL.sel = x.date; location.hash = '#/calendar'; }
+  else if (g.kind === 'fileText') { if (x.space === 'shared') { location.hash = '#/files/shared'; return; } window.CDFILES.openAfter = x.id; location.hash = '#/files/' + x.space + (x.folder ? '/f/' + x.folder : ''); }
   else if (g.kind === 'files') { if (x.space === 'shared') { location.hash = '#/files/shared'; return; } if (x.kind === 'file') window.CDFILES.openAfter = x.id; location.hash = '#/files/' + x.space + (x.kind === 'folder' ? '/f/' + x.id : x.folder ? '/f/' + x.folder : ''); }
 };
 // admins: a banner on every page while the drive is filling up or a backup needs a look (the Health page has the details)
