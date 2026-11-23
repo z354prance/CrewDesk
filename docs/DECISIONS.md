@@ -164,6 +164,10 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   fails if a rule names a color itself.
 - The admin's Activity log folds the same thing done by the same person several times in a row into one line that
   opens to list each time.
+- The dev environment's demo department (server/devdemo.js) fills every module, made through CrewDesk's own API as the
+  demo people: when a module is added, add it to the demo too. Removing the demo leaves no row behind in any table
+  (tests/dev.test.js compares every table's count before and after), so module tables that aren't cleared when a team,
+  department or user is deleted are cleared there by hand.
 
 ## Parked (designed or discussed, not built)
 

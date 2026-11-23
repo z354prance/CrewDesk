@@ -78,13 +78,14 @@ module.exports = function setupDev(x) {
       await soft('pre-planned time', () => M[0].post('/api/people/' + agents[0].person + '/entries', { date: ymd(addDays(new Date(now()), 9)), hours: 8, cat: 'planned', type: 'PTO' }));
       // team notes for the last few workdays, a reminder, department notes
       const days = workdaysBack(5);
-      const TN = ['<h3>Queue</h3><p>Answer rate <b>96%</b>. Callbacks cleared before noon.</p><ul><li>Reminder: update ticket tags</li><li>Shout-out to @%A for the save on the billing call</li></ul>',
+      const TN = ['<h3>Queue</h3><p>Answer rate <b>96%</b>. Callbacks cleared before noon.</p><ul><li>Reminder: update ticket tags</li><li>Shout-out to @%A for the save on the billing call</li></ul><h3>To do</h3><ul class="todo"><li class="done">Post the holiday schedule</li><li>Read the new refund steps</li><li>Sign up for chat training</li></ul>',
         '<h3>Queue</h3><p>Busy morning, steady afternoon. Two escalations closed.</p>', '<p>Short huddle. New refund steps are in Shared notes.</p>', '<p>Training at 2pm on the new chat tool.</p>', '<p>Quiet day. Catch up on follow-ups.</p>'];
       for (let i = 0; i < teams.length; i++) for (let k = 0; k < days.length; k++) await soft('team notes', () => M[i].put('/api/teams/' + teams[i] + '/notes/day', { date: days[k], html: TN[k].replace('%A', agents[i * 3].name.split(' ')[0]) }));
       await soft('department notes', () => D.put('/api/departments/' + dept + '/notes/day', { date: days[1], html: '<h3>Department meeting</h3><p>Holiday coverage plan is due Friday. Both teams are under 4% this month.</p>' }));
       // 1x1s: each manager with their agents, the director with each manager
+      const th = {};   // each agent's 1x1 with their manager, for CARE reviews and goals below
       for (const a of agents) await soft('1x1s', async () => {
-        const id = (await M[a.team].post('/api/oneones', { agentId: a.id })).id;
+        const id = th[a.id] = (await M[a.team].post('/api/oneones', { agentId: a.id })).id;
         await M[a.team].put('/api/oneones/' + id + '/day', { date: days[2], html: '<p><b>Wins:</b> great feedback from two customers.</p><p><b>Working on:</b> shorter hold times.</p>' });
         await M[a.team].post('/api/oneones/' + id + '/followups', { text: 'Shadow a senior agent for an hour' });
       });
@@ -123,17 +124,112 @@ module.exports = function setupDev(x) {
       // a personal note and a timer, so the planner isn't empty
       await soft('personal note', () => as[agents[0].id].post('/api/notes', { title: 'Phrases that help', body: '- “Let me check that for you.”\n- “Here’s what I can do.”', pinned: true }));
       await soft('timer', () => as[agents[0].id].post('/api/me/timers', { name: 'Stretch', secs: 900 }));
+      await newerModules({ A, D, M, as, dir, mgrs, teams, dept, agents, th, days, back, soft });
       return { notes };
     } finally {
       dropTokens(tokens);   // only the sessions made here
       q('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE demo=1)').run();
     }
   }
+  // the newer modules: Website builds, Agent metrics and My metrics, Games, Department files, Bulletin, Cards, the Crosstrain
+  // Matrix, the Outage board, Leadership notes, CARE reviews and goals, Checklists and Manager shadow
+  async function newerModules({ D, M, as, mgrs, teams, dept, agents, th, days, back, soft }) {
+    const ahead = (n) => ymd(addDays(new Date(now()), n)), on = (i) => agents.filter((a) => a.team === i);
+    // modules: Website builds and Department files are the director's to turn on; My metrics goes on after Agent metrics
+    for (const t of teams) await soft('director’s modules', () => D.put('/api/teams/' + t + '/modules', { builds: true, deptfiles: true }));
+    for (let i = 0; i < teams.length; i++) await soft('modules', async () => { await M[i].put('/api/teams/' + teams[i] + '/modules', { metrics: true, games: true }); await M[i].put('/api/teams/' + teams[i] + '/modules', { mymetrics: true }); });
+    // Website builds (North): one in progress with its checklist started, one paused, one done
+    await soft('website builds', async () => {
+      const base = '/api/teams/' + teams[0] + '/builds', st = await M[0].get(base + '/settings'), type = (n) => (st.types.find((t) => t.name === n) || st.types[0]).id, N = on(0).map((a) => as[a.id]);
+      await M[0].patch(base + '/types/' + type('Paid Build'), { steps: ['Check every form', 'Test on a phone', 'Send the client the link'] });
+      await M[0].put(base + '/options', { checklists: true });
+      const b1 = (await N[0].post(base, { site: 'sunrise-bakery.com', typeId: type('Paid Build'), note: 'Homepage plus 4 pages' })).id;
+      await N[0].post(base + '/' + b1 + '/steps/0', { done: true });
+      const b2 = (await N[1].post(base, { site: 'harbor-dental.com', typeId: type('Starter Build'), note: 'Waiting on their logo' })).id;
+      await N[1].post(base + '/' + b2 + '/pause');
+      const b3 = (await N[2].post(base, { site: 'maple-street-books.com', typeId: type('Courtesy Edits'), note: 'New hours on the contact page' })).id;
+      await N[2].post(base + '/' + b3 + '/complete');
+    });
+    // Agent metrics: the last four Sunday-to-Saturday weeks of the By Agent export, one file at a time, for each team
+    const HEAD = 'employee_name,manager,tasks_completed,tasks_per_agent_per_day,avg_minutes_to_complete,median_minutes_to_complete,tasks_completed_email,avg_minutes_to_complete_email,median_minutes_to_complete_email,tasks_completed_sms,avg_minutes_to_complete_sms,median_minutes_to_complete_sms,tasks_completed_voicemail,avg_minutes_to_complete_voicemail,median_minutes_to_complete_voicemail,tasks_completed_outbound_call,avg_minutes_to_complete_outbound_call,median_minutes_to_complete_outbound_call,outbound_calls_placed,tasks_completed_inbound_call,tasks_completed_livechat,tasks_completed_callback,avg_minutes_to_complete_callback,median_minutes_to_complete_callback,avg_seconds_to_reply_livechat,median_seconds_to_reply_livechat,pct_replied_in_standard_livechat';
+    const row = (name, mgr, tasks, avg, chat) => [name, mgr, tasks, Math.round(tasks / 5), avg, Math.round(avg * 0.6), tasks - 12, avg, Math.round(avg * 0.6), 4, 12, 9, 3, 40, 35, 2, 15, 12, 6, 9, chat, 2, 30, 25, 45, 38, 92].join(',');
+    const lastSat = (() => { const d = new Date(now()); d.setDate(d.getDate() - (((d.getDay() + 1) % 7) || 7)); return d; })();
+    for (let i = 0; i < teams.length; i++) for (let k = 3; k >= 0; k--) await soft('agent metrics', async () => {
+      const sat = addDays(lastSat, -7 * k), sun = addDays(sat, -6), mgr = PEOPLE.managers[i][0];
+      const rows = on(i).map((a, j) => row(a.name, mgr, 60 + ((j * 13 + k * 7) % 25), 90 + ((j * 31 + k * 17) % 60), 8 + ((j + k) % 5)));
+      const text = '\ufeff' + HEAD + '\r\n' + ['\u200bAverage', '', 68 + k * 3, 13 + (k % 2), 112 - k * 6, 64 - k * 3].concat(Array(21).fill('')).join(',') + '\r\n' + rows.join('\r\n');
+      await M[i].post('/api/teams/' + teams[i] + '/metrics/import', { files: [{ name: 'Comms_Active_Agents_Drill-' + ymd(sun) + '_' + ymd(sat) + '.csv', text }] });
+    });
+    // Bulletin: a must-read for the department, a team announcement, a poll with votes, a quick link
+    await soft('bulletin', async () => {
+      const must = (await D.post('/api/bulletin', { kind: 'announce', scope: 'd' + dept, title: 'Holiday coverage plan', body: 'Pick your holiday shifts by Friday. Ask your manager if you need to swap.', must: true })).id;
+      await as[agents[0].id].post('/api/bulletin/' + must + '/read');
+      await M[0].post('/api/bulletin', { kind: 'announce', scope: 't' + teams[0], title: 'New refund steps', body: 'They’re in Shared notes, under Procedures › Billing.' });
+      const poll = (await M[1].post('/api/bulletin', { kind: 'poll', scope: 't' + teams[1], title: 'Team lunch on Friday?', options: ['Tacos', 'Pizza', 'Salads'] })).id;
+      for (const [k, a] of on(1).entries()) await as[a.id].put('/api/bulletin/' + poll + '/vote', { choice: k % 2 });
+      await D.post('/api/bulletin', { kind: 'link', scope: 'd' + dept, title: 'Ticket queue', url: 'https://tickets.example.com' });
+    });
+    // Cards: birthdays coming up, a birthday card being signed, a thank-you card
+    await soft('birthdays', async () => { await as[agents[3].id].put('/api/me/birthday', { birthday: ahead(3).slice(5) }); await as[agents[0].id].put('/api/me/birthday', { birthday: ahead(12).slice(5) }); });
+    await soft('cards', async () => {
+      const bday = (await M[1].post('/api/cards', { recipientId: agents[3].id, occasion: 'birthday', cover: 'balloons', deliverOn: ahead(3) })).id;
+      for (const [c, body] of [[as[agents[4].id], 'Have a great day!'], [as[agents[5].id], 'Happy birthday, enjoy the cake.'], [D, 'Thanks for all you do, have a wonderful birthday.']]) await c.put('/api/cards/' + bday + '/sign', { body });
+      const thanks = (await M[0].post('/api/cards', { recipientId: agents[0].id, occasion: 'thanks', cover: 'stars', deliverOn: ahead(5) })).id;
+      await as[agents[1].id].put('/api/cards/' + thanks + '/sign', { body: 'Thanks for covering my callbacks last week!' });
+    });
+    // the Crosstrain Matrix: four skills, everyone's levels (1 in training, 2 trained, 3 can train others), a training plan
+    await soft('crosstrain', async () => {
+      const sk = []; for (const [name, cover] of [['Billing', true], ['Chat', true], ['Phones', false], ['Website edits', false]]) sk.push((await D.post('/api/crosstrain/' + dept + '/skills', { name, cover })).id);
+      const LV = [[3, 2, 2, 1], [2, 3, 1, 0], [1, 2, 3, 2], [2, 0, 3, 1], [3, 1, 2, 0], [1, 2, 2, 3]];
+      for (const [j, a] of agents.entries()) for (let k = 0; k < sk.length; k++) if (LV[j][k]) await M[a.team].put('/api/crosstrain/skills/' + sk[k] + '/people/' + a.person, { level: LV[j][k], at: back(10 + j * 9 + k * 4) });
+      await M[0].put('/api/crosstrain/skills/' + sk[0] + '/people/' + agents[2].person + '/plan', { trainer: agents[0].person, due: ahead(14) });
+    });
+    // the Outage board: four services, Email slow right now, a Phone outage that's over, Report an issue on, one report
+    await soft('outage board', async () => {
+      await D.put('/api/outage/' + dept + '/module', { on: true });
+      const sv = {}; for (const [n, icon, instructions] of [['Hosting', 'globe', ''], ['Email', 'mail', 'Use the web link while it’s slow.'], ['Phone', 'phonein', 'Use the backup line.'], ['Chat', 'chat', '']]) sv[n] = (await D.post('/api/outage/' + dept + '/services', { name: n, icon, instructions })).service.id;
+      await D.put('/api/outage/' + dept + '/settings', { reports: true });
+      await M[0].post('/api/outage/services/' + sv.Phone + '/set', { state: 'down', what: 'Calls aren’t coming in.', todo: 'Use the backup line.' });
+      await M[0].post('/api/outage/services/' + sv.Phone + '/set', { state: 'up', what: 'Calls are coming in again.' });
+      await M[1].post('/api/outage/services/' + sv.Email + '/set', { state: 'degraded', what: 'Mail is slow to arrive.', todo: 'Use the web link.' });
+      await as[agents[4].id].post('/api/outage/' + dept + '/reports', { service: sv.Hosting, note: 'Some sites load slowly' });
+    });
+    // Leadership notes: the director's meeting with the managers
+    await soft('leadership notes', () => D.put('/api/leadnotes/' + dept + '/notes/day', { date: days[1], html: '<h3>Leads meeting</h3><ul><li>December staffing: North covers the 24th, South the 31st</li><li>Chat cross-training: two more agents by January</li></ul>' }));
+    // a CARE review and goals in Avery's 1x1; a goal for Drew too
+    await soft('CARE review', () => M[0].put('/api/oneones/' + th[agents[0].id] + '/care', { date: days[2], kind: 'call', account: 'https://accounts.example.com/acct/1042', noted: days[3], done: true,
+      letters: { c: { level: 3, comment: 'Warm, friendly greeting.' }, a: { level: 2 }, r: { level: 2, comment: 'Mention the renewal date.' }, e: { level: 3 } } }));
+    await soft('goals', async () => {
+      const g = (await M[0].post('/api/oneones/' + th[agents[0].id] + '/goals', { title: 'Handle billing calls on your own', due: ahead(21) })).goals[0].id;
+      await M[0].post('/api/oneones/' + th[agents[0].id] + '/goals/' + g + '/notes', { text: 'Took three billing calls solo this week.' });
+      await M[1].post('/api/oneones/' + th[agents[3].id] + '/goals', { title: 'Cut average hold time under 2 minutes', due: ahead(30) });
+    });
+    // Checklists: Avery's start and end of the day
+    await soft('checklists', async () => {
+      await as[agents[0].id].post('/api/checklists', { name: 'Start of shift', sched: { kind: 'days', days: [1, 2, 3, 4, 5], every: 1 }, items: ['Set my status', 'Read the Bulletin', 'Check voicemail', 'Open the queue'] });
+      await as[agents[0].id].post('/api/checklists', { name: 'End of day', sched: { kind: 'any' }, items: ['Log off phones', 'Note open tickets for tomorrow'] });
+    });
+    // Manager shadow: Blake helps Morgan with team notes (drafts first), sees the Today board and the Crosstrain Matrix
+    await soft('manager shadow', () => M[0].put('/api/teams/' + teams[0] + '/shadow/' + agents[1].id, { on: true, mods: { notes: { level: 'write', drafts: true }, today: { level: 'read' }, crosstrain: { level: 'read' } } }));
+  }
+
   // removing it all: the demo teams (and what's on them), the demo accounts (and their own things), the department
   function wipe() {
     const d = q('SELECT id FROM departments WHERE demo=1').all().map((r) => r.id); if (!d.length && !q('SELECT 1 FROM users WHERE demo=1').get()) return 0;
     const teams = d.length ? q('SELECT id FROM teams WHERE department_id IN (' + d.map(() => '?').join(',') + ')').all(...d).map((r) => r.id) : [];
+    const users0 = q('SELECT id FROM users WHERE demo=1').all().map((r) => r.id);
+    const inList = (ids) => '(' + (ids.length ? ids.map(() => '?').join(',') : 'NULL') + ')';
     tx(() => {
+      // what deleting a team, department or user doesn't take with it on its own
+      const vers = [['team', 'team_notes', 'team_id', teams], ['shared', 'snotes', 'team_id', teams], ['dept', 'dept_notes', 'department_id', d], ['lead', 'lead_notes', 'department_id', d]];
+      for (const [kind, table, col, ids] of vers) q('DELETE FROM note_versions WHERE kind=? AND note_id IN (SELECT id FROM ' + table + ' WHERE ' + col + ' IN ' + inList(ids) + ')').run(kind, ...ids);
+      q("DELETE FROM note_versions WHERE kind='oneone' AND note_id IN (SELECT e.id FROM oneone_entries e JOIN oneone_threads t ON t.id=e.thread_id WHERE t.manager_id IN " + inList(users0) + ' OR t.agent_id IN ' + inList(users0) + ')').run(...users0, ...users0);
+      q('DELETE FROM bl_posts WHERE scope IN ' + inList([...teams.map((t) => 't' + t), ...d.map((x) => 'd' + x)]) + ' OR created_by IN ' + inList(users0)).run(...teams.map((t) => 't' + t), ...d.map((x) => 'd' + x), ...users0);
+      q('DELETE FROM xt_skills WHERE department_id IN ' + inList(d)).run(...d);   // their levels and plans go with them
+      q('DELETE FROM care_rubrics WHERE department_id IN ' + inList(d)).run(...d);
+      q('DELETE FROM file_spaces WHERE team_id IN ' + inList(teams) + ' OR department_id IN ' + inList(d) + ' OR lead_dept_id IN ' + inList(d)).run(...teams, ...d, ...d);   // their folders go with them
+      q('DELETE FROM shadow_log WHERE team_id IN ' + inList(teams)).run(...teams); q('DELETE FROM shadow_marks WHERE user_id IN ' + inList(users0)).run(...users0);
+      q('DELETE FROM wb_seen WHERE user_id IN ' + inList(users0)).run(...users0);
       for (const t of teams) {
         for (const p of q('SELECT id FROM people WHERE team_id=?').all(t)) { q('DELETE FROM entries WHERE person_id=?').run(p.id); q('UPDATE users SET person_id=NULL WHERE person_id=?').run(p.id); q('DELETE FROM team_members WHERE person_id=?').run(p.id); q('DELETE FROM people WHERE id=?').run(p.id); }
         q("DELETE FROM note_images WHERE (scope='team' OR scope='snote') AND scope_id=?").run(t);

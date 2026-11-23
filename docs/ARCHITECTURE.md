@@ -50,7 +50,9 @@ server/sudoku.js       the mini sudoku's daily 6×6 grid, made from the date (on
 server/fun.js          Home break cards: daily trivia (department board, card holders only), the daily word puzzle, private badges
 server/fundata.js      Their built-in trivia questions and puzzle words, and which one goes with a day
 server/feedback.js     the Feedback button (an admin turns it on): description + screenshot, read by admins on Home
-server/devdemo.js      the dev environment (admins): a made-up demo department, opened from Dev as its director, managers or agents
+server/devdemo.js      the dev environment (admins): a made-up demo department, opened from Dev as its director, managers or agents.
+                       It's made through CrewDesk's own API and fills every module; Remove deletes it all (tests/dev.test.js checks
+                       that no table keeps a demo row)
 server/messages.js     Messages (always on, no module switch): chats, members, pins, messages sent later (`msg_later`), 30-day sweep, server-sent event stream (/api/messages/stream)
 server/shadow.js       Manager shadow: per-agent module levels set by the team's manager, drafts the manager publishes, labels, Shadow activity
 server/notebin.js      Notes recycle bin (Personal notes and Shared notes): `note_bin` holds a deleted note's whole row as JSON for 30 days; restore re-inserts it (same id when free, folder only if it still exists); deleted folders are kept too (`item='f'`, restored by `folderKit.revive`); nightly `prune()`. Not in backups
