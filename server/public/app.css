@@ -46,11 +46,11 @@ label.f input,label.f select{font-weight:400;font-size:14px;color:var(--ink)}
 .btn:disabled{opacity:.5;cursor:default}
 .linkbtn{border:0;background:none;padding:0;color:var(--accent);cursor:pointer;font-weight:600}
 .shell{min-height:100vh;display:flex;flex-wrap:wrap}
-nav.side{flex:0 0 248px;background:var(--nav);color:var(--x-side-fg);padding:24px 16px;display:flex;flex-direction:column;gap:28px}
+nav.side{flex:0 0 248px;background:var(--nav);color:var(--x-side-fg);padding:22px 16px;display:flex;flex-direction:column;gap:18px}
 nav.side .cdlogo{width:184px;height:auto;aspect-ratio:300/64;flex:none;margin:0 8px;display:block}
-nav.side .grp{display:flex;flex-direction:column;gap:4px}
-nav.side .grp p{margin:0 12px 6px;font-size:12px;font-weight:600;letter-spacing:.01em;color:var(--x-grp-fg)}
-nav.side a{position:relative;display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:var(--r-md);color:var(--x-side-fg);text-decoration:none}
+nav.side .grp{display:flex;flex-direction:column;gap:2px}
+nav.side .grp p{margin:0 12px 4px;font-size:12px;font-weight:600;letter-spacing:.01em;color:var(--x-grp-fg)}
+nav.side a{position:relative;display:flex;align-items:center;gap:11px;padding:8px 12px;border-radius:var(--r-md);color:var(--x-side-fg);text-decoration:none}
 nav.side a:hover{background:rgba(255,255,255,.04);color:var(--x-side-fg-2)}
 nav.side a .ico{width:19px;height:19px;flex:none;opacity:.8}
 nav.side a span{display:flex;align-items:center;gap:8px;min-width:0}
@@ -1591,7 +1591,7 @@ div.empty.emptyc{border:0}
 .dtile>.card.pad>.between:first-child{position:sticky;top:-18px;z-index:2;margin:-18px -20px 8px;padding:18px 20px 8px;background:var(--panel);border-radius:14px 14px 0 0}
 @container (min-width:880px){.dtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.dtile.w2{grid-column:1/-1}}
 .page:has(.dhome){max-width:1640px}.dhome{max-width:none}
-.dedit{font-size:13px;margin-left:14px}
+.dedit{font-size:13px;margin-left:auto}   /* set apart from the other buttons: at the end of their row, wherever the row is */
 .dedbar{position:sticky;top:10px;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border-radius:var(--r-lg);background:color-mix(in srgb,var(--accent) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 30%,var(--line));box-shadow:0 10px 30px -18px var(--accent);font-size:14px}
 .dedbar .ic{color:var(--accent);margin-right:4px}
 .dhome.editing .dtile{position:relative;border:2px dashed color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:var(--r-dlg);padding:10px;background:color-mix(in srgb,var(--accent) 3%,transparent);cursor:grab}
@@ -1634,7 +1634,7 @@ nav.side:hover .railbtn,.railbtn:focus-visible,:root[data-nav=rail] .railbtn{opa
 :root[data-density=compact] .cardhead{padding:12px 16px}
 :root[data-density=compact] .btn{height:34px;padding:0 12px}:root[data-density=compact] .btn.sm{height:28px}
 :root[data-density=compact] input,:root[data-density=compact] select{min-height:34px}
-:root[data-density=compact] nav.side{gap:20px}:root[data-density=compact] nav.side .grp a{padding:7px 12px}
+:root[data-density=compact] nav.side{gap:14px}:root[data-density=compact] nav.side .grp a{padding:7px 12px}
 :root[data-density=compact] .dhero{padding:18px 22px 16px}
 :root[data-density=compact] .dtiles,:root[data-density=compact] .dhome{gap:12px}
 :root[data-density=compact] .page>header h1,:root[data-density=compact] .page>h1{font-size:24px}
@@ -2098,7 +2098,7 @@ td :is(.whoav,.av){vertical-align:middle}td>.whoav{display:inline-flex;align-ite
 :root[data-theme=dark] .hchip{color:var(--brand2)}
 /* sidebar: a gentle glow on the open page, a little more air between groups */
 nav.side a.on{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand1) 22%,transparent),0 6px 18px -10px color-mix(in srgb,var(--brand1) 70%,transparent)}
-nav.side .grp+.grp{margin-top:6px}nav.side .grp>p{opacity:.8}
+nav.side .grp+.grp{margin-top:0}nav.side .grp>p{opacity:.8}
 /* Home: the greeting card shifts with the time of day; tiles fade in one after another */
 .dhero{background-image:var(--tod,none)}
 .dhero.tod-am{--tod:linear-gradient(120deg,color-mix(in srgb,var(--amber) 9%,transparent),transparent 45%,color-mix(in srgb,var(--brand2) 8%,transparent))}
@@ -3202,11 +3202,11 @@ tr.dtdept th, tr.dtdept td { font-weight: 650; }
 /* The sidebar: the logo and status stay at the top and the search box and your name block stay at the bottom; only the
    links between them scroll, with a fade at the bottom edge while there's more below. */
 nav.side{overflow:hidden}
-nav.side .sidelinks{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:28px;margin:0 -8px;padding:0 8px;scrollbar-width:thin;scrollbar-color:transparent transparent}
+nav.side .sidelinks{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:16px;margin:0 -8px;padding:0 8px;scrollbar-width:thin;scrollbar-color:transparent transparent}
 nav.side .sidelinks:hover{scrollbar-color:color-mix(in srgb,var(--navlink) 45%,transparent) transparent}
 nav.side .sidelinks.more{-webkit-mask-image:linear-gradient(to bottom,black calc(100% - 36px),transparent);mask-image:linear-gradient(to bottom,black calc(100% - 36px),transparent)}
 nav.side .sidelinks+.sidesearch.bottom{margin-top:12px}
-:root[data-density=compact] nav.side .sidelinks{gap:20px}
+:root[data-density=compact] nav.side .sidelinks{gap:12px}
 :root[data-nav=rail] nav.side .sidelinks{gap:18px;margin:0;padding:0}
 /* Activity: a run of the same thing by the same person, as one row that opens to show each time */
 .actgrp summary{cursor:pointer;list-style:none}.actgrp summary::-webkit-details-marker{display:none}
