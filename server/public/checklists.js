@@ -46,10 +46,10 @@ function restRow(l, why) {
 const group = (title, html) => (html ? '<h3 class="clgrp">' + title + '</h3>' + html : '');
 async function load() { L.d = await api('GET', '/api/checklists'); return L.d; }
 async function view() {
-  try { await load(); } catch (e) { return shell('checklists', '<h1>Checklists</h1><div class="card pad emptyc"><p class="sub">' + esc(e.message) + '</p></div>'); }
+  try { await load(); } catch (e) { return shell('checklists', planSwitch('checklists') + '<h1>Checklists</h1><div class="card pad emptyc"><p class="sub">' + esc(e.message) + '</p></div>'); }
   const ls = L.d.lists, due = ls.filter((l) => l.due), rest = ls.filter((l) => !l.due);
   const later = rest.filter((l) => !l.paused && !l.finished && !l.ended && l.total), paused = rest.filter((l) => l.paused), fin = rest.filter((l) => !l.paused && (l.finished || l.ended)), blank = rest.filter((l) => !l.paused && !l.total && !l.ended);
-  shell('checklists', '<header class="between"><div><h1>Checklists' + helpLink('checklists') + '</h1><p class="sub">Your own lists to tick through. Only you see them.</p></div><button class="btn primary" data-act="clNew">' + ic('plus') + ' New checklist</button></header>' +
+  shell('checklists', planSwitch('checklists') + '<header class="between"><div><h1>Checklists' + helpLink('checklists') + '</h1><p class="sub">Your own lists to tick through. Only you see them.</p></div><button class="btn primary" data-act="clNew">' + ic('plus') + ' New checklist</button></header>' +
     (!ls.length ? '<div class="card pad emptyc"><span class="emptyart">' + ic('checkc') + '</span><p class="sub">No checklists yet. Make one for the start of your shift, the end of your day, or anything you do in steps.</p><button class="btn primary" data-act="clNew">Make a checklist</button></div>' :
       '<div class="clwrap">' + group('Today · ' + esc(nice(parse(L.d.today))), due.sort((a, b) => a.complete - b.complete).map(runCard).join('') || '<div class="card pad"><p class="aclear">' + ic('checkc') + ' Nothing is due today.</p></div>') +
       group('Coming up', later.sort((a, b) => String(a.next || '9').localeCompare(String(b.next || '9'))).map((l) => restRow(l, l.next ? 'next ' + dayTxt(l.next) : '')).join('')) +

@@ -44,7 +44,7 @@ const miniBar = (d) => (d.blocks.length ? '<span class="scmini">' + d.blocks.map
 
 async function viewSchedule(tid, week, tab) {
   const ts = S.nav.schedules || [];
-  if (!ts.length) return shell('schedules', '<h1>Schedule</h1><div class="card pad emptyc"><span class="emptyart">' + ic('schedules') + '</span><p class="sub">None of your teams use Schedules. A team’s manager turns it on under <b>Team overview › Actions › Modules</b>.</p></div>');
+  if (!ts.length) return shell('schedules', '<h1>Today</h1><div class="card pad emptyc"><span class="emptyart">' + ic('schedules') + '</span><p class="sub">None of your teams use Schedules. A team’s manager turns it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === SC.team) || ts[0]; SC.team = team.id;
   const shadowing = team.role === 'agent' && !!shMod('schedules') && S.me.shadow.team === team.id;   // a manager's shadow plans (or reads) the manager's grid
   SC.week = mondayOf(week || SC.week || today()); SC.tab = ['week', 'coverage', 'adherence'].includes(tab) && (team.role !== 'agent' || shadowing) ? tab : 'week';
@@ -56,15 +56,15 @@ async function viewSchedule(tid, week, tab) {
   const d = SC.d, M = d.role === 'manager', E = M || !!d.canPlan, last = addDays(SC.week, 6), href = (w, t) => '#/schedule/' + team.id + '/' + w + (t && t !== 'week' ? '/' + t : '');
   const range = MON[parseDay(SC.week).getMonth()] + ' ' + parseDay(SC.week).getDate() + ' – ' + (parseDay(last).getMonth() !== parseDay(SC.week).getMonth() ? MON[parseDay(last).getMonth()] + ' ' : '') + parseDay(last).getDate();
   const state = d.published ? (d.dirty ? '<span class="pill warn">Changes not published</span>' : '<span class="pill ok">Published</span>') : '<span class="pill">Draft</span>';
-  const tb = (k, l) => '<a href="' + href(SC.week, k) + '" class="' + (SC.tab === k ? 'on' : '') + '"' + (SC.tab === k ? ' aria-current="page"' : '') + '>' + l + '</a>';
-  shell('schedules', '<header class="between"><div><h1>Schedule' + helpLink('schedules-manager') + '</h1><p class="sub">' + (M ? 'Plan each agent’s week for <b>' + esc(team.name) + '</b>. Agents see their own once you publish it, in their own time zone.' : d.shadow ? ic('learn') + ' You’re shadowing your manager on <b>' + esc(team.name) + '</b>’s schedule. ' + (E ? (d.canPublish ? 'Plan the week and publish it when it’s ready.' : 'Plan the week; your manager checks and publishes it.') : 'You can read everything here.') : 'The schedule for <b>' + esc(team.name) + '</b>. You can read everything here.') + '</p>' +
+  shell('schedules', '<header class="between"><div><h1>Today' + helpLink('schedules-manager') + '</h1><p class="sub">' + (M ? 'Plan each agent’s week for <b>' + esc(team.name) + '</b>. Agents see their own once you publish it, in their own time zone.' : d.shadow ? ic('learn') + ' You’re shadowing your manager on <b>' + esc(team.name) + '</b>’s schedule. ' + (E ? (d.canPublish ? 'Plan the week and publish it when it’s ready.' : 'Plan the week; your manager checks and publishes it.') : 'You can read everything here.') : 'The schedule for <b>' + esc(team.name) + '</b>. You can read everything here.') + '</p>' +
       '<p class="sctz">' + (M ? '<label>Times in <select data-change="scTz" aria-label="The time zone this schedule is planned in">' + tzOptions(d.tz) + '</select></label>' : 'Times are in ' + esc(tzName(d.tz)) + '.') + '</p></div>' +
       (ts.length > 1 ? '<select data-change="scTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') + '</header>' +
+    todayTabs(team.id, true, SC.tab === 'adherence' ? 'history' : SC.tab, SC.week) +
     '<div class="scbar"><div class="scweek"><a class="btn sm" href="' + href(addDays(SC.week, -7), SC.tab) + '" aria-label="Previous week">‹</a><b>' + range + '</b><a class="btn sm" href="' + href(addDays(SC.week, 7), SC.tab) + '" aria-label="Next week">›</a>' + (SC.week !== mondayOf(today()) ? '<a class="linkbtn" href="' + href(mondayOf(today()), SC.tab) + '">This week</a>' : '') + state +
       (d.history ? '<button class="btn sm" data-act="scChanges">' + ic('history') + ' Changes</button>' : '') + (d.published ? '<span class="sub" style="font-size:13px">' + 'Published ' + window.CD.when(d.publishedAt).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + (d.publishedBy ? ' by ' + esc(d.publishedBy) : '') + '</span>' : '') + '</div>' +
       (E ? '<div class="row">' + (M ? '<button class="btn' + (d.repeat && d.repeat.on ? ' screpon' : '') + '" data-act="scRepeat" aria-pressed="' + !!(d.repeat && d.repeat.on) + '">' + ic('repeat') + ' Auto repeat: ' + (d.repeat && d.repeat.on ? 'on' : 'off') + '</button>' : '') + '<div class="flmenu"><button class="btn" data-act="scFillMenu" aria-haspopup="true">Fill ' + ic('chevdown') + '</button><div class="flmpop" id="scFill" hidden><button class="flmi" data-act="scFill" data-from="lastweek">Copy last week</button><button class="flmi" data-act="scFill" data-from="default">Use default weeks</button></div></div>' +
         (M || d.canPublish ? '<button class="btn primary" data-act="scPublish"' + (d.dirty ? '' : ' disabled') + '>' + (d.published ? 'Publish changes' : 'Publish') + '</button>' : '<span class="pill">Your manager publishes</span>') + '</div>' : '') + '</div>' +
-    '<nav class="wbtabs" aria-label="Schedule">' + tb('week', 'Week') + tb('coverage', 'Coverage') + tb('adherence', 'Scheduled vs actual') + '</nav><div id="scBody" class="stbody"></div>');
+    (SC.tab === 'adherence' ? histSwitch(team.id, 'plan') : '') + '<div id="scBody" class="stbody"></div>');
   if (SC.tab === 'week') paintGrid(); else if (SC.tab === 'coverage') paintCoverage(); else await paintAdherence();
 }
 CHANGE.scTz = async (el) => {
@@ -536,8 +536,8 @@ function paintMine(ts) {
     (!x ? '<p class="sub">Not scheduled</p>' : x.off ? '<p class="scoff">Day off</p>' : one(x) + (x.more || []).map(one).join('')) + (day === td && d.breaks ? '<p class="scleft"><b>' + esc(d.breaks.left) + '</b> today' + (d.breaks.outside ? ' · lunch was outside its window' : '') + '</p>' : '') + '</div>'; };
   const zoneNote = tz !== mz ? ' Times are in your time zone, ' + esc(tzName(mz)) + '. Your manager plans in ' + esc(tzName(tz)) + '.' : '';
   const W = d.whole, tab = W && SC.mineTab === 'team' ? 'team' : 'mine';
-  const tabs = W ? '<nav class="wbtabs" aria-label="Schedule"><a href="#" data-act="scMineTab" data-t="mine" class="' + (tab === 'mine' ? 'on' : '') + '"' + (tab === 'mine' ? ' aria-current="page"' : '') + '>My week</a><a href="#" data-act="scMineTab" data-t="team" class="' + (tab === 'team' ? 'on' : '') + '"' + (tab === 'team' ? ' aria-current="page"' : '') + '>Team</a></nav>' : '';
-  shell('schedules', '<header class="between"><div><h1>My schedule' + helpLink('schedules-agent') + '</h1><p class="sub">Your week, as your manager published it. Your shifts are in your Calendar too.' + zoneNote + '</p></div></header>' +
+  const tabs = W ? '<div class="lvlswitch" role="tablist" aria-label="Whose week"><a role="tab" href="#" data-act="scMineTab" data-t="mine" class="' + (tab === 'mine' ? 'on' : '') + '" aria-selected="' + (tab === 'mine') + '">Mine</a><a role="tab" href="#" data-act="scMineTab" data-t="team" class="' + (tab === 'team' ? 'on' : '') + '" aria-selected="' + (tab === 'team') + '">Whole team</a></div>' : '';
+  shell('schedules', '<header class="between"><div><h1>Today' + helpLink('schedules-agent') + '</h1><p class="sub">Your week, as your manager published it. Your shifts are in your Calendar too.' + zoneNote + '</p></div></header>' + todayTabs(d.team.id, false, 'week', SC.week) +
     '<div class="scbar"><div class="scweek"><a class="btn sm" href="' + href(addDays(SC.week, -7)) + '" aria-label="Previous week">‹</a><b>' + range + '</b><a class="btn sm" href="' + href(addDays(SC.week, 7)) + '" aria-label="Next week">›</a>' + (SC.week !== mondayOf(td) ? '<a class="linkbtn" href="' + href(mondayOf(td)) + '">This week</a>' : '') + '</div></div>' +
     tabs + (tab === 'team' ? teamWeek(d, tz, mz, td, F) :
     (d.published || d.days.some((x) => local[x]) ? '<div class="scdays">' + d.days.map(card).join('') + '</div>' : '<div class="card pad"><p class="sub">Your schedule for this week isn’t out yet. You’ll get a note on Home when it is.</p></div>')));
@@ -583,10 +583,11 @@ async function homeRows() {
 let TODAY_T = null;
 async function viewToday(tid, wall, tab) {
   const ts = (S.nav.status || []).filter((t) => t.role !== 'agent' || t.shadow);   // leads, and a manager's shadow given the Today board
+  if (!ts.length && (S.nav.status || []).length) { location.replace('#/status'); return; }   // an agent's Today is the team's status board
   if (!ts.length) return shell('today', '<h1>Today</h1><div class="card pad emptyc"><span class="emptyart">' + ic('activity') + '</span><p class="sub">Today needs Team status on one of your teams. Turn it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts[0], schedOn = (S.nav.schedules || []).some((t) => t.id === team.id);
   // History and Settings: Team status's own tabs, on this page for leads (Team status itself is for agents)
-  const tabs = '<nav class="wbtabs tdtabs" aria-label="Today">' + [['', 'Right now'], ['/history', 'History'], ['/settings', 'Settings']].map(([k, l]) => '<a href="#/today/' + team.id + k + '"' + ((tab || '') === k.slice(1) ? ' class="on" aria-current="page"' : '') + '>' + l + '</a>').join('') + '</nav>';
+  const tabs = todayTabs(team.id, true, tab || 'now') + (tab === 'history' ? histSwitch(team.id, 'time') : '');
   const head = (sub) => '<header class="between"><div><h1>Today' + helpLink('today') + '</h1><p class="sub">' + sub + '</p></div><div class="row">' +
     (ts.length > 1 ? '<select data-change="tdTeam" data-tab="' + (tab || '') + '" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
     (tab ? '' : '<button class="btn" data-act="tdWall" data-team="' + team.id + '">' + ic('expand') + ' Wallboard</button>') + '</div></header>';
@@ -661,7 +662,7 @@ async function homeTeamToday(opts) {
   const ts = (S.nav.schedules || []).slice(0, 4), merged = new Set((opts && opts.merged) || []);
   const parts = (await homeTeamParts()).filter((p) => !((p.whole || (opts && opts.all)) && merged.has(p.id)));   // opts.all: a director's Department right now shows every team's schedule
   if (!parts.length) return '';
-  return '<section class="card pad dash ttcard"><div class="between"><h2>Team today</h2><a href="#/schedule" class="dashlink">' + (S.me.role === 'agent' ? 'My schedule' : 'Schedule') + '</a></div>' + parts.map((p) => '<div class="ttteam">' + (ts.length > 1 ? '<p class="ttname">' + esc(p.name) + '</p>' : '') + p.html + '</div>').join('') + '</section>';
+  return '<section class="card pad dash ttcard"><div class="between"><h2>Team today</h2><a href="#/schedule" class="dashlink">' + 'This week' + '</a></div>' + parts.map((p) => '<div class="ttteam">' + (ts.length > 1 ? '<p class="ttname">' + esc(p.name) + '</p>' : '') + p.html + '</div>').join('') + '</section>';
 }
 async function buildTeamParts() {
   const ts = (S.nav.schedules || []).slice(0, 4); if (!ts.length) return [];
@@ -700,7 +701,7 @@ async function buildTeamParts() {
         '<span class="ttwhen"><b>' + hm(((a % 1440) + 1440) % 1440) + '–' + hm(((b % 1440) + 1440) % 1440) + '</b>' + tags + '</span>';
     };
     const used = [...new Set(on.flatMap((r) => r.x.blocks.map((k) => k.type)))].map((id) => types.get(id)).filter((ty) => ty && !(F && ['break', 'lunch'].includes(ty.base)));
-    parts.push({ id: t.id, name: t.name, whole: d.role === 'agent' ? !!d.whole : !!d.teamView, html: '<div class="ttgrid"><span></span><span class="ttticks">' + ticks + '</span><span></span>' +
+    parts.push({ id: t.id, name: t.name, whole: d.role === 'agent' ? !!d.whole : true, html: '<div class="ttgrid"><span></span><span class="ttticks">' + ticks + '</span><span></span>' +
       rows.map((r) => '<span class="ttwho' + (r.g.id === S.me.id ? ' me' : '') + '">' + who(r.g) + '<span>' + esc(r.g.name) + (r.g.id === S.me.id ? ' <span class="muted">(you)</span>' : '') + '</span></span>' + line(r)).join('') +
       '</div>' +
       (used.length ? '<p class="ttkey">' + used.map((ty) => dot(ty.color) + esc(ty.name)).join(' &nbsp; ') + (F ? ' &nbsp;·&nbsp; Breaks and lunch float, so they aren’t shown.' : '') + '</p>' : '') });

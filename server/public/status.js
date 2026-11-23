@@ -141,16 +141,16 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 async function viewStatus(tid, tab) {
   clearInterval(ST.timer); ST.timer = null;
   const ts = S.nav.status || [];
-  if (!ts.length) return shell('status', '<h1>Team status</h1><div class="card pad emptyc"><span class="emptyart">' + ic('status') + '</span><p class="sub">None of your teams use Team status. A team’s manager turns it on under <b>Team overview › Actions › Modules</b>.</p></div>');
+  if (!ts.length) return shell('status', '<h1>Today</h1><div class="card pad emptyc"><span class="emptyart">' + ic('status') + '</span><p class="sub">None of your teams use Team status. A team’s manager turns it on under <b>Team overview › Actions › Modules</b>.</p></div>');
   const team = ts.find((t) => t.id === +tid) || ts.find((t) => t.id === ST.team) || ts[0]; ST.team = team.id;
   const lead = team.role !== 'agent';
   // managers and directors run their teams' status from Today (Right now, History and Settings); Team status is the agents' page
   if (lead && window.CDSCHED) { location.replace('#/today/' + team.id + (tab === 'history' || tab === 'settings' ? '/' + tab : '')); return; }
   ST.tab = ['board', 'history', 'settings'].includes(tab) && (tab !== 'settings' || lead) ? tab : 'board';
   const tb = (k, l) => '<a href="#/status/' + team.id + '/' + k + '" class="' + (ST.tab === k ? 'on' : '') + '"' + (ST.tab === k ? ' aria-current="page"' : '') + '>' + l + '</a>';
-  shell('status', '<header class="between"><div><h1>Team status' + helpLink('team-status') + '</h1><p class="sub">' + (lead ? 'What everyone on <b>' + esc(team.name) + '</b> is on right now, and how their time adds up.' : 'What everyone on your team is on right now. Change yours from the top of the sidebar.') + '</p></div>' +
+  shell('status', '<header class="between"><div><h1>Today' + helpLink('team-status') + '</h1><p class="sub">' + (lead ? 'What everyone on <b>' + esc(team.name) + '</b> is on right now, and how their time adds up.' : 'What everyone on your team is on right now. Change yours from the top of the sidebar.') + '</p></div>' +
     (ts.length > 1 ? '<select data-change="stTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') + '</header>' +
-    '<nav class="wbtabs" aria-label="Team status">' + tb('board', 'Right now') + tb('history', lead ? 'History' : 'My history') + (lead ? tb('settings', 'Settings') : '') + '</nav><div id="stBody" class="stbody"></div>');
+    (lead ? '<nav class="wbtabs" aria-label="Team status">' + tb('board', 'Right now') + tb('history', 'History') + tb('settings', 'Settings') + '</nav>' : todayTabs(team.id, false, ST.tab === 'board' ? 'now' : 'history')) + '<div id="stBody" class="stbody"></div>');
   if (ST.tab === 'board') { await paintBoard(); ST.timer = setInterval(() => { if ($('#stBody') && ST.tab === 'board') paintBoard().catch(() => {}); else clearInterval(ST.timer); }, 60e3); }
   else if (ST.tab === 'history') await paintHistory(); else await paintSettings();
 }
@@ -374,7 +374,8 @@ CHANGE.stBuildType = async (el) => { try { await api('PUT', '/api/teams/' + ST.t
 // on Home: just how many are on each status; the people are on the Team status page
 async function homeCard() {
   const ts = S.nav.status || []; if (!ts.length) return '';
-  // with Schedules on and "Agents see: the whole team", today's shifts sit in this card too, in place of a separate Team today card
+  // today's shifts sit in this card too, in place of a separate Team today card: always for leads, and for agents while the
+  // manager has "Agents see: the whole team" on
   const lanes = window.CDSCHED && window.CDSCHED.homeTeamParts ? (await window.CDSCHED.homeTeamParts()).filter((p) => p.whole) : [];
   const mgrs = mgrRowHtml(await mgrList());   // shown once, at the top of the card
   if (S.me.role === 'director' && ts.length > 1) return deptCard(ts.slice(0, 12), mgrs);
@@ -407,11 +408,12 @@ async function homeCard() {
     const chip = (c) => '<span class="stchip' + (c.dept ? ' dept' : '') + '"' + (c.dept ? ' tabindex="0"' : '') + '><span class="stdot' + (c.dept ? ' ring' : '') + '" style="--st:' + esc(c.color) + '"></span><b>' + c.count + '</b>' + esc(c.name) + (c.dept ? '<span class="sr"> across ' + esc(D.name) + '</span>' + deptWho(D, c, d.now) : '') + '</span>';
     const online = total ? total + ' of ' + (total + off) + ' online' : alsoHome ? 'Everyone online is in ' + esc(alsoHome) + ' above' : 'Nobody’s online';
     // one team: its own card. Several (someone on more than one team): one card, a section for each team under one header
-    const head = one ? '<a class="sthead" href="#/status/' + t.id + '"><h2>Team right now</h2><span class="sub">' + online + '</span><span class="starrow" aria-hidden="true">›</span></a>'
+    // with today's schedule inside it's the one Team today card: each person's shift, with their status as the ring on their picture
+    const head = one ? '<a class="sthead" href="#/status/' + t.id + '"><h2>' + (tt ? 'Team today' : 'Team right now') + '</h2><span class="sub">' + online + '</span><span class="starrow" aria-hidden="true">›</span></a>'
       : '<a class="stteamhead" href="#/status/' + t.id + '"><b>' + esc(t.name) + '</b><span class="sub">' + online + '</span><span class="starrow" aria-hidden="true">›</span></a>';
     const body = (d.people.length && !tt ? '<div class="stppl">' + d.people.slice(0, 14).map((p) => '<span class="stpp' + (p.off ? ' off' : '') + '" style="--st:' + esc(p.status.color) + '" title="' + esc(p.name + ' · ' + p.status.name) + '">' + window.CD.av(p.name, 'sm', p.id) + '</span>').join('') + (d.people.length > 14 ? '<span class="stppm">+' + (d.people.length - 14) + '</span>' : '') + '</div>' : '') + (total ? '<div class="stbar big">' + seg + '</div>' : '') + '<div class="stchips">' + shown.map(chip).join('') + (off ? '<span class="stchip off"><span class="stdot" style="--st:var(--faint)"></span><b>' + off + '</b>Offline</span>' : '') +
         '</div>' + (D ? '<p class="stdeptnote"><span class="stdot ring" aria-hidden="true"></span><span>Break and Lunch count everyone in <b>' + esc(D.name) + '</b>, not just this team.</span></p>' : '') + (mine && mine.breaks ? '<p class="stmine">' + ic('hourglass') + '<span>You: <b>' + esc(mine.breaks.left) + '</b> today' + (mine.breaks.window && !mine.breaks.lunchTaken ? ' · lunch between ' + esc(mine.breaks.window) : '') + '</span></p>' : '') +
-        (tt ? '<div class="sttt"><div class="between"><h3>Today’s schedule</h3><a href="#/schedule/' + t.id + '" class="dashlink">' + (S.me.role === 'agent' ? 'My schedule' : 'Schedule') + '</a></div>' + tt.html + '</div>' : '');
+        (tt ? '<div class="sttt"><div class="between"><h3>Today’s schedule</h3><a href="#/schedule/' + t.id + '" class="dashlink">' + 'This week' + '</a></div>' + tt.html + '</div>' : '');
     return { html: one ? '<section class="card dash sthome">' + head + '<div class="stsum">' + mgrs + body + '</div></section>' : '<div class="stteam">' + head + body + '</div>', people: d.people };
   });
   const ok = parts.filter(Boolean); if (!ok.length) return '';
@@ -442,7 +444,7 @@ async function deptCard(ts, mgrs) {
     const tt = lanes.find((p) => p.id === t.id);
     return '<details class="stdteam"><summary><span class="stdname"><b>' + esc(t.name) + '</b><span class="sub">' + (total ? total + ' of ' + (total + off) + ' online' : 'Nobody’s online') + '</span></span>' +
       '<span class="stbar">' + (seg || '<span class="stbar0"></span>') + '</span>' + ic('chevdown') + '</summary><div class="stdbody">' + (chips ? '<div class="stchips">' + chips + '</div>' : '') +
-      (tt ? '<div class="sttt"><div class="between"><h3>Today’s schedule</h3><a href="#/schedule/' + t.id + '" class="dashlink">Schedule</a></div>' + tt.html + '</div>' : '') +
+      (tt ? '<div class="sttt"><div class="between"><h3>Today’s schedule</h3><a href="#/schedule/' + t.id + '" class="dashlink">This week</a></div>' + tt.html + '</div>' : '') +
       '<a class="dashlink" href="#/status/' + t.id + '">' + esc(t.name) + ' right now ›</a></div></details>';
   }).join('');
   return '<section class="card dash sthome stdept"><div class="sthead"><h2>Department right now</h2><span class="sub">' + on + ' of ' + all + ' online</span></div>' +

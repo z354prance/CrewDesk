@@ -29,7 +29,7 @@ async function view(tab) {
   S.nav.bullN = count(B.d); paintBadges();
   const d = B.d, can = d.canPost.length > 0, of = (k) => d.posts.filter((p) => p.kind === k);
   const n = { news: of('announce').filter((p) => !p.read && !p.mine).length, polls: of('poll').filter((p) => !p.closed && p.myChoice == null && !p.mine).length, links: 0, archive: 0 };
-  const tabs = '<div class="tabs" role="tablist">' + TABS.map(([k, l]) => '<a role="tab" class="' + (B.tab === k ? 'on' : '') + '" href="#/bulletin' + (k === 'news' ? '' : '/' + k) + '">' + l + (n[k] ? ' <span class="nbadge">' + n[k] + '</span>' : '') + '</a>').join('') + '</div>';
+  const tabs = bullTabs(B.tab, n);
   const lead = d.canPost.some((x) => !x.shadow), canHere = B.tab === 'archive' ? false : B.tab === 'links' ? lead : can;   // a manager's shadow posts announcements and polls, never links
   const add = canHere ? '<button class="btn primary" data-act="blNew" data-kind="' + ({ news: 'announce', polls: 'poll', links: 'link' })[B.tab] + '">' + ic(B.tab === 'links' ? 'link' : B.tab === 'polls' ? 'chart' : 'megaphone') + ' ' + ({ news: 'New announcement', polls: 'New poll', links: 'Add a link' })[B.tab] + '</button>' : '';
   let body;

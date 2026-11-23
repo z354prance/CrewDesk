@@ -20,10 +20,12 @@ CHANGE.photoPick = async (el) => {
   } catch (e) { toast(e.message); }
 };
 ACT.photoDel = async () => { await api('DELETE', '/api/me/photo'); await loadPhotos(); toast('Picture removed. People see your initials.'); route(); };
-async function viewAccount() {
-  const pw = S.me.hasPassword;
-  shell('account', '<h1>Account' + helpLink('password') + '</h1><p class="sub">Signed in as <b>' + esc(S.me.username) + '</b>.</p>' +
-    '<div class="cols"><section class="card pad main" style="max-width:520px"><h2 style="margin-bottom:12px">' + (pw ? 'Change password' : 'Set a password') + '</h2>' +
+// Account, in tabs: Profile (picture, birthday, your own modules, your data) · Sign-in & security · Look · Calendars
+const ACC_TABS = [['', 'Profile'], ['security', 'Sign-in & security'], ['look', 'Look'], ['calendars', 'Calendars']];
+async function viewAccount(tab) {
+  const pw = S.me.hasPassword, T = ACC_TABS.some((x) => x[0] === (tab || '')) ? tab || '' : '';
+  const tabs = '<div class="tabs" role="tablist">' + ACC_TABS.map(([k, l]) => '<a role="tab" class="' + (T === k ? 'on' : '') + '" href="#/account' + (k ? '/' + k : '') + '">' + l + '</a>').join('') + '</div>';
+  const body = T === 'security' ? '<div class="cols"><section class="card pad main" style="max-width:520px"><h2 style="margin-bottom:12px">' + (pw ? 'Change password' : 'Set a password') + '</h2>' +
       (pw ? '' : '<p class="sub" style="font-size:13px;margin:-4px 0 12px">You sign in with single sign-on. A password is optional: it lets you sign in with your username too, for example if single sign-on is down.</p>') +
       '<form data-form="changePw" style="display:flex;flex-direction:column;gap:12px">' +
       (pw ? '<label class="f">Current password<input name="current" type="password" required autocomplete="current-password"></label>' : '') + '<label class="f">New password (10+ characters)<input name="password" type="password" required autocomplete="new-password"></label>' +
@@ -32,13 +34,15 @@ async function viewAccount() {
     '<section class="card pad aside" id="tfaBox">' + tfaBox() + '</section></div>' +
     '<section class="card pad" id="sessBox"></section>' +
     (isAdmin() ? '<section class="card pad" id="recBox"></section>' : '') +
-    '<section class="card pad" id="photoBox">' + photoBox() + '</section>' +
-    (isAdmin() ? '' : '<section class="card pad" id="bdayBox"></section>') +
-    '<section class="card pad" id="lookBox"></section>' +
-    (S.nav.filesOn && !isAdmin() ? '<section class="card pad" id="myModBox"></section>' : '') +
-    '<section class="card pad" id="ssoBox" hidden></section>' +
-    '<section class="card pad" id="extBox" hidden></section>' +
-    '<section class="card pad" id="dataBox"></section>');
+    '<section class="card pad" id="ssoBox" hidden></section>'
+    : T === 'look' ? '<section class="card pad" id="lookBox"></section>'
+    : T === 'calendars' ? '<section class="card pad" id="extBox" hidden></section>' +
+      '<section class="card pad"><h2>Your CrewDesk calendar in another app</h2><p class="sub" style="margin:4px 0 0">To see your CrewDesk events in Outlook, on your phone or in another calendar app, open <a href="#/calendar">Calendar</a> and click <b>Connect a calendar app</b>.</p></section>'
+    : '<section class="card pad" id="photoBox">' + photoBox() + '</section>' +
+      (isAdmin() ? '' : '<section class="card pad" id="bdayBox"></section>') +
+      (S.nav.filesOn && !isAdmin() ? '<section class="card pad" id="myModBox"></section>' : '') +
+      '<section class="card pad" id="dataBox"></section>';
+  shell('account', '<h1>Account' + helpLink('password') + '</h1><p class="sub">Signed in as <b>' + esc(S.me.username) + '</b>.</p>' + tabs + body);
   sessPaint(); lookPaint(); ssoPaint(); extPaint(); dataPaint(); myModPaint(); recPaint(); if (window.CDCARDS) window.CDCARDS.bdayPaint();
 }
 // Account › Modules: the personal ones (My files)

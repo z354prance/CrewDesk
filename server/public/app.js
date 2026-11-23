@@ -362,7 +362,7 @@ function sideZone() {
   let dev = null; try { dev = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
   const tz = (S.me.prefs && S.me.prefs.tz) || dev || S.me.homeTz, name = window.CDSCHED ? window.CDSCHED.tzName(tz) : String(tz).split('/').pop().replace(/_/g, ' ');
   let now = ''; try { now = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date()).replace(':00', '').replace(' AM', 'am').replace(' PM', 'pm'); } catch {}
-  return '<span class="sidetz" title="Your times are shown in ' + esc(name) + '. Change it in Account.">' + icon('globe') + '<span>' + esc(now ? now + ' · ' + name : name) + '</span></span>';
+  return '<span class="sidetz" title="Your times are shown in ' + esc(name) + '. Change it in Account › Look.">' + icon('globe') + '<span>' + esc(now ? now + ' · ' + name : name) + '</span></span>';
 }
 setInterval(() => { const t = $('.sidetz'); if (t && S.me) t.outerHTML = sideZone(); }, 30e3);
 // a small drop-down menu: <span class="flmenu"><button data-act="flmToggle">…</button><div class="flmpop flmauto" hidden>…</div></span>
@@ -406,14 +406,42 @@ function titleChip(active) {
 const devBanner = () => (S.me && S.me.devAs ? '<p class="banner info devban noprint">' + ic('modules') + '<span>You’re looking at CrewDesk as <b>' + esc(S.me.name) + '</b>, a demo ' + esc(S.me.role) + ' account. Everything here is made up.</span><button class="btn sm" data-act="devBack">Back to admin</button></p>' : '');
 ACT.devBack = async () => { try { await api('POST', '/api/dev/back'); location.hash = '#/admin/dev'; location.reload(); } catch (e) { toast(e.message); } };
 // the sidebar on its own, so a settings change can redraw it without touching the page (syncSession)
+// the switch at the top of a page that holds two or three related pages under one sidebar link (Calendar | Checklists,
+// Personal | Shared notes, ...): tabs = [[key, href, label]]; nothing when there's only one
+function pageSwitch(label, tabs, on) {
+  const t = tabs.filter(Boolean); if (t.length < 2) return '';
+  return '<div class="lvlswitch noprint" role="tablist" aria-label="' + esc(label) + '">' + t.map(([k, h, l]) => '<a role="tab" href="' + h + '" class="' + (on === k ? 'on' : '') + '" aria-selected="' + (on === k) + '">' + l + '</a>').join('') + '</div>';
+}
+// Today's tabs: one sidebar link for a team's live status, its week's schedule and its history.
+// Leads: Right now · Week · Coverage · History · Settings (Week and Coverage when the team uses Schedules).
+// Agents: Right now · My week · My history. week: the week the schedule tabs open on (the one being looked at).
+function todayTabs(tid, lead, on, week) {
+  const sch = (S.nav.schedules || []).some((t) => t.id === +tid), w = week ? '/' + week : '';
+  const t = lead ? [['now', '#/today/' + tid, 'Right now'], sch && ['week', '#/schedule/' + tid + w, 'Week'], sch && ['coverage', '#/schedule/' + tid + w + '/coverage', 'Coverage'], ['history', '#/today/' + tid + '/history', 'History'], ['settings', '#/today/' + tid + '/settings', 'Settings']]
+    : [['now', '#/status/' + tid + '/board', 'Right now'], sch && ['week', '#/schedule/' + tid + w, 'My week'], ['history', '#/status/' + tid + '/history', 'My history']];
+  return '<nav class="wbtabs tdtabs" aria-label="Today">' + t.filter(Boolean).map(([k, h, l]) => '<a href="' + h + '"' + (on === k ? ' class="on" aria-current="page"' : '') + '>' + l + '</a>').join('') + '</nav>';
+}
+// a lead's History: the status timeline, or the week against the published plan (Schedules)
+const histSwitch = (tid, on) => ((S.nav.schedules || []).some((t) => t.id === +tid) ? '<div class="tdhist">' + pageSwitch('History', [['time', '#/today/' + tid + '/history', 'Timeline'], ['plan', '#/schedule/' + tid + '/adherence', 'Against the plan']], on) + '</div>' : '');
+// Bulletin's tabs; Cards is one of them (its own page at #/cards). n: counts to show on the tabs
+function bullTabs(on, n) {
+  const t = [['news', '#/bulletin', 'Announcements'], ['polls', '#/bulletin/polls', 'Polls'], ['links', '#/bulletin/links', 'Quick links'], S.nav.cards && ['cards', '#/cards', 'Cards'], ['archive', '#/bulletin/archive', 'Archive']].filter(Boolean);
+  const c = Object.assign({ cards: S.nav.cardsN || 0 }, n || {});
+  return '<div class="tabs" role="tablist">' + t.map(([k, h, l]) => '<a role="tab" class="' + (on === k ? 'on' : '') + '" href="' + h + '">' + l + (c[k] && on !== k ? ' <span class="nbadge">' + c[k] + '</span>' : '') + '</a>').join('') + '</div>';
+}
+const planSwitch = (on) => pageSwitch('Planner', [['calendar', '#/calendar', 'Calendar'], ['checklists', '#/checklists', 'Checklists']], on);
+const notesKind = (on) => pageSwitch('Notes', [['personal', '#/notes', 'Personal'], S.nav && S.nav.snotes && S.nav.snotes.length && ['shared', '#/shared-notes', 'Shared']], on);
+// pages that are a tab of another sidebar link light up that link
+const NAV_ALIAS = { snotes: 'notes', checklists: 'calendar', leadnotes: 'teamnotes', cards: 'bulletin', status: 'today', schedules: 'today' };
 function sideHtml(active) {
+  active = NAV_ALIAS[active] || active;
   const a = (href, label, key, ico) => '<a href="' + href + '"' + (active === key ? ' class="on" aria-current="page"' : '') + ' title="' + esc(String(label).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').trim()) + '">' + (ico ? icon(ico) : '') + '<span>' + label + '</span></a>';
   const roleName = { agent: 'Agent', manager: 'Manager', director: 'Director', admin: 'Admin' }[S.me.role];
   return '<nav class="side noprint" aria-label="Main"><div class="sidetop">' + logo(true) + '<button type="button" class="railbtn" data-act="navRail" title="' + (railOn() ? 'Show the full sidebar' : 'Fold the sidebar to icons') + '" aria-label="' + (railOn() ? 'Show the full sidebar' : 'Fold the sidebar to icons') + '" aria-pressed="' + railOn() + '"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (railOn() ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6') + '"/></svg></button></div>' + (window.CDSTATUS ? window.CDSTATUS.pill() : '') +
-    '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + (isAdmin() ? '' : a('#/catch-up', 'Catch up', 'catchup', 'inbox').replace('<a ', '<a id="navCatch"' + (cuShow() || active === 'catchup' ? '' : ' hidden') + ' ')) + (S.nav && S.nav.msg ? a('#/messages', 'Messages <span class="nbadge at" id="bMsgAt" hidden title="You’re mentioned"></span><span class="nbadge" id="bMsg" hidden></span>', 'messages', 'chat') : '') + '</div>' + navNotesLinks(a) +
-    '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Personal notes', 'notes', 'notes') + a('#/checklists', 'Checklists', 'checklists', 'checkc') + '</div>' +
+    '<div class="sidelinks" id="sideLinks">' + '<div class="grp top">' + a('#/home', 'Home', 'home', 'home') + (isAdmin() ? '' : a('#/catch-up', 'Catch up', 'catchup', 'inbox').replace('<a ', '<a id="navCatch"' + (cuShow() || active === 'catchup' ? '' : ' hidden') + ' ')) + (S.nav && S.nav.msg ? a('#/messages', 'Messages <span class="nbadge at" id="bMsgAt" hidden title="You’re mentioned"></span><span class="nbadge" id="bMsg" hidden></span>', 'messages', 'chat') : '') + '</div>' + navNotesLinks(a) +
+    '<div class="grp"><p>Planner</p>' + a('#/calendar', 'Calendar', 'calendar', 'calendar') + a('#/notes', 'Notes', 'notes', 'notes') + '</div>' +
     (isAdmin() ? '<div class="grp"><p>Admin</p>' + a('#/admin/users', 'Users &amp; roles', 'users', 'users') + a('#/admin/teams', 'Teams &amp; access', 'teams', 'teams') + a('#/admin/holidays', 'Holidays', 'holidays', 'holidays') + a('#/admin/storage', 'Storage &amp; backups', 'storage', 'storage') + a('#/admin/health', 'Health', 'health', 'health') + a('#/admin/activity', 'Activity', 'activity', 'activity') + (S.me.dev ? a('#/admin/dev', 'Dev', 'dev', 'modules') : '') + '</div>' : '') +
-    '<form class="sidesearch bottom" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' +
+    '</div>' + '<form class="sidesearch bottom" data-form="goSearch" role="search"><input name="q" type="search" placeholder="Search everything" aria-label="Search everything" value="' + esc(active === 'search' ? S.searchQ || '' : '') + '"><kbd>/</kbd></form>' +
     '<div class="me"><div class="mebtns">' + (S.me.feedback || S.me.fbNew ? '<button type="button" class="fbbtn" data-act="fbOpen" title="' + (S.me.fbNew ? 'An admin replied to your feedback' : 'Send feedback to the admins') + '" aria-label="Feedback">' + ic('feedback') + '<span>Feedback</span><span class="nbadge" id="bFb"' + (S.me.fbNew ? '' : ' hidden') + '>' + (S.me.fbNew || '') + '</span></button>' : '') + '<button class="themebtn" data-act="theme" aria-pressed="' + (themeNow() === 'dark') + '">' + themeLabel() + '</button></div><div class="meid">' + av(S.me.name, 'lg', S.me.id) + '<div><b>' + esc(S.me.name) + '</b><span>' + roleName + ' · ' + esc(S.me.username) + '</span></div></div><div class="melinks"><a href="#/account"' + (active === 'account' ? ' class="on" aria-current="page"' : '') + '>Account</a><a href="#/guide"' + (active === 'guide' ? ' class="on" aria-current="page"' : '') + '>User guide</a><button data-act="logout">Sign out</button></div>' + sideZone() + (isAdmin() && S.me.admin ? '<a class="mever" href="#/admin/health" title="The version of CrewDesk running here">Version ' + esc(S.me.admin.version) + '</a>' : '') + '</div></nav>';
 }
 function shell(active, inner) {
@@ -421,8 +449,17 @@ function shell(active, inner) {
   S.active = active;
   $('#app').innerHTML = '<div class="shell">' + sideHtml(active) +
     phoneBar() + '<main class="content" id="main"><div class="page">' + devBanner() + adminAlerts(active) + inner + '</div></main>' + phoneNav(active) + '</div>';
-  S.painted = routing; paintBadges(); titleChip(active);
+  S.painted = routing; paintBadges(); titleChip(active); sideFade();
 }
+// the sidebar's links scroll on their own between the top and the pinned search and name block; a fade at the bottom
+// edge says there's more below
+function sideFade() {
+  const el = $('#sideLinks'); if (!el) return;
+  const set = () => el.classList.toggle('more', el.scrollTop + el.clientHeight < el.scrollHeight - 4);
+  set(); if (!el.dataset.fade) { el.dataset.fade = '1'; el.addEventListener('scroll', set, { passive: true }); }
+  const on = $('#sideLinks a.on'); if (on && (on.offsetTop < el.scrollTop || on.offsetTop + on.offsetHeight > el.scrollTop + el.clientHeight)) { el.scrollTop = on.offsetTop - el.clientHeight / 2; set(); }
+}
+window.addEventListener('resize', () => sideFade());
 // ---------- search across everything ----------
 FORM.goSearch = (d) => { const pick = $('.sacts .on'); if (pick) return runSearchAct(+pick.dataset.i); const v = String(d.q || '').trim(); location.hash = '#/search/' + encodeURIComponent(v); };
 // quick actions in the search box: type "log time off", "schedule", "dark" or "break" and press Enter
@@ -435,16 +472,16 @@ function searchActs() {
   L.push({ label: themeNow() === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', kw: 'theme dark light mode', ico: 'sparkle', run: () => ACT.theme() });
   L.push({ label: 'Edit my Home layout', kw: 'home tiles arrange dashboard', ico: 'modules', run: () => { S.homeEdit = true; location.hash = '#/home'; route(); } });
   if (!isAdmin()) L.push(go('Catch up', '#/catch-up', 'unread new missed what changed while away', 'inbox'));
-  L.push(go('Home', '#/home', 'dashboard'), go('Calendar', '#/calendar', 'events', 'calendar'), go('Personal notes', '#/notes', 'notebook', 'notes'), go('Checklists', '#/checklists', 'checklist to-do todo tasks daily routine steps', 'checkc'), go('Account', '#/account', 'password settings theme time zone picture', 'users'), go('User guide', '#/guide', 'help', 'teamnotes'));
-  if (isMgr()) L.push(go(isDir() ? 'Teams overview' : 'Team overview', '#/attendance', 'team attendance roster agents add person share import', 'attendance'), go('Choose modules', '#/modules', 'modules turn on features status schedules files builds shared notes', 'modules'));
+  L.push(go('Home', '#/home', 'dashboard'), go('Calendar', '#/calendar', 'events', 'calendar'), go('Notes', '#/notes', 'personal notebook shared', 'notes'), go('Checklists', '#/checklists', 'checklist to-do todo tasks daily routine steps', 'checkc'), go('Account', '#/account', 'password settings theme time zone picture', 'users'), go('User guide', '#/guide', 'help', 'teamnotes'));
+  if (isMgr()) L.push(go(isDir() ? 'Teams overview' : 'Team overview', '#/attendance', 'team attendance roster agents add person share import', 'attendance'), go('Team modules', '#/modules', 'choose modules turn on off features status schedules files builds shared notes', 'modules'));
   if ((N.teams || []).length) L.push(go('Team notes', '#/team-notes', 'daily', 'teamnotes'));
   if ((N.leads || []).length) L.push(go('Leadership notes', '#/lead-notes', 'leaders managers director meeting private', 'leadnotes'));
   if (N.oneones) L.push(go('1x1s', '#/oneones', 'one on one', 'oneones'));
   if (N.msg) L.push(go('Messages', '#/messages', 'chat dm direct group talk', 'chat'), { label: 'New message', kw: 'chat dm send write someone', ico: 'chat', run: () => { location.hash = '#/messages'; setTimeout(() => ACT.mgNew && ACT.mgNew(), 300); } });
   if (N.files) L.push(go('Files', '#/files', 'documents', 'floppy'));
   if ((N.snotes || []).length) L.push(go('Shared notes', '#/shared-notes', '', 'snotes'));
-  if ((N.status || []).length) L.push(go('Team status', '#/status', 'who is on', 'status'));
-  if ((N.schedules || []).length) L.push(go(S.me.role === 'agent' ? 'My schedule' : 'Schedule', '#/schedule', 'shifts week publish', 'schedules'));
+  if ((N.status || []).length) L.push(go('Today', '#/today', 'team status who is on right now history', 'activity'));
+  if ((N.schedules || []).length) L.push(go(S.me.role === 'agent' ? 'My week' : 'This week’s schedule', '#/schedule', 'schedule shifts week publish coverage', 'schedules'));
   if ((N.builds || []).length) L.push(go('Website builds', '#/builds', 'sites', 'builds'));
   if ((N.metrics || []).length) L.push(go('Agent metrics', '#/metrics', 'by agent report tasks median csv import', 'linechart'));
   if ((N.leads || []).length) L.push(go('Crosstrain Matrix', '#/crosstrain', 'skills training trained cross train who knows queue channel', 'grid'));
@@ -483,9 +520,10 @@ document.addEventListener('keydown', (e) => {   // "/" jumps to the search box
 // Keyboard shortcuts: press g, then a letter, to go to a page (only pages in your sidebar); ? lists them
 const KEYS_GO = [['h', 'Home', ['#/home']], ['u', 'Catch up', ['#/catch-up']], ['m', 'Messages', ['#/messages']], ['t', 'Today', ['#/today']],
   ['n', 'Team notes', ['#/team-notes']], ['l', 'Leadership notes', ['#/lead-notes']], ['1', '1x1s', ['#/oneones']], ['o', 'Team overview, or your attendance', ['#/attendance', '#/me']], ['b', 'Bulletin', ['#/bulletin']],
-  ['f', 'Files', ['#/files']], ['r', 'Agent metrics', ['#/metrics']], ['c', 'Calendar', ['#/calendar']], ['p', 'Personal notes', ['#/notes']], ['a', 'Account', ['#/account']]];
+  ['f', 'Files', ['#/files']], ['r', 'Agent metrics', ['#/metrics']], ['c', 'Calendar', ['#/calendar']], ['p', 'Notes', ['#/notes']], ['a', 'Account', ['#/account']]];
 let keyG = 0;
-const keyHref = (hrefs) => hrefs.find((h) => h === '#/account' || document.querySelector('nav.side a[href="' + h + '"]:not([hidden])'));
+// a shortcut works when its page is in your sidebar; Leadership notes is a tab of Team notes, so it goes by whether you have it
+const keyHref = (hrefs) => hrefs.find((h) => h === '#/account' || (h === '#/lead-notes' && (S.nav.leads || []).length) || document.querySelector('nav.side a[href="' + h + '"]:not([hidden])'));
 function keysHelp() {
   const rows = KEYS_GO.filter((k) => keyHref(k[2])).map((k) => '<tr><td><kbd>g</kbd> <kbd>' + k[0] + '</kbd></td><td>' + esc(k[1]) + '</td></tr>').join('');
   modal('<h2>Keyboard shortcuts</h2><p class="sub">Press <kbd>g</kbd>, then a letter, to jump to a page. They don’t work while you’re typing in a box.</p><table class="keystbl"><tbody>' + rows +
@@ -551,8 +589,8 @@ const logo = (onDark, cls) => { const g = 'lg' + (++logoN);
   return '<svg class="cdlogo' + (cls ? ' ' + cls : '') + '" viewBox="0 0 300 64" preserveAspectRatio="xMinYMid slice" role="img" aria-label="CrewDesk"><defs><linearGradient id="' + g + '" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58"><stop offset="0" style="stop-color:var(--brand1)"/><stop offset="1" style="stop-color:var(--brand2)"/></linearGradient></defs>' +
     '<g fill="none" stroke="url(#' + g + ')" stroke-width="5.5" stroke-linecap="round"><path d="M45.41 43.25A17.5 17.5 0 0 1 18.59 43.25"/><path d="M15.56 37.99A17.5 17.5 0 0 1 28.96 14.77"/><path d="M35.04 14.77A17.5 17.5 0 0 1 48.44 37.99"/></g>' +
     '<g fill="url(#' + g + ')"><circle cx="32" cy="58.4" r="4.6"/><circle cx="9.14" cy="18.8" r="4.6"/><circle cx="54.86" cy="18.8" r="4.6"/></g>' +
-    '<circle cx="32" cy="32" r="7.5" fill="none" stroke-width="5" style="stroke:' + (onDark ? '#E2E8F0' : 'var(--ink)') + '"/>' +
-    '<text x="76" y="42" font-family="Inter Variable, Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.6" style="fill:' + (onDark ? '#F1F5F9' : 'var(--ink)') + '">Crew<tspan font-weight="500" style="fill:' + (onDark ? 'color-mix(in srgb,var(--brand1) 35%,#94A3B8)' : 'var(--faint)') + '">Desk</tspan></text></svg>'; };
+    '<circle cx="32" cy="32" r="7.5" fill="none" stroke-width="5" style="stroke:' + (onDark ? 'var(--x-brand-fg)' : 'var(--ink)') + '"/>' +
+    '<text x="76" y="42" font-family="Inter Variable, Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.6" style="fill:' + (onDark ? 'var(--x-side-fg-2)' : 'var(--ink)') + '">Crew<tspan font-weight="500" style="fill:' + (onDark ? 'color-mix(in srgb,var(--brand1) 35%,#94A3B8)' : 'var(--faint)') + '">Desk</tspan></text></svg>'; };
 const phoneBar = () => '<header class="mbar noprint"><button class="mbtn" data-act="navOpen" aria-label="Open the menu">' + icon('menu') + '</button><a href="#/home" class="mlogo">' + logo(true) + '</a><a class="mbtn" href="#/search" aria-label="Search">' + icon('search') + '</a></header>';
 function phoneNav(active) {
   const att = isMgr() ? ['#/attendance', 'attendance', isDir() ? 'Teams' : 'Team'] : S.me.personId && !isAdmin() ? ['#/me', 'me', 'Attendance'] : null;

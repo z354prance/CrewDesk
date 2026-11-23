@@ -251,7 +251,7 @@ async function viewList() {
     (p.card ? '<span class="cdsigned">' + ic('checkc') + ' Card started</span>' : '<button class="btn sm" data-act="cardStart" data-user="' + p.id + '" data-occ="' + p.kind + '">Start a card</button>') + '</div>').join('') + '</div>');
   if (!html) html = '<div class="card pad emptyc"><span class="emptyart">' + ic('gift') + '</span><p class="sub">' + (d.canStart ? 'Start a card for a birthday, a work anniversary, a farewell, a thank-you or to wish someone well. Everyone in the department can sign it, and it opens on the day you pick.' : 'When someone starts a card you can sign, it shows up here.') + '</p>' +
     (d.canStart ? '<button class="btn primary" data-act="cardStart">Start a card</button>' : '') + '</div>';
-  shell('cards', '<header class="between cdhead"><h1>Cards' + helpLink('cards') + '</h1><div class="row">' + (d.canStart ? '<button class="btn" data-act="cardBdays">' + ic('cake') + ' Birthdays</button><button class="btn primary" data-act="cardStart">' + ic('gift') + ' Start a card</button>' : '') + '</div></header>' + html);
+  shell('cards', '<header class="between cdhead"><h1>Bulletin' + helpLink('cards') + '</h1><div class="row">' + (d.canStart ? '<button class="btn" data-act="cardBdays">' + ic('cake') + ' Birthdays</button><button class="btn primary" data-act="cardStart">' + ic('gift') + ' Start a card</button>' : '') + '</div></header>' + bullTabs('cards') + html);
   paintBadges();
 }
 

@@ -70,7 +70,10 @@ server/public/
   app-notes.js         team and department notes, 1x1s, sharing, the rich-text editor and composer
   app-home.js          Home for every role, and Last week
   app-main.js          routing, team modules, shared notes, User guide, start-up (loaded last)
-  app.css              all styles, light and dark (dark = :root[data-theme=dark])
+  app.css              all styles, light and dark (dark = :root[data-theme=dark]). Every color is a variable: the theme ones,
+                       then a block of fixed ones (--x-…) right after them, so no rule names a color itself
+  favicon.svg, apple-touch-icon.png   the tab and home-screen icons
+  fonts/               Inter, served with the app (no outside links), and its license (Inter-LICENSE.txt)
   theme.js             sets light/dark before first paint
   companyimport.js     reads the company's Time Off Requests file for the company data import (lazy-loaded)
   noteimport.js        reads .docx/.doc/.htm/.txt notes for the team-notes and 1x1 importers
@@ -86,7 +89,12 @@ server/public/
   guide.js             the User guide: one topic per feature, shown by role, plus the "What's new" lines (keep it current, see AGENTS.md)
 helper/snapshot/server.js  the website snapshot helper: its own small process in the Docker image, drives Chromium (no npm packages)
 Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production (SETUP.txt is the one-page version)
-deploy/k8s/            a Kubernetes manifest and notes, for running it on a cluster instead of Docker Compose
+deploy/k8s/            README.md (notes) and crewdesk.yaml, a Kubernetes manifest for running it on a cluster instead of Docker Compose;
+                       test/keycloak.yaml is a throwaway Keycloak for trying single sign-on on a test cluster
+Procfile               the start command for hosts that read one (node server/server.js)
+package.json           the name, version and `npm test`; there are no dependencies
+.dockerignore, .gitignore, .gitattributes   what stays out of the image and the repository, and line endings
+AGENTS.md, CLAUDE.md   the rules for anyone (or any coding assistant) changing CrewDesk; CLAUDE.md just points to AGENTS.md
 tests/                 node --test suite (no dependencies); tests/fixtures/ holds older database schemas and test certificates
 scripts/benchmark.js   times the busiest requests on a throwaway database (see Reliability checks)
 scripts/test-year.js   runs the suite as if it were each coming day, to catch tests that only pass on some dates
@@ -202,7 +210,12 @@ duplicate names across the files and the load order.
 - **Routing:** hash routes (`#/home`, `#/team/3`, `#/person/5`, `#/oneones/2`, `#/admin/users`, ...) handled by
   `route()`, which calls a `view...()` function. Each view fetches what it needs with `api(method, path, body)` and
   renders with `shell(activeNavKey, html)`.
-- **Keyboard shortcuts** (`KEYS_GO` in `app.js`): **g** then a letter goes to a page, only when its link is in the sidebar; **?** lists them; **/** focuses search.
+- **Keyboard shortcuts** (`KEYS_GO` in `app.js`): **g** then a letter goes to a page, only when its link is in the sidebar (Leadership notes, a Team notes tab, goes by whether you have it); **?** lists them; **/** focuses search.
+- **One link, several pages** (`app.js`): `sideHtml` lights the right link through `NAV_ALIAS` (a page that's a tab of
+  another link, like Checklists under Calendar). The tab rows are `pageSwitch` (Calendar | Checklists via `planSwitch`,
+  Personal | Shared via `notesKind`), `notesSwitch` in `app-notes.js` (Team | Department | Leadership), `todayTabs` and
+  `histSwitch` (Today, for leads and for agents) and `bullTabs` (Bulletin, with Cards). The links scroll inside
+  `#sideLinks`; `sideFade` sets the fade and keeps the current link in view.
 - **Events:** delegated, by data attribute. `data-act="name"` → `ACT.name(el, event)` on click;
   `data-form="name"` → `FORM.name(formData, form)` on submit (thrown errors show in the form's `.err`);
   `data-change="name"` → `CHANGE.name(el)`. Add handlers to those objects; don't attach listeners per element.

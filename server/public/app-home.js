@@ -123,7 +123,8 @@ function offStreak(entries, t) {
 }
 const rangeTxt = (a, b) => (a === b ? nice(parse(a)) : MON[parse(a).getMonth()] + ' ' + parse(a).getDate() + '–' + (parse(a).getMonth() === parse(b).getMonth() ? '' : MON[parse(b).getMonth()] + ' ') + parse(b).getDate());
 // ===== Last week, for managers and directors: a short look back, one card until they dismiss it =====
-function weekSummary(R) {
+// Last week: its own card for a director; inside My team for a manager (inline = true)
+function weekSummary(R, inline) {
   const W = R.week, teams = (R.teams || []).filter((x) => x.d); if (!W || (!W.teams.length && !W.oneones.length)) return '';
   const key = 'at.week.' + S.me.id + '.' + W.from; if (lsGet(key, '') === '1') return '';
   const f = parse(W.from), l = parse(W.to), end = addDays(l, 1), wdays = []; for (let d = f; d <= l; d = addDays(d, 1)) if (isWorkday(d)) wdays.push(iso(d));
@@ -155,6 +156,7 @@ function weekSummary(R) {
   const oo = O.length ? '<div class="wkteam"><b>1x1s</b><span>' + met.length + ' of ' + (O.length - O.filter((o) => o.skipped).length) + ' held' + (due.length ? ' · missed last week: ' + due.map((o) => esc(o.name.split(' ')[0])).join(', ') : '') +
     (late.length ? ' · <span class="dwarn">none in 2+ weeks: ' + late.map((o) => esc(o.name.split(' ')[0])).join(', ') + '</span>' : '') +
     (O.some((o) => o.oldFollowups) ? ' · follow-ups open 2+ weeks: ' + O.filter((o) => o.oldFollowups).map((o) => esc(o.name.split(' ')[0]) + ' (' + o.oldFollowups + ')').join(', ') : '') + '</span></div>' : '';
+  if (inline) return '<div class="dweek dweekin"><div class="between"><h3>Last week <span class="muted">' + nice(f) + ' – ' + nice(l) + '</span></h3><button class="linkbtn" data-act="weekDone" data-k="' + key + '">Got it</button></div>' + lines.join('') + oo + '</div>';
   return '<section class="card pad dash dweek"><div class="between"><h2>Last week <span class="muted" style="font-weight:500;font-size:14px">' + nice(f) + ' – ' + nice(l) + '</span></h2><button class="linkbtn" data-act="weekDone" data-k="' + key + '">Got it</button></div>' + lines.join('') + oo + '</section>';
 }
 ACT.weekDone = (b) => { lsSet(b.dataset.k, '1'); b.closest('.dweek').remove(); };
@@ -256,14 +258,14 @@ async function viewDashboard() {
     if (mine.length - later.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length - later.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
   }
   if (R.nt && R.nt.can) arow(aic('teams'), '<b>You don’t run a team yet.</b> Name one and start adding your agents', '<a class="btn sm" href="#/attendance">Start your team</a>');
-  if (isAdmin() && S.me.admin && S.me.admin.recoveryLeft <= 2) arow(aic('key'), S.me.admin.recoveryLeft ? 'Only <b>' + S.me.admin.recoveryLeft + ' recovery code' + (S.me.admin.recoveryLeft === 1 ? '' : 's') + '</b> left for your admin account' : '<b>Make recovery codes</b> for your admin account, so you can get back in if you forget your password', '<a class="btn sm" href="#/account">Account</a>');
+  if (isAdmin() && S.me.admin && S.me.admin.recoveryLeft <= 2) arow(aic('key'), S.me.admin.recoveryLeft ? 'Only <b>' + S.me.admin.recoveryLeft + ' recovery code' + (S.me.admin.recoveryLeft === 1 ? '' : 's') + '</b> left for your admin account' : '<b>Make recovery codes</b> for your admin account, so you can get back in if you forget your password', '<a class="btn sm" href="#/account/security">Account</a>');
   if (R.admin) {
     const A = R.admin;
     if (A.locked.length) arow(aic('lock'), '<b>' + A.locked.map((u) => esc(u.name)).join(', ') + '</b> ' + (A.locked.length === 1 ? 'is' : 'are') + ' locked out after too many wrong passwords (it clears in 15 minutes)', '<a class="btn sm" href="#/admin/users">Users</a>');
     if (A.teams.noManager.length) arow(aic('userx'), (A.teams.noManager.length === 1 ? '<b>' + esc(A.teams.noManager[0].name) + '</b> has' : '<b>' + A.teams.noManager.length + ' teams</b> have') + ' no manager', '<a class="btn sm" href="#/admin/teams/' + A.teams.noManager[0].id + '">Teams &amp; access</a>');
     if (A.teams.noDirector.length) arow(aic('building'), (A.teams.noDirector.length === 1 ? 'The <b>' + esc(A.teams.noDirector[0].name) + '</b> department has' : '<b>' + A.teams.noDirector.length + ' departments</b> have') + ' no director', '<a class="btn sm" href="#/admin/teams">Teams &amp; access</a>');
     if (A.unassigned) arow(aic('userplus'), '<b>' + A.unassigned + ' ' + (A.unassigned === 1 ? 'person isn’t' : 'people aren’t') + ' on a team</b>', '<a class="btn sm" href="#/admin/teams">Teams &amp; access</a>');
-    if (!A.backups.last || A.backups.last < iso(addDays(t, -2))) arow(aic('storage'), A.backups.last ? 'The last nightly backup was on <b>' + nice(parse(A.backups.last)) + '</b>' : '<b>No backups yet</b>', '<a class="btn sm" href="#/admin/storage">Storage</a>');
+    if (!A.backups.last || A.backups.last < iso(addDays(t, -2))) arow(aic('storage'), A.backups.last ? 'The last nightly backup was on <b>' + nice(parse(A.backups.last)) + '</b>' : '<b>No backups yet</b>', '<a class="btn sm" href="#/admin/storage/backups">Storage</a>');
     if (A.storage.disk && A.storage.disk.free < A.storage.disk.total * 0.1) arow(aic('alert'), 'The drive is almost full: <b>' + bytesTxt(A.storage.disk.free) + '</b> free', '<a class="btn sm" href="#/admin/storage">Storage</a>');
   }
   // an agent moved: the receiving manager, the agent, and a department's leads with people to place
@@ -383,7 +385,7 @@ async function viewDashboard() {
       '<div class="tgrid"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>' + cells.join('') + '</div>' +
       (() => { const hs = holidaysBetween(t, addDays(t, 120)).slice(0, 2); return hs.length ? '<p class="tnexthol"><span class="tlegend"><i class="lh"></i></span>Next holidays: ' + hs.map((h) => '<b>' + esc(h.name) + '</b> ' + nice(h.date)).join(' · ') + '</p>' : ''; })() +
       '<div class="tday" id="tocDay">' + (busy ? 'Busiest: <b>' + nice(busy.d) + '</b> · ' + busy.n + ' off' + (busy.teams > 1 ? ' across ' + busy.teams + ' teams' : '') + '. Pick a day to see who’s off.' : 'Nobody’s off in the next 30 days.') + '</div></section>';
-    if (!isDir()) sections.push({ k: 'coverage', label: 'My team', html: '<section class="card pad dash dcovs"><div class="between"><h2>' + (teams.length > 1 ? 'My teams' : 'My team') + '</h2>' + link('#/attendance', 'Team overview') + '</div>' + myTeam + quiet(calm) + '</section>' });
+    if (!isDir()) sections.push({ k: 'coverage', label: 'My team', html: '<section class="card pad dash dcovs"><div class="between"><h2>' + (teams.length > 1 ? 'My teams' : 'My team') + '</h2>' + link('#/attendance', 'Team overview') + '</div>' + myTeam + quiet(calm) + weekSummary(R, true) + '</section>' });
     const dep = isDir() && sections.find((x) => x.k === 'managers'); if (dep && calm.length) dep.html = dep.html.replace(/<\/section>$/, quiet(calm) + '</section>');   // directors: the all-clear lines sit in Your department
     sections.push({ k: 'teamcards', label: 'Team cards', html: row(full) + (isDir() && !dep ? quiet(calm) : '') }, { k: 'timeoff', label: 'Time off, next 30 days', html: cal30 });
   }
@@ -452,7 +454,7 @@ async function viewDashboard() {
   // welcome back after time off (agents): shown on the first days back until dismissed
   const back = '';   // Welcome back now greets agents at the top of Catch up
   // the rest of Home is tiles each person can arrange (Edit layout): order, half or full width, hidden
-  const wkS = weekSummary(R), setup = setupTile(R.setup);
+  const wkS = isDir() ? weekSummary(R) : '', setup = setupTile(R.setup);
   // Schedule adherence: its own card for teams whose manager turned it on (last week's number, and who's off plan right now)
   const lastWk = iso(addDays(mondayOf(t), -7)), adhHref = (id) => '#/schedule/' + id + '/' + lastWk + '/adherence';
   const adhCard = R.adh && R.adh.length ? card('Schedule adherence', link(adhHref(R.adh[0].id), 'Scheduled vs actual'),
@@ -477,9 +479,9 @@ async function viewDashboard() {
     weekAhead && { k: 'weekahead', label: 'Week ahead', html: card('Week ahead', link('#/calendar', 'Open calendar'), weekAhead, 'dwk') }, upnext && { k: 'upnext', label: 'Up next', html: upnext },
     ...(R.fun && window.CDFUN ? window.CDFUN.homeTiles(R.fun) : FUN_KEYS.map((k) => ({ k, label: FUN_LABEL[k], empty: true })))].filter((x) => x && (x.html || x.empty) && cardAllowed(x.k, S.me.role));
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero tod-' + (nowZ().getHours() < 12 ? 'am' : nowZ().getHours() < 17 ? 'pm' : 'eve') + '"><div class="dhead"><div><h1>' + hello + ', <span class="dfirst">' + esc(first) + '</span></h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' +
-    '<div class="qacts">' + qa + (R.cal ? '<a class="qbtn" href="#/calendar">' + icon('calendar') + 'Open calendar</a>' : '') + '<button type="button" class="qbtn dedit" data-act="homeEdit">' + icon('modules') + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></div></div>' +
+    '<div class="qacts">' + qa + '<button type="button" class="qbtn dedit" data-act="homeEdit">' + icon('modules') + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></div></div>' +
     coverNotice(R.nav) + hero + '</section>' + back + (R.cards ? window.CDCARDS.homeBanner(R.cards) : '') + fbHomeNote(R.fbn) + homeTiles(tiles) + '</div>');
-  layoutTimeline();
+  layoutTimeline(); fitTiles(); setTimeout(fitTiles, 400);
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);
   const tick = setInterval(() => {
@@ -617,6 +619,22 @@ function homeSize(L, k, wideHint) {
   const h = L.fold.includes(k) ? 1 : L.tall.includes(k) ? 4 : L.short.includes(k) ? 2 : HOME_SMALL[S.me.role] && HOME_SMALL[S.me.role].has(k) && !L.open.includes(k) ? 1 : HOME_H[k] || 2;
   return [w, Math.max(lo, h)];
 }
+// a card nobody has resized fits what it shows: from its smallest to HOME_MAXH rows, so a small team's cards aren't
+// mostly blank and a big team's cards grow before they scroll
+const homeAuto = (L, k) => !(L.size[k] && L.size[k].length === 2) && !L.fold.includes(k) && !L.tall.includes(k) && !L.short.includes(k);
+function fitTiles() {
+  if (S.homeEdit) return;
+  const grid = $('.dtiles'); if (!grid) return; const gap = parseFloat(getComputedStyle(grid).rowGap) || 18;
+  grid.querySelectorAll('.dtile[data-auto="1"]').forEach((t) => {
+    const c = t.firstElementChild; if (!c) return;
+    const was = c.style.cssText; c.style.flex = '0 0 auto'; c.style.height = 'auto'; c.style.minHeight = '0';   // its natural height, not the tile's
+    const need = Math.max(c.offsetHeight, c.scrollHeight) + 2; c.style.cssText = was;
+    // up to SNUG px over a row's edge only eats into the card's bottom padding, so it doesn't take a whole extra row
+    const SNUG = 18, rows = Math.max(homeMinH(t.dataset.tile), Math.min(HOME_MAXH, Math.ceil((need - SNUG + gap) / (HOME_ROW + gap)))), room = rows * HOME_ROW + (rows - 1) * gap;
+    if (rows !== +t.dataset.h) tileSize(t, +t.dataset.w, rows);
+    t.classList.toggle('dtsnug', need > room && need - SNUG <= room);
+  });
+}
 const homeOn = (L, k) => !L.hidden.includes(k) && (!HOME_OFF.has(k) || L.added.includes(k));
 // what's on Home, in order, and what Add a card offers: pure, so the tests can check each role's cards
 function homePlan(tiles, L, role) {
@@ -643,7 +661,7 @@ const GAL_GROUPS = [['you', 'For you'], ['team', 'Your team'], ['planner', 'Plan
 function homeTiles(tiles) {
   const L = homeLayout(), E = S.homeEdit, P = homePlan(tiles, L, S.me.role);
   const grid = '<div class="dtiles' + (S.me.prefs && S.me.prefs.home3 ? ' c3' : '') + '" style="--hr:' + HOME_ROW + 'px">' + P.shown.map((x) => { const [w, h] = homeSize(L, x.k, x.wide);
-    return '<div class="dtile w' + w + ' h' + h + '" data-tile="' + x.k + '" data-w="' + w + '" data-h="' + h + '">' +
+    return '<div class="dtile w' + w + ' h' + h + '" data-tile="' + x.k + '" data-w="' + w + '" data-h="' + h + '"' + (homeAuto(L, x.k) ? ' data-auto="1"' : '') + '>' +
       (E ? '<div class="dtbar"><span class="dtgrip" aria-hidden="true">' + ic('menu') + '</span><b>' + esc(x.label) + '</b><span class="dtsize muted">' + homeSizeLabel(w, h) + '</span>' +
         (x.top ? '' : '<button class="ibtn dtx" data-act="tileHide" data-k="' + x.k + '" title="Remove from Home" aria-label="Remove ' + esc(x.label) + ' from Home">' + ic('close') + '</button>') + '</div>' +
         '<span class="dtrsz" data-resize="1" title="Drag to resize" aria-hidden="true"></span>' : '') +
@@ -730,7 +748,7 @@ async function setupSteps() {
   const t = T[0], d = await api('GET', '/api/teams/' + t.id).catch(() => null), on = (k) => (S.nav[k] || []).some((x) => x.id === t.id);
   const mods = on('snotes') || on('status') || on('schedules') || on('builds') || (S.nav.files && !!S.nav.files);
   const steps = [{ k: 'agents', t: 'Add your agents', sub: 'People who sign up show up for you to add, or use <b>Add person</b>.', done: !!(d && d.people && d.people.length), href: '#/attendance' },
-    { k: 'modules', t: 'Turn on the modules your team uses', sub: 'Team status, Schedules, Files, Shared notes…', done: !!mods, href: '#/modules' }];
+    { k: 'modules', t: 'Turn on the modules your team uses', sub: 'Team status, Schedules, Files, Shared notes…', done: !!mods, href: '#/modules/' + t.id }];
   if (on('status')) { const st = await api('GET', '/api/teams/' + t.id + '/status/settings').catch(() => null); steps.push({ k: 'statuses', t: 'Add what your team works on', sub: 'Statuses like Builds, Email or Callbacks, under Today › Settings.', done: !!(st && st.types.some((x) => !x.base)), href: '#/status/' + t.id + '/settings' }); }
   if (on('schedules')) { const wk = mondayOf(todayD()), a = await api('GET', '/api/teams/' + t.id + '/schedule?week=' + iso(wk)).catch(() => null), b = a && !a.published ? await api('GET', '/api/teams/' + t.id + '/schedule?week=' + iso(addDays(wk, 7))).catch(() => null) : null;
     steps.push({ k: 'schedule', t: 'Plan and publish a week', sub: 'Your agents see their shifts as soon as you publish.', done: !!((a && a.published) || (b && b.published)), href: '#/schedule/' + t.id }); }

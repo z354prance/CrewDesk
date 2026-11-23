@@ -166,7 +166,7 @@ function ring(ev, a) {
   if ('Notification' in window && Notification.permission === 'granted' && (document.hidden || !document.hasFocus())) {
     try { const n = new Notification(ev.title, { body: whenText(ev), tag: ev.id + '|' + ev.occurs + '|' + a.minutes, requireInteraction: true }); n.onclick = () => { window.focus(); n.close(); }; } catch {}
   }
-  document.title = '🔔 ' + ev.title;
+  document.title = 'Reminder: ' + ev.title;
 }
 function alertSettings() {
   const nt = !('Notification' in window) ? '' : Notification.permission === 'granted' ? '<span class="pill ok">Pop-up notifications on</span>'
@@ -254,7 +254,7 @@ function calRange() {
 // which time zone the calendar's times are in, when it isn't CrewDesk's own
 function calZoneNote() {
   const Z = window.CDSCHED, p = (S.me && S.me.prefs) || {}; if (!Z) return '';
-  const tz = p.tz || Z.DEVICE_TZ || S.me.homeTz; return tz && tz !== S.me.homeTz ? ' Times are in ' + esc(Z.tzName(tz)) + ' (change it in <a href="#/account">Account</a>).' : '';
+  const tz = p.tz || Z.DEVICE_TZ || S.me.homeTz; return tz && tz !== S.me.homeTz ? ' Times are in ' + esc(Z.tzName(tz)) + ' (change it in <a href="#/account/look">Account › Look</a>).' : '';
 }
 async function viewCalendar() {
   flushNote();
@@ -263,7 +263,7 @@ async function viewCalendar() {
   PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories; PL.scopes = PL.data.scopes || [];
   // Department time off (managers in a department and its director): read-only, switched on with its chip
   PL.pto = isMgr() ? await api('GET', '/api/pto/dept?from=' + iso(a) + '&to=' + iso(b)).catch(() => null) : null;
-  shell('calendar', '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.' + calZoneNote() + '</p></div>' +
+  shell('calendar', planSwitch('calendar') + '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.' + calZoneNote() + '</p></div>' +
     '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
     '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">' + ic('plus') + ' Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button><span class="flmenu"><button class="btn" data-act="flmToggle" aria-haspopup="true">' + ic('bell') + ' Alerts ' + ic('chevdown') + '</button>' + alertSettings() + '</span></div></header>' +
     catBar() +
@@ -515,7 +515,7 @@ async function viewNotes() {
   flushDayNote();
   [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => { PL.bin = r.bin || 0; return r.notes; }), api('GET', '/api/notes/folders').then((r) => r.folders)]);
   if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null;
-  shell('notes', '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you.</p></div><div class="row"><button class="btn" data-act="nfOpen" data-kind="me">Import</button>' + nbinBtn('/api/notes', PL.bin) + '</div></header>' +
+  shell('notes', notesKind('personal') + '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you.</p></div><div class="row"><button class="btn" data-act="nfOpen" data-kind="me">Import</button>' + nbinBtn('/api/notes', PL.bin) + '</div></header>' +
     '<div class="notesgrid withfp' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card fpane" id="nfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">' + ic('plus') + ' New</button></div><div id="nselbar"></div><div id="nitems"></div></section>' +
     '<section class="card neditor" id="neditor"></section></div>');
   let tm; $('#nq').addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => { PL.nq = e.target.value.trim(); PL.notes = (await api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : ''))).notes; renderNoteList(); }, 250); });

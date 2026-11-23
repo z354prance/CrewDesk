@@ -648,14 +648,13 @@ async function loadNav() {
 }
 function paintBadges() {
   const u = S.nav.unread;
-  for (const t of [$('#bTeam'), $('#bTeamM')]) if (t) { t.textContent = u.team.count ? (u.team.mention ? '@ ' : '') + u.team.count : ''; t.hidden = !u.team.count; }
+  // Team notes: one count for the Team, Department and Leadership tabs it holds (department notes are counted in u.team)
+  const lu = (S.nav.leads || []).reduce((n, x) => n + x.unread.count, 0), lm = (S.nav.leads || []).some((x) => x.unread.mention);
+  for (const [t, n, at] of [[$('#bTeam'), u.team.count + lu, u.team.mention || lm], [$('#bTeamM'), u.team.count, u.team.mention]]) if (t) { t.textContent = n ? (at ? '@ ' : '') + n : ''; t.hidden = !n; }
   for (const o of [$('#bOne'), $('#bOneM')]) if (o) { o.textContent = u.oneone || ''; o.hidden = !u.oneone; }
   const mb = $('#bMsg'); if (mb) { mb.textContent = u.msg || ''; mb.hidden = !u.msg; }
-  const cb = $('#bCards'); if (cb) { cb.textContent = S.nav.cardsN || ''; cb.hidden = !S.nav.cardsN; }   // cards to sign, and a card that just opened for you
-  const ln = $('#bLead'), lu = (S.nav.leads || []).reduce((n, x) => n + x.unread.count, 0), lm = (S.nav.leads || []).some((x) => x.unread.mention);
-  if (ln) { ln.textContent = lu ? (lm ? '@ ' : '') + lu : ''; ln.hidden = !lu; }   // Leadership notes: unread meetings
   const ob = $('#bOut'); if (ob) { const n = outageCount(); ob.textContent = n || ''; ob.hidden = !n; ob.title = n ? 'Something is out, or a report is waiting' : ''; }   // Outage board: services down or degraded, and reports waiting for the people who run it
-  const bb = $('#bBull'); if (bb) { bb.textContent = S.nav.bullN || ''; bb.hidden = !S.nav.bullN; }   // Bulletin: unread announcements, polls to answer
+  const bn = (S.nav.bullN || 0) + (S.nav.cardsN || 0), bb = $('#bBull'); if (bb) { bb.textContent = bn || ''; bb.hidden = !bn; }   // Bulletin: unread announcements, polls to answer, and cards to sign (its Cards tab)
   const nc = $('#navCatch'); if (nc && !nc.classList.contains('on')) nc.hidden = !cuShow();
   const ma = $('#bMsgAt'); if (ma) { ma.textContent = '@' + (u.msgAt > 1 ? u.msgAt : ''); ma.hidden = !u.msgAt; }   // Messages: you're @mentioned
   tabTitle();
@@ -686,7 +685,7 @@ async function syncSession(force) {
     S.me = Object.assign(S.me, r.user);
     await loadNav(); await refreshBadges();
     const nav = $('nav.side'), now2 = nav ? sideHtml(S.active) : null;
-    if (nav && before !== now2 && !nav.contains(document.activeElement)) { nav.outerHTML = now2; paintBadges(); }
+    if (nav && before !== now2 && !nav.contains(document.activeElement)) { nav.outerHTML = now2; paintBadges(); sideFade(); }
   } catch {} finally { syncing = false; }
 }
 setInterval(() => { if (S.me && !S.me.mustChange) syncSession(); }, 5 * 60e3);
@@ -702,18 +701,19 @@ async function outagePoll() {
 }
 setInterval(outagePoll, 45e3);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncSession(); });
-const navNotesLinks = (a) => { const inner =
-  (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team overview', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'Attendance', 'me', 'attendance') + (shMod('attendance') ? a('#/attendance', 'Team overview', 'attendance', 'teams') : '') : '') +
-  // Today: a lead's daily page built on Team status (and Schedules when it's on), so it sits with the team, not the switchable modules
-  (S.nav.status && S.nav.status.some((t) => t.role !== 'agent' || t.shadow) ? a('#/today', 'Today', 'today', 'activity') : '') +
-  (S.nav.teams.length ? a('#/team-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'teamnotes') : '') +
-  (S.nav.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '') +
-  (S.nav.leads && S.nav.leads.length ? a('#/lead-notes', 'Leadership notes <span class="nbadge" id="bLead" hidden></span>', 'leadnotes', 'leadnotes') : '') +
-  (S.nav.bulletin ? a('#/bulletin', 'Bulletin <span class="nbadge" id="bBull" hidden></span>', 'bulletin', 'megaphone') : '') +
-  (S.nav.cards ? a('#/cards', 'Cards <span class="nbadge" id="bCards" hidden></span>', 'cards', 'gift') : '') +
-  (S.nav.cards ? a('#/org', 'My department', 'org', 'building') : '');
-  const mods = (S.nav.files ? a('#/files', 'Files', 'files', 'floppy') : '') + (S.nav.snotes && S.nav.snotes.length ? a('#/shared-notes', 'Shared notes', 'snotes', 'snotes') : '') +  (S.nav.status && S.nav.status.some((t) => t.role === 'agent') ? a('#/status', 'Team status', 'status', 'status') : '')   /* leads: Team status lives in Today */ + (S.nav.schedules && S.nav.schedules.length ? a('#/schedule', S.me.role === 'agent' ? 'My schedule' : 'Schedule', 'schedules', 'schedules') : '') + (S.nav.builds && S.nav.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') + (S.nav.outage && S.nav.outage.length ? a('#/outage', 'Outage board <span class="nbadge out" id="bOut" hidden></span>', 'outage', 'alert') : '') + (S.nav.metrics && S.nav.metrics.length ? a('#/metrics', 'Agent metrics', 'metrics', 'linechart') : '') + (S.nav.mymx && S.nav.mymx.length ? a('#/my-metrics', 'My metrics', 'mymetrics', 'linechart') : '') + (S.nav.games && S.nav.games.length ? a('#/games', 'Games', 'games', 'dice') : '');   // Choose modules isn't here: it's under Team overview › Actions, Getting set up and the search box
-  return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Modules</p>' + mods + '</div>' : ''); };
+// The sidebar's Team and Tools groups. Pages that hold several kinds of the same thing are one link with tabs inside:
+// Team notes (Team, Department, Leadership), Today (right now, the week's schedule, history), Bulletin (with Cards).
+const navNotesLinks = (a) => { const N = S.nav;
+  const inner =
+  (isDir() ? a('#/attendance', 'Teams overview', 'attendance', 'attendance') + a('#/director', 'Managers &amp; teams', 'director', 'teams') : isMgr() ? a('#/attendance', 'Team overview', 'attendance', 'attendance') : S.me.personId && !isAdmin() ? a('#/me', 'My attendance', 'me', 'attendance') + (shMod('attendance') ? a('#/attendance', 'Team overview', 'attendance', 'teams') : '') : '') +
+  // Today: live status, the week's schedule and history, for leads and agents alike (each sees their own tabs)
+  (N.status && N.status.length ? a('#/today', 'Today', 'today', 'activity') : '') +
+  (N.teams.length || (N.leads && N.leads.length) ? a(N.teams.length ? '#/team-notes' : '#/lead-notes', 'Team notes <span class="nbadge" id="bTeam" hidden></span>', 'teamnotes', 'leadnotes') : '') +
+  (N.oneones ? a('#/oneones', '1x1s <span class="nbadge" id="bOne" hidden></span>', 'oneones', 'oneones') : '') +
+  (N.bulletin || N.cards ? a('#/bulletin', 'Bulletin <span class="nbadge" id="bBull" hidden></span>', 'bulletin', 'megaphone') : '') +
+  (N.cards ? a('#/org', 'My department', 'org', 'building') : '');
+  const mods = (N.files ? a('#/files', 'Files', 'files', 'floppy') : '') + (N.builds && N.builds.length ? a('#/builds', 'Website builds', 'builds', 'builds') : '') + (N.outage && N.outage.length ? a('#/outage', 'Outage board <span class="nbadge out" id="bOut" hidden></span>', 'outage', 'alert') : '') + (N.metrics && N.metrics.length ? a('#/metrics', 'Agent metrics', 'metrics', 'linechart') : '') + (N.mymx && N.mymx.length ? a('#/my-metrics', 'My metrics', 'mymetrics', 'linechart') : '') + (N.games && N.games.length ? a('#/games', 'Games', 'games', 'dice') : '');   // module switches are under Team overview › Actions › Modules
+  return (inner ? '<div class="grp"><p>' + (isDir() ? 'Teams' : 'Team') + '</p>' + inner + '</div>' : '') + (mods ? '<div class="grp"><p>Tools</p>' + mods + '</div>' : ''); };
 
 // ---------- team notes page ----------
 const TN = { team: null, data: null, q: '', around: null };
@@ -756,11 +756,13 @@ async function viewTeamNotes(teamId, extra) {
   markSeen('/api/teams/' + team.id + '/notes/seen', d.notes);
 }
 // ---------- department notes: the notes for a department's (monthly) meeting ----------
-function notesSwitch(on) {   // Team | Department, for managers and agents whose team is in a department
-  const ds = S.nav.depts || []; if (isDir() || !ds.length) return '';
-  const u = ds.reduce((n, x) => n + x.unread.count, 0);
-  return '<div class="lvlswitch noprint" role="tablist" aria-label="Notes"><a role="tab" href="#/team-notes" class="' + (on === 'team' ? 'on' : '') + '" aria-selected="' + (on === 'team') + '">Team</a>' +
-    '<a role="tab" href="#/dept-notes" class="' + (on === 'dept' ? 'on' : '') + '" aria-selected="' + (on === 'dept') + '">Department' + (u && on !== 'dept' ? ' <span class="nbadge">' + u + '</span>' : '') + '</a></div>';
+// Team | Department | Leadership at the top of each notes page: one sidebar link for all three. Department shows when
+// your team (or, for a director, your department) has department notes; Leadership only for a department's leads.
+function notesSwitch(on) {
+  const ds = S.nav.depts || [], ls = S.nav.leads || [], du = ds.reduce((n, x) => n + x.unread.count, 0), lu = ls.reduce((n, x) => n + x.unread.count, 0);
+  const tabs = [S.nav.teams.length && ['team', '#/team-notes', 'Team', 0], ds.length && ['dept', '#/dept-notes', 'Department', du], ls.length && ['lead', '#/lead-notes', 'Leadership', lu]].filter(Boolean);
+  if (tabs.length < 2) return '';
+  return '<div class="lvlswitch noprint" role="tablist" aria-label="Notes">' + tabs.map(([k, h, l, u]) => '<a role="tab" href="' + h + '" class="' + (on === k ? 'on' : '') + '" aria-selected="' + (on === k) + '">' + l + (u && on !== k ? ' <span class="nbadge">' + u + '</span>' : '') + '</a>').join('') + '</div>';
 }
 // Leadership notes (lead = true) use the same page: a department's director and its managers only, never agents or admins
 async function viewDeptNotes(deptId, extra, lead) {
@@ -773,7 +775,7 @@ async function viewDeptNotes(deptId, extra, lead) {
   const d = TN.data = await api('GET', TN.base + '/notes' + qs);
   if (extra && extra.print) return printMonth(d, extra.print);
   const A = d.access, today = d.today;
-  shell(nav, (lead ? '' : isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : notesSwitch('dept')) +
+  shell(nav, notesSwitch(lead ? 'lead' : 'dept') +
     '<header class="between"><div><h1>' + (lead ? 'Leadership notes' + (ds.length > 1 ? ': ' + esc(dept.name) : '') + helpLink('lead-notes') : esc(dept.name) + helpLink(isMgr() ? 'dept-notes-write' : 'dept-notes-read')) + '</h1><p class="sub">' + (lead ? 'Meeting notes for ' + (dept.director ? esc(dept.director) + ' and the ' : 'the ') + esc(dept.name) + ' managers. Only the director and the managers of the department’s teams see them; agents and admins never do.' : 'Notes from the ' + esc(dept.name) + ' department meeting. Everyone in the department can read them; its managers' + (dept.director ? ' and director' : '') + ' write them.') + '</p></div>' +
     '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnHeader">Edit ' + (lead ? '' : 'department ') + 'header</button><button class="btn" data-act="tnImport">Import notes</button><button class="btn" data-act="tnBulk">Remove days</button><button class="btn" data-act="nbin" data-base="' + TN.base + '/notes">' + ic('archive') + ' Recycle bin</button>' : '') +
     (A.write ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' Add meeting notes</button>' : '') + '</div></header>' +
@@ -842,7 +844,7 @@ async function viewTeamNotesPicker(mode) {
   const dtile = (x) => '<a class="tnpick card tnpick-dept" href="#/dept-notes/' + x.id + '"><span class="tnpick-top">' + (x.logo ? '<img src="' + esc(x.logo) + '" alt="">' : '<span class="tnpick-ini">' + esc(x.name.trim().slice(0, 1).toUpperCase()) + '</span>') +
     '<span><b>' + esc(x.name) + '</b><span class="muted" style="display:block;font-size:13px">Department meeting notes</span></span>' + (x.unread.count ? '<span class="nbadge" title="Unread">' + x.unread.count + '</span>' : '') + '</span>' +
     '<span class="tnpick-stats"><span class="muted">' + (x.last ? 'Last meeting ' + nice(parse(x.last)) : 'No meeting notes yet') + '</span></span></a>';
-  shell('teamnotes', (depts.length ? '<header><h1>Team notes</h1><p class="sub">Department meeting notes first, then your teams. Anything you haven’t read shows a count.</p></header><div class="tnpicks">' + depts.map(dtile).join('') + '</div>' : '') + (mode === 'others' && r.teams.some((t) => !t.shared) ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← Your team’s notes</a>' : '') +
+  shell('teamnotes', (mode === 'others' ? '' : notesSwitch('team')) + (depts.length ? '<header><h1>Team notes</h1><p class="sub">Department meeting notes first, then your teams. Anything you haven’t read shows a count.</p></header><div class="tnpicks">' + depts.map(dtile).join('') + '</div>' : '') + (mode === 'others' && r.teams.some((t) => !t.shared) ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← Your team’s notes</a>' : '') +
     (depts.length ? '<h2 style="font-size:16px;margin:8px 0 -4px">Teams</h2>' : '<header><h1>' + (mode === 'others' ? 'Other teams' : 'Team notes') + '</h1><p class="sub">' + (mode === 'others' ? 'Teams that share their notes with you, and your own. Teams with notes you haven’t read show a count.' : 'Choose a team to read its daily notes. Teams with notes you haven’t read show a count.') + '</p></header>') +
     groups.map((g) => (groups.length > 1 && g ? '<h2 style="font-size:16px;margin:8px 0 -4px">' + esc(mode === 'others' ? g.slice(1) : g) + '</h2>' : '') + '<div class="tnpicks">' + byDept[g].map(tile).join('') + '</div>').join(''));
   paintBadges(); dropComposer();
@@ -1040,7 +1042,7 @@ CHANGE.tnLogo = async (el) => {   // shrink in the browser (max 1200 px wide) be
 };
 ACT.tnRemNew = () => {
   const until = iso(addDays(todayD(), 7));
-  modal('<h2>New reminder</h2><p class="sub" style="margin-bottom:12px">Pinned above the notes until the date you pick, or on the days it repeats.</p>' + editorHtml('remEd', { label: 'Reminder', placeholder: 'e.g. 🕑 Daylight savings this weekend!', members: TN.data.members, help: false, pills: false }) +
+  modal('<h2>New reminder</h2><p class="sub" style="margin-bottom:12px">Pinned above the notes until the date you pick, or on the days it repeats.</p>' + editorHtml('remEd', { label: 'Reminder', placeholder: 'Daylight saving time ends this weekend', members: TN.data.members, help: false, pills: false }) +
     '<div class="row" style="gap:12px;margin-top:12px;align-items:flex-end"><label class="f">Repeats<select id="remRepeat" data-change="remRepeat"><option value="">Doesn’t repeat</option><option value="weekdays">Every weekday</option>' + REM_DAYS.map((n, i) => '<option value="w' + i + '">Every ' + n + '</option>').join('') + '</select></label>' +
     '<label class="f" style="flex:1"><span id="remUntilLab">Show until (the last day it appears)</span><input type="date" id="remUntil" value="' + until + '" min="' + TN.data.today + '"></label></div>' +
     '<div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" data-act="tnRemSave">Pin reminder</button></div>');

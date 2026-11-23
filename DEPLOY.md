@@ -137,7 +137,7 @@ CrewDesk used to be called Absence Tracker. An install from then has the contain
 - Kept: the last **7** days, the newest backup of each of the last **4** weeks, and of each of the last **6** months. Older backups from before this layout (`absence-YYYY-MM-DD.db`) age out on the same schedule.
 - Before each backup, pictures that haven't been in any post for 7 days are cleaned up, and the database is compacted.
 - Admins can see sizes, clean up, optimize pictures and download a backup (a `.tar` with the database and pictures) under *Admin* → **Storage & backups**.
-- **Smaller, per-person and per-team copies** live under **Account › Backup & restore**. Anyone can download their own calendar, notes and absence entries, and import them back (an import only adds what's missing). Managers (and a team's director) can download a whole team: the roster, attendance entries, team notes and the downloader's own 1x1s (a manager's with the team's agents; a director's with the team's manager), pictures included. Directors download their whole department instead: every team, plus their own 1x1s with each team's manager; restoring matches teams by name and creates any that are missing in the department (with their manager, when that account is a manager here). Restoring into a team matches people by username, then by name, and never changes or deletes anything that's there. Admins can't use team backups, since they never see team data.
+- **Smaller, per-person and per-team copies** live under **Account › Profile › Backup & restore**. Anyone can download their own calendar, notes and absence entries, and import them back (an import only adds what's missing). Managers (and a team's director) can download a whole team: the roster, attendance entries, team notes and the downloader's own 1x1s (a manager's with the team's agents; a director's with the team's manager), pictures included. Directors download their whole department instead: every team, plus their own 1x1s with each team's manager; restoring matches teams by name and creates any that are missing in the department (with their manager, when that account is a manager here). Restoring into a team matches people by username, then by name, and never changes or deletes anything that's there. Admins can't use team backups, since they never see team data.
 - The backups live on the same disk as the app. To keep a copy elsewhere, use `rsync -aH data/backups/ <somewhere else>/` (`-H` keeps shared pictures shared).
 
 **Restore a backup:**
@@ -165,17 +165,17 @@ A crew of 2,000 people with two years of history comes to roughly 300 MB of data
 Files (a module: team, department and personal folders) keeps each file's contents once in `data/files/`, named by its SHA-256. Limits, blocked file types and per-space sizes are under *Admin* → **Storage & backups** → **Files**.
 
 - **Nextcloud:** under **Where files are kept**, enter the Nextcloud address, a service account's username, an app password (Nextcloud → Settings → Security) and a folder name (default `CrewDesk`). CrewDesk checks it can sign in and make the folder, then moves every file there in the background, checking each copy's size, and keeps its own copies 30 more days. Nextcloud only holds the bytes; folders, names, access, versions and the recycle bin stay in CrewDesk, and nobody should change that folder in Nextcloud. **Move files back to this server** brings everything home, each copy checked by its SHA-256. A Nextcloud on the same machine as CrewDesk needs `FILES_ALLOW_LOCAL: "true"` in `docker-compose.yml`.
-- **Virus scanning (optional):** ClamAV comes inside the CrewDesk image. Turn on **Virus scanning** under *Admin* → **Storage & backups**. The first time, it downloads its virus definitions (about 300 MB, into `data/clamav/`, from database.clamav.net) and then keeps them current. Uploads wait for the scan; anything flagged is set aside in `data/files-quarantine/` and listed for admins (date, finding and size only). It needs about 1 to 1.5 GB of memory, so leave it off on a machine with less to spare.
-- **Website snapshots (for Website builds):** Chromium comes inside the image too. Turn on **Website snapshots** under **Storage & backups** and use **Take a test picture**. Its browser only runs while it's taking a picture (about 300 to 500 MB each) and only opens public websites.
+- **Virus scanning (optional):** ClamAV comes inside the CrewDesk image. Turn on **Virus scanning** under *Admin* → **Storage & backups** → **Files**. The first time, it downloads its virus definitions (about 300 MB, into `data/clamav/`, from database.clamav.net) and then keeps them current. Uploads wait for the scan; anything flagged is set aside in `data/files-quarantine/` and listed for admins (date, finding and size only). It needs about 1 to 1.5 GB of memory, so leave it off on a machine with less to spare.
+- **Website snapshots (for Website builds):** Chromium comes inside the image too. Turn on **Website snapshots** under **Storage & backups** → **Files** and use **Take a test picture**. Its browser only runs while it's taking a picture (about 300 to 500 MB each) and only opens public websites.
 - Both helpers run as their own processes inside the CrewDesk container, started and watched by CrewDesk, only while they're on. They make the image about 400 MB bigger; `sudo docker compose build --build-arg EXTRAS=no` builds it without them.
 
 ### Off-site copies (Nextcloud)
 
-Under *Admin* → **Storage & backups** → **Off-site copy**, CrewDesk can copy each nightly backup to Nextcloud after it's made: the database and pictures as one `crewdesk-<date>.tar` (the same file **Download a backup** gives), and each file in Files once (`files/<sha256>`), kept by the same 7 days / 4 weeks / 6 months rule. It can use the same Nextcloud Files is connected to, or another one. To restore on a new machine: install CrewDesk, create your admin account, **Import from a backup** with the newest `crewdesk-<date>.tar` from that folder, then **Bring back files** under *Restoring from the off-site copy* (each file is checked by its SHA-256).
+Under *Admin* → **Storage & backups** → **Backups** → **Off-site copy**, CrewDesk can copy each nightly backup to Nextcloud after it's made: the database and pictures as one `crewdesk-<date>.tar` (the same file **Download a backup** gives), and each file in Files once (`files/<sha256>`), kept by the same 7 days / 4 weeks / 6 months rule. It can use the same Nextcloud Files is connected to, or another one. To restore on a new machine: install CrewDesk, create your admin account, **Import from a backup** with the newest `crewdesk-<date>.tar` from that folder, then **Bring back files** under *Restoring from the off-site copy* (each file is checked by its SHA-256).
 
 ### Encryption
 
-Under *Admin* → **Storage & backups** → **Encryption**, CrewDesk encrypts what it sends away: Files kept on Nextcloud,
+Under *Admin* → **Storage & backups** → **Keeping & encryption** → **Encryption**, CrewDesk encrypts what it sends away: Files kept on Nextcloud,
 the off-site copies (`crewdesk-<date>.tar.enc`, `files/<sha256>.enc`) and **Download a backup** (a `.tar.enc`). It's off
 until an admin turns it on (with their password). Copies already on Nextcloud are converted in the background, each one
 read back and checked before the plain one is removed; turning it off turns them back the same way.
@@ -205,9 +205,9 @@ before the plain one is removed. The database itself stays as it is (encrypt the
 
 Everything people use in the app (accounts and passwords, teams, attendance, team notes, 1x1s, calendars, holidays and pictures) moves as one file. Machine settings like the port and time zone stay in `docker-compose.yml` and are set up fresh on the new install.
 
-1. On the current CrewDesk: **Admin › Storage & backups › Download a backup**. You get `crewdesk-YYYY-MM-DD.tar`.
+1. On the current CrewDesk: **Admin › Storage & backups › Download a backup** (top right). You get `crewdesk-YYYY-MM-DD.tar`.
 2. On the new machine: install CrewDesk (steps 1 to 4 above), open the site and **create your own admin account** on the welcome page.
-3. Go to **Admin › Storage & backups › Import from a backup**, choose the `.tar` file and enter your password.
+3. Go to **Admin › Storage & backups › Backups › Import from a backup**, choose the `.tar` file and enter your password.
 4. The app checks the file, swaps the data in and restarts by itself (Docker's `restart: unless-stopped` brings it back in a few seconds).
 
 After the import:
@@ -225,7 +225,7 @@ If a reverse proxy sits in front of CrewDesk and the upload fails with "too larg
 
 Anyone can show their own calendars from another CalDAV server in CrewDesk, read-only (Calendar, Home timeline and "Up next"): a work calendar, Nextcloud, iCloud, Fastmail, Radicale and so on.
 
-1. **Account › Connected calendars**: enter the calendar server's address, username and password (an app password where the provider offers one), then pick the calendars to show and their colors.
+1. **Account › Calendars › Connected calendars**: enter the calendar server's address, username and password (an app password where the provider offers one), then pick the calendars to show and their colors.
 2. CrewDesk reads each calendar every 15 minutes, from a month back to six months ahead. Only that person sees the events. Nothing is ever written to the other calendar.
 
 Things to know:
@@ -251,7 +251,7 @@ People can sign in with the company's Keycloak (or any OpenID Connect provider) 
 
 What happens when someone signs in this way:
 - **The first time**, CrewDesk asks whether they already have an account. Nothing is matched by name. If they do, they sign in to it once with their CrewDesk username and password (and two-step code), which links the two. If they don't, they get a new **agent** account with no team, which shows up under unassigned people for a manager to add. Anyone who can sign in to the Keycloak client can get one.
-- Admins link the same way, or from **Account › Single sign-on** while signed in. **Sign-in options › Who's linked** lists everyone linked, with **Unlink**.
+- Admins link the same way, or from **Account › Sign-in & security › Single sign-on** while signed in. **Sign-in options › Who's linked** lists everyone linked, with **Unlink**.
 - Accounts made by single sign-on have no password. People can set one under Account, or an admin can reset it, so they can still sign in if Keycloak is down.
 - Signing out of CrewDesk leaves them signed in to Keycloak. To sign them out there too, tick **Signing out of CrewDesk also signs the person out of Keycloak** on the card. Leave it off when Keycloak signs people in to other company sites, or they are signed out of all of them.
 - Keycloak handles its own two-step sign-in; CrewDesk's two-step codes apply to password sign-ins.

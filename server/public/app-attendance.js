@@ -82,7 +82,7 @@ async function viewHome(teamId, peekId) {
 // a director turns on, like Department files and Website builds, are in each team's list)
 function dirActions(teams) {
   const it = (act, label, attr) => '<button class="flmi" data-act="' + act + '" ' + attr + '>' + label + '</button>', h = (t) => '<span class="flmh">' + t + '</span>';
-  return dropMenu('Actions', h('Modules') + '<a class="flmi" href="#/modules">Every team’s modules</a>' + teams.map((t) => it('teamModules', 'Modules: ' + esc(t.name), 'data-team="' + t.id + '"')).join('') +
+  return dropMenu('Actions', h('Modules') + teams.map((t) => it('teamModules', 'Modules: ' + esc(t.name), 'data-team="' + t.id + '"')).join('') +
     h('Monthly report') + teams.map((t) => '<a class="flmi" href="#/report/' + t.id + '">' + esc(t.name) + '</a>').join('') + (S.me.role === 'director' ? h('People') + it('mvHistory', 'Moves history', '') : ''));
 }
 // Team overview's less-used actions under one Actions menu; each item shows only to whoever could use it before

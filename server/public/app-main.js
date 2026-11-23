@@ -40,15 +40,7 @@ CHANGE.teamModule = async (el) => {
   catch (e) { el.checked = !el.checked; toast(e.message); }
 };
 
-// the Choose modules page (reached from Getting set up and the search box; Team overview › Actions › Modules does one team): every team this person runs or oversees, with its switches
-async function viewModules() {
-  const r = await api('GET', '/api/modules/teams'), ob = await api('GET', '/api/outage/modules').catch(() => ({ departments: [] })), deps = ob.allowed === false ? [] : ob.departments;   // department-level modules (the Outage board)
-  shell('modules', '<header><h1>Choose modules' + helpLink('team-modules') + '</h1><p class="sub">Extra features your team' + (r.teams.length > 1 ? 's' : '') + ' can use. Turn on only what a team needs; people on that team see it in the sidebar under Modules. Turning one off hides it and keeps everything in it.</p></header>' +
-    (!r.teams.length && !deps.length ? '<div class="card pad"><p class="sub">You don’t run a team yet, so there’s nothing to turn on.</p></div>'
-      : r.teams.map((t) => '<section class="card pad"><h2 style="margin-bottom:12px">' + esc(t.name) + '</h2>' + (t.modules.length ? '<div class="lookrows">' + t.modules.map((x) => modRow(x, t.id, t.name)).join('') + '</div>' : '<p class="sub">An admin has turned off every module for now.</p>') + '</section>').join('') +
-        deps.map((d) => '<section class="card pad"><h2 style="margin-bottom:4px">' + esc(d.name) + ' <span class="muted" style="font-size:13px;font-weight:400">whole department</span></h2><p class="sub" style="font-size:13px;margin:0 0 12px">Modules that work for everyone in the department at once.</p><div class="lookrows">' + obModCard(d) + '</div></section>').join('')));
-}
-// the Outage board's card on Choose modules: its switch, and once it's on, Report an issue, how long history is kept and the Outage team (the same rows are in the board's Settings)
+// the Outage board's card in a team's Modules window: its switch, and once it's on, Report an issue, how long history is kept and the Outage team (the same rows are in the board's Settings)
 const OB_CREW = (c) => { const t = c.teams.map((x) => x.name), n = c.users.length; return !t.length && !n ? 'Just you and your managers for now.' : t.join(', ') + (t.length && n ? ' and ' : '') + (n ? n + (n === 1 ? ' person' : ' people') : ''); };
 function obSettingsRows(x, back) {
   return '<div class="lookrow"><div><b>Report an issue</b><p class="sub">Lets anyone in the department flag a problem. You and the Outage team see who reported, and can turn a report into an outage.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="obReports" data-dept="' + x.id + '"' + (x.reports ? ' checked' : '') + ' aria-label="Report an issue"></label></div>' +
@@ -88,7 +80,7 @@ async function viewSharedNotes(tid, nid) {
   if (nid) SN.cur = +nid;
   if (SN.cur && !SN.d.notes.some((n) => n.id === SN.cur)) SN.cur = null;
   const W = SN.d.canWrite;
-  shell('snotes', '<header class="between"><div><h1>Shared notes' + helpLink(W ? 'shared-notes-write' : 'shared-notes-read') + '</h1><p class="sub">Saved notes for <b>' + esc(team.name) + '</b>, kept by month and in folders. ' + (W ? 'Everyone on the team can read them.' : 'Your manager keeps them for the team.') + '</p></div>' +
+  shell('snotes', notesKind('shared') + '<header class="between"><div><h1>Shared notes' + helpLink(W ? 'shared-notes-write' : 'shared-notes-read') + '</h1><p class="sub">Saved notes for <b>' + esc(team.name) + '</b>, kept by month and in folders. ' + (W ? 'Everyone on the team can read them.' : 'Your manager keeps them for the team.') + '</p></div>' +
     '<div class="row">' + (ts.length > 1 ? '<select data-change="snTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
       (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button>' + nbinBtn('/api/teams/' + team.id + '/shared-notes', SN.d.bin) + '<button class="btn primary" data-act="snNew">' + ic('plus') + ' New note</button>' : '') + '</div></header>' +
     '<div class="notesgrid withfp' + (SN.cur ? ' editing' : '') + '" id="snGrid"><section class="card fpane" id="snfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="snq" type="search" placeholder="Search shared notes" aria-label="Search shared notes" value="' + esc(SN.q) + '"></div>' +
@@ -413,7 +405,7 @@ async function route() {
     if ((r = m(/^#\/person\/(\d+)/))) await viewPerson(r[1]);
     else if (h === '#/me' && (isMgr() || isAdmin())) { location.replace('#/attendance'); return; }
     else if (h === '#/me' && S.me.personId) await viewPerson(S.me.personId);
-    else if (h === '#/account') await viewAccount();
+    else if ((r = m(/^#\/account(?:\/(security|look|calendars))?$/))) await viewAccount(r[1]);
     else if ((r = m(/^#\/guide(?:\/([a-z0-9-]+))?$/))) await viewGuide(r[1]);
     else if (h === '#/team-notes/others') await viewTeamNotesPicker('others');
     else if ((r = m(/^#\/dept-notes(?:\/(\d+))?(?:\/print\/(\d{4}-\d{2}))?$/))) await viewDeptNotes(r[1], r[2] ? { print: r[2] } : null);
@@ -425,7 +417,8 @@ async function route() {
     else if (h === '#/calendar') await viewCalendar();
     else if (h === '#/notes') await viewNotes();
     else if (h === '#/checklists') await window.CDLISTS.view();   // Checklists: your own lists, any time or on a schedule
-    else if (isMgr() && h === '#/modules') await viewModules();
+    // module switches live in Team overview › Actions › Modules; #/modules (Getting set up, Search, old links) opens that window
+    else if (isMgr() && (r = m(/^#\/modules(?:\/(\d+))?$/))) { S.modsFor = +r[1] || ((await api('GET', '/api/modules/teams')).teams[0] || {}).id || null; location.replace('#/attendance'); return; }
     else if ((r = m(/^#\/files(?:\/(\d+|shared)(?:\/f\/(\d+)|\/(bin))?)?$/))) await window.CDFILES.viewFiles(r[1], r[2], r[3]);
     else if ((r = m(/^#\/today(?:\/(\d+))?(?:\/(wall|history|settings))?$/))) await window.CDSCHED.viewToday(r[1], r[2] === 'wall', r[2] === 'wall' ? null : r[2]);
     else if ((r = m(/^#\/schedule(?:\/(\d+))?(?:\/(\d{4}-\d{2}-\d{2}))?(?:\/(week|coverage|adherence))?$/))) await window.CDSCHED.viewSchedule(r[1], r[2], r[3]);
@@ -448,7 +441,7 @@ async function route() {
     else if (isAdmin() && h === '#/admin/dev') await viewDev();
     else if (isAdmin() && h === '#/admin/holidays') await viewHolidays();
     else if (isAdmin() && h === '#/admin/activity') await viewActivity();
-    else if (isAdmin() && h === '#/admin/storage') await viewStorage();
+    else if (isAdmin() && (r = m(/^#\/admin\/storage(?:\/(backups|files|keeping))?$/))) await viewStorage(r[1]);
     else if (isAdmin() && h === '#/admin/health') await viewHealth();
     else if (isMgr() && (r = m(/^#\/report\/(\d+)(?:\/(\d{4}-\d{2}))?/))) await viewReport(r[1], r[2]);
     else if ((isMgr() || shMod('attendance')) && (r = m(/^#\/team\/(\d+)(?:\/p\/(\d+))?/))) await viewHome(r[1], r[2]);
@@ -458,6 +451,7 @@ async function route() {
     else if (!isAdmin() && h === '#/catch-up') await viewCatchUp();
     else if (h === '#/home') await viewDashboard();
     else { location.replace(homeHash()); return; }
+    if (S.modsFor && h === '#/attendance' && n === routing) { const t = S.modsFor; S.modsFor = null; ACT.teamModules({ dataset: { team: t } }); }
   } catch (e) { if (n === routing && S.me) shell('', '<div class="banner err">' + esc(e.message) + '</div>'); }
   if (n === routing) window.scrollTo(0, 0);
 }

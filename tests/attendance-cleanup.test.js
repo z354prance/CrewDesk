@@ -1,6 +1,6 @@
 'use strict';
 // Attendance clean-up: no Paycom import, record and Team overview actions under one Actions menu (each item only
-// for whoever could use it before), the page is called Team overview, and Choose modules is out of the sidebar.
+// for whoever could use it before), the page is called Team overview, and module switches live only in Team overview › Actions › Modules.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -52,12 +52,16 @@ test('Team overview: Add person stays, the rest go under Actions by the same per
   assert.ok(src.includes('data-act="addPerson"'), 'Add person is still a button');
 });
 
-test('the page is called Team overview, and Choose modules is out of the sidebar but still reachable', () => {
+test('the page is called Team overview, and module switches live only in Team overview › Actions › Modules', () => {
   for (const f of ['app.js', 'app-attendance.js', 'app-home.js', 'app-notes.js']) assert.ok(!read(f).includes('Team attendance'), f);
   const notes = read('app-notes.js'), nav = notes.slice(notes.indexOf('const navNotesLinks'), notes.indexOf('// ---------- team notes page'));
   assert.ok(nav.includes("'Team overview'") && !nav.includes('#/modules'), 'sidebar');
   const app = read('app.js');
-  assert.match(app, /if \(isMgr\(\)\) L\.push\([^\n]*go\('Choose modules', '#\/modules'/, 'search shortcut for managers and directors');
-  assert.match(read('app-main.js'), /isMgr\(\) && h === '#\/modules'/, 'the page still opens for managers and directors only');
-  assert.match(read('app-home.js'), /t: 'Turn on the modules your team uses'[^}]*href: '#\/modules'/, 'Getting set up still links there');
+  assert.match(app, /if \(isMgr\(\)\) L\.push\([^\n]*go\('Team modules', '#\/modules'/, 'search shortcut for managers and directors');
+  const main = read('app-main.js');
+  assert.ok(!/function viewModules/.test(main), 'no separate modules page any more');
+  assert.match(main, /isMgr\(\) && \(r = m\(\/\^#\\\/modules/, '#/modules opens the team’s Modules window, for managers and directors only');
+  assert.match(main, /ACT\.teamModules\(\{ dataset: \{ team: t \} \}\)/, 'from Team overview');
+  assert.match(read('app-home.js'), /t: 'Turn on the modules your team uses'[^}]*href: '#\/modules\/' \+ t\.id/, 'Getting set up opens that team’s window');
+  assert.ok(!read('app-attendance.js').includes('Every team’s modules'), 'the director’s menu lists each team instead');
 });

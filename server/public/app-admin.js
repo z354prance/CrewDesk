@@ -410,7 +410,7 @@ async function viewHealth() {
   const [H, V, SU, SS] = await Promise.all([api('GET', '/api/admin/health'), api('GET', '/api/admin/server-settings'), api('GET', '/api/admin/setup'), api('GET', '/api/admin/sso/stale')]); if (S.me.admin) S.me.admin.alerts = H.alerts;
   const d = H.disk, B = H.backups, ck = B.check, st = B.status, F = H.files, O = H.offsite, hp = H.helpers || {};
   const diskRow = d ? hRow('Drive', hState(d.level, d.level === 'ok' ? 'Plenty of room' : d.level === 'warn' ? 'Filling up' : 'Almost full'),
-    '<b>' + bytesTxt(d.free) + '</b> free of ' + bytesTxt(d.total) + ' (' + d.used + '% used).' + (d.level !== 'ok' ? ' Free up room under <a href="#/admin/storage">Storage &amp; backups</a> (old pictures, fewer backups kept), or move CrewDesk to a bigger drive.' : '') +
+    '<b>' + bytesTxt(d.free) + '</b> free of ' + bytesTxt(d.total) + ' (' + d.used + '% used).' + (d.level !== 'ok' ? ' Free up room under <a href="#/admin/storage">Storage &amp; backups › Space</a> (old pictures, fewer backups kept), or move CrewDesk to a bigger drive.' : '') +
     '<span class="hbar"><i class="' + d.level + '" style="width:' + Math.min(100, d.used) + '%"></i></span>') : hRow('Drive', hState('warn', 'Unknown'), 'CrewDesk couldn’t read the drive’s size.');
   const used = H.data, bkRow = hRow('Nightly backup', !B.last ? hState('bad', 'None yet') : st && !st.ok ? hState('bad', 'Last one failed') : B.last < iso(addDays(todayD(), -1)) ? hState('warn', 'Overdue') : hState('ok', 'Up to date'),
     (B.last ? 'Last backup <b>' + nice(parse(B.last)) + '</b>, ' + B.count + ' kept. ' : '') + 'Runs every night at ' + B.nightly + '.' + (st && !st.ok ? ' It stopped with: ' + esc(st.error) + '.' : ''));
@@ -418,10 +418,10 @@ async function viewHealth() {
     (ck ? (ck.backup ? 'Checked the backup from <b>' + nice(parse(ck.backup)) + '</b> ' + ago(ck.at) + '. ' : '') + (ck.ok ? 'Its database opens, passes SQLite’s integrity check, and has ' + (ck.counts.users || 0) + ' accounts, ' + (ck.counts.entries || 0) + ' attendance entries, ' + (ck.counts.pictures || 0) + ' pictures' + (ck.counts.files != null ? ' and ' + ck.counts.files + ' files' : '') + ' in it.' + (ck.counts.onNextcloud ? ' ' + ck.counts.onNextcloud + ' files are kept on Nextcloud, not in the nightly backup.' : '') : esc(ck.problems.join(' '))) + ' ' : '') +
     'CrewDesk checks the newest backup once a week by opening a throwaway copy of it. ' + '<button class="btn sm" data-act="healthCheck">Check now</button>');
   const X = H.encryption, encRow = X ? hRow('Encryption', X.state === 'off' ? hState('off', 'Off') : X.state === 'on' ? hState('ok', 'On') : hState('bad', X.state === 'missing' ? 'Key missing' : 'Wrong key'),
-    X.state === 'off' ? 'Files, pictures and backups (here, on Nextcloud and downloaded) aren’t encrypted. Turn it on under <a href="#/admin/storage">Storage &amp; backups</a>.' : X.state === 'on' ? 'Files, pictures and their backups here, Files on Nextcloud, the off-site copy and downloaded backups are encrypted. The key is in ' + esc(X.keyDir) + '.' : 'Put the key back with the recovery key under <a href="#/admin/storage">Storage &amp; backups</a>.') : '';
+    X.state === 'off' ? 'Files, pictures and backups (here, on Nextcloud and downloaded) aren’t encrypted. Turn it on under <a href="#/admin/storage/keeping">Storage &amp; backups</a>.' : X.state === 'on' ? 'Files, pictures and their backups here, Files on Nextcloud, the off-site copy and downloaded backups are encrypted. The key is in ' + esc(X.keyDir) + '.' : 'Put the key back with the recovery key under <a href="#/admin/storage">Storage &amp; backups</a>.') : '';
   const offRow = O ? hRow('Off-site copy', !O.on ? hState('off', 'Off') : O.last && O.last.ok ? hState('ok', 'Up to date') : O.last ? hState('bad', 'Last copy failed') : hState('warn', 'Waiting for tonight'), O.text) : '';
   const fRow = F ? hRow('Files storage', F.failed ? hState('bad', F.failed + ' need a look') : F.waiting ? hState('warn', 'Moving ' + F.waiting) : hState('ok', F.backend === 'nc' ? 'On Nextcloud' : 'On this server'),
-    F.total + ' stored files.' + (F.backend === 'nc' ? ' ' + F.onNextcloud + ' on Nextcloud.' : '') + ' Details under <a href="#/admin/storage">Storage &amp; backups</a>.') : '';
+    F.total + ' stored files.' + (F.backend === 'nc' ? ' ' + F.onNextcloud + ' on Nextcloud.' : '') + ' Details under <a href="#/admin/storage/files">Storage &amp; backups</a>.') : '';
   const hl = (x, name) => (!x ? '' : hRow(name, x.state === 'off' ? hState('off', 'Off') : x.state === 'ready' ? hState('ok', 'Running') : x.state === 'missing' ? hState('bad', 'Not installed') : /error/.test(x.state) ? hState('bad', 'Needs a look') : hState('warn', x.state === 'downloading' ? 'Downloading' : x.state === 'outdated' ? 'Outdated' : 'Starting'), esc(x.msg || '')));
   // what CrewDesk sees of this very request: the address it takes for you, and the proxy headers it came with
   const sn = H.seen, fwd = sn ? sn.forwarded.split(',').map((s) => s.trim()).filter(Boolean) : [], code = (s) => '<code>' + esc(s) + '</code>';
@@ -436,8 +436,8 @@ async function viewHealth() {
     (H.alerts.length ? '<div class="banner ' + (H.alerts.some((x) => x.level === 'bad') ? 'err' : 'warn') + '">' + H.alerts.map((x) => esc(x.text)).join(' ') + '</div>' : '<div class="banner ok">All good.</div>') +
     setupCard(SU.steps) + ssoStaleCard(SS) +
     '<section class="card pad" id="hload"><h2>Server load</h2><div class="hload"><p class="sub">Measuring…</p></div></section>' +
-    '<section class="card pad"><h2>Space</h2><div class="hrows">' + diskRow + hRow('CrewDesk’s data', '<span>' + bytesTxt(used.db + used.images + used.files) + '</span>', 'Database ' + bytesTxt(used.db) + ' · pictures ' + bytesTxt(used.images) + ' · files ' + bytesTxt(used.files) + ' · backups ' + bytesTxt(used.backups) + ' (unchanged pictures and files cost nothing extra in backups).') + '</div></section>' +
-    '<section class="card pad"><h2>Backups</h2><div class="hrows">' + bkRow + ckRow + offRow + encRow + '</div></section>' +
+    '<section class="card pad"><div class="between"><h2>Space</h2><a class="dashlink" href="#/admin/storage">Storage › Space</a></div><div class="hrows">' + diskRow + hRow('CrewDesk’s data', '<span>' + bytesTxt(used.db + used.images + used.files) + '</span>', 'Database ' + bytesTxt(used.db) + ' · pictures ' + bytesTxt(used.images) + ' · files ' + bytesTxt(used.files) + ' · backups ' + bytesTxt(used.backups) + ' (unchanged pictures and files cost nothing extra in backups).') + '</div></section>' +
+    '<section class="card pad"><div class="between"><h2>Backups</h2><a class="dashlink" href="#/admin/storage/backups">Storage › Backups</a></div><div class="hrows">' + bkRow + ckRow + offRow + encRow + '</div></section>' +
     '<section class="card pad"><h2>Running</h2><div class="hrows">' + fRow + hl(hp.scanning, 'Virus scanning') + hl(hp.snapshots, 'Website snapshots') +
       hRow('Version', '<span>' + esc(H.version) + '</span>', 'Running since ' + when(H.started).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) + '. Only admins see this.') + snRow + '</div></section>' + srvSetCard(V));
   healthLoad();
@@ -448,9 +448,9 @@ function setupCard(D) {
     ['tz', 'Set the company’s time zone', 'Under <b>Server settings</b> below. Teams can still plan schedules in their own zone.', '#/admin/health'],
     ['holidays', 'Check the company holidays', 'CrewDesk starts with the usual US holidays. Change them, or <button class="linkbtn" data-act="holidaysOk">they’re right</button>.', '#/admin/holidays'],
     ['signin', 'Choose how people sign in', 'Turn on single sign-on (Keycloak), or have every admin use a two-step code.', '#/admin/users', 'goSignin'],
-    ['offsite', 'Copy backups off this server', 'A nightly copy to Nextcloud, so a dead drive doesn’t take the backups with it.', '#/admin/storage'],
-    ['encryption', 'Turn on encryption', 'Files, pictures and backups are encrypted, here and on Nextcloud.', '#/admin/storage'],
-    ['recovery', 'Print recovery codes for every admin', 'Each admin makes them under <b>Account</b>. Nobody inside CrewDesk can reset the last admin.', '#/account'],
+    ['offsite', 'Copy backups off this server', 'A nightly copy to Nextcloud, so a dead drive doesn’t take the backups with it.', '#/admin/storage/backups'],
+    ['encryption', 'Turn on encryption', 'Files, pictures and backups are encrypted, here and on Nextcloud.', '#/admin/storage/keeping'],
+    ['recovery', 'Print recovery codes for every admin', 'Each admin makes them under <b>Account</b>. Nobody inside CrewDesk can reset the last admin.', '#/account/security'],
   ], left = L.filter((x) => !D[x[0]]).length;
   if (!left || lsGet('cd.setupHide.' + S.me.id) === '1') return '';
   return '<section class="card pad dsetup"><div class="between"><h2>Getting CrewDesk set up</h2><span class="row" style="gap:10px;align-items:center"><span class="muted" style="font-size:13px">' + (L.length - left) + ' of ' + L.length + ' done</span><button class="linkbtn" style="font-size:13px" data-act="setupCardHide">Hide</button></span></div>' +
@@ -476,17 +476,22 @@ async function keepPaint() {
   el.innerHTML = '<h2 style="margin-bottom:4px">What CrewDesk keeps</h2><p class="sub" style="margin-bottom:12px">How long each kind of thing stays before CrewDesk clears it out on its own. Anything not here stays until someone deletes it.</p>' +
     '<table><thead><tr><th>What</th><th>Kept</th><th>Where to change it</th></tr></thead><tbody>' + items.map((x) => '<tr><td><b>' + esc(x.what) + '</b>' + (x.note ? '<div class="muted" style="font-size:12px">' + esc(x.note) + '</div>' : '') + '</td><td class="nowrap">' + esc(x.keep) + '</td><td class="muted">' + (x.change ? esc(x.change) : 'Fixed') + '</td></tr>').join('') + '</tbody></table>';
 }
-async function viewStorage() {
+// Storage & backups, in tabs: Space (the drive, pictures, tidying) · Backups (the nightly ones, an off-site copy, moving
+// to a new server) · Files (Files' own limits, where they're kept, scanning, website snapshots) · Keeping & encryption
+const STO_TABS = [['', 'Space'], ['backups', 'Backups'], ['files', 'Files'], ['keeping', 'Keeping & encryption']];
+async function viewStorage(tab) {
+  const T = STO_TABS.some((x) => x[0] === (tab || '')) ? tab || '' : '', on = (k) => T === k;
   const st = await api('GET', '/api/admin/storage'), P = st.pictures, bk = st.backups, bkExtra = bk.reduce((n, b) => n + b.extra, 0);
   const crew = st.db + P.bytes + bkExtra, opt = P.toOptimize;
   const seg = (n, cls, label) => (st.disk && n > 0 ? '<i class="' + cls + '" style="width:' + Math.max(0.6, (n / st.disk.total) * 100) + '%" title="' + label + ': ' + bytesTxt(n) + '"></i>' : '');
   const other = st.disk ? Math.max(0, st.disk.total - st.disk.free - crew) : 0;
   shell('storage', '<header class="between"><div><h1>Storage &amp; backups' + helpLink('admin-storage') + '</h1><p class="sub">Nothing here ever removes a picture that’s in a post.</p></div><a class="btn primary" href="/api/admin/backup" style="display:inline-flex;align-items:center;text-decoration:none">Download a backup</a></header>' +
-    (st.disk ? '<section class="card pad"><div class="between" style="align-items:baseline"><h2>Drive</h2><span class="muted">' + bytesTxt(st.disk.free) + ' free of ' + bytesTxt(st.disk.total) + '</span></div>' +
+    '<div class="tabs" role="tablist">' + STO_TABS.map(([k, l]) => '<a role="tab" class="' + (T === k ? 'on' : '') + '" href="#/admin/storage' + (k ? '/' + k : '') + '">' + l.replace('&', '&amp;') + '</a>').join('') + '</div>' +
+    (on('') && st.disk ? '<section class="card pad"><div class="between" style="align-items:baseline"><h2>Drive</h2><span class="muted">' + bytesTxt(st.disk.free) + ' free of ' + bytesTxt(st.disk.total) + '</span></div>' +
       '<div class="sbar">' + seg(st.db, 's-db', 'Database') + seg(P.bytes, 's-pic', 'Pictures') + seg(bkExtra, 's-bk', 'Backups') + seg(other, 's-oth', 'Everything else on the drive') + '</div>' +
       '<div class="slegend"><span><i class="s-db"></i>Database ' + bytesTxt(st.db) + '</span><span><i class="s-pic"></i>Pictures ' + bytesTxt(P.bytes) + '</span><span><i class="s-bk"></i>Backups ' + bytesTxt(bkExtra) + '</span><span><i class="s-oth"></i>Everything else on the drive ' + bytesTxt(other) + '</span><span><i class="s-free"></i>Free ' + bytesTxt(st.disk.free) + '</span></div>' +
       '<p class="muted" style="margin:8px 0 0;font-size:13px">CrewDesk uses ' + bytesTxt(crew) + ' in total.</p></section>' : '') +
-    '<div class="sgrid">' +
+    (on('') ? '<div class="sgrid">' +
       '<section class="card pad dash"><h2>Pictures</h2><div class="sbig">' + P.files + '<span> picture file' + (P.files === 1 ? '' : 's') + ', ' + bytesTxt(P.bytes) + '</span></div>' +
         '<p class="dsent">Each picture is stored once, even when it’s in several posts or every backup.</p>' +
         (P.teams.length || P.oneones.n ? '<table class="stbl"><tbody>' + P.teams.map((t) => '<tr><td>' + esc(t.name) + '</td><td class="num">' + t.n + '</td><td class="num">' + bytesTxt(t.bytes || 0) + '</td></tr>').join('') +
@@ -495,15 +500,17 @@ async function viewStorage() {
         '<div class="stask"><div><b>Unused pictures</b><p>' + (P.unused.pictures || P.unused.files ? P.unused.pictures + ' picture' + (P.unused.pictures === 1 ? '' : 's') + ' (' + bytesTxt(P.unused.bytes) + ') aren’t in any post any more.' : 'None right now.') + ' Pictures that stay out of every post for 7 days are removed automatically each night.</p></div>' +
           '<button class="btn" data-act="stClean"' + (P.unused.pictures || P.unused.files ? '' : ' disabled') + '>Clean up now</button></div>' +
         '<div class="stask"><div><b>Optimize pictures</b><p>' + (opt.n ? opt.n + ' team picture' + (opt.n === 1 ? ' is' : 's are') + ' saved as PNG or JPEG (' + bytesTxt(opt.bytes) + '). Converting to WebP usually saves 30–60% with no visible change. 1x1 pictures stay private, so they aren’t included; new ones are already saved small.' : 'All team pictures are already optimized. New pictures are saved small automatically.') + '</p><div class="sprog" id="stProg" hidden></div></div>' +
-          '<button class="btn" data-act="stOpt"' + (opt.n ? '' : ' disabled') + '>Optimize pictures</button></div></section>' +
-      '<section class="card pad dash"><h2>Move or hand over</h2><p class="dsent"><b>Download a backup</b> gives you one file with everything: accounts, teams, attendance, notes, 1x1s, calendars and pictures. On the new CrewDesk, create an admin account, then import the file here.</p>' +
+          '<button class="btn" data-act="stOpt"' + (opt.n ? '' : ' disabled') + '>Optimize pictures</button></div></section></div>' : '') +
+    (on('backups') ? '<div class="sgrid">' + '<section class="card pad dash"><h2>Move or hand over</h2><p class="dsent"><b>Download a backup</b> gives you one file with everything: accounts, teams, attendance, notes, 1x1s, calendars and pictures. On the new CrewDesk, create an admin account, then import the file here.</p>' +
         '<div class="stask"><div><b>Import from a backup</b><p>Replaces all data here with a backup’s. You stay an admin and signed in; everyone else signs in again. The current data is kept on the server.</p></div><button class="btn danger" data-act="restoreOpen">Import…</button></div></section>' +
       // full width, its list in columns: a full set (17 with the default keep) no longer leaves a tall card beside two empty columns
       '<section class="card pad dash sbkcard"><h2>Backups</h2><div class="sbig">' + bk.length + '<span> backup' + (bk.length === 1 ? '' : 's') + ', ' + bytesTxt(bkExtra) + ' of extra space</span></div>' +
         '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
         '<div class="sbklist">' + bk.slice(0, 20).map((b) => '<div class="sbkr"><span>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</span><span class="num">' + bytesTxt(b.extra) + '</span></div>').join('') + '</div>' +
         (bk.some((b) => b.old) ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Older-format backups hold a full copy of everything, pictures included. They age out on the new schedule.</p>' : '') + '</section>' +
-    '</div><section class="card pad" id="keepAdmin"></section><section class="card pad" id="encAdmin"></section><section class="card pad" id="offsiteAdmin"></section><section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section><section class="card pad" id="snapAdmin"></section>');
+    '</div><section class="card pad" id="offsiteAdmin"></section>' : '') +
+    (on('files') ? '<section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section><section class="card pad" id="snapAdmin"></section>' : '') +
+    (on('keeping') ? '<section class="card pad" id="keepAdmin"></section><section class="card pad" id="encAdmin"></section>' : ''));
   keepPaint(); encPaint(); offsitePaint(); filesAdminPaint(); filesStorePaint(); filesScanPaint(); snapPaint();
 }
 // Files: limits, blocked file types and how much each space uses (sizes only, never names or contents)
@@ -683,7 +690,18 @@ ACT.stOpt = async (b) => {
 };
 async function viewActivity() {
   const { history } = await api('GET', '/api/admin/audit');
-  shell('activity', '<header><h1>Activity' + helpLink('admin-activity') + '</h1><p class="sub">Every change, sign-in and admin action. Backups are under <a href="#/admin/storage">Storage &amp; backups</a>.</p></header>' +
-    '<section class="card pad"><div class="list">' + history.map((h) => '<div><b>' + esc(h.who || 'System') + '</b> ' + describe(h) + '<div class="muted" style="font-size:12px">' + when(h.at) + '</div></div>').join('') + '</div></section>');
+  shell('activity', '<header><h1>Activity' + helpLink('admin-activity') + '</h1><p class="sub">Every change, sign-in and admin action. Backups are under <a href="#/admin/storage/backups">Storage &amp; backups</a>.</p></header>' +
+    '<section class="card pad"><div class="list">' + actGroups(history).map(actRow).join('') + '</div></section>');
 }
+// the same thing done by the same person several times in a row (turning on modules one by one, say) is one row:
+// "… · 9 times", with each time listed when it's opened
+function actGroups(list) {
+  const out = [];
+  for (const h of list) { const text = describe(h), last = out[out.length - 1];
+    if (last && last.who === (h.who || 'System') && last.text === text) last.at.push(h.at); else out.push({ who: h.who || 'System', text, at: [h.at] }); }
+  return out;
+}
+const actRow = (g) => g.at.length === 1 ? '<div><b>' + esc(g.who) + '</b> ' + g.text + '<div class="muted" style="font-size:12px">' + when(g.at[0]) + '</div></div>'
+  : '<details class="actgrp"><summary><b>' + esc(g.who) + '</b> ' + g.text + ' <span class="pill">' + g.at.length + ' times</span><div class="muted" style="font-size:12px">' + when(g.at[g.at.length - 1]) + ' to ' + when(g.at[0]) + '</div></summary>' +
+    '<ul class="actat">' + g.at.map((t) => '<li>' + when(t) + '</li>').join('') + '</ul></details>';
 

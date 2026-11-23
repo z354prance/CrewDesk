@@ -137,6 +137,33 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
 - The director's Teams overview draws the department's six-month trend and each team's side by side, from the
   teams' attendance the director already reads (no new route). It's the "By team" side of a toggle on the "How your teams are
   doing" card rather than a second card, since both charts show the same six months.
+- A shorter sidebar (Nov 22). With every module on, a manager had 21 links and the bottom of the sidebar (Planner,
+  search, Account) was off a 1080p screen. Pages that belong together are now one link with tabs at the top:
+  - **Team notes**: Team, Department and Leadership (the same Team | Department | Leadership row Files already had).
+    It wears the Leadership notes icon. Who can read each kind of note doesn't change; the Leadership tab only shows for
+    the department's leads.
+  - **Today**: for leads, Right now, Week, Coverage, History and Settings (Today and the Schedule page were two links
+    for one day's work). Scheduled vs actual is History › Against the plan. For agents, Right now, My week and My history
+    (Team status and My schedule were two links). Module names in the Modules window stay Team status and Schedules.
+  - **Bulletin** has a Cards tab. **Calendar** has a Checklists tab. **Personal notes** is **Notes**, with Personal and
+    Shared at the top (Shared only for people whose team uses Shared notes).
+  - The sidebar group "Modules" is called "Tools": people see features, not settings. Agents' "Attendance" link is
+    "My attendance", like its page.
+  - The links scroll on their own between the pinned top (logo, status) and bottom (search, your name, Account), with
+    a fade at the bottom edge while there's more.
+- Module switches live in one place for leads: Team overview › Actions › Modules (Nov 22). The separate full page
+  ("Choose modules", out of the sidebar since Nov 6) is gone; Getting set up, the search box and old #/modules links open
+  the team's Modules window instead. Admins keep both their per-team switches (the only way to set up a team that has no
+  manager or director yet, or whose lead is away) and Team modules for everyone.
+- Account is in tabs (Profile, Sign-in & security, Look, Calendars), and so is the admin's Storage & backups (Space,
+  Backups, Files, Keeping & encryption). Health keeps its one-line state rows and links to the tab each one summarizes.
+- Home: Team today and Team right now are one card for leads (each person's shift for today, their status as the ring
+  on their picture); a manager's Last week sits inside My team. A card nobody has resized fits what it shows (two to
+  four rows) instead of a fixed starting height.
+- Every color in app.css is a variable: the theme ones, then one block of fixed ones (--x-…) right after them. A test
+  fails if a rule names a color itself.
+- The admin's Activity log folds the same thing done by the same person several times in a row into one line that
+  opens to list each time.
 
 ## Parked (designed or discussed, not built)
 

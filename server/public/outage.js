@@ -208,10 +208,10 @@ ACT.obRepOutage = (b) => {
 };
 FORM.obRepOutage = async (d, f) => { await api('POST', '/api/outage/' + OB.d.dept.id + '/reports/handle', { ids: f.dataset.ids.split(',').map(Number), action: 'outage', state: d.state, what: d.what, todo: d.todo || '' }); done('It’s on the board.'); };
 
-// ---------- settings: the page's button, and the same rows on Choose modules ----------
+// ---------- settings: the page's button, and the same rows in a team's Modules window ----------
 ACT.obSettings = async () => {
   const id = OB.d.dept.id, r = await api('GET', '/api/outage/modules'), x = r.departments.find((y) => y.id === id); if (!x) return;
-  modal('<h2>Outage board settings</h2><p class="sub" style="margin-top:-4px">For ' + esc(x.name) + '. You can also change these under Choose modules.</p>' + obSettingsRows(x) + '<div class="row end" style="margin-top:12px"><button class="btn" data-act="closeModal">Done</button></div>');
+  modal('<h2>Outage board settings</h2><p class="sub" style="margin-top:-4px">For ' + esc(x.name) + '. You can also change these under Team overview › Actions › Modules.</p>' + obSettingsRows(x) + '<div class="row end" style="margin-top:12px"><button class="btn" data-act="closeModal">Done</button></div>');
 };
 const redo = async () => { await window.CD.loadNav(); route(); };
 const back = (el) => { const bx = $('#modal .modal'); OB.top = bx ? bx.scrollTop : 0; const w = el && el.closest && el.closest('[data-obback]'); return w ? w.dataset.obback : (el && el.dataset && el.dataset.back) || ''; };   // changed from a team's Modules window: come back to it
