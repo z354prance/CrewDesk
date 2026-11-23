@@ -8,6 +8,7 @@
 // With Website builds on: Away, Break, Lunch and Offline pause the agent's running builds, coming back resumes the ones the
 // status paused, and starting or resuming a build sets the team's build status.
 module.exports = function setupStatus(x) {
+  const homeFirst = x.homeFirst;   // the person's own team first (server.js)
   const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS, personTeams } = x;
   const SCHED = () => (x.SCHED ? x.SCHED() : null);   // Schedules: what someone is scheduled for now
   db.exec(`
@@ -589,7 +590,8 @@ module.exports = function setupStatus(x) {
   const teams = (user) => { if (user.role === 'admin' || !MODS.allowed('status')) return [];
     return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='status' ORDER BY t.name COLLATE NOCASE").all().map((t) => { const role = roleOn(user, t.id), sh = role === 'agent' && SH ? SH.level(user, t.id, 'today') : null;
       return { ...t, role, ...(sh ? { shadow: sh.level } : {}) }; }).filter((t) => t.role); };   // shadow: a manager's shadow given the Today board
-  route('GET', '/api/status/teams', ({ user }) => ({ teams: teams(user) }));
+  const teamsFirst = (user) => homeFirst(user, teams(user));
+  route('GET', '/api/status/teams', ({ user }) => ({ teams: teamsFirst(user) }));
 
   // ---------- team backups: the statuses and the history (people by username) ----------
   function exportStatus(user, t) {

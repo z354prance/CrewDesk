@@ -50,7 +50,7 @@ test('cards someone added are kept on their account', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url);
   const r = await W.lani.put('/api/me/prefs', { home: { order: ['pins'], hidden: ['myatt'], added: ['weekahead', 'Bad Key', 'catchup'] } });
-  assert.deepEqual(r.json.prefs.home, { order: ['pins'], hidden: ['myatt'], half: [], full: [], added: ['weekahead', 'catchup'], short: [], tall: [], fold: [], open: [], size: {} });
+  assert.deepEqual(r.json.prefs.home, { order: ['pins'], hidden: ['myatt'], half: [], full: [], added: ['weekahead', 'catchup'], short: [], tall: [], fold: [], open: [], size: {}, mode: 'scroll', pages: [{ id: 'home' }], on: {} });
   assert.deepEqual((await W.lani.get('/api/me')).json.user.prefs.home.added, ['weekahead', 'catchup']);
   const z = await W.lani.put('/api/me/prefs', { home: { size: { pins: [2, 3], myatt: [3, 1], week: [1, 9], Bad: [1, 1], timers: '1x2' } } });
   assert.deepEqual(z.json.prefs.home.size, { pins: [2, 3] }, 'sizes: 1–2 columns, 1–4 rows, known-looking keys only');

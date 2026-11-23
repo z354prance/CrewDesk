@@ -164,6 +164,19 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   fails if a rule names a color itself.
 - The admin's Activity log folds the same thing done by the same person several times in a row into one line that
   opens to list each time.
+- Home as pages (Nov 23): Edit layout switches Home between One long page and Pages. In Pages, Home is a house button
+  in a row of page buttons at the bottom (arrows either side), and people add pages on either side of it with + and name
+  them; up to 12. Any card can go on any page, Home included; a card's page is prefs.home.on[card] and no entry means
+  Home. Everyone starts with just Home and sets the rest up themselves (no automatic split into pages, no different
+  set-up for agents and managers). The greeting stays on top of every page. Coming to Home from elsewhere opens Home
+  itself. Pages turn with the buttons, the arrow keys or a sideways trackpad swipe. A page longer than the screen
+  scrolls with the page, with the buttons kept in view; Edit layout says whether a page fits. The Outage board card,
+  while something is out, always stays on Home.
+- Your own team opens first (Nov 23). Every list of teams a page opens from (Today, Team status, Team notes, Shared
+  notes, Website builds, Agent metrics, My metrics, Games, Files, the Crosstrain Matrix, Team overview) puts the person's
+  own team first: an agent's home team before their extra teams, a manager's own teams before ones shared with them.
+  The rest stay by name. `homeFirst` in server.js does it for all of them. Team notes no longer reopens the last team
+  from an earlier visit; within a visit, the team you picked stays picked.
 - The dev environment's demo department (server/devdemo.js) fills every module, made through CrewDesk's own API as the
   demo people: when a module is added, add it to the demo too. Removing the demo leaves no row behind in any table
   (tests/dev.test.js compares every table's count before and after), so module tables that aren't cleared when a team,

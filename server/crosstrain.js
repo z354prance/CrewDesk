@@ -15,6 +15,7 @@
 //  - A skill marked "needs someone every day" is checked on a team's schedule: a day where people are scheduled but nobody
 //    Trained (or better) on it is tagged on the manager's grid. Only for skills the team has someone trained on at all.
 module.exports = function setupCrosstrain(x) {
+  const homeFirst = x.homeFirst;   // the person's own team first (server.js)
   const { db, q, now, route, bad, deny, HttpError, audit, tx } = x, SH = x.SH || null;
   db.exec(`
   CREATE TABLE IF NOT EXISTS xt_skills(id INTEGER PRIMARY KEY, department_id INTEGER NOT NULL, name TEXT NOT NULL, cover INTEGER NOT NULL DEFAULT 0,
@@ -52,7 +53,7 @@ module.exports = function setupCrosstrain(x) {
   // only: a shadow's view (their own team's table, nothing else of the department's)
   function deptOut(user, d, only) {
     const skills = skillsOf(d.id), ids = skills.map((s) => s.id);
-    const teams = q('SELECT id, name, owner_id, director_id FROM teams WHERE department_id=? ORDER BY name COLLATE NOCASE').all(d.id).filter((t) => !only || t.id === only.team.id).map((t) => {
+    const teams = homeFirst(user, q('SELECT id, name, owner_id, director_id FROM teams WHERE department_id=? ORDER BY name COLLATE NOCASE').all(d.id).filter((t) => !only || t.id === only.team.id)).map((t) => {
       const people = roster(t.id).map((p) => ({ id: p.id, name: p.name, levels: {}, ...(only && p.id === user.person_id ? { own: true } : {}) }));
       if (ids.length && people.length) for (const r of q(`SELECT skill_id, person_id, level, set_at, by_shadow, trainer_pid, due FROM xt_levels WHERE skill_id IN (${ids.map(() => '?').join(',')}) AND person_id IN (${people.map(() => '?').join(',')})`).all(...ids, ...people.map((p) => p.id)))
         people.find((p) => p.id === r.person_id).levels[r.skill_id] = levelOut(r, !only);

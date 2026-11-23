@@ -10,6 +10,7 @@
 // metrics (team module "mymetrics"): each agent sees their own row only, never anyone else's or the report average. `metrics.*` audit entries
 // hold no names or numbers and are hidden from the admin's log. A year of weeks is kept (pruned nightly).
 module.exports = function setupMetrics(x) {
+  const homeFirst = x.homeFirst;   // the person's own team first (server.js)
   const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS } = x;
   const CSV = require('./public/companyimport.js');   // the CSV reader and name matcher the company data import uses
   db.exec(`
@@ -49,8 +50,8 @@ module.exports = function setupMetrics(x) {
   }
   const myTeams = (user) => {
     if (user.role === 'agent') { const t = SH && SH.teamFor(user, 'metrics'); const r = t && q('SELECT id, name, department_id FROM teams WHERE id=?').get(t); return r ? [{ ...r, role: 'shadow', canImport: SH.can(user, t, 'metrics', 'write') }] : []; }
-    return (['manager', 'director'].includes(user.role) ? q('SELECT id, name, department_id FROM teams ORDER BY name COLLATE NOCASE').all() : [])
-      .map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role && MODS.isOn(t.id, 'metrics'));
+    return homeFirst(user, (['manager', 'director'].includes(user.role) ? q('SELECT id, name, department_id FROM teams ORDER BY name COLLATE NOCASE').all() : [])
+      .map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role && MODS.isOn(t.id, 'metrics')));
   };
   // the team's agents (home team and extra teams), by their attendance record
   const roster = (teamId) => q("SELECT p.id, p.name FROM team_people tp JOIN people p ON p.id=tp.person_id LEFT JOIN users u ON u.person_id=p.id WHERE tp.team_id=? AND (u.id IS NULL OR u.role='agent') GROUP BY p.id ORDER BY p.name COLLATE NOCASE").all(teamId);
@@ -243,7 +244,7 @@ module.exports = function setupMetrics(x) {
   // Only their own numbers, on the teams they're on that have it turned on. Never another agent's row, names or the report
   // average. Shadows keep their manager's view at /metrics; this is the agent's own.
   const mineTeams = (user) => (user && user.role === 'agent' && user.person_id
-    ? q('SELECT t.id, t.name FROM team_people tp JOIN teams t ON t.id=tp.team_id WHERE tp.person_id=? ORDER BY t.name COLLATE NOCASE').all(user.person_id).filter((t) => MODS.isOn(t.id, 'mymetrics') && MODS.isOn(t.id, 'metrics'))
+    ? homeFirst(user, q('SELECT t.id, t.name FROM team_people tp JOIN teams t ON t.id=tp.team_id WHERE tp.person_id=? ORDER BY t.name COLLATE NOCASE').all(user.person_id).filter((t) => MODS.isOn(t.id, 'mymetrics') && MODS.isOn(t.id, 'metrics')))
     : []);
   route('GET', '/api/me/metrics', ({ user, url }) => {
     const ts = mineTeams(user), pid = user.person_id, key = 'p' + pid;

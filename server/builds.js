@@ -11,6 +11,7 @@
 // that starts as "managers only"; agents download them from the build. The snapshot of the finished site is kept by its
 // SHA-256 like a file (server/files.js saveBytes), outside the folders.
 module.exports = function setupBuilds(x) {
+  const homeFirst = x.homeFirst;   // the person's own team first (server.js)
   const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit } = x;
   const working = (user, teamId) => { try { const S = x.STATUS && x.STATUS(); if (S) S.onBuildWork(user, teamId); } catch (e) { console.error(e); } };   // Team status: starting or resuming a build sets their status
   db.exec(`
@@ -197,8 +198,8 @@ module.exports = function setupBuilds(x) {
   // the teams this person uses Website builds on (the sidebar)
   function myTeams(user) {
     if (!user || user.role === 'admin' || !MODS.allowed('builds')) return [];
-    return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='builds' ORDER BY t.name COLLATE NOCASE").all()
-      .map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role);
+    return homeFirst(user, q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='builds' ORDER BY t.name COLLATE NOCASE").all()
+      .map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role));
   }
   route('GET', '/api/builds', ({ user }) => ({ teams: myTeams(user) }));
 

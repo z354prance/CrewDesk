@@ -32,6 +32,7 @@ const { POPULAR } = require('./play-popular.js');   // Popular answers
 const { PHRASES } = require('./play-phrases.js');   // Missing letters
 const TRIVIA = { ...require('./play-trivia-1.js'), ...require('./play-trivia-2.js') };   // ten categories, sixty questions each
 module.exports = function setupPlay(x) {
+  const homeFirst = x.homeFirst;   // the person's own team first (server.js)
   const { q, now, route, bad, deny, HttpError, audit, personTeams, MODS } = x;
   const IDLE_MS = 2 * 3600e3, MAX_PLAYERS = 30, MAX_ROOMS_TEAM = 12, LINE_MAX = 240;
   const rooms = new Map();   // id -> room
@@ -39,8 +40,8 @@ module.exports = function setupPlay(x) {
   const teamRow = (id) => q('SELECT id, name, owner_id FROM teams WHERE id=?').get(+id);
   const onTeam = (user, t) => !!t && user.role !== 'admin' && (t.owner_id === user.id || personTeams(user.person_id).includes(t.id));
   // the teams I can open a room for: mine (as an agent) or the ones I manage, with Games on
-  const myTeams = (user) => (user.role === 'admin' ? [] : [...new Set(personTeams(user.person_id).concat(q('SELECT id FROM teams WHERE owner_id=?').all(user.id).map((r) => r.id)))]
-    .filter((id) => MODS.isOn(id, 'games')).map(teamRow).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)));
+  const myTeams = (user) => (user.role === 'admin' ? [] : homeFirst(user, [...new Set(personTeams(user.person_id).concat(q('SELECT id FROM teams WHERE owner_id=?').all(user.id).map((r) => r.id)))]
+    .filter((id) => MODS.isOn(id, 'games')).map(teamRow).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name))))
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   // a, the, capitals, punctuation and a plural don't matter: berries = berry, boxes = box, shoes = shoe, glasses = glass
   const normAns = (s) => String(s).toLowerCase().trim().replace(/^(an?|the)\s+/, '').replace(/[^a-z0-9]/g, '').replace(/ies$/, 'y').replace(/(ss|x|z|ch|sh)es$/, '$1').replace(/([^s])s$/, '$1');

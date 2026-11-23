@@ -13,6 +13,7 @@
 // Storage: each file's bytes are kept once, by their SHA-256, through `store` (the local disk: data/files/<sha>); a
 // Nextcloud store can replace it behind the same calls later.
 module.exports = function setupFiles(x) {
+  const homeFirst = x.homeFirst;   // the person's own team first (server.js)
   const { db, q, now, route, personTeams, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS } = x;
   const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), zlib = require('node:zlib');
 
@@ -216,7 +217,7 @@ module.exports = function setupFiles(x) {
   function levels(user) {
     const c = cfg(); if (!c.on) return { on: false };
     const me = user.role === 'admin' ? null : spaceFor('user', user.id), teams = [], depts = [];
-    for (const tid of myTeamIds(user)) { if (!MODS.isOn(tid, 'files')) continue; const s = spaceFor('team', tid, true); if (role(user, s)) teams.push(spaceOut(user, s)); }
+    for (const tid of myTeamIds(user)) { if (!MODS.isOn(tid, 'files')) continue; const s = spaceFor('team', tid, true); if (role(user, s)) teams.push([tid, spaceOut(user, s)]); }
     const dids = new Set(q('SELECT id FROM departments WHERE director_id=?').all(user.id).map((d) => d.id));
     for (const t of q('SELECT DISTINCT department_id d FROM teams WHERE department_id IS NOT NULL').all()) if (inDept(user, t.d)) dids.add(t.d);
     for (const did of dids) {
@@ -230,7 +231,7 @@ module.exports = function setupFiles(x) {
       const lids = user.role === 'director' ? q('SELECT id FROM departments WHERE director_id=?').all(user.id) : q('SELECT DISTINCT department_id AS id FROM teams WHERE owner_id=? AND department_id IS NOT NULL').all(user.id);
       for (const d of lids) { const s = spaceFor('lead', d.id, true); if (s && isEnabled(s) && role(user, s)) leads.push(spaceOut(user, s)); }
     }
-    return { leads: leads.sort((a, b) => a.name.localeCompare(b.name)), on: true, shared: user.role === 'admin' ? 0 : sharedWithMe(user).length, me: user.role === 'admin' ? null : me && isEnabled(me) ? spaceOut(user, me) : { enabled: false, quota: c.userQuota }, teams: teams.sort((a, b) => a.name.localeCompare(b.name)), depts, maxFile: c.maxFile, blocked: c.blocked };
+    return { leads: leads.sort((a, b) => a.name.localeCompare(b.name)), on: true, shared: user.role === 'admin' ? 0 : sharedWithMe(user).length, me: user.role === 'admin' ? null : me && isEnabled(me) ? spaceOut(user, me) : { enabled: false, quota: c.userQuota }, teams: homeFirst(user, teams.sort((a, b) => a[1].name.localeCompare(b[1].name)), (p) => p[0]).map((p) => p[1]), depts, maxFile: c.maxFile, blocked: c.blocked };
   }
   route('GET', '/api/files', ({ user }) => levels(user));
   route('POST', '/api/files/me/enable', ({ user, body }) => {

@@ -725,9 +725,10 @@ async function viewTeamNotes(teamId, extra) {
   // everyone else lands on their own team; teams shared with them sit under "Other teams"
   const own = S.nav.teams.filter((t) => !t.shared), others = S.nav.teams.filter((t) => t.shared), isOwn = (v) => own.some((t) => t.id === +v);
   if (!teamId && !own.length) return viewTeamNotesPicker('others');
-  const id = +(teamId || (isOwn(TN.team) && TN.team) || (isOwn(lsGet('at.tnTeam', '')) && lsGet('at.tnTeam', '')) || (own[0] || S.nav.teams[0]).id), team = S.nav.teams.find((t) => t.id === id) || own[0] || S.nav.teams[0];
+  // the team picked earlier in this visit, else your own (home) team, which the server lists first
+  const id = +(teamId || (isOwn(TN.team) && TN.team) || (own[0] || S.nav.teams[0]).id), team = S.nav.teams.find((t) => t.id === id) || own[0] || S.nav.teams[0];
   if (TN.kind !== 'team' || team.id !== TN.team) { TN.q = ''; TN.around = null; }
-  TN.kind = 'team'; TN.team = team.id; TN.base = '/api/teams/' + team.id; if (!team.shared) lsSet('at.tnTeam', String(team.id));   // land on your own team next time
+  TN.kind = 'team'; TN.team = team.id; TN.base = '/api/teams/' + team.id;
   const qs = TN.q ? '?q=' + encodeURIComponent(TN.q) : TN.around ? '?around=' + TN.around : '';
   const d = TN.data = await api('GET', TN.base + '/notes' + qs);
   if (!S.nav.depts) S.nav.depts = (await api('GET', '/api/dept-notes').catch(() => ({ departments: [] }))).departments;

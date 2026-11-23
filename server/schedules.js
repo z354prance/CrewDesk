@@ -8,6 +8,7 @@
 // working hours for build time), attendance (time off already in CrewDesk shows on the grid) and each agent's Calendar
 // (published shifts are added to a "Work schedule" calendar, which syncs to phones).
 module.exports = function setupSchedules(x) {
+  const homeFirst = x.homeFirst;   // the person's own team first (server.js)
   const { SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS, categories, addCategory, insertEvent } = x;
   const XT = x.XT || null;   // Crosstrain Matrix: days with nobody trained on a skill that needs someone every day
   const holidaysIn = x.holidaysIn || (() => ({}));   // company holidays: Auto repeat leaves them empty
@@ -127,7 +128,7 @@ module.exports = function setupSchedules(x) {
   }
   const teams = (user) => { if (user.role === 'admin' || !MODS.allowed('schedules')) return [];
     return q("SELECT t.id, t.name FROM team_modules m JOIN teams t ON t.id=m.team_id WHERE m.module='schedules' ORDER BY t.name COLLATE NOCASE").all().map((t) => ({ ...t, role: roleOn(user, t.id) })).filter((t) => t.role); };
-  route('GET', '/api/schedules', ({ user }) => ({ teams: teams(user) }));
+  route('GET', '/api/schedules', ({ user }) => ({ teams: homeFirst(user, teams(user)) }));
 
   // ---------- activities: the team's Team status statuses (not Offline) ----------
   const activities = (teamId) => q("SELECT id, name, color, base, sort FROM st_types WHERE team_id=? AND retired=0 AND (base IS NULL OR base<>'offline') ORDER BY sort, id").all(teamId);

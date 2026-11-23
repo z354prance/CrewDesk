@@ -3,6 +3,7 @@
 // and one shared entry per day. Readers: everyone on the team plus managers with access.
 // Writers: managers who can manage the team, plus agents they pick as note takers.
 module.exports = function setupTeamNotes(x) {
+  const homeFirst = x.homeFirst;   // the person's own team first (server.js)
   const { VERS, SH, db, q, now, route, personTeams, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR } = x;
   const fs = require('fs'), path = require('path'), crypto = require('crypto');
   db.exec(`
@@ -91,7 +92,7 @@ module.exports = function setupTeamNotes(x) {
       const mine = q('SELECT t.id, t.owner_id FROM people p JOIN teams t ON t.id=p.team_id WHERE p.id=? AND p.deleted=0').get(user.person_id);
       if (mine && mine.owner_id) for (const a of q('SELECT team_id FROM team_access WHERE user_id=? AND agents=1 AND (until IS NULL OR until>=?)').all(mine.owner_id, today)) if (!ids.has(a.team_id)) ids.set(a.team_id, true);
     }
-    return [...ids].map(([id, shared]) => { const t = q('SELECT id, name FROM teams WHERE id=?').get(id); return t && { ...t, shared }; }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+    return homeFirst(user, [...ids].map(([id, shared]) => { const t = q('SELECT id, name FROM teams WHERE id=?').get(id); return t && { ...t, shared }; }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)));
   }
 
   // ---------- safe HTML: keep formatting, drop everything else ----------

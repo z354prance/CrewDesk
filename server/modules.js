@@ -7,6 +7,7 @@
 // notes (no pictures). Readers: the team's agents, its manager, its director (read-only) and managers it's shared
 // with ("notes and attendance" reads, "full cover" writes). Writers: the manager plus agents they choose.
 module.exports = function setupModules(x) {
+  const homeFirst = x.homeFirst;   // the person's own team first (server.js)
   const { VERS, db, q, now, route, personTeams, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin } = x;
   const NB = x.NB;   // the notes recycle bin (notebin.js), reached when used
   db.exec(`
@@ -66,7 +67,7 @@ module.exports = function setupModules(x) {
   // every team this person runs (manager) or oversees (director), with its modules: the sidebar's Modules page
   route('GET', '/api/modules/teams', ({ user }) => {
     if (!['manager', 'director'].includes(user.role)) return { teams: [] };
-    const ts = q('SELECT id, name, owner_id FROM teams ORDER BY name COLLATE NOCASE').all().filter((t) => ['owner', 'director'].includes(teamLevel(user, t.id)));
+    const ts = homeFirst(user, q('SELECT id, name, owner_id FROM teams ORDER BY name COLLATE NOCASE').all().filter((t) => ['owner', 'director'].includes(teamLevel(user, t.id))));
     return { teams: ts.map((t) => ({ id: t.id, name: t.name, modules: listFor(t.id, user) })) };
   });
   route('GET', '/api/teams/:id/modules', ({ user, params }) => { const t = teamFor(user, params.id); return { modules: listFor(t.id, user), department: (q('SELECT department_id d FROM teams WHERE id=?').get(t.id) || {}).d || null }; });
@@ -138,7 +139,7 @@ module.exports = function setupModules(x) {
   function snTeams(user) {
     if (user.role === 'admin' || !allowed('sharednotes')) return [];
     const ids = q("SELECT team_id FROM team_modules WHERE module='sharednotes'").all().map((r) => r.team_id);
-    return ids.map((id) => { const a = snAccess(user, id); return a.read ? { id, name: a.team.name, canWrite: a.write } : null; }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+    return homeFirst(user, ids.map((id) => { const a = snAccess(user, id); return a.read ? { id, name: a.team.name, canWrite: a.write } : null; }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)));
   }
   route('GET', '/api/shared-notes', ({ user }) => ({ teams: snTeams(user) }));
 

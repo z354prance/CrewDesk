@@ -144,6 +144,16 @@ CREATE VIEW team_people AS
 const MAX_EXTRA = 2;
 // a person's teams, home first (for their own access: team notes, Messages, Files, Shared notes ...)
 const personTeams = (personId) => (personId ? db.prepare('SELECT team_id FROM team_people WHERE person_id=? ORDER BY home DESC, team_id').all(personId).map((r) => r.team_id) : []);
+// Wherever CrewDesk lists teams to open (Today, Team notes, Agent metrics, Games, …), a person's own team comes first,
+// so the page opens on it: an agent's home team (then their extra teams), a manager's own teams (then ones shared with
+// them or that they shadow). Everything else keeps the list's own order, by name. idOf reads a list item's team id.
+function homeFirst(user, list, idOf = (t) => (t && typeof t === 'object' ? t.id : t)) {
+  if (!user || !Array.isArray(list) || list.length < 2) return list;
+  const home = user.person_id ? (q('SELECT team_id FROM people WHERE id=? AND deleted=0').get(user.person_id) || {}).team_id : null;
+  const own = new Set(q('SELECT id FROM teams WHERE owner_id=?').all(user.id).map((r) => r.id));
+  const rank = (t) => { const id = idOf(t); return id != null && id === home ? 0 : own.has(id) ? 1 : 2; };
+  return list.map((t, i) => [t, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([t]) => t);
+}
 const extraTeamsOf = (personId) => db.prepare('SELECT t.id, t.name FROM team_members m JOIN teams t ON t.id=m.team_id WHERE m.person_id=? ORDER BY t.name COLLATE NOCASE').all(personId);
 // drop extra teams that no longer qualify (after a move, a team changing department, a record leaving its team); returns how many
 function pruneExtras() {
@@ -278,7 +288,7 @@ function visibleTeams(user) {
   if (!LEADERS.includes(user.role)) return [];
   const rows = q(`SELECT t.*, o.name AS owner, dp.name AS department FROM teams t LEFT JOIN users o ON o.id=t.owner_id LEFT JOIN departments dp ON dp.id=t.department_id LEFT JOIN team_access a ON a.team_id=t.id AND a.user_id=?
       WHERE t.owner_id=? OR (t.director_id=? AND ?='director') OR (a.user_id IS NOT NULL AND (a.until IS NULL OR a.until>=?)) ORDER BY t.name`).all(user.id, user.id, user.id, user.role, today());
-  return rows.map((t) => ({ ...t, level: teamLevel(user, t.id) })).filter((t) => t.level);
+  return homeFirst(user, rows.map((t) => ({ ...t, level: teamLevel(user, t.id) })).filter((t) => t.level));   // their own team first
 }
 const directorTeams = (user) => (user.role === 'director' ? q('SELECT * FROM teams WHERE director_id=? ORDER BY name').all(user.id) : []);
 
@@ -360,7 +370,15 @@ const atZ = (tz, day, min) => { const [y, m, d] = day.split('-').map(Number), gu
 // Home's layout: which tiles, in what order, half or full width, hidden (short keys only)
 const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const keys = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === 'string' && /^[a-z]{2,20}$/.test(k)))].slice(0, 60) : []);
   const size = {}; if (h.size && typeof h.size === 'object' && !Array.isArray(h.size)) for (const [k, v] of Object.entries(h.size).slice(0, 60)) if (/^[a-z]{2,20}$/.test(k) && Array.isArray(v) && v.length === 2 && [1, 2].includes(v[0]) && v[1] >= 1 && v[1] <= 4 && Number.isInteger(v[1])) size[k] = [v[0], v[1]];
-  return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full), added: keys(h.added), short: keys(h.short), tall: keys(h.tall), fold: keys(h.fold), open: keys(h.open), size }; };   // size: a card's columns (1–2) and rows (1–4) set in Edit layout   // fold/open: cards shown as one line, and default-folded ones someone opened   // short/tall: cards kept at a fixed height (they scroll)
+  // Pages (Edit layout › Pages): the pages in order, Home ('home', the house) among them, up to 12; on: which page each card is on
+  const pages = []; for (const x of Array.isArray(h.pages) ? h.pages.slice(0, 40) : []) {
+    if (pages.length >= 12) break;
+    if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !/^(home|p[a-z0-9]{1,10})$/.test(x.id) || pages.some((y) => y.id === x.id)) continue;
+    pages.push(x.id === 'home' ? { id: 'home' } : { id: x.id, name: String(x.name || '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'Page' }); }
+  if (!pages.some((x) => x.id === 'home')) { pages.unshift({ id: 'home' }); pages.length = Math.min(pages.length, 12); }
+  const on = {}; if (h.on && typeof h.on === 'object' && !Array.isArray(h.on)) for (const [k, v] of Object.entries(h.on).slice(0, 80)) if (/^[a-z]{2,20}$/.test(k) && v !== 'home' && pages.some((x) => x.id === v)) on[k] = v;
+  return { order: keys(h.order), hidden: keys(h.hidden), half: keys(h.half), full: keys(h.full), added: keys(h.added), short: keys(h.short), tall: keys(h.tall), fold: keys(h.fold), open: keys(h.open), size,
+    mode: h.mode === 'pages' ? 'pages' : 'scroll', pages, on }; };   // size: a card's columns (1–2) and rows (1–4) set in Edit layout   // fold/open: cards shown as one line, and default-folded ones someone opened   // short/tall: cards kept at a fixed height (they scroll)
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5), ...(v.care ? { care: true } : {}) }; };   // care: the CARE average column, off until ticked
 function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb, ...(p.home3 ? { home3: true } : {}) }; }   // home3: Home three cards across on very wide screens
@@ -2214,12 +2232,12 @@ const CRYPT = require('./encryption.js')({ q, now, route, requireAdmin, HttpErro
 const AR = require('./atrest.js')({ CRYPT, DATA_DIR });   // Files' contents and pictures on this disk: encrypted while encryption is on
 CRYPT.localStatus = AR.status;
 const VERS = require('./versions.js')({ db, q, now, nameOf: (id) => (q('SELECT name FROM users WHERE id=?').get(id) || {}).name || 'Someone' });   // notes' earlier versions
-TNX = require('./teamnotes.js')({ VERS, SH, db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today, AR });
+TNX = require('./teamnotes.js')({ homeFirst, VERS, SH, db, personTeams, q, now, route, teamLevel, canManageTeam, visibleTeams, shareFor, audit, bad, deny, isDate, HttpError, DATA_DIR, today, AR });
 NB = require('./notebin.js')({ db, q, now, route, bad, deny, tx });
-MODS = require('./modules.js')({ VERS, NB: () => NB,  db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX, SIDE: () => SIDE });
+MODS = require('./modules.js')({ homeFirst, VERS, NB: () => NB,  db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX, SIDE: () => SIDE });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });
 SIDE.setSnapNeed(() => MODS.buildsInUse());   // the website snapshot helper runs while any team uses Website builds   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
-FILES = require('./files.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, CRYPT, AR, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
+FILES = require('./files.js')({ homeFirst, db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, CRYPT, AR, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
 require('./devdemo.js')({ QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS, port: () => server.address().port });   // the dev environment (admins only)
 PICS = require('./teamdata.js')({ XT: () => XT, OUTAGE: () => OUTAGE, METRICS: () => METRICS, BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
@@ -2256,18 +2274,18 @@ HEALTH = require('./health.js')(Object.assign(HX, { seenBy, db, q, now, route, r
 require('./hostsettings.js')({ route, requireAdmin, getSetting, setSetting, audit, bad, validZone, setHomeTz, homeTz: () => HOME_TZ, tzHost: TZ_HOST, seenUrl, proxyHops, hopsChanged: () => { hopsSaved = null; } });   // Health > Server settings
 OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES, CRYPT });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE, MODS });   // the website snapshot helper (Website builds)
-BUILDS = require('./builds.js')({ SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
-STATUS = require('./status.js')({ SH, MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
+BUILDS = require('./builds.js')({ homeFirst, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
+STATUS = require('./status.js')({ homeFirst, SH, MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
 // company holidays between two days (inclusive): { 'YYYY-MM-DD': name }, by the same rules as the Calendar
 const holidaysIn = (from, to) => { const out = {}; if (!isDate(from) || !isDate(to)) return out;
   for (const h of q('SELECT * FROM holidays ORDER BY id').all()) for (let y = +from.slice(0, 4) - 1; y <= +to.slice(0, 4) + 1; y++) { const d = dav.holidayDate(h, y); if (d && d >= from && d <= to && d >= h.active_from && !(h.active_until && d > h.active_until) && !out[d]) out[d] = h.name; }
   return out; };
-const XT = require('./crosstrain.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, tx });   // Crosstrain Matrix: who's trained on what, for a department's leads
-SCHED = require('./schedules.js')({ homeTz: () => HOME_TZ, XT, holidaysIn, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
+const XT = require('./crosstrain.js')({ homeFirst, SH, db, q, now, route, bad, deny, HttpError, audit, tx });   // Crosstrain Matrix: who's trained on what, for a department's leads
+SCHED = require('./schedules.js')({ homeFirst, homeTz: () => HOME_TZ, XT, holidaysIn, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
 PTO = require('./pto.js')({ db, q, now, route, bad, deny, audit, isDate, personAccess, teamLevel, MODS });   // PTO limits and the department time-off calendar
-METRICS = require('./metrics.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
+METRICS = require('./metrics.js')({ homeFirst, SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
 require('./prep.js')({ db, q, now, route, bad, deny, audit, MODS, TNX });   // the 1x1 prep view: a manager's page of what's happened since the last 1x1
-require('./play.js')({ q, now, route, bad, deny, HttpError, audit, personTeams, MODS });   // Games (a team module): rooms a team plays in together; they live in memory only
+require('./play.js')({ homeFirst, q, now, route, bad, deny, HttpError, audit, personTeams, MODS });   // Games (a team module): rooms a team plays in together; they live in memory only
 MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)
 CARDS = require('./cards.js')({ db, q, now, route, personTeams, bad, deny, HttpError, audit, tx, MSG: () => MSG, TNX, userTz });   // Cards (birthdays and other occasions)
 BULL = require('./bulletin.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, teamLevel, canManageTeam, personTeams, isDate, today });   // Bulletin: announcements, polls, quick links; new-agent checklists

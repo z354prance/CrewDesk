@@ -161,6 +161,7 @@ function weekSummary(R, inline) {
 }
 ACT.weekDone = (b) => { lsSet(b.dataset.k, '1'); b.closest('.dweek').remove(); };
 async function viewDashboard() {
+  if (S.active !== 'home') S.homePage = 'home';   // coming to Home from another page opens Home itself, not the page you were on last
   if (DASHT) { clearInterval(DASHT); DASHT = null; }
   const gen = ++DASHGEN;   // a newer load of Home wins; older ones never touch the page
   const t = todayD(), first = S.me.name.split(' ')[0], hello = nowZ().getHours() < 12 ? 'Good morning' : nowZ().getHours() < 17 ? 'Good afternoon' : 'Good evening';
@@ -481,7 +482,7 @@ async function viewDashboard() {
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero tod-' + (nowZ().getHours() < 12 ? 'am' : nowZ().getHours() < 17 ? 'pm' : 'eve') + '"><div class="dhead"><div><h1>' + hello + ', <span class="dfirst">' + esc(first) + '</span></h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' +
     '<div class="qacts">' + qa + '<button type="button" class="qbtn dedit" data-act="homeEdit">' + icon('modules') + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></div></div>' +
     coverNotice(R.nav) + hero + '</section>' + back + (R.cards ? window.CDCARDS.homeBanner(R.cards) : '') + fbHomeNote(R.fbn) + homeTiles(tiles) + '</div>');
-  layoutTimeline(); fitTiles(); setTimeout(fitTiles, 400);
+  layoutTimeline(); fitTiles(); setTimeout(fitTiles, 400); pageRoom();
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);
   const tick = setInterval(() => {
@@ -603,7 +604,9 @@ const HOME_GONE = { links: 'bulletin' };   // cards folded into another: their p
 function homeLayout() {
   const h = (S.me && S.me.prefs && S.me.prefs.home) || {}, up = (v, ord) => [...new Set((v || []).flatMap((k) => HOME_OLD[k] || (HOME_GONE[k] ? (ord ? [HOME_GONE[k]] : []) : [k])))];
   const size = {}; if (h.size && typeof h.size === 'object') for (const [k, v] of Object.entries(h.size)) { const n = HOME_GONE[k] ? null : k; if (n && Array.isArray(v)) size[n] = v; }
-  return { order: up(h.order, true), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added), short: up(h.short), tall: up(h.tall), fold: up(h.fold), open: up(h.open), size };
+  const pages = Array.isArray(h.pages) && h.pages.some((x) => x && x.id === 'home') ? h.pages.map((x) => ({ ...x })) : [{ id: 'home' }];
+  return { order: up(h.order, true), hidden: up(h.hidden), half: up(h.half), full: up(h.full), added: up(h.added), short: up(h.short), tall: up(h.tall), fold: up(h.fold), open: up(h.open), size,
+    mode: h.mode === 'pages' ? 'pages' : 'scroll', pages, on: h.on && typeof h.on === 'object' ? { ...h.on } : {} };
 }
 // Home is a grid that cards snap to: 2 columns (1 on a narrow window) and rows HOME_ROW px high. Each card takes 1–2 columns
 // and 2–4 rows (homeMinH), and scrolls inside when it has more to show. The browser packs the cards in order, filling holes.
@@ -658,21 +661,93 @@ function galPrev(k) {
   return '<span class="gp gp-' + kind + '" aria-hidden="true">' + body + '</span>';
 }
 const GAL_GROUPS = [['you', 'For you'], ['team', 'Your team'], ['planner', 'Planner'], ['fun', 'Just for fun'], ['admin', 'Admin']];
+// ---------- Pages: Home as pages you flip between, like a tablet's home screen (Edit layout › Pages) ----------
+// The greeting stays on top of every page. Home (the house) is always there and opens first; people add pages on either
+// side of it and put any card on any page. A card's page is L.on[card]; no entry (or a page that's gone) means Home.
+const paged = (L) => L.mode === 'pages';
+const pageOf = (L, k) => (paged(L) && L.on[k] && L.pages.some((x) => x.id === L.on[k]) ? L.on[k] : 'home');
+const curPage = (L) => (paged(L) && L.pages.some((x) => x.id === S.homePage) ? S.homePage : 'home');
+const pageName = (x) => (x.id === 'home' ? 'Home' : x.name);
+function pageBar(L) {
+  if (!paged(L)) return '';
+  const E = S.homeEdit, cur = curPage(L), more = L.pages.length < 12;
+  const add = (side) => (E && more ? '<button type="button" class="dpadd" data-act="pageAdd" data-side="' + side + '" title="Add a page on the ' + side + '" aria-label="Add a page on the ' + side + '">' + ic('plus') + '</button>' : '');
+  return '<nav class="dpages noprint" aria-label="Home pages">' + add('left') +
+    (L.pages.length > 1 ? '<button type="button" class="dparr" data-act="pageGo" data-d="-1" aria-label="Previous page">' + ic('chevl') + '</button>' : '') +
+    L.pages.map((x) => '<button type="button" class="dpbtn' + (x.id === cur ? ' on' : '') + (x.id === 'home' ? ' dphome' : '') + '" data-act="pageGo" data-p="' + x.id + '" data-pagebtn="' + x.id + '"' + (x.id === cur ? ' aria-current="page"' : '') +
+      (x.id === 'home' ? ' aria-label="Home" title="Home">' + ic('home') : '>' + esc(x.name)) + '</button>').join('') +
+    (L.pages.length > 1 ? '<button type="button" class="dparr" data-act="pageGo" data-d="1" aria-label="Next page">' + ic('chevr') + '</button>' : '') + add('right') + '</nav>';
+}
+// Edit layout, in Pages: rename or remove the page you're on (Home can't be either)
+function pageEditRow(L) {
+  if (!paged(L) || !S.homeEdit) return '';
+  const x = L.pages.find((y) => y.id === curPage(L));
+  return '<div class="dpedit" id="dpEdit">' + (x.id === 'home' ? '<span class="muted">' + ic('home') + ' Home opens first and can’t be renamed. Add pages on either side with <b>+</b>, then drag a card onto a page’s name to move it there.</span>'
+    : '<label class="f dpname">Page name<input id="dpName" value="' + esc(x.name) + '" maxlength="24" data-change="pageName" data-p="' + x.id + '" autocomplete="off"></label><button type="button" class="btn sm" data-act="pageDel" data-p="' + x.id + '">' + ic('trash') + ' Remove this page</button><span class="muted dproom" id="dpRoom"></span>') + '</div>';
+}
+// show the current page's cards (all of Home's cards are drawn; the other pages' are hidden), with no reload
+function applyPage() {
+  const L = homeLayout(); if (!paged(L)) return; const cur = curPage(L), grid = $('.dtiles'); if (!grid) return;
+  let n = 0; grid.querySelectorAll('.dtile[data-tile]').forEach((t) => { const on = t.dataset.page === cur; t.hidden = !on; if (on) n++; });
+  const em = $('#dpEmpty'); if (em) em.hidden = !!n;
+  document.querySelectorAll('.dpages .dpbtn').forEach((b) => { const on = b.dataset.p === cur; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  const row = $('#dpEdit'); if (row) row.outerHTML = pageEditRow(L);
+  fitTiles(); pageRoom();
+}
+// in Edit layout: whether the page fits on the screen, or how far past it it runs
+function pageRoom() {
+  const el = $('#dpRoom'), grid = $('.dtiles'), bar = $('.dpages'); if (!el || !grid) return;
+  const vis = [...grid.querySelectorAll('.dtile[data-tile]:not([hidden])')]; if (!vis.length) { el.textContent = ''; return; }
+  const bottom = Math.max(...vis.map((t) => t.getBoundingClientRect().bottom)) + window.scrollY, room = window.innerHeight - (bar ? bar.offsetHeight + 24 : 24);
+  el.textContent = bottom <= room ? 'Fits on one screen' : 'Runs past the screen: its cards scroll with the page';
+}
+ACT.pageGo = (b) => { const L = homeLayout(); if (!paged(L)) return; const ids = L.pages.map((x) => x.id), i = ids.indexOf(curPage(L));
+  const next = b.dataset.p || ids[(i + (+b.dataset.d || 0) + ids.length) % ids.length]; if (next === curPage(L)) return; S.homePage = next; applyPage(); };
+ACT.pageAdd = (b) => { const L = homeLayout(); if (L.pages.length >= 12) return toast('Home can have up to 12 pages.');
+  const id = 'p' + Math.random().toString(36).slice(2, 10), pg = { id, name: 'New page' };
+  if (b.dataset.side === 'left') L.pages.unshift(pg); else L.pages.push(pg);
+  S.homePage = id; saveHome(L); setTimeout(() => { const i = $('#dpName'); if (i) { i.focus(); i.select(); } }, 60); };
+CHANGE.pageName = (el) => { const L = homeLayout(), x = L.pages.find((y) => y.id === el.dataset.p); if (!x) return; const v = el.value.replace(/\s+/g, ' ').trim().slice(0, 24);
+  if (!v) { el.value = x.name; return toast('Give the page a name.'); } if (v === x.name) return; x.name = v; saveHome(L); };
+ACT.pageDel = (b) => { const L = homeLayout(), was = homeLayout(), x = L.pages.find((y) => y.id === b.dataset.p); if (!x || x.id === 'home') return;
+  const moved = Object.keys(L.on).filter((k) => L.on[k] === x.id); L.pages = L.pages.filter((y) => y.id !== x.id); for (const k of moved) delete L.on[k];
+  S.homePage = 'home'; saveHome(L); toast(x.name + ' is gone' + (moved.length ? '; its cards are on Home now.' : '.'), { label: 'Undo', fn: () => { S.homePage = x.id; saveHome(was); } }); };
+ACT.homeMode = (b) => { const L = homeLayout(), m = b.dataset.m === 'pages' ? 'pages' : 'scroll'; if (L.mode === m) return; L.mode = m; S.homePage = 'home'; saveHome(L); };
+// put a card on a page (from a drag onto the page's name)
+function cardToPage(k, id) { const L = homeLayout(), was = homeLayout(), x = L.pages.find((y) => y.id === id); if (!x || pageOf(L, k) === id) return;
+  if (id === 'home') delete L.on[k]; else L.on[k] = id; saveHome(L);
+  toast('Moved to ' + pageName(x) + '.', { label: 'Undo', fn: () => saveHome(was) }); }
+// ← → (and a sideways swipe on a trackpad) turn the pages; never while typing
+document.addEventListener('keydown', (e) => {
+  if (S.active !== 'home' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  if (e.target.closest('input,textarea,select,[contenteditable="true"],.modal') || !$('.dpages')) return;
+  e.preventDefault(); ACT.pageGo({ dataset: { d: e.key === 'ArrowLeft' ? -1 : 1 } });
+});
+let swipeX = 0, swipeT = 0;
+document.addEventListener('wheel', (e) => {
+  if (S.active !== 'home' || !$('.dpages') || Math.abs(e.deltaX) <= Math.abs(e.deltaY) || S.homeEdit) return;
+  const t = Date.now(); if (t - swipeT > 400) swipeX = 0; swipeT = t; swipeX += e.deltaX;
+  if (Math.abs(swipeX) > 120) { ACT.pageGo({ dataset: { d: swipeX > 0 ? 1 : -1 } }); swipeX = 0; swipeT = t + 600; }
+}, { passive: true });
 function homeTiles(tiles) {
   const L = homeLayout(), E = S.homeEdit, P = homePlan(tiles, L, S.me.role);
+  const cur = curPage(L), pg = (x) => (x.top ? 'home' : pageOf(L, x.k));   // a card that has to be seen (the Outage board while something's out) stays on Home
   const grid = '<div class="dtiles' + (S.me.prefs && S.me.prefs.home3 ? ' c3' : '') + '" style="--hr:' + HOME_ROW + 'px">' + P.shown.map((x) => { const [w, h] = homeSize(L, x.k, x.wide);
-    return '<div class="dtile w' + w + ' h' + h + '" data-tile="' + x.k + '" data-w="' + w + '" data-h="' + h + '"' + (homeAuto(L, x.k) ? ' data-auto="1"' : '') + '>' +
+    return '<div class="dtile w' + w + ' h' + h + '" data-tile="' + x.k + '" data-w="' + w + '" data-h="' + h + '" data-page="' + pg(x) + '"' + (paged(L) && pg(x) !== cur ? ' hidden' : '') + (homeAuto(L, x.k) ? ' data-auto="1"' : '') + '>' +
       (E ? '<div class="dtbar"><span class="dtgrip" aria-hidden="true">' + ic('menu') + '</span><b>' + esc(x.label) + '</b><span class="dtsize muted">' + homeSizeLabel(w, h) + '</span>' +
         (x.top ? '' : '<button class="ibtn dtx" data-act="tileHide" data-k="' + x.k + '" title="Remove from Home" aria-label="Remove ' + esc(x.label) + ' from Home">' + ic('close') + '</button>') + '</div>' +
         '<span class="dtrsz" data-resize="1" title="Drag to resize" aria-hidden="true"></span>' : '') +
-      x.html + '</div>'; }).join('') + (P.shown.length ? '' : '<div class="dtile w2 h2"><div class="card pad emptyc"><span class="emptyart">' + ic('modules') + '</span><p class="sub">Your Home has no cards. Use <b>Edit layout</b> › <b>Add a card</b> to put some back.</p></div></div>') + '</div>';
-  if (!E) return grid;
+      x.html + '</div>'; }).join('') + (P.shown.length ? '' : '<div class="dtile w2 h2"><div class="card pad emptyc"><span class="emptyart">' + ic('modules') + '</span><p class="sub">Your Home has no cards. Use <b>Edit layout</b> › <b>Add a card</b> to put some back.</p></div></div>') +
+    (paged(L) && P.shown.length ? '<div class="dtile w2 h2" id="dpEmpty"' + (P.shown.some((x) => pg(x) === cur) ? ' hidden' : '') + '><div class="card pad emptyc"><span class="emptyart">' + ic('modules') + '</span><p class="sub">This page has no cards yet. In <b>Edit layout</b>, drag a card onto this page’s name, or add one from <b>Add a card</b>.</p></div></div>' : '') + '</div>';
+  if (!E) return grid + pageBar(L);
   const gal = '<aside class="dgal" aria-label="Add a card"><div class="dgalh"><h2>Add a card</h2><input type="search" id="dgalq" placeholder="Search cards" aria-label="Search cards" autocomplete="off"></div>' +
     GAL_GROUPS.map(([g, name]) => { const xs = P.gallery.filter((x) => x.group === g); return xs.length ? '<div class="dgalg"><p class="dgalk">' + name + '</p>' + xs.map((x) =>
       '<div class="dgalc' + (x.on ? ' on' : '') + '" data-q="' + esc((x.label + ' ' + x.blurb).toLowerCase()) + '">' + galPrev(x.k) + '<span class="dgalt"><b>' + esc(x.label) + '</b><span>' + esc(x.blurb) + '</span></span>' +
       (x.on ? '<span class="dgalon">' + ic('checkc') + ' On Home</span>' : '<button class="btn sm primary" data-act="tileShow" data-k="' + x.k + '">Add</button>') + '</div>').join('') + '</div>' : ''; }).join('') + '</aside>';
-  return '<div class="dedbar"><span>' + ic('modules') + ' Drag a card to move it. Drag its bottom-right corner to resize it: it snaps to one or two columns and two to four rows. Near the top or bottom of the window, the page scrolls as you drag. <b>×</b> removes a card; add cards from the list.</span><span class="row" style="gap:8px"><button class="btn sm" data-act="homeReset">Reset layout</button><button class="btn sm primary" data-act="homeEdit">Done</button></span></div>' +
-    '<div class="dedwrap">' + grid + gal + '</div>';
+  const mode = '<span class="seg shseg dmode" role="group" aria-label="How Home works">' + [['scroll', 'scrolly', 'One long page'], ['pages', 'pages', 'Pages']].map(([v, i, l]) =>
+    '<button type="button" class="' + (L.mode === v ? 'on' : '') + '" data-act="homeMode" data-m="' + v + '" aria-pressed="' + (L.mode === v) + '">' + ic(i) + ' ' + l + '</button>').join('') + '</span>';
+  return '<div class="dedbar"><span>' + ic('modules') + ' Drag a card to move it' + (paged(L) ? ', or onto a page’s name to put it on that page' : '') + '. Drag its bottom-right corner to resize it: it snaps to one or two columns and two to four rows. <b>×</b> removes a card; add cards from the list.</span><span class="row" style="gap:8px">' + mode + '<button class="btn sm" data-act="homeReset">Reset layout</button><button class="btn sm primary" data-act="homeEdit">Done</button></span></div>' +
+    pageEditRow(L) + '<div class="dedwrap"><div class="dedmain">' + grid + pageBar(L) + '</div>' + gal + '</div>';
 }
 document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'dgalq') return; const v = e.target.value.trim().toLowerCase();
   document.querySelectorAll('.dgalc').forEach((c) => { c.hidden = !!v && !c.dataset.q.includes(v); });
@@ -688,11 +763,12 @@ async function chkSet(id, line, on) {
 }
 CHANGE.chkTick = async (el) => { const id = +el.dataset.id, line = +el.dataset.line; el.disabled = true;
   try { await chkSet(id, line, true); route(); toast('Ticked off.', { label: 'Undo', fn: async () => { try { await chkSet(id, line, false); route(); } catch (e) { toast(e.message); } } }); } catch (e) { el.checked = false; el.disabled = false; toast(e.message); } };
-ACT.homeReset = () => { const was = homeLayout(); saveHome({ order: [], hidden: [], half: [], full: [], added: [], short: [], tall: [], fold: [], open: [], size: {} }); toast('Your Home is back to how it started.', { label: 'Undo', fn: () => saveHome(was) }); };
+ACT.homeReset = () => { const was = homeLayout(); S.homePage = 'home'; saveHome({ order: [], hidden: [], half: [], full: [], added: [], short: [], tall: [], fold: [], open: [], size: {}, mode: 'scroll', pages: [{ id: 'home' }], on: {} }); toast('Your Home is back to how it started.', { label: 'Undo', fn: () => saveHome(was) }); };
 ACT.tileHide = (b) => { const L = homeLayout(), k = b.dataset.k, label = (HOME_CARDS[k] ? b.closest('.dtile').querySelector('.dtbar b').textContent : k);
   L.hidden = [...new Set(L.hidden.concat(k))]; L.added = L.added.filter((x) => x !== k); saveHome(L);
   toast(label + ' is off your Home. Add it back from Add a card.', { label: 'Undo', fn: () => ACT.tileShow({ dataset: { k } }) }); };
 ACT.tileShow = (b) => { const L = homeLayout(), k = b.dataset.k; L.hidden = L.hidden.filter((x) => x !== k); if (HOME_OFF.has(k)) L.added = [...new Set(L.added.concat(k))];
+  if (paged(L)) { if (curPage(L) === 'home') delete L.on[k]; else L.on[k] = curPage(L); }   // onto the page you're looking at
   if (!L.order.includes(k)) { const o = tileOrder(); L.order = o.length ? o.concat(k) : L.order; } saveHome(L); };
 const homeSizeLabel = (w, h) => (w === 2 ? 'Wide' : 'Half') + ' · ' + h + (h === 1 ? ' row' : ' rows');
 const homeCols = (g) => getComputedStyle(g).gridTemplateColumns.split(' ').length;
@@ -730,14 +806,18 @@ document.addEventListener('pointerdown', (e) => {
   onMove = (ev) => {
     if (!ghost) { if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return; lift(); }
     ghost.style.left = (ev.clientX - dx) / z + 'px'; ghost.style.top = (ev.clientY - dy) / z + 'px';
+    const pb = document.elementFromPoint(ev.clientX, ev.clientY); document.querySelectorAll('.dpbtn').forEach((x) => x.classList.toggle('drop', !!pb && x === pb.closest('.dpbtn')));
+    if (pb && pb.closest('.dpages')) return;
     const over = [...g.children].find((c) => c !== t && c.dataset.tile && (() => { const r = c.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom; })());
     if (!over) return;
     const r = over.getBoundingClientRect(), before = +over.dataset.w === 2 || g.children.length < 2 ? ev.clientY < r.top + r.height / 2 : ev.clientX < r.left + r.width / 2;
     const ref = before ? over : over.nextSibling; if (ref !== t && ref !== t.nextSibling) g.insertBefore(t, ref);
   };
   const move = track;
-  const up = () => { stop(); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+  const up = () => { stop(); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.querySelectorAll('.dpbtn.drop').forEach((x) => x.classList.remove('drop'));
     if (!ghost) return; ghost.remove(); t.classList.remove('dplace'); g.classList.remove('sizing');
+    const onPage = document.elementFromPoint(last.clientX, last.clientY), pb = onPage && onPage.closest('[data-pagebtn]');   // dropped on a page's name: the card goes to that page
+    if (pb) { const L = homeLayout(); if (tileOrder().join() !== was) L.order = tileOrder(); S.me.prefs = Object.assign({}, S.me.prefs, { home: L }); return cardToPage(t.dataset.tile, pb.dataset.pagebtn); }
     const L = homeLayout(), o = tileOrder(); if (o.join() !== was) { L.order = o; saveHome(L); } };
   const was = tileOrder().join();
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);

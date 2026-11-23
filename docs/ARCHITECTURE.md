@@ -213,6 +213,8 @@ duplicate names across the files and the load order.
   `route()`, which calls a `view...()` function. Each view fetches what it needs with `api(method, path, body)` and
   renders with `shell(activeNavKey, html)`.
 - **Keyboard shortcuts** (`KEYS_GO` in `app.js`): **g** then a letter goes to a page, only when its link is in the sidebar (Leadership notes, a Team notes tab, goes by whether you have it); **?** lists them; **/** focuses search.
+- **Own team first** (`homeFirst` in `server.js`, passed to the modules): every list of teams a page opens from puts
+  an agent's home team, or a manager's own teams, before the rest, so pages land there.
 - **One link, several pages** (`app.js`): `sideHtml` lights the right link through `NAV_ALIAS` (a page that's a tab of
   another link, like Checklists under Calendar). The tab rows are `pageSwitch` (Calendar | Checklists via `planSwitch`,
   Personal | Shared via `notesKind`), `notesSwitch` in `app-notes.js` (Team | Department | Leadership), `todayTabs` and

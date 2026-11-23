@@ -23,7 +23,7 @@ test('Crosstrain Matrix', async (t) => {
     assert.equal((await cora.post('/api/crosstrain/' + D + '/skills', { name: '' })).status, 400);
     const d = (await get(cora)).depts[0];
     assert.deepEqual(d.skills, [{ id: billing, name: 'Billing', cover: true }, { id: chat, name: 'Chat', cover: false }]);
-    assert.deepEqual(d.teams.map((x) => [x.name, x.canSet, x.people.map((p) => p.name)]), [['Team A', false, ['Jake P', 'Lani K']], ['Team C', true, ['Cara C']]], 'every team in the department; you set your own');
+    assert.deepEqual(d.teams.map((x) => [x.name, x.canSet, x.people.map((p) => p.name)]), [['Team C', true, ['Cara C']], ['Team A', false, ['Jake P', 'Lani K']]], 'every team in the department, your own first; you set your own');
     assert.equal((await cora.post('/api/crosstrain/' + D + '/order', { ids: [chat, billing] })).status, 200);
     assert.deepEqual((await get(W.tay)).depts[0].skills.map((s) => s.name), ['Chat', 'Billing']);
     assert.equal((await W.tay.patch('/api/crosstrain/skills/' + chat, { name: 'Live chat' })).status, 200);
@@ -37,7 +37,7 @@ test('Crosstrain Matrix', async (t) => {
     assert.equal((await lvl(W.tay, billing, I.caraPerson, 2)).status, 403);
     assert.equal((await lvl(W.tay, billing, I.olivePerson, 2)).status, 403, 'not someone outside the department');
     assert.equal((await lvl(W.tay, billing, I.laniPerson, 4)).status, 400);
-    const lani = (await get(cora)).depts[0].teams[0].people.find((p) => p.name === 'Lani K');
+    const lani = (await get(cora)).depts[0].teams.find((x) => x.name === 'Team A').people.find((p) => p.name === 'Lani K');
     assert.deepEqual([lani.levels[billing].level, lani.levels[chat].level], [2, 3], 'the department’s other managers see it');
     assert.ok(Math.abs(lani.levels[billing].at - Date.now()) < 60e3, 'with the date it was set');
     // clearing, and Undo putting the level and its date back
