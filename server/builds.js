@@ -552,19 +552,23 @@ module.exports = function setupBuilds(x) {
   const mayBackup = (user, t) => !!t && user.role !== 'admin' && (t.owner_id === user.id || (user.role === 'director' && t.director_id === user.id));
   const uref = (id) => { if (!id) return null; const u = q('SELECT username, name FROM users WHERE id=?').get(id); return u ? { username: u.username, name: u.name } : null; };
   const keyOf = (b) => b.site_key + '|' + b.created_at;
+  // a build's own ticks as stored (whatever the type's steps are now), and a checklist read from a backup: up to 30 steps of
+  // up to 200 characters, each worded once
+  const buildTicks = (b) => { try { const a = JSON.parse(b.steps || '[]'); return Array.isArray(a) ? a.filter((x) => x && typeof x.t === 'string') : []; } catch { return []; } };
+  const cleanSteps = (list) => { const out = []; for (const v of Array.isArray(list) ? list : []) { const st = String(v || '').trim(); if (st && st.length <= 200 && !out.includes(st)) out.push(st); } return out.slice(0, 30); };
   function exportBuilds(user, t) {
     if (!mayBackup(user, t)) return null;
     const bs = q('SELECT * FROM wb_builds WHERE team_id=? ORDER BY created_at').all(t.id), byId = new Map(bs.map((b) => [b.id, b]));
     if (!bs.length && !MODS.isOn(t.id, 'builds')) return null;
     return {
-      on: MODS.isOn(t.id, 'builds'), requireZip: needsZip(t.id),
-      types: q('SELECT name, sort, retired FROM wb_types WHERE team_id=? ORDER BY sort, id').all(t.id).map((x) => ({ name: x.name, sort: x.sort, retired: !!x.retired })),
+      on: MODS.isOn(t.id, 'builds'), requireZip: needsZip(t.id), checklists: checklistsOn(t.id),
+      types: q('SELECT id, name, sort, retired FROM wb_types WHERE team_id=? ORDER BY sort, id').all(t.id).map((x) => ({ name: x.name, sort: x.sort, retired: !!x.retired, steps: typeSteps(x.id) })),
       hours: q('SELECT user_id, from_day, days FROM wb_hours WHERE team_id=? ORDER BY from_day').all(t.id).map((h) => ({ user: h.user_id ? uref(h.user_id) || false : null, from_day: h.from_day, days: h.days ? JSON.parse(h.days) : null })).filter((h) => h.user !== false),
       builds: bs.map((b) => {
         let snapshot = null;
         if (b.snap_sha && FILES.FS.has(b.snap_sha) && (b.snap_size || 0) <= 5e6) { try { snapshot = { mime: b.snap_mime || 'image/jpeg', kind: b.snap_kind || 'snapshot', data: FILES.readBytes(b.snap_sha).toString('base64') }; } catch {} }
         return { key: keyOf(b), site: b.site, site_key: b.site_key, type: typeName(b.type_id), agent: uref(b.agent_id), note: b.note, status: b.status, created_at: b.created_at, created_by: uref(b.created_by),
-          completed_at: b.completed_at, completed_by: uref(b.completed_by), reopened: !!b.reopened, link: b.link_id && byId.get(b.link_id) ? keyOf(byId.get(b.link_id)) : null, snapshot,
+          completed_at: b.completed_at, completed_by: uref(b.completed_by), reopened: !!b.reopened, steps: buildTicks(b).map((x) => ({ t: x.t, done: !!x.done, by: x.done ? uref(x.by) : null, at: x.done ? x.at || null : null })), link: b.link_id && byId.get(b.link_id) ? keyOf(byId.get(b.link_id)) : null, snapshot,
           events: q('SELECT * FROM wb_events WHERE build_id=? ORDER BY at, id').all(b.id).map((e) => ({ kind: e.kind, at: e.at, by: uref(e.by_id), from: uref(e.from_id), to: uref(e.to_id), reason: e.reason, added: !!e.added, orig_at: e.orig_at, edited_by: uref(e.edited_by), edited_at: e.edited_at, removed: !!e.removed })) };
       }),
     };
@@ -591,6 +595,11 @@ module.exports = function setupBuilds(x) {
     const typeId = (name, retired) => { const n = String(name || '').trim().slice(0, 60); if (!n) return null; if (!tmap.has(n.toLowerCase())) tmap.set(n.toLowerCase(), q('INSERT INTO wb_types(team_id,name,sort,retired,created_at) VALUES(?,?,?,?,?)').run(t.id, n, sort++, retired ? 1 : 0, now()).lastInsertRowid); return tmap.get(n.toLowerCase()); };
     const noTypes = !tmap.size;
     for (const x of Array.isArray(data.types) ? data.types : []) if (x && (noTypes || !x.retired)) typeId(x.name, x.retired);
+    // each type's checklist, only for types that don't have one here yet (a manager's own steps are never replaced)
+    for (const x of Array.isArray(data.types) ? data.types : []) {
+      const id = x && tmap.get(String(x.name || '').trim().slice(0, 60).toLowerCase()), st = x && cleanSteps(x.steps);
+      if (id && st.length && !typeSteps(id).length) q('UPDATE wb_types SET steps=? WHERE id=?').run(JSON.stringify(st), id);
+    }
     for (const h of Array.isArray(data.hours) ? data.hours : []) {
       if (!h || !/^\d{4}-\d{2}-\d{2}$/.test(h.from_day)) continue;
       const u = h.user ? uid(h.user) : 0; if (u === null) continue;
@@ -610,13 +619,17 @@ module.exports = function setupBuilds(x) {
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(t.id, s.site, s.key, typeId(b.type, false), uid(b.agent), cleanNote(b.note), done ? 'done' : 'active', uid(b.created_by), +b.created_at,
         done ? +b.completed_at || +b.created_at : null, done ? uid(b.completed_by) : null, b.reopened ? 1 : 0, snap ? snap.sha : null, snap ? snap.size : null, snap ? snap.mime : null, snap ? 'ok' : done ? 'none' : null, snap ? snap.kind : null, now()).lastInsertRowid;
       ids.set(key, id); if (b.link) links.push([id, String(b.link)]);
+      // its ticks: the step's wording, and who ticked it and when (matched by username; nobody when they aren't here)
+      const ticks = []; for (const x of Array.isArray(b.steps) ? b.steps : []) { const st = x && String(x.t || '').trim(); if (!st || st.length > 200 || ticks.some((y) => y.t === st) || ticks.length >= 30) continue; ticks.push(x.done ? { t: st, done: true, by: uid(x.by), at: +x.at || null } : { t: st, done: false }); }
+      if (ticks.length) q('UPDATE wb_builds SET steps=? WHERE id=?').run(JSON.stringify(ticks), id);
       for (const e of b.events) {
         if (!e || !KINDS.has(e.kind) || !(+e.at > 0)) continue;
         q('INSERT INTO wb_events(build_id,kind,at,by_id,from_id,to_id,reason,added,orig_at,edited_by,edited_at,removed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
           .run(id, e.kind, +e.at, uid(e.by), uid(e.from), uid(e.to), e.reason ? String(e.reason).slice(0, 300) : null, e.added ? 1 : 0, +e.orig_at || null, uid(e.edited_by), +e.edited_at || null, e.removed ? 1 : 0);
       }
     }
-    if (data.requireZip && !q('SELECT 1 FROM wb_settings WHERE team_id=?').get(t.id)) q('INSERT INTO wb_settings(team_id,require_zip,set_by,set_at) VALUES(?,1,?,?)').run(t.id, user.id, now());
+    // the options, only when the team has none of its own yet
+    if ((data.requireZip || data.checklists) && !q('SELECT 1 FROM wb_settings WHERE team_id=?').get(t.id)) q('INSERT INTO wb_settings(team_id,require_zip,checklists,set_by,set_at) VALUES(?,?,?,?,?)').run(t.id, data.requireZip ? 1 : 0, data.checklists ? 1 : 0, user.id, now());
     for (const [id, k] of links) if (ids.has(k)) q('UPDATE wb_builds SET link_id=? WHERE id=?').run(ids.get(k), id);
     if (data.on && MODS.allowed('builds') && user.role === 'director' && t.director_id === user.id) MODS.turnOn(t.id, 'builds', user.id);   // only a director may turn it on (Files comes with it)
     return res;

@@ -410,8 +410,8 @@ module.exports = function setupSchedules(x) {
     const wk = mondayOf(url.searchParams.get('week')), names = new Map(), nm = (id) => { if (!id) return null; if (!names.has(id)) names.set(id, q('SELECT name, role FROM users WHERE id=?').get(id) || { name: 'Someone', role: '' }); return names.get(id); };
     const rows = q('SELECT * FROM sc_changes WHERE team_id=? AND week=? ORDER BY at DESC, id').all(a.team.id, wk), groups = [];
     for (const r of rows) {
-      let g = groups[groups.length - 1]; if (!g || g.at !== r.at || g.kind !== r.kind.replace(/_first$/, '')) { const b = nm(r.by); g = { at: r.at, kind: r.kind.replace(/_first$/, ''), first: /first$/.test(r.kind), by: b ? b.name : null, byShadow: !!b && b.role === 'agent', items: [] }; groups.push(g); }
-      if (r.user_id) { const p = nm(r.planned_by); g.items.push({ name: (nm(r.user_id) || {}).name, day: r.day, before: r.before ? JSON.parse(r.before) : null, after: r.after ? JSON.parse(r.after) : null, plannedBy: p ? p.name : null, shadow: !!p && p.role === 'agent' }); }
+      let g = groups[groups.length - 1]; if (!g || g.at !== r.at || g.kind !== r.kind.replace(/_first$/, '')) { const b = nm(r.by); g = { at: r.at, kind: r.kind.replace(/_first$/, ''), first: /first$/.test(r.kind), by: b ? b.name : /^repeat/.test(r.kind) ? null : 'Someone', byShadow: !!b && b.role === 'agent', items: [] }; groups.push(g); }
+      if (r.user_id) { const p = nm(r.planned_by); g.items.push({ name: (nm(r.user_id) || {}).name, day: r.day, before: r.before ? JSON.parse(r.before) : null, after: r.after ? JSON.parse(r.after) : null, plannedBy: p ? p.name : r.kind === 'repeat' ? null : 'Someone', shadow: !!p && p.role === 'agent' }); }
     }
     return { week: wk, groups, tz: tzOf(a.team.id), types: activities(a.team.id) };
   });
@@ -763,7 +763,11 @@ module.exports = function setupSchedules(x) {
     const blocks = (j) => JSON.parse(j || '[]').map((k) => ({ ...k, type: tn.get(k.type) || null })).filter((k) => k.type);
     const days = q('SELECT * FROM sc_days WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), day: r.day, layer: r.layer, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user);
     if (!days.length && !MODS.isOn(t.id, 'schedules')) return null;
-    return { on: MODS.isOn(t.id, 'schedules'), tz: tzOf(t.id), floating: floatOf(t.id), teamView: teamView(t.id), days, weeks: q('SELECT week, published_at FROM sc_weeks WHERE team_id=?').all(t.id),
+    // the change history of published weeks: people by username, statuses by name (a day as it was, before and after)
+    const was = (j) => { if (!j) return null; try { const d = JSON.parse(j); return { start: d.start ?? null, end: d.end ?? null, off: !!d.off, blocks: (d.blocks || []).map((k) => ({ ...k, type: tn.get(k.type) || null })).filter((k) => k.type) }; } catch { return null; } };
+    const changes = q('SELECT * FROM sc_changes WHERE team_id=? ORDER BY at, id').all(t.id).map((r) => ({ week: r.week, at: r.at, kind: r.kind, by: r.by ? uname(r.by) : null,
+      user: r.user_id ? uname(r.user_id) : null, day: r.day, before: was(r.before), after: was(r.after), plannedBy: r.planned_by ? uname(r.planned_by) : null })).filter((r) => !r.day || r.user);
+    return { on: MODS.isOn(t.id, 'schedules'), tz: tzOf(t.id), floating: floatOf(t.id), teamView: teamView(t.id), days, changes, weeks: q('SELECT week, published_at FROM sc_weeks WHERE team_id=?').all(t.id),
       repeat: repeatOf(t.id), repeatWeek: q('SELECT * FROM sc_repeat WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), dow: r.dow, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user),
       defaults: q('SELECT * FROM sc_defaults WHERE team_id=?').all(t.id).map((r) => ({ user: uname(r.user_id), dow: r.dow, start: r.start, end: r.end, blocks: blocks(r.blocks) })).filter((r) => r.user) };
   }
@@ -793,6 +797,19 @@ module.exports = function setupSchedules(x) {
       const R = data.repeat || {};
       q('INSERT INTO sc_settings(team_id) VALUES(?) ON CONFLICT(team_id) DO NOTHING').run(t.id);
       q('UPDATE sc_settings SET repeat_on=?, repeat_from=?, repeat_last=?, repeat_by=? WHERE team_id=?').run(R.on ? 1 : 0, isDay(R.from) ? R.from : null, isDay(R.last) ? R.last : null, user.id, t.id);
+    }
+    // the change history: a week's history comes back only when the team has none for that week (so nothing doubles up),
+    // only for people the team plans. Who published or planned a day is matched by username, and left blank when they
+    // aren't here. A day as it was is only shown, never planned, so it's kept as it was: times, Off, and statuses by name.
+    const hasHist = new Set(q('SELECT DISTINCT week FROM sc_changes WHERE team_id=?').all(t.id).map((r) => r.week));
+    const anyType = new Map(q('SELECT id, name, base FROM st_types WHERE team_id=?').all(t.id).map((r) => [String(r.base || r.name).toLowerCase(), r.id]));
+    const num = (v) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.round(+v) : null);
+    const asWas = (d) => (d && typeof d === 'object' ? JSON.stringify({ start: num(d.start), end: num(d.end), off: !!d.off, blocks: (Array.isArray(d.blocks) ? d.blocks : []).slice(0, 40).map((k) => ({ type: anyType.get(String((k && k.type) || '').toLowerCase()), start: num(k && k.start), end: num(k && k.end) })).filter((k) => k.type && k.start != null && k.end != null) }) : null);
+    const KINDS = new Set(['first', 'publish', 'repeat', 'repeat_first']);
+    for (const r of (Array.isArray(data.changes) ? data.changes : []).slice(0, 50000)) {
+      if (!r || !isDay(r.week) || hasHist.has(r.week) || !KINDS.has(r.kind) || !(+r.at > 0)) continue;
+      const u = r.day ? uid(r.user) : null; if (r.day && (!isDay(r.day) || !mine(u))) continue;
+      q('INSERT INTO sc_changes(team_id,week,at,by,kind,user_id,day,before,after,planned_by) VALUES(?,?,?,?,?,?,?,?,?,?)').run(t.id, r.week, +r.at, uid(r.by), r.kind, u, r.day ? r.day : null, r.day ? asWas(r.before) : null, r.day ? asWas(r.after) : null, r.day ? uid(r.plannedBy) : null);
     }
     if (data.on && MODS.allowed('schedules')) MODS.turnOn(t.id, 'schedules', user.id);
     return res;

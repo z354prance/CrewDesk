@@ -308,7 +308,7 @@ window.CREWDESK_GUIDE = {
     { id: 'team-backup', area: 'Account', title: 'Backing up a team', roles: ['manager'],
       intro: 'Download your team’s roster, attendance, team notes and your 1x1s with it, pictures included.',
       steps: ['Open **Account**, then **Backup & restore**.', 'Under your team, click **Download** and choose what to include.', '**Restore** brings a team file back in, here or on another CrewDesk, with a preview first.'],
-      tips: ['People are matched by username, then by name. Nothing already here is changed.', 'The file contains your 1x1s; keep it somewhere private.'] },
+      tips: ['People are matched by username, then by name. Nothing already here is changed.', 'With **Website builds** and **Schedules** on, the file includes them too: builds with their checklists, and the schedule with each published week’s change history.', 'The file contains your 1x1s; keep it somewhere private.'] },
     { id: 'dept-backup', area: 'Account', title: 'Backing up your department', roles: ['director'],
       intro: 'Download every team in your department, its meeting notes and your 1x1s with your managers in one file.',
       steps: ['Open **Account**, then **Backup & restore**.', 'Under your department, click **Download**.', '**Restore** brings it back in. Teams are matched by name, and missing ones are created in your department.'],
@@ -367,6 +367,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-23', roles: ['manager', 'director'], text: 'Team backups now include **build checklists** (each type’s steps and each build’s ticks) and the schedule’s **change history**.' },
     { date: '2026-11-23', roles: ['manager', 'director'], needs: ['module:metrics'], text: 'In a 1x1, **Week’s numbers** now drops in a **table by channel**: tasks, tasks a day and share of the week, a total, and the median time. [How](#/guide/care)' },
     { date: '2026-11-23', roles: ['agent', 'manager', 'director'], text: 'Team, Department and Leadership notes have **Save as draft**: keep notes you’re still writing without posting them. Only you can see your draft until you post it. [Help](#/guide/writing-team-notes)' },
     { date: '2026-11-23', roles: ['agent', 'manager', 'director'], text: 'Home can be **pages** now, like a tablet: in **Edit layout**, switch to **Pages**, then add pages on either side of Home (the house) and drag cards onto them. [Help](#/guide/home)' },

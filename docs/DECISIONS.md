@@ -103,7 +103,10 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   repeating shift's work, lunch not counted). Part of a day still gets the shift.
 - Change history of a published week (each publish after the first, and auto repeat's fills): which days changed, from
   what to what, who planned each day (a shadow labeled) and who published. The manager's and director's only; kept 400
-  days; not in team backups.
+  days. Team backups carry it (Nov 23): a week's history is restored only when the team has none for that week, only for
+  people the team plans; who published or planned is matched by username and shows as "Someone" when they aren't here.
+- Team backups carry build checklists (Nov 23): the option, each type's steps and each build's ticks. A restore adds steps
+  only to types that have none, and turns the option on only for a team with no build settings of its own.
 
 **Modules** (decided Nov 22)
 - Bulletin: an announcement can be **must read** (it shows under Needs your attention until each person says they've
