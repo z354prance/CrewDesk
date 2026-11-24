@@ -7,6 +7,7 @@
 
 /* ---------- color themes (Account › Personalization); ids match PALETTES in server.js and app.js ---------- */
 :root{--accent-soft:color-mix(in srgb,var(--accent) 8%,#fff);--accent-soft2:color-mix(in srgb,var(--accent) 16%,#fff);--accent-line:color-mix(in srgb,var(--accent) 30%,#fff);--accent-deep:color-mix(in srgb,var(--accent) 62%,#000)}
+:root{--logo1:#6B8CFF;--logo2:#2DD4BF}   /* the logo's own colors: the same in every theme */
 :root[data-theme=dark]{--accent-soft:color-mix(in srgb,var(--accent) 13%,var(--panel));--accent-soft2:color-mix(in srgb,var(--accent) 22%,var(--panel));--accent-line:color-mix(in srgb,var(--accent) 38%,var(--panel));--accent-deep:color-mix(in srgb,var(--accent) 55%,#fff)}
 :root{--accent:#2F5BEA;--accent-h:#2649C9;--primary:#2F5BEA;--primary-h:#2649C9;--nav:#0F172A;--nav2:#1E293B;--navlink:#93C5FD;--navlink-h:#BFDBFE;--brand1:#6B8CFF;--brand2:#2DD4BF}
 :root[data-theme=dark]{--accent:#7B96FF;--accent-h:#A9BBFF;--primary:#3D5AFE;--primary-h:#536DFE;--nav:#070C17;--nav2:#1C2740;--brand1:#6B8CFF;--brand2:#2DD4BF}
@@ -3242,8 +3243,8 @@ body:has(.dpages) #toast{bottom:76px}   /* above Home's page buttons */
 .festshelf svg,.festhero svg{display:block;width:100%;height:100%}
 :root[data-nav=rail] .festshelf{display:none}
 .dhero:has(.festhero){position:relative}
-.festhero{position:absolute;right:28px;bottom:10px;width:220px;height:90px;pointer-events:none;opacity:.9}
-@media (max-width:900px){.festhero{display:none}}
+.festhero{position:absolute;pointer-events:none;opacity:.9}
+.festhero[hidden]{display:none}
 @media print{.festhat,.festshelf,.festhero{display:none}}
 .f-red{fill:var(--fest-red)}.f-cream{fill:var(--fest-cream)}.f-green{fill:var(--fest-green)}.f-green2{fill:var(--fest-green2)}.f-lime{fill:var(--fest-lime)}.f-gold{fill:var(--fest-gold)}
 .f-blue{fill:var(--fest-blue)}.f-blue2{fill:var(--fest-blue2)}.f-brown{fill:var(--fest-brown)}.f-brown2{fill:var(--fest-brown2)}.f-dark{fill:var(--fest-dark)}.f-pot{fill:var(--fest-pot)}.f-pot2{fill:var(--fest-pot2)}

@@ -203,6 +203,8 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   it. All in the browser (`public/fest.js`); the server keeps only the switches: `prefs.nofest` (each person, Account ›
   Look) and `app_settings.fest` (an admin, for everyone; on to start). Lunar holidays (Lunar New Year, Diwali) were
   left out for now: they'd need a table of dates kept up to date.
+- The CrewDesk logo keeps its own colors in every theme (Nov 24): its ring uses `--logo1`/`--logo2` (the default
+  theme's blue and teal), not the theme's `--brand1`/`--brand2`. Themes still color everything else.
 
 ## Parked (designed or discussed, not built)
 

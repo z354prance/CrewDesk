@@ -48,3 +48,12 @@ test('the theme list is the same in the server, the page and the stylesheet', ()
     assert.ok(css.includes(':root[data-palette=' + id + '][data-theme=dark]{'), id + ' dark');
   }
 });
+
+test('the CrewDesk logo keeps its own colors in every theme', () => {
+  const pub = (f) => fs.readFileSync(path.join(__dirname, '..', 'server', 'public', f), 'utf8');
+  const app = pub('app.js'), css = pub('app.css');
+  const logoFn = app.slice(app.indexOf('const logo = '), app.indexOf('const phoneBar'));
+  assert.ok(logoFn.includes('var(--logo1)') && logoFn.includes('var(--logo2)'), 'the ring uses the logo colors');
+  assert.ok(!/--brand[12]/.test(logoFn), 'and not the theme’s');
+  assert.equal((css.match(/--logo1:/g) || []).length, 1, 'set once, never by a theme');
+});

@@ -367,6 +367,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-11-24', roles: ['agent', 'manager', 'director', 'admin'], text: 'The **CrewDesk logo** keeps its own colors whatever theme you pick.' },
     { date: '2026-11-24', roles: ['agent', 'manager', 'director', 'admin'], text: '**Holiday touches**: around major holidays, a hat on the logo and a little decoration in the sidebar and on Home, for the holidays of your time zone’s country. Turn them off under Account › Look. [More](#/guide/personalization)' },
     { date: '2026-11-23', roles: ['manager', 'director'], text: 'Team backups now include **build checklists** (each type’s steps and each build’s ticks) and the schedule’s **change history**.' },
     { date: '2026-11-23', roles: ['manager', 'director'], needs: ['module:metrics'], text: 'In a 1x1, **Week’s numbers** now drops in a **table by channel**: tasks, tasks a day and share of the week, a total, and the median time. [How](#/guide/care)' },

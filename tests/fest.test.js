@@ -6,7 +6,7 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { startServer, seed } = require('./helpers');
 
-const box = { window: {} };
+const box = { window: { addEventListener() {} } };   // fest.js listens for resizes
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'server', 'public', 'fest.js'), 'utf8'), box);
 const F = box.window.CDFEST;
 const on = (date, cc) => { const [y, m, d] = date.split('-').map(Number); const h = F.pick(y, m, d, cc); return h ? h.key : null; };

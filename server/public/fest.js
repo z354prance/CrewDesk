@@ -159,8 +159,28 @@
     const search = document.querySelector('nav.side .sidesearch');   // inside the search form, drawn just above it, so the sidebar's spacing is untouched
     if (search) search.insertAdjacentHTML('afterbegin', '<div class="festshelf noprint" aria-hidden="true">' + svg('0 0 130 64', A.shelf, '') + '</div>');
     const hero = document.querySelector('#main section.dhero');
-    if (hero) hero.insertAdjacentHTML('beforeend', '<div class="festhero noprint" aria-hidden="true">' + svg('0 0 220 90', A.hero, '') + '</div>');
+    if (hero) { hero.insertAdjacentHTML('beforeend', '<div class="festhero noprint" aria-hidden="true" hidden>' + svg('0 0 220 90', A.hero, '') + '</div>'); placeHero(); }
     document.querySelectorAll('.festshelf .f-year').forEach((t) => { const d = zd(Date.now()); t.textContent = d.getMonth() === 11 ? d.getFullYear() + 1 : d.getFullYear(); });   // the year that's starting
   }
+  // the Home greeting's pattern sits in the free space just after "Good morning, Name", centered on that line, and stops
+  // short of anything else on the line (the buttons, on a wide screen). Not enough room (a narrow screen, a title that
+  // wraps): it isn't shown. Placed again when the window is resized.
+  function placeHero() {
+    const el = document.querySelector('#main .festhero'), hero = el && el.parentElement, h1 = hero && hero.querySelector('h1'); if (!el) return;
+    if (!h1) { el.hidden = true; return; }
+    const rg = document.createRange(); rg.selectNodeContents(h1);
+    const t = rg.getBoundingClientRect(), hr = hero.getBoundingClientRect(), gap = 18;
+    let right = hr.right - 24;
+    for (const o of hero.querySelectorAll('button, a, input, select, .qacts')) {
+      const r = o.getBoundingClientRect();
+      if (r.width && r.left >= t.right && r.top < t.bottom && r.bottom > t.top) right = Math.min(right, r.left - gap);
+    }
+    const w = Math.min(170, right - t.right - gap), h = (w * 90) / 220;
+    el.hidden = w < 80; if (el.hidden) return;
+    el.style.left = (t.right + gap - hr.left) + 'px'; el.style.top = (t.top - hr.top + (t.height - h) / 2) + 'px';
+    el.style.width = w + 'px'; el.style.height = h + 'px';
+  }
+  let resizeT = 0;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(placeHero, 120); });
   window.CDFEST = { apply, pick, countryOf, HOLIDAYS, ART };
 })();

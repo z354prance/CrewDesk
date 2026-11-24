@@ -589,14 +589,15 @@ ACT.srGo = (b) => {
 const adminAlerts = (active) => { const al = isAdmin() && S.me.admin ? S.me.admin.alerts || [] : []; if (!al.length || active === 'health') return '';
   return '<div class="banner ' + (al.some((x) => x.level === 'bad') ? 'err' : 'warn') + ' noprint admalert">' + al.map((x) => esc(x.text)).join(' ') + ' <a href="#/admin/health">Open Health</a></div>'; };
 // phones: a slim top bar and bottom tabs; the full menu slides in from the left
-// the CrewDesk logo, drawn inline so its colors follow the theme (--brand1/--brand2); onDark is for the sidebar
+// the CrewDesk logo, drawn inline. Its ring keeps CrewDesk's own colors (--logo1/--logo2) whatever theme someone picks;
+// the word follows light and dark. onDark is for the sidebar
 let logoN = 0;
 const logo = (onDark, cls) => { const g = 'lg' + (++logoN);
-  return '<svg class="cdlogo' + (cls ? ' ' + cls : '') + '" viewBox="0 0 300 64" preserveAspectRatio="xMinYMid slice" role="img" aria-label="CrewDesk"><defs><linearGradient id="' + g + '" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58"><stop offset="0" style="stop-color:var(--brand1)"/><stop offset="1" style="stop-color:var(--brand2)"/></linearGradient></defs>' +
+  return '<svg class="cdlogo' + (cls ? ' ' + cls : '') + '" viewBox="0 0 300 64" preserveAspectRatio="xMinYMid slice" role="img" aria-label="CrewDesk"><defs><linearGradient id="' + g + '" gradientUnits="userSpaceOnUse" x1="8" y1="6" x2="56" y2="58"><stop offset="0" style="stop-color:var(--logo1)"/><stop offset="1" style="stop-color:var(--logo2)"/></linearGradient></defs>' +
     '<g fill="none" stroke="url(#' + g + ')" stroke-width="5.5" stroke-linecap="round"><path d="M45.41 43.25A17.5 17.5 0 0 1 18.59 43.25"/><path d="M15.56 37.99A17.5 17.5 0 0 1 28.96 14.77"/><path d="M35.04 14.77A17.5 17.5 0 0 1 48.44 37.99"/></g>' +
     '<g fill="url(#' + g + ')"><circle cx="32" cy="58.4" r="4.6"/><circle cx="9.14" cy="18.8" r="4.6"/><circle cx="54.86" cy="18.8" r="4.6"/></g>' +
     '<circle cx="32" cy="32" r="7.5" fill="none" stroke-width="5" style="stroke:' + (onDark ? 'var(--x-brand-fg)' : 'var(--ink)') + '"/>' +
-    '<text x="76" y="42" font-family="Inter Variable, Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.6" style="fill:' + (onDark ? 'var(--x-side-fg-2)' : 'var(--ink)') + '">Crew<tspan font-weight="500" style="fill:' + (onDark ? 'color-mix(in srgb,var(--brand1) 35%,#94A3B8)' : 'var(--faint)') + '">Desk</tspan></text></svg>'; };
+    '<text x="76" y="42" font-family="Inter Variable, Inter, Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.6" style="fill:' + (onDark ? 'var(--x-side-fg-2)' : 'var(--ink)') + '">Crew<tspan font-weight="500" style="fill:' + (onDark ? 'color-mix(in srgb,var(--logo1) 35%,#94A3B8)' : 'var(--faint)') + '">Desk</tspan></text></svg>'; };
 const phoneBar = () => '<header class="mbar noprint"><button class="mbtn" data-act="navOpen" aria-label="Open the menu">' + icon('menu') + '</button><a href="#/home" class="mlogo">' + logo(true) + '</a><a class="mbtn" href="#/search" aria-label="Search">' + icon('search') + '</a></header>';
 function phoneNav(active) {
   const att = isMgr() ? ['#/attendance', 'attendance', isDir() ? 'Teams' : 'Team'] : S.me.personId && !isAdmin() ? ['#/me', 'me', 'Attendance'] : null;
