@@ -128,7 +128,12 @@ test('agent metrics', async (t) => {
     const html = '<h4>Small heading</h4><p><span class="stat stat-ch-email">Email <b>40</b></span> <span class="stat stat-ch-nope evil">x</span></p>';
     const th = (await W.tay.post('/api/oneones', { agentId: W.ids.jake })).json.id; await W.tay.put('/api/oneones/' + th + '/day', { date: '2026-01-05', html, version: 0 });
     const got = (await W.tay.get('/api/oneones/' + th)).json.entries.find((e) => e.date === '2026-01-05').html;
-    assert.ok(got.includes('<h4>Small heading</h4>') && got.includes('class="stat stat-ch-email"') && got.includes('class="stat"') && !/nope|evil/.test(got), got);
+    assert.ok(got.includes('<h4>Small heading</h4>') && got.includes('class="stat stat-ch-email"') && got.includes('class="stat"') && !/nope|evil/.test(got), got);    // in a 1x1 it goes in as a table by channel (a total row, then the median time); all of it survives the sanitizer
+    const tbl = '<p><strong>Week of Nov 15 – Nov 21</strong></p><table><thead><tr><th>Channel</th><th>Tasks</th><th>A day</th><th>Share</th></tr></thead><tbody>' +
+      '<tr><td><span class="stat stat-ch-email">Email</span></td><td>41</td><td>8.2</td><td>55%</td></tr><tr><td><strong>Total</strong></td><td><strong>75</strong></td><td><strong>15</strong></td><td></td></tr></tbody></table><p>Median time to finish a task: <strong>1 hr 6 min</strong></p>';
+    await W.tay.put('/api/oneones/' + th + '/day', { date: '2026-01-06', html: tbl, version: 0 });
+    const kept = (await W.tay.get('/api/oneones/' + th)).json.entries.find((e) => e.date === '2026-01-06').html;
+    for (const bit of ['<table>', '<thead>', '<th>Share</th>', '<span class="stat stat-ch-email">Email</span>', '<td>55%</td>', '<strong>Total</strong>', 'Median time to finish a task']) assert.ok(kept.includes(bit), bit + ' in ' + kept);
   });
 
   await t.test('My metrics: each agent sees only their own row, when the team turns it on', async () => {

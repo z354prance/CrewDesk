@@ -50,6 +50,52 @@ module.exports = function setupTeamNotes(x) {
     } catch (err) { db.exec('ROLLBACK'); throw err; }
     return q(`SELECT * FROM ${table} WHERE id=?`).get(cur.id);
   }
+  // ---------- drafts: "Save as draft" in Team, Department and Leadership notes ----------
+  // A draft is one person's unposted version of one day's notes (scope 'team', 'dept' or 'lead'; scope_id is the team or
+  // the department). Only its author ever sees it: never the rest of the team, a director, a shadow's manager or an admin.
+  // Posting replaces the day's notes like any save and removes the draft. A draft stays only while its author can still
+  // write those notes: once they can't (moved off the team, no longer a note taker), it's removed the next time anyone
+  // opens those notes, and by an hourly sweep. Drafts never go in the audit log or a team's data export.
+  db.exec(`CREATE TABLE IF NOT EXISTS note_drafts(scope TEXT NOT NULL, scope_id INTEGER NOT NULL, date TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, html TEXT NOT NULL, base INTEGER, updated_at INTEGER NOT NULL,
+    PRIMARY KEY(scope, scope_id, date, user_id))`);
+  const DRAFT_WRITE = {};   // scope -> (user, scopeId) => true while they can write those notes; filled in by each space below
+  const DRAFTS = {
+    get(scope, id, date, uid) { const r = q('SELECT html, base, updated_at FROM note_drafts WHERE scope=? AND scope_id=? AND date=? AND user_id=?').get(scope, id, date, uid); return r ? { html: r.html, base: r.base, at: r.updated_at } : null; },
+    mine: (scope, id, uid) => q('SELECT date, updated_at AS at FROM note_drafts WHERE scope=? AND scope_id=? AND user_id=? ORDER BY date DESC').all(scope, id, uid),
+    drop: (scope, id, date, uid) => q('DELETE FROM note_drafts WHERE scope=? AND scope_id=? AND date=? AND user_id=?').run(scope, id, date, uid),
+    // the mover's own draft follows the day when they move its notes (moving bumps the version, so its base follows too)
+    move(scope, id, from, to, uid, oldV, newV) {
+      if (q('SELECT 1 FROM note_drafts WHERE scope=? AND scope_id=? AND date=? AND user_id=?').get(scope, id, to, uid)) return;
+      q('UPDATE note_drafts SET date=?, base=CASE WHEN base=? THEN ? ELSE base END WHERE scope=? AND scope_id=? AND date=? AND user_id=?').run(to, oldV, newV, scope, id, from, uid);
+    },
+  };
+  function pruneDrafts(scope, scopeId) {   // drop drafts whose author can no longer write there (one team or department, or all)
+    const rows = scope ? q('SELECT DISTINCT scope, scope_id, user_id FROM note_drafts WHERE scope=? AND scope_id=?').all(scope, scopeId) : q('SELECT DISTINCT scope, scope_id, user_id FROM note_drafts').all();
+    for (const r of rows) {
+      const u = q('SELECT * FROM users WHERE id=?').get(r.user_id); let ok = false;
+      try { ok = !!(u && !u.disabled && DRAFT_WRITE[r.scope] && DRAFT_WRITE[r.scope](u, r.scope_id)); } catch { ok = false; }
+      if (!ok) q('DELETE FROM note_drafts WHERE scope=? AND scope_id=? AND user_id=?').run(r.scope, r.scope_id, r.user_id);
+    }
+  }
+  setInterval(() => { try { pruneDrafts(); } catch (e) { console.error('note drafts sweep failed', e); } }, 3600e3).unref();
+  // PUT and DELETE <base>/:id/notes/draft for one space; open(user, id) -> { id, members: Set of ids, img } for a writer, or throws
+  function draftRoutes(base, scope, open) {
+    route('PUT', base + '/:id/notes/draft', ({ user, params, body }) => {   // { date, html, base }: base is the version of the posted notes it started from
+      const s = open(user, params.id), b = body || {}; if (!isDate(b.date)) bad('Choose a date.');
+      const c = sanitize(String(b.html || ''), s.members, s.img);
+      if (!c.text.trim() && !/<(img|table|hr)/.test(c.html)) bad('Write something first.');
+      const v = Number.isInteger(b.base) ? b.base : null;
+      q('INSERT INTO note_drafts(scope,scope_id,date,user_id,html,base,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope,scope_id,date,user_id) DO UPDATE SET html=excluded.html, base=excluded.base, updated_at=excluded.updated_at')
+        .run(scope, s.id, b.date, user.id, c.html, v, now());
+      return { draft: DRAFTS.get(scope, s.id, b.date, user.id) };
+    });
+    route('DELETE', base + '/:id/notes/draft', ({ user, params, url }) => {   // ?date=: returns what was removed, for Undo
+      const s = open(user, params.id), d = url.searchParams.get('date'); if (!isDate(d)) bad('Choose a date.');
+      const was = DRAFTS.get(scope, s.id, d, user.id); DRAFTS.drop(scope, s.id, d, user.id);
+      return { draft: was };
+    });
+  }
   // repeating reminders (repeat: '' once, 'weekdays', or 'w0'..'w6' for one day a week, Sunday first); no end date is 9999-12-31
   if (!q('PRAGMA table_info(team_reminders)').all().some((c) => c.name === 'repeat')) db.exec("ALTER TABLE team_reminders ADD COLUMN repeat TEXT NOT NULL DEFAULT ''");
   const NO_END = '9999-12-31', dowOf = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
@@ -233,6 +279,7 @@ module.exports = function setupTeamNotes(x) {
   });
   route('GET', '/api/teams/:id/notes', ({ user, params, url }) => {
     const a = need(user, params.id, 'read'), t = a.team;
+    pruneDrafts('team', t.id);
     const board = q('SELECT blurb, logo_ver, logo_h, logo IS NOT NULL AS has_logo, updated_at FROM team_board WHERE team_id=?').get(t.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
     const today = localToday();
     const reminders = q('SELECT id, html, until, repeat, created_by FROM team_reminders WHERE team_id=? AND until>=? ORDER BY until, id').all(t.id, today)
@@ -255,7 +302,8 @@ module.exports = function setupTeamNotes(x) {
       board: { blurb: board.blurb, logo: board.has_logo ? '/api/teams/' + t.id + '/logo?v=' + board.logo_ver : null, logoH: board.logo_h || null },
       reminders, notes: notes.map((n) => noteOut(n, user, a.manage)), older, reactions: REACTIONS,
       members: mem.map((m) => ({ id: m.id, name: m.name, username: m.username })), memberCount: mem.length,
-      takers: a.manage ? q('SELECT user_id FROM team_note_takers WHERE team_id=?').all(t.id).map((r) => r.user_id) : undefined };
+      takers: a.manage ? q('SELECT user_id FROM team_note_takers WHERE team_id=?').all(t.id).map((r) => r.user_id) : undefined,
+      drafts: a.write ? DRAFTS.mine('team', t.id, user.id) : [] };   // only ever your own
   });
   route('GET', '/api/teams/:id/notes/day', ({ user, params, url }) => {   // one day's entry, for the editor
     const a = need(user, params.id, 'write'), d = url.searchParams.get('date'); if (!isDate(d)) bad('Choose a date.');
@@ -263,7 +311,8 @@ module.exports = function setupTeamNotes(x) {
     const prev = q("SELECT html, date FROM team_notes WHERE team_id=? AND date<? AND html<>'' ORDER BY date DESC LIMIT 1").get(a.team.id, d);
     const tp = q("SELECT template, template_by, template_at FROM team_board WHERE team_id=? AND template<>''").get(a.team.id);
     return { note: n ? { html: n.html, version: n.version, updated_by: n.updated_by ? nameOf(n.updated_by) : null, updated_at: n.updated_at } : null, previous: prev || null,
-      template: tp ? { html: tp.template, by: tp.template_by ? nameOf(tp.template_by) : null, at: tp.template_at } : null, canTemplate: a.manage };
+      template: tp ? { html: tp.template, by: tp.template_by ? nameOf(tp.template_by) : null, at: tp.template_at } : null, canTemplate: a.manage,
+      draft: DRAFTS.get('team', a.team.id, d, user.id) };
   });
   route('POST', '/api/teams/:id/notes/todo', ({ user, params, body }) => {   // { date, i, done }: tick a to-do item on the page
     const a = need(user, params.id, 'write'), b = body || {}; if (!isDate(b.date) || !Number.isInteger(b.i) || b.i < 0) bad('Choose an item.');
@@ -296,7 +345,8 @@ module.exports = function setupTeamNotes(x) {
     const cur = q('SELECT * FROM team_notes WHERE team_id=? AND date=?').get(t.id, body.date);
     if (a.shadowDrafts) {   // Drafts first: it waits for the manager, who publishes (or sends it back)
       if (!c.text.trim() && !/<(img|table|hr)/.test(c.html)) bad('Write something first.');
-      return { draft: SH.draft(user, t.id, 'tnote', { date: body.date, html: c.html, base: cur ? cur.version : 0 }) };
+      const sent = SH.draft(user, t.id, 'tnote', { date: body.date, html: c.html, base: cur ? cur.version : 0 }); DRAFTS.drop('team', t.id, body.date, user.id);
+      return { draft: sent };
     }
     // one shared entry per day: refuse to overwrite someone else's newer save unless asked to
     if (cur && !body.force && +body.version !== cur.version) {
@@ -313,9 +363,12 @@ module.exports = function setupTeamNotes(x) {
     const n = q('SELECT * FROM team_notes WHERE id=?').get(id);
     q('INSERT INTO team_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(id, user.id, n.version, now());
     audit(user.id, cur ? 'team.notes_edited' : 'team.notes_added', { team: t.id, detail: { date: body.date } });
+    DRAFTS.drop('team', t.id, body.date, user.id);   // posted: their draft of this day is done
     if (a.shadow) SH.did(user, t.id, 'notes', { mark: ['tnote', id], link: '#/team-notes/' + t.id + '?d=' + body.date });
     return { note: noteOut(n, user, a.manage) };
   });
+  DRAFT_WRITE.team = (u, id) => access(u, id).write;
+  draftRoutes('/api/teams', 'team', (user, id) => { const a = need(user, id, 'write'); return { id: a.team.id, members: new Set(members(a.team.id).map((m) => m.id)), img: '/api/teams/' + a.team.id + '/images/' }; });
   // bulk import of past notes from a document (the browser reads the file and splits it into days)
   route('POST', '/api/teams/:id/notes/import', ({ user, params, body }) => {
     const a = need(user, params.id, 'manage'), t = a.team, mode = ['skip', 'append', 'replace'].includes(body.mode) ? body.mode : 'skip';
@@ -353,7 +406,7 @@ module.exports = function setupTeamNotes(x) {
   route('POST', '/api/teams/:id/notes/move', ({ user, params, body }) => {   // { from, to, version }
     const a = need(user, params.id, 'write'), t = a.team;
     if (a.shadowDrafts) bad('Your manager reviews what you write here, so ask them to change the date.');
-    const n = moveDay('team_notes', 'team_id', t.id, user, body);
+    const n = moveDay('team_notes', 'team_id', t.id, user, body); DRAFTS.move('team', t.id, body.from, body.to, user.id, n.version - 1, n.version);
     q('INSERT INTO team_note_seen(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at').run(n.id, user.id, n.version, now());
     audit(user.id, 'team.notes_moved', { team: t.id, detail: { from: body.from, to: body.to } });
     if (a.shadow) SH.did(user, t.id, 'notes', { mark: ['tnote', n.id], link: '#/team-notes/' + t.id + '?d=' + n.date });
@@ -1289,6 +1342,7 @@ module.exports = function setupTeamNotes(x) {
   }));
   route('GET', `${T.api}/:id/notes`, ({ user, params, url }) => {
     const a = dneed(user, params.id, 'read'), d = a.dept;
+    pruneDrafts(T.scope, d.id);
     const board = q(`SELECT blurb, logo_ver, logo_h, logo IS NOT NULL AS has_logo FROM ${T.board} WHERE department_id=?`).get(d.id) || { blurb: '', logo_ver: 0, has_logo: 0 };
     const s = (url.searchParams.get('q') || '').trim().slice(0, 100), before = url.searchParams.get('before'), around = url.searchParams.get('around');
     let notes;
@@ -1302,7 +1356,8 @@ module.exports = function setupTeamNotes(x) {
     return { dept: { id: d.id, name: d.name }, team: { id: d.id, name: d.name }, kind: T.scope, access: { write: a.write, manage: a.manage }, today: localToday(),
       board: { blurb: board.blurb, logo: board.has_logo ? `${T.api}/` + d.id + '/logo?v=' + board.logo_ver : null, logoH: board.logo_h || null },
       reminders: [], notes: notes.map((n) => noteOut(n, user, a.manage, T)), older, reactions: REACTIONS,
-      members: mem.map((m) => ({ id: m.id, name: m.name, username: m.username })), memberCount: mem.length };
+      members: mem.map((m) => ({ id: m.id, name: m.name, username: m.username })), memberCount: mem.length,
+      drafts: a.write ? DRAFTS.mine(T.scope, d.id, user.id) : [] };   // only ever your own
   });
   route('POST', `${T.api}/:id/notes/todo`, ({ user, params, body }) => {   // { date, i, done }: tick a to-do item on the page
     const a = dneed(user, params.id, 'write'), b = body || {}; if (!isDate(b.date) || !Number.isInteger(b.i) || b.i < 0) bad('Choose an item.');
@@ -1323,7 +1378,8 @@ module.exports = function setupTeamNotes(x) {
     const a = dneed(user, params.id, 'write'), dt = url.searchParams.get('date'); if (!isDate(dt)) bad('Choose a date.');
     const n = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND date=?`).get(a.dept.id, dt);
     const prev = q(`SELECT html, date FROM ${T.notes} WHERE department_id=? AND date<? AND html<>'' ORDER BY date DESC LIMIT 1`).get(a.dept.id, dt);
-    return { note: n ? { html: n.html, version: n.version, updated_by: n.updated_by ? nameOf(n.updated_by) : null, updated_at: n.updated_at } : null, previous: prev || null };
+    return { note: n ? { html: n.html, version: n.version, updated_by: n.updated_by ? nameOf(n.updated_by) : null, updated_at: n.updated_at } : null, previous: prev || null,
+      draft: DRAFTS.get(T.scope, a.dept.id, dt, user.id) };
   });
   function deptSave(user, d, date, c, cur, restore) {   // one entry per meeting date
     let id;
@@ -1337,15 +1393,19 @@ module.exports = function setupTeamNotes(x) {
     const c = sanitize(body.html, new Set(deptMembers(d.id).map((m) => m.id)), dimg(d.id)), cur = q(`SELECT * FROM ${T.notes} WHERE department_id=? AND date=?`).get(d.id, body.date);
     if (a.shadowDrafts) {   // Drafts first: it waits for the manager
       if (!c.text.trim() && !/<(img|table|hr)/.test(c.html)) bad('Write something first.');
-      return { draft: SH.draft(user, a.shadow, 'dnote', { dept: d.id, date: body.date, html: c.html, base: cur ? cur.version : 0 }) };
+      const sent = SH.draft(user, a.shadow, 'dnote', { dept: d.id, date: body.date, html: c.html, base: cur ? cur.version : 0 }); DRAFTS.drop(T.scope, d.id, body.date, user.id);
+      return { draft: sent };
     }
     if (cur && !body.force && +body.version !== cur.version) { const e = new HttpError(409, (cur.updated_by ? nameOf(cur.updated_by) : 'Someone') + ' saved these meeting notes while you were editing.'); e.extra = { current: { html: cur.html, version: cur.version, updated_by: nameOf(cur.updated_by) } }; throw e; }
     const id = deptSave(user, d, body.date, c, cur, body.restore), n = q(`SELECT * FROM ${T.notes} WHERE id=?`).get(id);
     q(`INSERT INTO ${T.seen}(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at`).run(id, user.id, n.version, now());
     audit(user.id, cur ? `${T.log}_edited` : `${T.log}_added`, { detail: { department: d.id, date: body.date } });
+    DRAFTS.drop(T.scope, d.id, body.date, user.id);   // posted: their draft of this day is done
     if (a.shadow) SH.did(user, a.shadow, 'dnotes', { mark: ['dnote', id], link: '#/dept-notes/' + d.id });
     return { note: noteOut(n, user, a.manage, T) };
   });
+  DRAFT_WRITE[T.scope] = (u, id) => deptAccess(u, id).write;
+  draftRoutes(T.api, T.scope, (user, id) => { const d = dneed(user, id, 'write').dept; return { id: d.id, members: new Set(deptMembers(d.id).map((m) => m.id)), img: dimg(d.id) }; });
   route('POST', `${T.api}/:id/notes/import`, ({ user, params, body }) => {
     const a = dneed(user, params.id, 'manage'), d = a.dept, mode = ['skip', 'append', 'replace'].includes(body.mode) ? body.mode : 'skip';
     const list = Array.isArray(body.entries) ? body.entries : []; if (!list.length) bad('There are no meetings to import.'); if (list.length > 2000) bad('That is more than 2,000 entries. Split the file and import it in parts.');
@@ -1371,7 +1431,7 @@ module.exports = function setupTeamNotes(x) {
   route('POST', `${T.api}/:id/notes/move`, ({ user, params, body }) => {   // { from, to, version }
     const a = dneed(user, params.id, 'write'), d = a.dept;
     if (a.shadowDrafts) bad('Your manager reviews what you write here, so ask them to change the date.');
-    const n = moveDay(T.notes, 'department_id', d.id, user, body);
+    const n = moveDay(T.notes, 'department_id', d.id, user, body); DRAFTS.move(T.scope, d.id, body.from, body.to, user.id, n.version - 1, n.version);
     q(`INSERT INTO ${T.seen}(note_id,user_id,version,at) VALUES(?,?,?,?) ON CONFLICT(note_id,user_id) DO UPDATE SET version=excluded.version, at=excluded.at`).run(n.id, user.id, n.version, now());
     audit(user.id, `${T.log}_moved`, { detail: { department: d.id, from: body.from, to: body.to } });
     if (a.shadow) SH.did(user, a.shadow, 'dnotes', { mark: ['dnote', n.id], link: '#/dept-notes/' + d.id });

@@ -181,6 +181,15 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   demo people: when a module is added, add it to the demo too. Removing the demo leaves no row behind in any table
   (tests/dev.test.js compares every table's count before and after), so module tables that aren't cleared when a team,
   department or user is deleted are cleared there by hand.
+- Save as draft (Nov 23) in Team, Department and Leadership notes keeps a draft on the server (`note_drafts`), not just in
+  the browser, so it follows the writer to another computer. It's private to its author, even from the other people who
+  write the same notes: a day has one shared posted entry, so each writer's unfinished version is theirs until they post
+  it, and posting goes through the normal save (an earlier posted change shows as the usual "saved while you were editing"
+  choice). A draft is removed when its author can no longer write there, so nothing private outlives their access. Turned
+  down: a draft others can see (that's posting), and drafts in 1x1s (not asked for; the 1x1 editor keeps its device draft).
+- Week's numbers in a 1x1 (Nov 23) inserts a table by channel (layout "A" of three shown: one week by channel; the others
+  were this week against last week, and the last four weeks): tasks, tasks a day, share of the week, a Total row and the
+  median time. An ordinary note table, so it can be edited or charted. Team notes keep their stat pills (team totals).
 
 ## Parked (designed or discussed, not built)
 

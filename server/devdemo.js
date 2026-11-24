@@ -226,6 +226,7 @@ module.exports = function setupDev(x) {
       q("DELETE FROM note_versions WHERE kind='oneone' AND note_id IN (SELECT e.id FROM oneone_entries e JOIN oneone_threads t ON t.id=e.thread_id WHERE t.manager_id IN " + inList(users0) + ' OR t.agent_id IN ' + inList(users0) + ')').run(...users0, ...users0);
       q('DELETE FROM bl_posts WHERE scope IN ' + inList([...teams.map((t) => 't' + t), ...d.map((x) => 'd' + x)]) + ' OR created_by IN ' + inList(users0)).run(...teams.map((t) => 't' + t), ...d.map((x) => 'd' + x), ...users0);
       q('DELETE FROM xt_skills WHERE department_id IN ' + inList(d)).run(...d);   // their levels and plans go with them
+      try { q("DELETE FROM note_drafts WHERE (scope='team' AND scope_id IN " + inList(teams) + ") OR (scope IN ('dept','lead') AND scope_id IN " + inList(d) + ')').run(...teams, ...d); } catch {}   // demo drafts (the table comes with team notes)
       q('DELETE FROM care_rubrics WHERE department_id IN ' + inList(d)).run(...d);
       q('DELETE FROM file_spaces WHERE team_id IN ' + inList(teams) + ' OR department_id IN ' + inList(d) + ' OR lead_dept_id IN ' + inList(d)).run(...teams, ...d, ...d);   // their folders go with them
       q('DELETE FROM shadow_log WHERE team_id IN ' + inList(teams)).run(...teams); q('DELETE FROM shadow_marks WHERE user_id IN ' + inList(users0)).run(...users0);

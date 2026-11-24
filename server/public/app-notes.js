@@ -73,8 +73,9 @@ CHANGE.edAudio = async (el) => {
   restoreRange(id); document.execCommand('insertHTML', false, '<p><audio controls controlslist="nodownload" preload="none" src="' + esc(j.url) + '"></audio></p><p><br></p>');
   ED[id].body.dispatchEvent(new Event('input')); toast('Recording added. It plays for you, ' + ((CP.scope.members && CP.scope.members[0] && CP.scope.members[0].name.split(' ')[0]) || 'the agent') + ' and your director, and is kept 90 days.');
 };
-// ---------- Week's numbers: a week from Agent metrics, dropped into the notes as stat pills ----------
-// In a 1x1 it's the agent's own week; in team notes it's the team's totals. The button only shows when whoever is writing
+// ---------- Week's numbers: a week from Agent metrics, dropped into the notes ----------
+// In a 1x1 it's the agent's own week, as a table by channel (tasks, a day, share, a total row, then the median time);
+// in team notes it's the team's totals, as stat pills. The button only shows when whoever is writing
 // can see Agent metrics for them and there's a week to use. Each channel's pill has its Agent metrics color.
 const WKN = { d: null };
 const WK_CH = { email: 'Email', sms: 'SMS', voicemail: 'Voicemail', outbound: 'Outbound call', inbound: 'Inbound call', livechat: 'Live chat', callback: 'Callback' };
@@ -102,6 +103,16 @@ ACT.weekNums = (b) => {
   const ch = Object.entries(w.ch || {}).sort((x, y) => y[1] - x[1]).map(([k, n]) => pill('ch-' + k, WK_CH[k] || k, n, perDay(n))).join(' ');
   const more = d.kind === 'team' || w.median == null ? '' : ' ' + pill('', 'Median', r1(w.median) + ' min');
   restoreRange(ed);
+  if (d.kind !== 'team') {   // a 1x1: an ordinary table in the note, so it can be edited, added to or charted afterwards
+    const all = Object.entries(w.ch || {}).sort((x, y) => y[1] - x[1]), sum = all.reduce((t, [, n]) => t + n, 0), tot = w.tasks == null ? sum : w.tasks;
+    const pct = (n) => (tot > 0 ? Math.round((n / tot) * 100) + '%' : ''), dash = (v) => (v == null ? '–' : v);
+    const mm = (m) => { m = Math.round(m); return m < 60 ? Math.max(1, m) + ' min' : Math.floor(m / 60) + ' hr' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); };
+    const rows = all.map(([k, n]) => '<tr><td><span class="stat stat-ch-' + esc(k) + '">' + esc(WK_CH[k] || k) + '</span></td><td>' + n + '</td><td>' + dash(perDay(n)) + '</td><td>' + pct(n) + '</td></tr>').join('');
+    document.execCommand('insertHTML', false, '<p><strong>Week of ' + wkRange(w) + '</strong></p><table><thead><tr><th>Channel</th><th>Tasks</th><th>A day</th><th>Share</th></tr></thead><tbody>' + rows +
+      '<tr><td><strong>Total</strong></td><td><strong>' + dash(w.tasks) + '</strong></td><td><strong>' + dash(w.perDay == null ? null : r1(w.perDay)) + '</strong></td><td></td></tr></tbody></table>' +
+      (w.median == null ? '' : '<p>Median time to finish a task: <strong>' + mm(w.median) + '</strong></p>') + '<p><br></p>');
+    return ED[ed].body.dispatchEvent(new Event('input'));
+  }
   document.execCommand('insertHTML', false, '<p><strong>' + (d.kind === 'team' ? esc(d.name) + ', week' : 'Week') + ' of ' + wkRange(w) + '</strong></p><p>' + pill('gray', 'Tasks', w.tasks == null ? '–' : w.tasks, d.kind === 'team' || w.perDay == null ? null : r1(w.perDay)) + (ch ? ' ' + ch : '') + more + '</p><p><br></p>');
   ED[ed].body.dispatchEvent(new Event('input'));
 };
@@ -419,7 +430,8 @@ ACT.edPill = (b) => {
 };
 
 // ---------- floating composer: one per page, for a team's or a 1x1's day ----------
-// scope = { key, title, load(date) -> {note, previous}, save(date, html, version, force) -> saved, members, after() }
+// scope = { key, title, load(date) -> {note, previous, draft}, save(date, html, version, force) -> saved, members, after() }
+// scope.draftBase (Team, Department and Leadership notes): adds Save as draft, kept on the server for you alone until you post
 const CP = { scope: null, date: null, version: null, dirty: false, timer: null };
 const cpPos = () => { try { return JSON.parse(lsGet('at.cpPos', 'null')); } catch { return null; } };
 function composerShell() {
@@ -446,16 +458,22 @@ async function openComposer(date) {
   const owner = CP.owner, el = composerShell(), r = await sc.load(date);
   if (CP.scope !== sc || CP.owner !== owner || !S.me || S.me.id !== owner) return;
   CP.date = date; CP.version = r.note ? r.note.version : null; CP.dirty = false; CP.previous = r.previous; CP.template = r.template || null; CP.canTemplate = !!r.canTemplate;
+  const sd = CP.srvDraft = sc.draftBase && r.draft ? r.draft : null; if (sd) CP.version = sd.base ?? null;   // your saved draft opens instead of the posted notes
+  const start = sd ? sd.html : r.note ? r.note.html : r.template ? r.template.html : '';
   let draft = null; try { draft = JSON.parse(lsGet(draftKey(date), 'null')); } catch {}
   el.innerHTML = '<header class="cph" data-drag="1">' + ic('pencil') + '<label class="sr" for="cpDate">Date</label><input type="date" id="cpDate" value="' + date + '" data-change="cpDate">' +
     '<b class="cptitle">' + esc(sc.title) + '</b>' + (r.template ? '<button class="btn sm" data-act="cpTemplate" title="Start from the team’s daily template">Use template</button>' : '') + (r.previous ? '<button class="btn sm" data-act="cpYesterday" title="Copy the layout of the ' + niceY(r.previous.date) + ' notes">Start from last notes</button>' : '') +
     '<button class="ibtn" data-act="cpMin" aria-label="Minimize">—</button></header>' +
     '<div class="cpwarn" id="cpWarn" hidden></div><div class="cpcarry" id="cpCarry" hidden></div>' + editorHtml('cpEd', { members: sc.members, upload: sc.upload, audio: sc.audio, tables: true, nums: !!(sc.care || sc.metricsTeam), care: sc.care ? { rubric: isMgr() && S.nav.leads && S.nav.leads.length } : null, label: sc.title, placeholder: r.note ? '' : 'Notes for ' + nice(parse(date)) + '…' }) + (sc.care ? '<div id="cpCare" class="cpcare" hidden></div>' : '') +
-    '<footer class="cpf"><span class="muted" id="cpState">' + (r.note ? 'Editing the ' + niceY(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + niceY(date) + (r.template ? ', started from the team’s template' : '')) + '</span>' +
-    (r.canTemplate && sc.tplBase ? '<button class="linkbtn" data-act="cpSaveTpl" title="New days start from what’s in the box">Save as template</button>' : '') + '<button class="btn" data-act="cpCancel">Close</button><button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>' +
+    '<footer class="cpf"><span class="muted" id="cpState">' + (sd ? 'Your draft, not posted yet' : r.note ? 'Editing the ' + niceY(date) + ' notes' + (r.note.updated_by ? ' · last saved by ' + esc(r.note.updated_by) : '') : 'New notes for ' + niceY(date) + (r.template ? ', started from the team’s template' : '')) + '</span>' +
+    (r.canTemplate && sc.tplBase ? '<button class="linkbtn" data-act="cpSaveTpl" title="New days start from what’s in the box">Save as template</button>' : '') + '<button class="btn" data-act="cpCancel">Close</button>' + (sc.draftBase ? '<button class="btn" data-act="cpDraftSave" title="Keep it for later. Only you can see it until you post it.">Save as draft</button>' : '') + '<button class="btn primary" data-act="cpSave">' + (r.note ? 'Save' : 'Post') + '</button></footer>' +
     '<span class="cpgrip l" data-resize="l" title="Drag to resize. Double-click for the normal size." aria-hidden="true"></span><span class="cpgrip r" data-resize="r" title="Drag to resize. Double-click for the normal size." aria-hidden="true"></span>';
-  mountEditor('cpEd', { html: r.note ? r.note.html : r.template ? r.template.html : '', members: sc.members, upload: sc.upload, tables: true, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
-  if (draft && draft.html && draft.html !== (r.note ? r.note.html : r.template ? r.template.html : '')) {
+  mountEditor('cpEd', { html: start, members: sc.members, upload: sc.upload, tables: true, onChange: () => { CP.dirty = true; clearTimeout(CP.timer); CP.timer = setTimeout(saveDraft, 800); }, onSubmit: () => ACT.cpSave() });
+  if (sd) {
+    const warn = $('#cpWarn'); warn.hidden = false;
+    warn.innerHTML = 'This is your draft from ' + esc(when(sd.at)) + '. Only you can see it until you post it.' + (r.note && sd.base !== r.note.version ? ' The posted notes for this day changed since' + (r.note.updated_by ? ' (' + esc(r.note.updated_by) + ')' : '') + '.' : '') + ' <button class="linkbtn danger" data-act="cpDraftDiscard">Discard draft</button>';
+  }
+  if (draft && draft.html && draft.html !== start && (!sd || draft.at > sd.at)) {
     const warn = $('#cpWarn'); warn.hidden = false;
     warn.innerHTML = 'You have an unsaved draft for this day from ' + when(draft.at) + '. <button class="linkbtn" data-act="cpDraft">Restore it</button> · <button class="linkbtn danger" data-act="cpDraftDrop">Discard</button>';
     CP.draft = draft;
@@ -476,6 +494,33 @@ function saveDraft() {
   return saved;
 }
 ACT.cpOpen = () => openComposer();
+// Save as draft: kept on the server for you alone (any device) until you post it; posting removes it
+ACT.cpDraftSave = async () => {
+  const sc = CP.scope, date = CP.date; if (!sc || !sc.draftBase || CP.saving) return;
+  CP.saving = true;
+  try {
+    await api('PUT', sc.draftBase + '/notes/draft', { date, html: editorValue('cpEd'), base: CP.version });
+    if (CP.scope !== sc || CP.date !== date) return;
+    clearTimeout(CP.timer); lsSet(draftKey(date), ''); CP.dirty = false; closeComposer(); toast('Saved as a draft. Only you can see it until you post it.'); sc.after && sc.after(date);
+  } catch (e) { toast(e.message); } finally { CP.saving = false; }
+};
+ACT.cpDraftDiscard = async () => {
+  const sc = CP.scope, date = CP.date; if (!sc || !sc.draftBase) return;
+  try {
+    const was = (await api('DELETE', sc.draftBase + '/notes/draft?date=' + date)).draft;
+    clearTimeout(CP.timer); lsSet(draftKey(date), ''); CP.dirty = false;
+    if (CP.scope === sc) await openComposer(date);
+    sc.after && sc.after(date);
+    toast('Draft discarded.', was ? { label: 'Undo', fn: async () => { try { await api('PUT', sc.draftBase + '/notes/draft', { date, html: was.html, base: was.base }); if (CP.scope === sc && CP.date === date && !$('#composer').hidden) await openComposer(date); sc.after && sc.after(date); toast('Draft put back.'); } catch (e) { toast(e.message); } } } : undefined);
+  } catch (e) { toast(e.message); }
+};
+// the drafts you've saved on a notes page: only ever yours
+function draftsBar(d) {
+  const ds = d.drafts || []; if (!ds.length || !d.access.write) return '';
+  return '<div class="banner info noprint tndrafts">' + ic('pencil') + '<span>' + (ds.length === 1 ? 'You have a draft' : 'You have ' + ds.length + ' drafts') + ', only you can see ' + (ds.length === 1 ? 'it' : 'them') + ':</span>' +
+    ds.map((x) => '<button class="linkbtn" data-act="tnDraftOpen" data-date="' + x.date + '">' + esc(niceY(x.date)) + '</button>').join('') + '</div>';
+}
+ACT.tnDraftOpen = (b) => openComposer(b.dataset.date);
 ACT.cpMin = () => { saveDraft(); closeComposer(true); };
 ACT.cpCancel = () => { if (CP.dirty) saveDraft(); closeComposer(true); };
 ACT.cpDraft = () => { setEditorHtml('cpEd', CP.draft.html); CP.version = CP.draft.base ?? null; CP.dirty = true; saveDraft(); $('#cpWarn').hidden = true; };
@@ -737,10 +782,10 @@ async function viewTeamNotes(teamId, extra) {
   const sh = A.shared;
   shell('teamnotes', (isDir() ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← All teams</a>' : team.shared ? '<a href="#/team-notes" class="noprint" style="font-size:13px;text-decoration:none">← ' + (own.length ? 'Your team’s notes' : 'Team notes') + '</a>' : notesSwitch('team')) + '<header class="between"><div><h1>' + (isDir() ? esc(d.team.name) : 'Team notes') + helpLink(isDir() ? 'team-notes-director' : team.shared ? 'covering' : isMgr() ? 'writing-team-notes' : 'reading-team-notes') + '</h1><p class="sub">Daily meeting notes for <b>' + esc(d.team.name) + '</b>.' + (team.shared ? '' : ' Only people on this team' + (A.shareAdmin ? ' and anyone you share it with' : '') + ' can see them.') + '</p></div>' +
     '<div class="row noprint">' + (!isDir() && others.length && !team.shared ? '<button class="btn" data-act="tnOthers">Other teams <span class="muted">' + others.length + '</span></button>' : '') + (A.shareAdmin || A.manage ? dropMenu('Manage', (A.shareAdmin ? '<button class="flmi" data-act="teamShare" data-id="' + team.id + '">Sharing</button>' : '') + (A.manage ? '<button class="flmi" data-act="tnTakers">Note takers' + (d.takers.length ? ' (' + d.takers.length + ')' : '') + '</button><button class="flmi" data-act="tnHeader">Edit team header</button><button class="flmi" data-act="tnTemplate">Daily template</button><button class="flmi" data-act="tnImport">Import notes</button><button class="flmi" data-act="tnBulk">Remove days</button><button class="flmi" data-act="nbin" data-base="' + TN.base + '/notes">Recycle bin</button>' : '')) : '') +
-    (A.write ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + (d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
+    (A.write ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' ' + ((d.drafts || []).some((x) => x.date === today) ? 'Continue today’s draft' : d.notes.some((n) => n.date === today) ? 'Edit today’s notes' : 'Add today’s notes') + '</button>' : '') + '</div></header>' +
     (sh ? '<p class="banner info noprint" style="margin:0">' + (sh.readOnly ? 'Shared with your manager' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + '. You can read these notes.' : 'Shared with you' + (sh.owner ? ' by <b>' + esc(sh.owner) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[sh.level]) + (sh.until ? ' until ' + nice(parse(sh.until)) : ', ongoing') + '. You can read and write the notes.') + '</p>' : '') +
     (own.length > 1 && !isDir() && !team.shared ? '<div class="teamtabs noprint">' + own.map((t) => '<button data-act="tnTeam" data-id="' + t.id + '"' + (t.id === team.id ? ' class="on"' : '') + '>' + esc(t.name) + '</button>').join('') + '</div>' : '') +
-    teamHeader(d) + remindersBox(d) +
+    teamHeader(d) + remindersBox(d) + draftsBar(d) +
     pinsSlot() + '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
     '<label class="sr" for="tnJump">Jump to date</label><input type="date" id="tnJump" data-change="tnJump" value="' + (TN.around || '') + '" title="Jump to a date">' +
     '<button class="btn" data-act="tnPrint">Print a month</button></div>' +
@@ -749,6 +794,7 @@ async function viewTeamNotes(teamId, extra) {
     (d.older && !TN.q ? '<button class="btn noprint" data-act="tnOlder" style="align-self:flex-start">Load older notes</button>' : ''));
   paintBadges();
   if (A.write) setComposerScope({ key: 'team' + team.id, carry: true, metricsTeam: (S.nav.metrics || []).some((m) => m.id === team.id) ? team.id : null, tplBase: '/api/teams/' + team.id, upload: '/api/teams/' + team.id + '/images', title: d.team.name + ' notes', pill: 'Today’s notes', today, members: d.members,
+    draftBase: '/api/teams/' + team.id,
     load: (date) => api('GET', '/api/teams/' + team.id + '/notes/day?date=' + date),
     save: (date, html, version, force) => api('PUT', '/api/teams/' + team.id + '/notes/day', { date, html, version, force }),
     move: (from, to, version) => api('POST', '/api/teams/' + team.id + '/notes/move', { from, to, version }).then((r) => r.note.version),
@@ -779,9 +825,9 @@ async function viewDeptNotes(deptId, extra, lead) {
   shell(nav, notesSwitch(lead ? 'lead' : 'dept') +
     '<header class="between"><div><h1>' + (lead ? 'Leadership notes' + (ds.length > 1 ? ': ' + esc(dept.name) : '') + helpLink('lead-notes') : esc(dept.name) + helpLink(isMgr() ? 'dept-notes-write' : 'dept-notes-read')) + '</h1><p class="sub">' + (lead ? 'Meeting notes for ' + (dept.director ? esc(dept.director) + ' and the ' : 'the ') + esc(dept.name) + ' managers. Only the director and the managers of the department’s teams see them; agents and admins never do.' : 'Notes from the ' + esc(dept.name) + ' department meeting. Everyone in the department can read them; its managers' + (dept.director ? ' and director' : '') + ' write them.') + '</p></div>' +
     '<div class="row noprint">' + (A.manage ? '<button class="btn" data-act="tnHeader">Edit ' + (lead ? '' : 'department ') + 'header</button><button class="btn" data-act="tnImport">Import notes</button><button class="btn" data-act="tnBulk">Remove days</button><button class="btn" data-act="nbin" data-base="' + TN.base + '/notes">' + ic('archive') + ' Recycle bin</button>' : '') +
-    (A.write ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ' Add meeting notes</button>' : '') + '</div></header>' +
+    (A.write ? '<button class="btn primary" data-act="cpOpen">' + ic('pencil') + ((d.drafts || []).some((x) => x.date === today) ? ' Continue today’s draft' : ' Add meeting notes') + '</button>' : '') + '</div></header>' +
     (ds.length > 1 ? '<div class="teamtabs noprint">' + ds.map((x) => '<button data-act="dnDept" data-id="' + x.id + '" data-lead="' + (lead ? 1 : 0) + '"' + (x.id === dept.id ? ' class="on"' : '') + '>' + esc(x.name) + (x.unread.count && x.id !== dept.id ? ' <span class="nbadge">' + x.unread.count + '</span>' : '') + '</button>').join('') + '</div>' : '') +
-    teamHeader(d) +
+    teamHeader(d) + draftsBar(d) +
     pinsSlot() + '<div class="tn-bar noprint"><form data-form="tnSearch" class="row" style="gap:8px"><input name="q" type="search" placeholder="Search notes" value="' + esc(TN.q) + '" style="width:240px" aria-label="Search notes"><button class="btn" type="submit">Search</button>' + (TN.q || TN.around ? '<button class="btn" type="button" data-act="tnClear">Show latest</button>' : '') + '</form>' +
     '<label class="sr" for="tnJump">Jump to date</label><input type="date" id="tnJump" data-change="tnJump" value="' + (TN.around || '') + '" title="Jump to a date">' +
     '<button class="btn" data-act="tnPrint">Print a month</button></div>' +
@@ -790,6 +836,7 @@ async function viewDeptNotes(deptId, extra, lead) {
     (d.older && !TN.q ? '<button class="btn noprint" data-act="tnOlder" style="align-self:flex-start">Load older notes</button>' : ''));
   paintBadges();
   if (A.write) setComposerScope({ key: K + dept.id, upload: TN.base + '/images', title: lead ? 'Leadership notes' + (ds.length > 1 ? ', ' + dept.name : '') : dept.name + ' meeting notes', pill: lead ? 'Leadership notes' : 'Meeting notes', today, members: d.members,
+    draftBase: TN.base,
     load: (date) => api('GET', TN.base + '/notes/day?date=' + date),
     save: (date, html, version, force) => api('PUT', TN.base + '/notes/day', { date, html, version, force }),
     move: ((base) => (from, to, version) => api('POST', base + '/notes/move', { from, to, version }).then((r) => r.note.version))(TN.base),

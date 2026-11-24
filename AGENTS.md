@@ -237,6 +237,11 @@ list of rules.
   the people Trained on one skill. `crosstrain.*` audit entries hold no names,
   skills or levels and are hidden from the admin's log. Backups: levels ride with a team's roster (the attendance part) and the
   skill list with a department backup; imports add what's missing and never change a level that's there.
+- **Note drafts** (`note_drafts` in `server/teamnotes.js`; **Save as draft** in the editor, `app-notes.js`): one person's
+  unposted version of one day in Team, Department or Leadership notes. **Only its author ever sees it**: never the other
+  writers of those notes, the team, a director, a shadow's manager or an admin, and never the audit log or a team's data
+  export. Posting (or a shadow's Drafts first send) removes it. It lasts only while its author can still write those notes:
+  `pruneDrafts()` drops it on the next page load of those notes and in an hourly sweep. 1x1s don't have it.
 - **CARE reviews** (`server/care.js`, set up from `teamnotes.js` because it uses the 1x1 access helpers; starting rubrics in
   `server/care-rubric.js`; front end `public/care.js` (lazy, `window.CDCARE`) plus `careBlock()` in `app-notes.js`; tables
   `care_rubrics`/`care_reviews`; decided Nov 17): a scored review of one call or email inside a day of an **agent's** 1x1 (never a
@@ -255,8 +260,9 @@ list of rules.
   and can be renamed; a finished review saved on a day that already has notes bumps that day's version so it reads as **New**
   to the agent; `CARE.monthOf(t)` gives the current month's average and count for the line at the top of a 1x1 (same readers as
   the thread); **Week's numbers** in the editor (`weekNumsCheck()`/`ACT.weekNums` in app-notes.js) reads `GET /api/metrics/weeks?user=` (a 1x1: the
-  agent's own last 12 weeks) or `?team=` (team notes: the team's totals, no names, nothing per agent) and inserts stat pills, one per
-  channel in its Agent metrics color (`stat-ch-*`, allowed by the sanitizer). Same access as Agent metrics, never the report average.
+  agent's own last 12 weeks) or `?team=` (team notes: the team's totals, no names, nothing per agent). In a 1x1 it inserts a table by channel
+  (tasks, a day, share, a Total row, then the median time); in team notes, stat pills. Either way each channel is a pill in its
+  Agent metrics color (`stat-ch-*`, allowed by the sanitizer). Same access as Agent metrics, never the report average.
   Team totals in team notes are read by everyone who reads those notes: that's the writer's choice, like typing them (Nov 18).
 - **Outage board** (`server/outage.js`, front end `public/outage.js`, `ob_*` tables; a **department** module, so its switch is `ob_dept`, and `modules.js` only has a `deptMod` entry for the admin switch and counts): readable by everyone in the department (director, managers who own a team in it, those teams' agents); `roleOf()` gives lead / crew / viewer. Leads (director and managers) turn it on, set Report an issue and history (7/14/30 days), and pick the Outage team (people or whole teams). Leads and the Outage team define services and set states; viewers only read and, when reports are on, report an issue. Reports are read and handled only by leads and the Outage team; an agent sees only their own. Off or not in the department is a 404/403; admins never see it (no admin page, `outage.*` audit entries hold no names or text and are hidden from the admin's log). One open incident per service. Planned maintenance ends itself (`sweep()` on reads and in `prune()`); times are converted server-side in the sender's zone. The Home card is first and can't be hidden, and only appears while something is out or planned within 24 hours. The department backup carries it with the notes part.
 - **Leadership notes** (`/api/leadnotes/:id/notes`, `lead_*` tables; the same code as Department notes, `noteSpace()` in `teamnotes.js`): a department's director and the managers who own a team in it read and write them; never agents (even on its teams), managers outside it or admins. @mentions only reach those leaders. Pictures are `note_images` scope `lead`. `lead.notes*` audit entries are hidden from the admin's log. The director's department backup carries them (`leadNotes`, restored with the notes part unless `lead=0`, members = the leaders), and Catch up shows unread ones.

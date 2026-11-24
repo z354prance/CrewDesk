@@ -6,7 +6,7 @@ A map of how CrewDesk is put together, for developers and AI assistants. The rul
 
 ```
 server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore, My department, an org chart (/api/org)
-server/teamnotes.js    team notes (one rich page per team per day), 1x1s, pictures, the HTML sanitizer, director status
+server/teamnotes.js    team notes (one rich page per team per day, with private drafts), 1x1s, pictures, the HTML sanitizer, director status
 server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords)
 server/extcal.js       CalDAV client: shows a person's other calendars (any CalDAV server) read-only in CrewDesk
 server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE)
@@ -153,6 +153,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `people` | attendance records (an agent's record; can exist without a sign-in), `team_id`, settings (weeks/days/hours/months) |
 | `entries` | attendance entries: date, hours, `cat` absent/planned, type, note, soft-deleted |
 | `dept_notes`, `dept_note_seen`, `dept_note_reacts`, `dept_note_mentions`, `dept_board` | department meeting notes: the same shape as team notes, keyed by `department_id`; pictures use scope `dept` |
+| `note_drafts` | Save as draft in Team, Department and Leadership notes: `scope` (`team`/`dept`/`lead`), `scope_id`, `date`, `user_id`, `html`, `base` (the posted version it started from). Only its author reads it; posting removes it; `pruneDrafts()` drops it once the author can't write there |
 | `lead_notes`, `lead_note_seen`, `lead_note_reacts`, `lead_note_mentions`, `lead_board` | Leadership notes: the same shape as department notes (`noteSpace()` in teamnotes.js runs both), for a department's director and its managers only |
 | `team_members`, view `team_people` | extra teams for cross-trained agents (up to two, same department as the home team). `team_people` lists everyone on a team: home rows (`home=1`) and extra rows that still qualify. Use it (or `personTeams()`) for "who's on this team" outside attendance |
 | `teams`, `team_access`, `departments` | structure and sharing. `team_access.level` is `notes`/`attview`/`full`, `until` (null = ongoing), `agents`, `granted_by`; `shareFor()` in server.js returns a share that's in force |
