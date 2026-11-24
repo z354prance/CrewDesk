@@ -731,6 +731,7 @@ async function syncSession(force) {
     await loadNav(); await refreshBadges();
     const nav = $('nav.side'), now2 = nav ? sideHtml(S.active) : null;
     if (nav && before !== now2 && !nav.contains(document.activeElement)) { nav.outerHTML = now2; paintBadges(); sideFade(); }
+    if (window.CDFEST) window.CDFEST.apply();   // a redrawn sidebar, or a new day: Holiday touches follow
   } catch {} finally { syncing = false; }
 }
 setInterval(() => { if (S.me && !S.me.mustChange) syncSession(); }, 5 * 60e3);

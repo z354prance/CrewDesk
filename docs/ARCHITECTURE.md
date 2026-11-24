@@ -88,6 +88,7 @@ server/public/
   crosstrain.js        Crosstrain Matrix: each team's agents against the department's skills, the skill form (wrapped, window.CDXT; lazy-loaded)
   cards.js             Cards page, one card, signing, Start a card, birthdays, the Home pieces and confetti (wrapped, window.CDCARDS)
   bulletin.js          Bulletin page and the onboarding checklist on an agent's record and Home
+  fest.js              Holiday touches: which holiday is near for the person's time zone, and its hat, sidebar scene and Home pattern (wrapped, window.CDFEST)
   guide.js             the User guide: one topic per feature, shown by role, plus the "What's new" lines (keep it current, see AGENTS.md)
 helper/snapshot/server.js  the website snapshot helper: its own small process in the Docker image, drives Chromium (no npm packages)
 Dockerfile, docker-compose.yml, DEPLOY.md   how it runs in production (SETUP.txt is the one-page version)
@@ -159,7 +160,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `teams`, `team_access`, `departments` | structure and sharing. `team_access.level` is `notes`/`attview`/`full`, `until` (null = ongoing), `agents`, `granted_by`; `shareFor()` in server.js returns a share that's in force |
 | `holidays` | company holidays (fixed date, nth weekday, or one-off), with hours |
 | `audit` | activity log (actions and small details; never 1x1 or planner contents) |
-| `app_settings` | key/value settings (`signup`; single sign-on: `sso_on`, `sso_issuer`, `sso_client_id`, `sso_secret` (encrypted), `sso_label`) |
+| `app_settings` | key/value settings (`signup`; `fest`: Holiday touches for everyone, on unless `0`; single sign-on: `sso_on`, `sso_issuer`, `sso_client_id`, `sso_secret` (encrypted), `sso_label`) |
 | `pw_requests` | "Forgot your password?" from a locked sign-in: who asked and when, and who gave the temporary password (or that they signed in after all). Open for a day; shown to their manager, director and the admins |
 | `prep_settings` | Per team: whether 1x1 Prep lists time over Break and Lunch limits (off to start; the team's manager turns it on) |
 | `team_board` (header, logo and the daily `template`), `team_notes`, `team_note_takers`, `team_note_seen`, `team_note_reacts`, `team_note_mentions`, `team_reminders` | team notes |

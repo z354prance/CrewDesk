@@ -381,8 +381,8 @@ const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const k
     mode: h.mode === 'pages' ? 'pages' : 'scroll', pages, on }; };   // size: a card's columns (1–2) and rows (1–4) set in Edit layout   // fold/open: cards shown as one line, and default-folded ones someone opened   // short/tall: cards kept at a fixed height (they scroll)
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5), ...(v.care ? { care: true } : {}) }; };   // care: the CARE average column, off until ticked
-function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb, ...(p.home3 ? { home3: true } : {}) }; }   // home3: Home three cards across on very wide screens
-const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, shadow: SH && u.role === 'agent' ? SH.forMe(u) : null, feedback: feedbackOn(), fbNew: FEEDBACK && u.role !== 'admin' ? FEEDBACK.newFor(u.id) : 0, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
+function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb, ...(p.home3 ? { home3: true } : {}), ...(p.nofest ? { nofest: true } : {}) }; }   // home3: Home three cards across on very wide screens; nofest: Holiday touches off
+const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, shadow: SH && u.role === 'agent' ? SH.forMe(u) : null, feedback: feedbackOn(), fest: festOn(), fbNew: FEEDBACK && u.role !== 'admin' ? FEEDBACK.newFor(u.id) : 0, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -538,13 +538,15 @@ route('POST', '/api/signup', { auth: false }, async ({ body, req, res }) => {
   return { ok: true };
 });
 const feedbackOn = () => true;   // the Feedback button is always on (Nov 13: no switch)
+const festOn = () => getSetting('fest', '1') === '1';   // Holiday touches for everyone (each person can still turn them off for themselves)
 let FEEDBACK = null;   // set once server/feedback.js loads; publicUser asks it for unread replies   // the sidebar's Feedback button (server/feedback.js)
-route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), feedback: feedbackOn() }; });
+route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), feedback: feedbackOn(), fest: festOn() }; });
 route('PATCH', '/api/admin/settings', ({ user, body }) => {
   requireAdmin(user);
   // logged only when it actually changes
   if (body.signup != null && signupOpen() !== !!body.signup) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
-  return { signup: signupOpen(), feedback: feedbackOn() };
+  if (body.fest != null && festOn() !== !!body.fest) { setSetting('fest', body.fest ? '1' : '0'); audit(user.id, 'settings.fest', { detail: { on: !!body.fest } }); }
+  return { signup: signupOpen(), feedback: feedbackOn(), fest: festOn() };
 });
 // ---------- someone signed up who's probably already on a roster (a nickname, a first name only) ----------
 const NICK = [['jacob', 'jake', 'jay'], ['michael', 'mike', 'mikey'], ['william', 'will', 'bill', 'billy', 'liam'], ['robert', 'rob', 'bob', 'bobby', 'robbie'], ['richard', 'rick', 'rich', 'ricky'],
@@ -803,6 +805,7 @@ route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
   if (b.att !== undefined) next.att = cleanAtt(b.att);   // Team attendance: sort, who to show, columns
   if (b.density !== undefined) next.density = b.density === 'compact' ? 'compact' : null;   // Compact: tighter spacing everywhere
   if (b.home3 !== undefined) { if (b.home3) next.home3 = true; else delete next.home3; }   // Home: three columns on very wide screens (off to start)
+  if (b.fest !== undefined) { if (b.fest) delete next.nofest; else next.nofest = true; }   // Holiday touches (on to start)
   if (b.nav !== undefined) next.nav = b.nav === 'rail' ? 'rail' : null;   // the sidebar folded down to icons
   if (b.tz !== undefined) { if (b.tz !== null && !validZone(b.tz)) throw new HttpError(400, 'Choose a time zone from the list.'); next.tz = b.tz; }
   if (b.devTz !== undefined && validZone(b.devTz)) next.devTz = b.devTz;   // what this device says, kept for when nothing's chosen

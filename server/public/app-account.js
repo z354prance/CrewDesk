@@ -81,6 +81,7 @@ function lookPaint() {
       '<div class="lookrow"><div><b>Compact layout</b><p class="sub">Tighter spacing, so more rows fit on the screen. Good for big teams.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookDensity"' + (L.density === 'compact' ? ' checked' : '') + ' aria-label="Compact layout"></label></div>' +
       '<div class="lookrow"><div><b>Three columns on Home</b><p class="sub">On very wide screens, Home shows three cards across. A full-width card takes two of the three. Edit layout still works on two columns.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookHome3"' + (S.me.prefs && S.me.prefs.home3 ? ' checked' : '') + ' aria-label="Three columns on Home"></label></div>' +
       '<div class="lookrow"><div><b>Text size</b><p class="sub">Makes text and spacing larger or smaller everywhere.</p></div><select data-change="lookSize" aria-label="Text size">' + TEXT_SIZES.map((t) => '<option value="' + t[0] + '"' + (t[0] === L.size ? ' selected' : '') + '>' + t[1] + ' (' + t[0] + '%)</option>').join('') + '</select></div>' +
+      (S.me.fest ? '<div class="lookrow"><div><b>Holiday touches</b><p class="sub">Around major holidays, a hat on the logo and a little decoration in the sidebar and on Home, for 3 days before and after. The holidays follow your time zone’s country.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookFest"' + (S.me.prefs && S.me.prefs.nofest ? '' : ' checked') + ' aria-label="Holiday touches"></label></div>' : '') +
       '<div class="lookrow"><div><b>Colorblind-friendly status colors</b><p class="sub">Shows on-track and over-the-line in blue and orange instead of green and red.</p></div><label class="lookcb"><span class="cbdots"><i style="background:#0072B2"></i><i style="background:#E69F00"></i></span><input type="checkbox" data-change="lookCb"' + (L.cb ? ' checked' : '') + ' aria-label="Colorblind-friendly status colors"></label></div>' +
     '</div>' + tzRow() + '<div style="margin-top:16px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
 }
@@ -97,8 +98,9 @@ ACT.lookPalette = (el) => saveLook({ palette: el.dataset.v === 'crewdesk' ? null
 CHANGE.lookSize = (el) => saveLook({ size: +el.value });
 CHANGE.lookCb = (el) => saveLook({ cb: el.checked });
 CHANGE.lookHome3 = (el) => saveLook({ home3: el.checked });
+CHANGE.lookFest = async (el) => { await saveLook({ fest: el.checked }); if (window.CDFEST) window.CDFEST.apply(); };
 CHANGE.lookDensity = (el) => saveLook({ density: el.checked ? 'compact' : null });
-ACT.lookReset = () => saveLook({ scheme: 'light', palette: null, size: 100, cb: false, density: null, home3: false });
+ACT.lookReset = async () => { await saveLook({ scheme: 'light', palette: null, size: 100, cb: false, density: null, home3: false, fest: true }); if (window.CDFEST) window.CDFEST.apply(); };
 // ---------- backup & restore: my own things, and (for managers) a whole team ----------
 async function dataPaint() {
   const box = $('#dataBox'); if (!box) return;

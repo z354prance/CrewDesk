@@ -5,7 +5,7 @@
 async function viewUsers() {
   let rest = null; try { rest = JSON.parse(lsGet('at.restored', 'null')); localStorage.removeItem('at.restored'); } catch {}
   const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]);
-  S.adminTeams = at; S.users = users.filter((u) => !u.demo); S.devOn = !!S.me.dev; S.signupOn = !!st.signup;   // demo accounts are on the Dev page
+  S.adminTeams = at; S.users = users.filter((u) => !u.demo); S.devOn = !!S.me.dev; S.signupOn = !!st.signup; S.festOn = st.fest !== false;   // demo accounts are on the Dev page
   S.utab = S.utab || 'people'; S.filter = S.filter || 'all'; S.ustatus = S.ustatus || 'any'; S.uq = S.uq || '';
   const tab = (k, l) => '<button role="tab" class="' + (S.utab === k ? 'on' : '') + '" data-act="uTab" data-v="' + k + '" aria-selected="' + (S.utab === k) + '">' + l + '</button>';
   shell('users', '<header class="between"><div><h1>Users &amp; roles' + helpLink('admin-users') + '</h1><p class="sub">Accounts and what each person can do. Admins run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
@@ -71,6 +71,8 @@ function uGrouped(rows, row) {
 function usersSignin() {
   $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
+    '<section class="card pad between" style="align-items:center"><div><h2>Holiday touches</h2><p class="sub" style="font-size:13px">' + (S.festOn ? 'On. A hat on the logo and small decorations around major holidays, for each person’s own country. Anyone can turn them off under Account › Look.' : 'Off for everyone.') + '</p></div>' +
+    '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="festToggle"' + (S.festOn ? ' checked' : '') + '>On</label></section>' +
     '<section class="card pad between" style="align-items:center"><div><h2>Dev environment</h2><p class="sub" style="font-size:13px">' + (S.devOn ? 'On. <b>Dev</b> in the sidebar has a demo department with a director, two managers and six agents, all made up. Open any of them to see CrewDesk the way they do.' : 'A demo department with made-up people and data, so you can see what directors, managers and agents see without asking anyone to share their screen. It’s kept apart from your real teams, and you can only ever open the demo accounts.') + '</p></div>' +
     '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="devToggle"' + (S.devOn ? ' checked' : '') + '>On</label></section>' +
     '<section class="card pad" id="ssoAdmin"></section>';
@@ -194,6 +196,7 @@ async function modAdminPaint() {
     '<div class="lookrows" style="margin-top:12px">' + r.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + ' · ' + (x.departments ? (x.teams === 1 ? '1 department uses it' : x.teams + ' departments use it') : x.teams === 1 ? '1 team uses it' : x.teams + ' teams use it') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="modAllow" data-mod="' + x.id + '"' + (x.allowed ? ' checked' : '') + ' aria-label="Offer ' + esc(x.name) + '"></label></div>').join('') + '</div>';
 }
 CHANGE.modAllow = async (el) => { await api('PUT', '/api/admin/modules', { module: el.dataset.mod, allowed: el.checked }); toast(el.checked ? 'Managers can turn it on for their teams.' : 'Turned off for every team. Nothing in it was deleted.'); if (S.selTeam && $('#teamGated')) paintTeamGated(S.selTeam); };
+CHANGE.festToggle = async (el) => { const r = await api('PATCH', '/api/admin/settings', { fest: el.checked }); S.me.fest = r.fest; toast(r.fest ? 'Holiday touches are on.' : 'Holiday touches are off for everyone.'); route(); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
 CHANGE.role = async (el) => { try { await api('PATCH', '/api/admin/users/' + el.dataset.id, { role: el.value }); toast(uname(el.dataset.id) + ' is now ' + (el.value === 'admin' ? 'an admin' : 'a ' + el.value) + '.'); } catch (e) { toast(e.message); } route(); };

@@ -455,6 +455,7 @@ function shell(active, inner) {
   $('#app').innerHTML = '<div class="shell">' + sideHtml(active) +
     phoneBar() + '<main class="content" id="main"><div class="page">' + devBanner() + adminAlerts(active) + inner + '</div></main>' + phoneNav(active) + '</div>';
   S.painted = routing; paintBadges(); titleChip(active); sideFade();
+  if (window.CDFEST) window.CDFEST.apply();   // Holiday touches (fest.js): the logo's hat, the sidebar scene, the Home greeting
 }
 // the sidebar's links scroll on their own between the top and the pinned search and name block; a fade at the bottom
 // edge says there's more below

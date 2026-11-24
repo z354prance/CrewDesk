@@ -193,6 +193,16 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
 - Week's numbers in a 1x1 (Nov 23) inserts a table by channel (layout "A" of three shown: one week by channel; the others
   were this week against last week, and the last four weeks): tasks, tasks a day, share of the week, a Total row and the
   median time. An ordinary note table, so it can be edited or charted. Team notes keep their stat pills (team totals).
+- Holiday touches (Nov 24): small decorations around major holidays, from 3 days before to 3 days after; New Year's
+  Eve and Day count as one (Dec 28 to Jan 4), and when two windows overlap the nearer holiday wins (a tie goes to New
+  Year's). Three spots: a hat drawn inside the logo's own SVG (so it stays on the ring in the icon-only sidebar), a scene
+  just above the sidebar search, a faint pattern on the Home greeting. Nothing to click, nothing animated, hidden when
+  printing. The holidays follow the country of the person's own time zone (a built-in zone table: a good guess, not a
+  certainty; an unknown zone gets New Year's only). Holidays: New Year's, Valentine's Day, St. Patrick's Day, Easter,
+  Canada Day, July 4, Halloween, Thanksgiving (US and Canadian dates) and Christmas, each for the countries that keep
+  it. All in the browser (`public/fest.js`); the server keeps only the switches: `prefs.nofest` (each person, Account ›
+  Look) and `app_settings.fest` (an admin, for everyone; on to start). Lunar holidays (Lunar New Year, Diwali) were
+  left out for now: they'd need a table of dates kept up to date.
 
 ## Parked (designed or discussed, not built)
 

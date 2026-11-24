@@ -46,7 +46,9 @@ Messages (chat, kept 30 days), Bulletin (announcements, polls, quick links and C
 Matrix (for a department's leads) and the Outage board (a department module).
 
 **Personal:** a private calendar and notes planner with recurring events and alerts, Checklists, two-way CalDAV sync
-with calendar apps, other calendars shown read-only, break cards on Home, and a backup of your own things.
+with calendar apps, other calendars shown read-only, break cards on Home, and a backup of your own things. Around
+major holidays, small Holiday touches (a hat on the logo, a little decoration in the sidebar and on Home) follow the
+holidays of each person's time zone; anyone can turn them off, and an admin can for everyone.
 
 **Running it:** individual sign-ins with optional two-step codes or single sign-on (Keycloak or any OpenID Connect
 provider), self sign-up, nightly backups kept 7 days / 4 weeks / 6 months with a weekly restore check, optional

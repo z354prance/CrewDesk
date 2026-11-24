@@ -818,6 +818,7 @@ function describe(h) {
     case 'settings.holidays_ok': return 'confirmed the company holidays are right';
     case 'settings.att_lines': return 'changed the attendance lines' + (d.after ? ' to ' + d.after.risk + '%, ' + d.after.mid + '% and ' + d.after.crit + '%' : '') + (d.before ? ' (from ' + d.before.risk + '%, ' + d.before.mid + '% and ' + d.before.crit + '%)' : '');
     case 'settings.feedback': return 'turned the Feedback button ' + (d.on ? 'on' : 'off');
+    case 'settings.fest': return 'turned Holiday touches ' + (d.on ? 'on' : 'off') + ' for everyone';
     case 'settings.server': return 'changed server settings: ' + esc((d.changed || []).map((k) => ({ tz: 'the time zone', address: 'CrewDesk’s address', hops: 'proxies in front', keepDaily: 'nightly backups kept', keepWeekly: 'weekly backups kept', keepMonthly: 'monthly backups kept', certs: 'company certificates', sharedAddr: 'everyone from the same address' }[k] || k)).join(', '));
     default: return esc(h.action.replace(/[._]/g, ' ')) + (d.user ? ' · ' + esc(d.user) : '') + (d.name ? ' · ' + esc(d.name) : '');
   }

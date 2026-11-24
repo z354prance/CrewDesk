@@ -3233,3 +3233,27 @@ nav.side .sidelinks+.sidesearch.bottom{margin-top:12px}
 .dedmain{min-width:0}
 .dmode button svg{width:15px;height:15px}
 body:has(.dpages) #toast{bottom:76px}   /* above Home's page buttons */
+/* ---------- Holiday touches (fest.js): a hat on the logo, a scene above the sidebar search, a pattern on the Home greeting ---------- */
+:root{--fest-red:#D7303C;--fest-red2:#A61E29;--fest-cream:#F6F2EA;--fest-green:#2F9461;--fest-green2:#1F6B45;--fest-lime:#58B947;--fest-gold:#F2C14E;--fest-blue:#3C73D9;--fest-blue2:#5B8DEF;--fest-brown:#5B4030;--fest-brown2:#6E4E3A;--fest-dark:#2B211B;--fest-pot:#3A3F4B;--fest-pot2:#4B5160;--fest-orange:#E8862A;--fest-orange2:#C96B17;--fest-rust:#C9452B;--fest-stem:#5E7A2E;--fest-crust:#C98B4A;--fest-pie:#E3B15F;--fest-purple:#7B5CE0;--fest-pink:#E0559B;--fest-rose:#F49AC1;--fest-cyan:#4FC3F7;--fest-witch:#4A3B6E;--fest-witch2:#5A4885;--fest-snow:#9DB8E8;--fest-web:#A99BD3;--fest-sky:#8EC5F0;--fest-lemon:#F5DC6B;--fest-grass:#6DBE4B;--fest-vein:#7A3E16;--fest-spring:#CBD5E1}
+:root[data-fest] nav.side .cdlogo{overflow:visible}
+:root[data-fest][data-nav=rail] nav.side .cdlogo text{display:none}   /* the icon-only sidebar: the word stays hidden now the logo can overflow */
+.festhat{pointer-events:none}
+.festshelf{position:absolute;right:2px;bottom:100%;width:92px;height:46px;margin-bottom:2px;pointer-events:none}
+.festshelf svg,.festhero svg{display:block;width:100%;height:100%}
+:root[data-nav=rail] .festshelf{display:none}
+.dhero:has(.festhero){position:relative}
+.festhero{position:absolute;right:28px;bottom:10px;width:220px;height:90px;pointer-events:none;opacity:.9}
+@media (max-width:900px){.festhero{display:none}}
+@media print{.festhat,.festshelf,.festhero{display:none}}
+.f-red{fill:var(--fest-red)}.f-cream{fill:var(--fest-cream)}.f-green{fill:var(--fest-green)}.f-green2{fill:var(--fest-green2)}.f-lime{fill:var(--fest-lime)}.f-gold{fill:var(--fest-gold)}
+.f-blue{fill:var(--fest-blue)}.f-blue2{fill:var(--fest-blue2)}.f-brown{fill:var(--fest-brown)}.f-brown2{fill:var(--fest-brown2)}.f-dark{fill:var(--fest-dark)}.f-pot{fill:var(--fest-pot)}.f-pot2{fill:var(--fest-pot2)}
+.f-orange{fill:var(--fest-orange)}.f-rust{fill:var(--fest-rust)}.f-crust{fill:var(--fest-crust)}.f-pie{fill:var(--fest-pie)}.f-purple{fill:var(--fest-purple)}.f-pink{fill:var(--fest-pink)}
+.f-rose{fill:var(--fest-rose)}.f-cyan{fill:var(--fest-cyan)}.f-witch{fill:var(--fest-witch)}.f-witch2{fill:var(--fest-witch2)}.f-sky{fill:var(--fest-sky)}.f-lemon{fill:var(--fest-lemon)}.f-grass{fill:var(--fest-grass)}
+.f-soft{opacity:.45}.f-year{font-weight:700;font-size:16px}
+[class^="f-st-"]{fill:none;stroke-linecap:round}
+.f-st-red2{stroke:var(--fest-red2);stroke-width:2;opacity:.55}.f-st-gold2{stroke:var(--fest-gold);stroke-width:2}.f-st-gold3{stroke:var(--fest-gold);stroke-width:3}.f-st-gold4{stroke:var(--fest-gold);stroke-width:4}
+.f-st-cream4{stroke:var(--fest-cream);stroke-width:4}.f-st-band{stroke:var(--fest-red);stroke-width:5}.f-st-band2{stroke:var(--fest-cream);stroke-width:5}.f-st-spring{stroke:var(--fest-spring);stroke-width:1.8}
+.f-st-stem{stroke:var(--fest-stem);stroke-width:4}.f-st-orange2{stroke:var(--fest-orange2);stroke-width:2}.f-st-crust{stroke:var(--fest-orange2);stroke-width:2}.f-st-sham{stroke:var(--fest-green2);stroke-width:2}
+.f-st-web{stroke:var(--fest-web);stroke-width:1.2;opacity:.55}.f-st-snow{stroke:var(--fest-snow);stroke-width:2;opacity:.6}.f-ln{fill:none;stroke:var(--fest-vein);stroke-width:1.4}
+.f-st-gold,.f-st-pink,.f-st-cyan,.f-st-red,.f-st-cream,.f-st-blue2,.f-st-purple{stroke-width:2.4}
+.f-st-gold{stroke:var(--fest-gold)}.f-st-pink{stroke:var(--fest-pink)}.f-st-cyan{stroke:var(--fest-cyan)}.f-st-red{stroke:var(--fest-red)}.f-st-cream{stroke:var(--fest-cream)}.f-st-blue2{stroke:var(--fest-blue2)}.f-st-purple{stroke:var(--fest-purple)}
