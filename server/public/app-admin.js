@@ -1,6 +1,8 @@
 'use strict';
 // Admin (the back end only): users, sign-in options, teams, holidays, storage and backups, Health, activity.
 // Part of the front end; shares names with the other app*.js files (see app.js).
+// "just now", "5 min ago", "3 hr ago", "2 days ago" for a moment in the past (Health's backup check)
+const timeAgo = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' hr ago' : Math.round(m / 1440) + ' days ago'; };
 // ---------- admin: users ----------
 async function viewUsers() {
   let rest = null; try { rest = JSON.parse(lsGet('at.restored', 'null')); localStorage.removeItem('at.restored'); } catch {}
@@ -418,7 +420,7 @@ async function viewHealth() {
   const used = H.data, bkRow = hRow('Nightly backup', !B.last ? hState('bad', 'None yet') : st && !st.ok ? hState('bad', 'Last one failed') : B.last < iso(addDays(todayD(), -1)) ? hState('warn', 'Overdue') : hState('ok', 'Up to date'),
     (B.last ? 'Last backup <b>' + nice(parse(B.last)) + '</b>, ' + B.count + ' kept. ' : '') + 'Runs every night at ' + B.nightly + '.' + (st && !st.ok ? ' It stopped with: ' + esc(st.error) + '.' : ''));
   const ckRow = hRow('Restore check', !ck ? hState('warn', 'Not checked yet') : ck.ok ? hState('ok', 'Passed') : hState('bad', 'Found a problem'),
-    (ck ? (ck.backup ? 'Checked the backup from <b>' + nice(parse(ck.backup)) + '</b> ' + ago(ck.at) + '. ' : '') + (ck.ok ? 'Its database opens, passes SQLite’s integrity check, and has ' + (ck.counts.users || 0) + ' accounts, ' + (ck.counts.entries || 0) + ' attendance entries, ' + (ck.counts.pictures || 0) + ' pictures' + (ck.counts.files != null ? ' and ' + ck.counts.files + ' files' : '') + ' in it.' + (ck.counts.onNextcloud ? ' ' + ck.counts.onNextcloud + ' files are kept on Nextcloud, not in the nightly backup.' : '') : esc(ck.problems.join(' '))) + ' ' : '') +
+    (ck ? (ck.backup ? 'Checked the backup from <b>' + nice(parse(ck.backup)) + '</b> ' + timeAgo(ck.at) + '. ' : '') + (ck.ok ? 'Its database opens, passes SQLite’s integrity check, and has ' + (ck.counts.users || 0) + ' accounts, ' + (ck.counts.entries || 0) + ' attendance entries, ' + (ck.counts.pictures || 0) + ' pictures' + (ck.counts.files != null ? ' and ' + ck.counts.files + ' files' : '') + ' in it.' + (ck.counts.onNextcloud ? ' ' + ck.counts.onNextcloud + ' files are kept on Nextcloud, not in the nightly backup.' : '') : esc(ck.problems.join(' '))) + ' ' : '') +
     'CrewDesk checks the newest backup once a week by opening a throwaway copy of it. ' + '<button class="btn sm" data-act="healthCheck">Check now</button>');
   const X = H.encryption, encRow = X ? hRow('Encryption', X.state === 'off' ? hState('off', 'Off') : X.state === 'on' ? hState('ok', 'On') : hState('bad', X.state === 'missing' ? 'Key missing' : 'Wrong key'),
     X.state === 'off' ? 'Files, pictures and backups (here, on Nextcloud and downloaded) aren’t encrypted. Turn it on under <a href="#/admin/storage/keeping">Storage &amp; backups</a>.' : X.state === 'on' ? 'Files, pictures and their backups here, Files on Nextcloud, the off-site copy and downloaded backups are encrypted. The key is in ' + esc(X.keyDir) + '.' : 'Put the key back with the recovery key under <a href="#/admin/storage">Storage &amp; backups</a>.') : '';
