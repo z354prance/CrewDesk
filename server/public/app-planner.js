@@ -83,7 +83,7 @@ function cmRing(c) {
   const what = CM_KIND[c.kind] + (c.ticket ? ' · ticket ' + c.ticket : ''), d = zd(c.due), mins = Math.round((c.due - Date.now()) / 60e3);
   const when = (mins > 0 ? 'Due in ' + (mins < 60 ? mins + ' min' : Math.round(mins / 60) + ' hr') + ' · ' : 'Due now · ') + timeOf(d), sound = c.alert.sound;
   const card = document.createElement('div'); card.className = 'ringcard';
-  card.innerHTML = '<div class="muted" style="font-size:12px">' + ic('checkc') + ' Commitment</div><b>' + esc(what) + '</b>' + (c.note ? '<div>' + esc(c.note) + '</div>' : '') + '<div class="muted">' + esc(when) + '</div>' + (sound !== 'none' && !soundReady() ? '<div class="muted" style="font-size:12px">Click anywhere to hear the alert sound.</div>' : '') +
+  card.innerHTML = '<div class="muted" style="font-size:12px">' + ic('checkc') + ' Commitment</div><b>' + esc(what) + '</b>' + (c.note ? '<div>' + esc(c.note) + '</div>' : '') + (c.account ? '<a class="cmacct" href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">' + ic('link') + ' Open the account</a>' : '') + '<div class="muted">' + esc(when) + '</div>' + (sound !== 'none' && !soundReady() ? '<div class="muted" style="font-size:12px">Click anywhere to hear the alert sound.</div>' : '') +
     '<div class="acts"><button class="btn sm" data-r="snooze">Snooze 5 min</button><button class="btn sm" data-r="done">Done</button><button class="btn sm primary" data-r="ok">Dismiss</button></div>';
   box.appendChild(card);
   let plays = 0; const max = sound === 'alarm' ? 40 : 3, began = Date.now();

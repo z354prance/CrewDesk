@@ -216,7 +216,8 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   own manager sees every agent's any time and can add, change and hand them on (labeled), so nothing is lost when someone is
   out; directors don't see agents' lists, nor do shadows, shared managers or admins. Managers and directors keep their own,
   private, and can hand one down. No tie to CARE or metrics. Phone numbers and names are kept out: long digit runs in the note
-  are blanked and the ticket is a short code. Each can carry an alert like a calendar alert (when it's due, or up to 2 hours
+  are blanked and the ticket is a short code. An account link (asked for by the owner) is a separate field, http(s)
+  only, so its digits aren't blanked; it's seen by exactly those who see the commitment. Each can carry an alert like a calendar alert (when it's due, or up to 2 hours
   before, with a sound), ringing in the browser only since there are no push notifications. Done ones go after 7 days; they're
   short-lived, so team backups leave them out.
 - Team pulse (Nov 24): a pulse of the team, not a check-in on each agent (managers asked for "a simple check in what

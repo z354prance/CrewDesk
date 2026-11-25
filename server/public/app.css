@@ -3362,3 +3362,5 @@ body:has(.dpages) #toast{bottom:76px}   /* above Home's page buttons */
 .cmkind.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .cmquick{display:flex;gap:8px;flex-wrap:wrap}.cmquick .btn.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .cmdue .ico{width:13px;height:13px;vertical-align:-2px}
+.cmacct{display:inline-flex;gap:4px;align-items:center;font-size:13px;margin-top:2px}
+.cmacct .ico{width:14px;height:14px}

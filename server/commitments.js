@@ -13,6 +13,8 @@
 //    own to an agent on one of their teams, and a director to a manager who runs one of their teams; it then belongs to that
 //    person, labeled "from" whoever handed it. Undo within 10 minutes gives it back.
 //  - Never phone numbers or names: a run of 7 or more digits in the note is blanked, and the ticket is a short code.
+//  - An account link (optional): a web address (http or https only) to the customer's account in the company's own system,
+//    so whoever does it can open the account. It's seen by exactly the people who see the commitment.
 //  - An alert (optional): it rings on whoever's list it's on, at the due time or up to 2 hours before, with the sound they
 //    pick, while CrewDesk is open in a tab (the same alert card and sounds as the calendar; app-planner.js). It stays with the
 //    commitment when it's handed on.
@@ -29,6 +31,7 @@ module.exports = function setupCommitments(x) {
   const cols = q('PRAGMA table_info(commitments)').all().map((c) => c.name);
   if (!cols.includes('handed_at')) db.exec('ALTER TABLE commitments ADD COLUMN handed_at INTEGER');   // for Undo after a hand-off
   if (!cols.includes('alert_min')) db.exec('ALTER TABLE commitments ADD COLUMN alert_min INTEGER');   // the alert: minutes before it's due (NULL = none)
+  if (!cols.includes('account_url')) db.exec("ALTER TABLE commitments ADD COLUMN account_url TEXT NOT NULL DEFAULT ''");   // the customer's account link
   if (!cols.includes('alert_sound')) db.exec("ALTER TABLE commitments ADD COLUMN alert_sound TEXT NOT NULL DEFAULT 'chime'");
   const KINDS = ['call', 'email', 'other'], ALERT_MINS = [0, 5, 10, 15, 30, 60, 120], SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'], DONE_KEEP = 7 * 86400e3, GONE_KEEP = 86400e3, MAX_OPEN = 50;
   const sweep = () => q('DELETE FROM commitments WHERE (done_at IS NOT NULL AND done_at<?) OR (deleted_at IS NOT NULL AND deleted_at<?)').run(now() - DONE_KEEP, now() - GONE_KEEP);
@@ -66,15 +69,24 @@ module.exports = function setupCommitments(x) {
     const due = B.due != null ? Number(B.due) : cur ? cur.due_at : NaN;
     if (!Number.isFinite(due)) bad('Pick when it’s due.');
     if (due < now() - 7 * 86400e3 || due > now() + 90 * 86400e3) bad('Pick a due time within the next 90 days.');
+    // the account link: a full http(s) web address, or empty
+    let account = String(B.account != null ? B.account : cur ? cur.account_url : '').trim();
+    if (account) {
+      if (account.length > 500) bad('That account link is too long (500 characters at most).');
+      let u; try { u = new URL(account); } catch { bad('Paste the full account link, starting with https://'); }
+      if (!['http:', 'https:'].includes(u.protocol)) bad('The account link has to start with https:// or http://');
+      account = u.href;
+    }
     // the alert: { minutes, sound }, or null for none; left out, it stays as it was
     let alertMin = cur ? cur.alert_min : null, sound = cur ? cur.alert_sound : 'chime';
     if (B.alert !== undefined) {
       if (B.alert === null) alertMin = null;
       else { alertMin = Number(B.alert.minutes); if (!ALERT_MINS.includes(alertMin)) bad('Pick when the alert rings.'); if (B.alert.sound != null) { sound = String(B.alert.sound); if (!SOUNDS.includes(sound)) bad('Pick an alert sound.'); } }
     }
-    return { kind, ticket, note, due: Math.round(due), alertMin, sound };
+    return { kind, ticket, note, due: Math.round(due), account, alertMin, sound };
   }
   const out = (c, viewer) => ({ id: c.id, kind: c.kind, ticket: c.ticket, note: c.note, due: c.due_at, late: !c.done_at && c.due_at < now(), done: c.done_at || null,
+    account: c.account_url || '',
     alert: c.alert_min == null ? null : { minutes: c.alert_min, sound: c.alert_sound },
     ...(c.from_user ? { from: nameOf(c.from_user) } : {}),
     ...(c.created_by && c.created_by !== c.user_id && c.created_by !== c.from_user ? { addedBy: nameOf(c.created_by) } : {}),
@@ -130,14 +142,14 @@ module.exports = function setupCommitments(x) {
     } else if (!ownOk(user.id)) deny();
     if (openOf(uid).length >= MAX_OPEN) bad('That’s ' + MAX_OPEN + ' open commitments. Finish or remove some first.');
     const c = clean(B);
-    const id = Number(q('INSERT INTO commitments(user_id,kind,ticket,note,due_at,alert_min,alert_sound,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run(uid, c.kind, c.ticket, c.note, c.due, c.alertMin, c.sound, user.id, now()).lastInsertRowid);
+    const id = Number(q('INSERT INTO commitments(user_id,kind,ticket,note,due_at,account_url,alert_min,alert_sound,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(uid, c.kind, c.ticket, c.note, c.due, c.account, c.alertMin, c.sound, user.id, now()).lastInsertRowid);
     audit(user.id, 'commitments.added', { team: onTeam(uid) || null, detail: uid === user.id ? {} : { forAgent: true } });
     return { commitment: out(rowOf(id), user) };
   });
   route('PATCH', '/api/commitments/:id', ({ user, params, body }) => {
     const cur = rowOf(params.id), a = access(user, cur); if (cur.done_at) bad('That one is done. Undo it first to change it.');
     const c = clean(body || {}, cur);
-    q('UPDATE commitments SET kind=?, ticket=?, note=?, due_at=?, alert_min=?, alert_sound=?, changed_by=?, changed_at=? WHERE id=?').run(c.kind, c.ticket, c.note, c.due, c.alertMin, c.sound, a.mgr ? user.id : cur.changed_by, a.mgr ? now() : cur.changed_at, cur.id);
+    q('UPDATE commitments SET kind=?, ticket=?, note=?, due_at=?, account_url=?, alert_min=?, alert_sound=?, changed_by=?, changed_at=? WHERE id=?').run(c.kind, c.ticket, c.note, c.due, c.account, c.alertMin, c.sound, a.mgr ? user.id : cur.changed_by, a.mgr ? now() : cur.changed_at, cur.id);
     audit(user.id, 'commitments.changed', { team: a.t });
     return { commitment: out(rowOf(cur.id), user) };
   });

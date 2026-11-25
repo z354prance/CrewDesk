@@ -25,7 +25,7 @@ function row(c, opts) {
     : (opts.hand && opts.hand.length ? '<select class="cmhand" data-change="cmHand" data-id="' + c.id + '" aria-label="Hand to a teammate"><option value="">Hand to…</option>' + opts.hand.filter((p) => !c.agent || p.id !== c.agent.id).map((p) => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</select>' : '') +
       '<button class="ibtn" data-act="cmEdit" data-id="' + c.id + '" aria-label="Change">' + ic('pencil') + '</button>' +
       (opts.done !== false ? '<button class="btn sm" data-act="cmDone" data-id="' + c.id + '">Done</button>' : '');
-  return '<div class="cmrow' + (c.done ? ' isdone' : '') + '"><span class="k" aria-hidden="true">' + ic(KIND[c.kind][1]) + '</span><span><b>' + title(c) + '</b>' + labels(c) + (c.note ? '<span class="n">' + esc(c.note) + '</span>' : '') + '</span>' +
+  return '<div class="cmrow' + (c.done ? ' isdone' : '') + '"><span class="k" aria-hidden="true">' + ic(KIND[c.kind][1]) + '</span><span><b>' + title(c) + '</b>' + labels(c) + (c.note ? '<span class="n">' + esc(c.note) + '</span>' : '') + (c.account ? '<a class="cmacct" href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">' + ic('link') + ' Open the account</a>' : '') + '</span>' +
     '<span class="cmdue' + (c.done ? '' : c.late ? ' late' : soon(c) ? ' soon' : '') + '">' + (c.alert && !c.done ? '<span title="Alert: ' + esc((CM_ALERT_TIMES.find(([m]) => m === c.alert.minutes) || [0, ''])[1].toLowerCase()) + '">' + ic('bell') + '</span> ' : '') + esc(dueText(c)) + '</span><span class="cmacts">' + acts + '</span></div>';
 }
 const doneLine = (list) => (list.length ? '<details class="cmdone"><summary>' + ic('checkc') + ' ' + list.length + ' done in the last 7 days</summary><div class="cmlist">' + list.map((c) => row(c, {})).join('') + '</div></details>' : '');
@@ -79,6 +79,7 @@ function form(c, forUser, forName) {
     '<div class="row2"><label class="f">Ticket number<input name="ticket" maxlength="20" value="' + esc(c ? c.ticket : '') + '" autocomplete="off"></label><label class="f">Due<input type="datetime-local" name="due" step="60" value="' + dtVal(due) + '"></label></div>' +
     (Q.length ? '<div class="cmquick">' + Q.map(([l, ms]) => '<button type="button" class="btn sm" data-act="cmQuick" data-ms="' + ms + '">' + l + '</button>').join('') + '</div>' : '') +
     '<label class="f">Note<input name="note" maxlength="200" value="' + esc(c ? c.note : '') + '" placeholder="Confirm the refund posted" autocomplete="off"></label>' +
+    '<label class="f">Account link<input name="account" type="url" maxlength="500" value="' + esc(c ? c.account : '') + '" placeholder="https://" autocomplete="off"><span class="fhelp">The customer’s account in your company’s system, so it’s one click away.</span></label>' +
     '<div class="f">Alert<div class="arow cmalert"><select name="alert" aria-label="When the alert rings"><option value="">No alert</option>' + CM_ALERT_TIMES.map(([m, l]) => '<option value="' + m + '"' + (al && al.minutes === m ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
       '<select name="sound" data-change="cmSound" aria-label="Sound">' + soundOpts(al ? al.sound : lastAlert().sound) + '</select><button type="button" class="ibtn" data-act="cmPlay" aria-label="Play sound">' + ic('play') + '</button></div>' +
       '<span class="fhelp">' + (forName ? 'It rings for ' + esc(forName.split(' ')[0]) + ' ' : 'It rings ') + 'while CrewDesk is open in a browser tab, like a calendar alert.</span></div>' +
@@ -91,7 +92,7 @@ ACT.cmQuick = (b) => { const f = b.closest('form'); f.elements.due.value = dtVal
 FORM.cmSave = async (d) => {
   const due = dtMs(d.due); if (due == null) throw new Error('Pick when it’s due.');
   const alert = d.alert === '' ? null : { minutes: +d.alert, sound: d.sound };
-  const body = { kind: d.kind, ticket: d.ticket, note: d.note, due, alert };
+  const body = { kind: d.kind, ticket: d.ticket, note: d.note, account: d.account, due, alert };
   if (!d.user) try { localStorage.setItem('cd.cmAlert', JSON.stringify(alert ? { on: true, ...alert } : { on: false, minutes: 0, sound: d.sound })); } catch {}
   if (d.id) await api('PATCH', '/api/commitments/' + d.id, body); else await api('POST', '/api/commitments', { ...body, ...(d.user ? { userId: +d.user } : {}) });
   closeModal(); toast(d.id ? 'Saved.' : 'Added.'); repaint();

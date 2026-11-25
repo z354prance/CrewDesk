@@ -191,7 +191,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `xt_skills`, `xt_levels` | Crosstrain Matrix: a department's skills (`cover` = needs someone every day, `retired_at`), and a person's level (1 In training, 2 Trained, 3 Can train others) with `set_at` |
 | `ob_dept`, `ob_crew`, `ob_crew_teams`, `ob_services`, `ob_incidents`, `ob_updates`, `ob_reports` | Outage board: a department's switch, Report-an-issue toggle and `keep_days`; the Outage team (hand-picked people and whole teams); services (soft `removed_at`, `sort`, icon); incidents (outage or maintenance, one open per service, planned `starts_at`/`ends_at`, auto-ended by `sweep()`); the update timeline; reports from agents (grouped by service, seen/dismissed/made an outage) |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
-| `commitments` | Commitments: `user_id` (whose list), `kind`, `ticket`, `note`, `due_at`, `alert_min`/`alert_sound` (NULL = no alert), who added or changed it, `from_user`/`handed_at` (a hand-off and its Undo), `done_at`, soft `deleted_at` |
+| `commitments` | Commitments: `user_id` (whose list), `kind`, `ticket`, `note`, `due_at`, `account_url` (the customer's account link, http(s) only), `alert_min`/`alert_sound` (NULL = no alert), who added or changed it, `from_user`/`handed_at` (a hand-off and its Undo), `done_at`, soft `deleted_at` |
 | `ext_cals`, `ext_events` | left from connected calendars (removed Nov 24, 2026): emptied at every start, not used |
 
 Attendance math (`calc()` in `app.js`, mirrored where the server needs it): absent % = missed hours ÷ (scheduled −

@@ -293,7 +293,7 @@ list of rules.
 - **Commitments** (`server/commitments.js`, front end `public/commitments.js` lazy as `window.CDCOMMIT`, the Home strip
   `commitStrip()` in app-home.js, alerts `checkCommitAlerts()`/`cmRing()` in app-planner.js; decided Nov 24): a team module that
   needs Team status. An agent keeps their own (call back, email back, something else; a ticket code, a short note with long digit
-  runs blanked so no phone numbers are kept, a due time, an optional alert). The team's **own manager** (owner only) sees every
+  runs blanked so no phone numbers are kept, an optional account link (http(s) only), a due time, an optional alert). The team's **own manager** (owner only) sees every
   agent's, adds and changes them (labeled "added by" / "changed by") and hands one to a teammate (labeled "from"). Managers and
   directors keep their own, private to them, and can hand one down (a manager to an agent on their teams, a director to a manager
   of their teams); Undo within 10 minutes. Never a director for agents' lists, a shared manager, a shadow or an admin;

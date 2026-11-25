@@ -136,6 +136,16 @@ test('Commitments', async (t) => {
     assert.ok(!(await W.lani.get('/api/commitments/mine')).json.open.some((x) => x.id === c.id), 'it no longer rings for the agent who handed it on');
   });
 
+  await t.test('an account link: a full web address, seen with the commitment', async () => {
+    assert.equal((await W.lani.post('/api/commitments', { ticket: '7001', due: soon(), account: 'javascript:alert(1)' })).status, 400, 'only http and https');
+    assert.equal((await W.lani.post('/api/commitments', { ticket: '7001', due: soon(), account: 'crm/acct/9' })).status, 400, 'a full address');
+    const c = (await W.lani.post('/api/commitments', { ticket: '7001', due: soon(), account: 'https://crm.example.com/accounts/90817263' })).json.commitment;
+    assert.equal(c.account, 'https://crm.example.com/accounts/90817263', 'digits in a link are kept');
+    const seen = (await W.tay.get('/api/teams/' + A + '/commitments')).json.agents.find((a) => a.id === I.lani).open.find((x) => x.id === c.id);
+    assert.equal(seen.account, c.account, 'the manager sees it');
+    assert.equal((await W.lani.patch('/api/commitments/' + c.id, { account: '' })).json.commitment.account, '', 'cleared');
+  });
+
   await t.test('the audit log has no tickets or notes, and the admin’s log has none of it', async () => {
     const rows = sql("SELECT detail FROM audit WHERE action LIKE 'commitments.%'"); assert.ok(rows.length > 3);
     assert.ok(!rows.some((r) => /48213|refund|Escalation|transfer/.test(r.detail)));
