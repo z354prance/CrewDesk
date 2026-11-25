@@ -5,7 +5,11 @@
 //   node scripts/test-year.js --step 7        every 7th day, plus the days that tend to break (see EDGES)
 //   node scripts/test-year.js --from 2027-02-25 --days 10
 //   node scripts/test-year.js --only tests/fun.test.js   just some test files
+//   node scripts/test-year.js --step 7 --part 2 --of 8   one share of the days (GitHub runs the shares side by side)
+//   node scripts/test-year.js --step 7 --list       just list the days it would run
 // Prints each day's result as it goes and the failing tests at the end. Exits 1 if any day failed.
+// node --test picks up files named test-*.js; this one is a tool, not a test, so it does nothing when run that way
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : def; };
@@ -24,7 +28,9 @@ if (step > 1) {   // the days that tend to break: around each month's end, the c
   }
   for (let i = 0; i < 7; i++) { const d = new Date(from); d.setDate(d.getDate() + i); list.add(iso(d)); }
 }
-const all = [...list].sort(), failed = new Map(), root = path.join(__dirname, '..');
+const part = +arg('part', 1), of = Math.max(1, +arg('of', 1));   // this run's share: every of-th day, starting at part
+const all = [...list].sort().filter((_, i) => i % of === part - 1), failed = new Map(), root = path.join(__dirname, '..');
+if (process.argv.includes('--list')) { console.log(all.join('\n')); process.exit(0); }
 console.log('Running the tests as ' + all.length + ' day' + (all.length === 1 ? '' : 's') + ', ' + all[0] + ' to ' + all[all.length - 1] + '.');
 for (const day of all) {
   const t0 = Date.now(), env = { ...process.env, CREWDESK_TEST_DAY: day }; delete env.CREWDESK_CLOCK_OFFSET; delete env.CREWDESK_REAL_CLOCK;

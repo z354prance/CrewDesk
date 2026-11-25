@@ -3390,3 +3390,11 @@ body:has(.dpages) #toast{bottom:76px}   /* above Home's page buttons */
 .rcsec h3+.rcline{border-top:0}.rcline>.ico{color:var(--accent);flex:none}.rcline .d{margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
 .rcfoot{display:flex;align-items:center;gap:16px;margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
 .rcfoot small{color:var(--muted)}.rcfoot .btn{margin-left:auto}
+/* Users & roles › Single sign-on: the "only through single sign-on" switch */
+.ssoonly{display:flex;gap:12px;align-items:flex-start;margin:16px 0 8px;padding:12px 16px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel2);cursor:pointer}
+.ssoonly input{margin-top:4px}.ssoonly .sub{display:block;font-size:13px;margin-top:4px}
+/* Commitments waiting on an outage ("When Email is fixed") */
+.cmform input.cmwaiting{opacity:.45}
+.cmquick .cmwait .ico{width:14px;height:14px}
+.cmwaithelp{margin-top:-4px}
+.cmfixed{color:var(--ok-fg)}.cmfixed .ico{width:12px;height:12px;vertical-align:-2px}

@@ -151,7 +151,7 @@ async function ssoAdminPaint(edit) {
     (C.on ? 'On. The sign-in page shows “' + esc(C.label || 'Sign in with SSO') + '” under the password form. ' + (C.linked ? C.linked + ' account' + (C.linked === 1 ? ' is' : 's are') + ' linked to it.' : 'No one has used it yet.')
       : 'Off. Let people sign in with your company’s Keycloak (or any OpenID Connect provider) as well as their password.') + '</p></div>' +
     (C.on && !edit ? '<span class="row" style="gap:8px"><button class="btn sm" data-act="ssoEdit">Change</button><button class="btn sm danger" data-act="ssoOff">Turn off</button></span>' : '') + '</div>';
-  if (C.on && !edit) { box.innerHTML = head + '<div id="ssoLinks"></div>'; ssoLinksPaint(); return; }
+  if (C.on && !edit) { box.innerHTML = head + ssoOnlyRow(C) + '<div id="ssoLinks"></div>'; ssoLinksPaint(); return; }
   box.innerHTML = head + '<form data-form="ssoSave" class="ssoform">' +
     '<label class="f">Issuer address<input name="issuer" value="' + esc(C.issuer) + '" placeholder="https://keycloak.example.com/realms/your-realm" autocomplete="off" required></label>' +
     '<div class="row"><label class="f" style="flex:1 1 200px">Client ID<input name="clientId" value="' + esc(C.clientId) + '" placeholder="crewdesk" autocomplete="off" required></label>' +
@@ -163,6 +163,14 @@ async function ssoAdminPaint(edit) {
     '<p class="sub" style="font-size:12px;margin:0">Roles stay in CrewDesk. The first time someone signs in this way, CrewDesk asks whether they already have an account. If they do, they sign in to it once with their CrewDesk password and the two are linked. If they don’t, they get a new agent account with no team. Nothing is matched by name.</p>' +
     '<div class="err"></div><div class="row" style="gap:8px"><button class="btn primary" type="submit">' + (C.on ? 'Save' : 'Turn on single sign-on') + '</button><button class="btn" type="button" data-act="ssoTest">Test the address</button>' + (edit ? '<button type="button" class="btn" data-act="ssoCancel">Cancel</button>' : '') + '</div></form>';
 }
+// "only through single sign-on": linked accounts (not admins) can't sign in with their CrewDesk password
+const ssoOnlyRow = (C) => '<label class="ssoonly"><input type="checkbox" data-change="ssoOnly"' + (C.only ? ' checked' : '') + '><span><b>Linked accounts sign in only with “' + esc(C.label || 'Sign in with SSO') + '”</b>' +
+  '<span class="sub">Their CrewDesk password stops working, so turning someone off in Keycloak locks them out of CrewDesk too. Admins keep their password, in case Keycloak is down. Calendar apps keep working until you turn the account off here. Accounts that aren’t linked yet keep their password until they link.</span></span></label>';
+CHANGE.ssoOnly = async (el) => {
+  const on = el.checked;
+  try { await api('PUT', '/api/admin/sso/only', { on }); } catch (e) { el.checked = !on; return toast(e.message); }
+  toast(on ? 'Linked accounts now sign in only through single sign-on.' : 'Linked accounts can use their CrewDesk password again.', { label: 'Undo', fn: async () => { await api('PUT', '/api/admin/sso/only', { on: !on }); ssoAdminPaint(); } });
+};
 // who is linked to which single sign-on name; Unlink makes them link again with their CrewDesk password
 async function ssoLinksPaint(list) {
   const box = $('#ssoLinks'); if (!box) return;

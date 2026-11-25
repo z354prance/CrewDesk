@@ -73,7 +73,8 @@ async function commitAlertsLoad() { if (!S.me || !S.nav || !S.nav.commit || !S.n
 function checkCommitAlerts() {
   const t = Date.now();   // due times are moments, not clock times
   for (const c of alertCommits) {
-    const at = c.due - c.alert.minutes * 60e3, key = 'cm|' + c.id + '|' + c.due + '|' + c.alert.minutes;
+    if (c.wait && !c.wait.fixed) continue;   // waiting on an outage: it rings when the outage is fixed
+    const at = c.wait ? c.wait.fixed : c.due - c.alert.minutes * 60e3, key = c.wait ? 'cmw|' + c.id + '|' + c.wait.fixed : 'cm|' + c.id + '|' + c.due + '|' + c.alert.minutes;
     if (t >= at && t - at < 15 * 60e3 && !fired[key]) { fired[key] = t; saveFired(); cmRing(c); }
   }
 }
@@ -83,7 +84,7 @@ function cmRing(c) {
   const what = CM_KIND[c.kind] + (c.ticket ? ' · ticket ' + c.ticket : ''), d = zd(c.due), mins = Math.round((c.due - Date.now()) / 60e3);
   const when = (mins > 0 ? 'Due in ' + (mins < 60 ? mins + ' min' : Math.round(mins / 60) + ' hr') + ' · ' : 'Due now · ') + timeOf(d), sound = c.alert.sound;
   const card = document.createElement('div'); card.className = 'ringcard';
-  card.innerHTML = '<div class="muted" style="font-size:12px">' + ic('checkc') + ' Commitment</div><b>' + esc(what) + '</b>' + (c.note ? '<div>' + esc(c.note) + '</div>' : '') + (c.account ? '<a class="cmacct" href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">' + ic('link') + ' Open the account</a>' : '') + '<div class="muted">' + esc(when) + '</div>' + (sound !== 'none' && !soundReady() ? '<div class="muted" style="font-size:12px">Click anywhere to hear the alert sound.</div>' : '') +
+  card.innerHTML = '<div class="muted" style="font-size:12px">' + ic('checkc') + ' Commitment' + (c.wait && c.wait.fixed ? ' · ' + esc(c.wait.name) + ' is fixed' : '') + '</div><b>' + esc(what) + '</b>' + (c.note ? '<div>' + esc(c.note) + '</div>' : '') + (c.account ? '<a class="cmacct" href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">' + ic('link') + ' Open the account</a>' : '') + '<div class="muted">' + esc(when) + '</div>' + (sound !== 'none' && !soundReady() ? '<div class="muted" style="font-size:12px">Click anywhere to hear the alert sound.</div>' : '') +
     '<div class="acts"><button class="btn sm" data-r="snooze">Snooze 5 min</button><button class="btn sm" data-r="done">Done</button><button class="btn sm primary" data-r="ok">Dismiss</button></div>';
   box.appendChild(card);
   let plays = 0; const max = sound === 'alarm' ? 40 : 3, began = Date.now();

@@ -7,7 +7,12 @@
 //    account. Yes: they sign in to it once with its username and password (and two-step code), which links the two.
 //    No: a new agent account with no team is made from what the provider says about them (whether or not Self sign-up is
 //    on: management made the provider's sign-in). An account already linked to another identity is refused, not replaced.
-//  - after that the provider alone signs them in (two-step codes are the provider's job); password sign-in keeps working
+//  - after that the provider alone signs them in (two-step codes are the provider's job); password sign-in keeps working,
+//    unless an admin turns on "only through single sign-on" (sso_only): then a linked account that isn't an admin can't
+//    sign in with its CrewDesk password, so turning someone off in Keycloak locks them out of CrewDesk too. Admins keep
+//    their password (and recovery codes) so someone can always get in if the provider is down. Calendar app passwords
+//    (server/dav.js) are separate and keep working until the account is turned off. Turning single sign-on off brings
+//    every password back.
 //  - admins see who is linked to which provider name and can unlink (with Undo); they can never link one themselves
 //  - the provider sends people back to /auth/callback (the address a shared company client usually allows); the earlier
 //    /api/sso/callback still answers
@@ -27,10 +32,13 @@ module.exports = function setupSso(x) {
   const cfg = () => ({
     on: getSetting('sso_on', '0') === '1', issuer: getSetting('sso_issuer', ''), clientId: getSetting('sso_client_id', ''),
     secret: getSetting('sso_secret', ''), label: getSetting('sso_label', '') || 'Sign in with SSO', logout: getSetting('sso_logout', '0') === '1',
+    only: getSetting('sso_only', '0') === '1',
   });
   const ready = () => { const c = cfg(); return c.on && c.issuer && c.clientId; };
   const secretOf = (c) => { if (!c.secret) return ''; try { return dec(c.secret); } catch { throw new Error('The saved client secret can’t be read on this server (for example after moving to a new machine). An admin needs to enter it again.'); } };
   const callbackUrl = (req) => baseUrl(req) + '/auth/callback';
+  // "only through single sign-on": this account may not sign in with its CrewDesk password (linked, not an admin, switch on)
+  const passwordBlocked = (u) => !!(u && u.role !== 'admin' && ready() && cfg().only && q('SELECT 1 FROM sso_links WHERE user_id=?').get(u.id));
 
   // ---------- talking to the provider ----------
   async function getJson(url, init = {}) {
@@ -223,16 +231,17 @@ module.exports = function setupSso(x) {
   // ---------- my account ----------
   route('GET', '/api/me/sso', ({ user }) => {
     const l = q('SELECT username, created, last_used FROM sso_links WHERE user_id=?').get(user.id);
-    return { on: !!ready(), label: cfg().label, linked: l ? { as: l.username, since: l.created, lastUsed: l.last_used } : null, hasPassword: String(user.pass_hash).startsWith('scrypt$') };
+    return { on: !!ready(), label: cfg().label, linked: l ? { as: l.username, since: l.created, lastUsed: l.last_used } : null, hasPassword: String(user.pass_hash).startsWith('scrypt$'), only: passwordBlocked(user) };
   });
   route('DELETE', '/api/me/sso', ({ user }) => {
+    if (passwordBlocked(user)) bad('Your account signs in only with “' + cfg().label + '”. An admin can unlink it.');   // unlinking would bring the password back
     if (!String(user.pass_hash).startsWith('scrypt$')) bad('Set a password first, or you won’t have a way to sign in.');
     q('DELETE FROM sso_links WHERE user_id=?').run(user.id); audit(user.id, 'sso.unlinked');
     return { ok: true };
   });
 
   // ---------- admin settings ----------
-  const adminView = (req) => { const c = cfg(); return { on: c.on, issuer: c.issuer, clientId: c.clientId, hasSecret: !!c.secret, label: getSetting('sso_label', ''), logout: c.logout, callback: callbackUrl(req), home: baseUrl(req) + '/', linked: q('SELECT COUNT(*) c FROM sso_links').get().c }; };
+  const adminView = (req) => { const c = cfg(); return { on: c.on, issuer: c.issuer, clientId: c.clientId, hasSecret: !!c.secret, label: getSetting('sso_label', ''), logout: c.logout, only: c.only, callback: callbackUrl(req), home: baseUrl(req) + '/', linked: q('SELECT COUNT(*) c FROM sso_links').get().c }; };
   route('GET', '/api/admin/sso', ({ user, req }) => { requireAdmin(user); return adminView(req); });
   route('PATCH', '/api/admin/sso', async ({ user, body, req }) => {
     requireAdmin(user);
@@ -280,10 +289,17 @@ module.exports = function setupSso(x) {
     q('INSERT INTO sso_links(issuer,sub,user_id,username,created,last_used) VALUES(?,?,?,?,?,?)').run(x2.l.issuer, x2.l.sub, x2.l.user_id, x2.l.username, x2.l.created, x2.l.last_used);
     return { links: linksOut() };
   });
+  // the "only through single sign-on" switch, on its own (no trip to the provider)
+  route('PUT', '/api/admin/sso/only', ({ user, body, req }) => {
+    requireAdmin(user); const on = !!(body && body.on);
+    if (on && !ready()) bad('Turn on single sign-on first.');
+    setSetting('sso_only', on ? '1' : '0'); audit(user.id, 'settings.sso_only', { detail: { on } });
+    return adminView(req);
+  });
   route('POST', '/api/admin/sso/test', async ({ user, body }) => {
     requireAdmin(user);
     try { const d = await discover(str(body.issuer, 500, 'Issuer address'), true); return { ok: true, issuer: d.issuer, logout: !!d.end_session_endpoint }; } catch (e) { bad(e.message); }
   });
 
-  return { ready, label: () => cfg().label, logoutUrl, linkedIds: () => new Set(q('SELECT user_id FROM sso_links').all().map((r) => r.user_id)), _test: { verifyIdToken, cleanName } };
+  return { ready, label: () => cfg().label, logoutUrl, passwordBlocked, linkedIds: () => new Set(q('SELECT user_id FROM sso_links').all().map((r) => r.user_id)), _test: { verifyIdToken, cleanName } };
 };

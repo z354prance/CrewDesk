@@ -388,5 +388,14 @@ module.exports = function setupOutage(x) {
   }
   // the count of departments using it, for the admin's module list (counts only)
   const usedBy = () => q('SELECT COUNT(*) c FROM ob_dept WHERE on_flag=1').get().c;
-  return { prune, sweep, searchServices, exportDept, importDept, usedBy, allowed, _test: { atZone } };
+  // for Commitments (server/commitments.js): the outages going on right now on the boards this person reads, so a commitment
+  // can wait until one is fixed; and one outage's name and when it was fixed (null while it's still going)
+  const openFor = (user) => {
+    if (!user || user.role === 'admin') return [];
+    return q(`SELECT i.id, s.name, s.department_id d FROM ob_incidents i JOIN ob_services s ON s.id=i.service_id
+      WHERE i.resolved_at IS NULL AND i.starts_at<=? AND s.retired_at IS NULL ORDER BY i.starts_at`).all(now()).filter((r) => isOn(r.d) && inDept(user, r.d)).map((r) => ({ id: r.id, name: r.name }));
+  };
+  const incident = (id) => { const r = q('SELECT i.id, i.resolved_at, s.name, s.department_id d FROM ob_incidents i JOIN ob_services s ON s.id=i.service_id WHERE i.id=?').get(+id);
+    return r ? { id: r.id, name: r.name, fixedAt: r.resolved_at || null, dept: r.d } : null; };
+  return { prune, sweep, searchServices, exportDept, importDept, usedBy, allowed, openFor, incident, _test: { atZone } };
 };

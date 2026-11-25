@@ -475,7 +475,7 @@ async function boot() {
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use
 lazyHandlers('care', { ACT: ['careSelf', 'careShow', 'careStart', 'careEdit', 'careRemove', 'careFollow', 'careStep', 'careLevel', 'careKind', 'careNext', 'careBack', 'careDraft', 'careDone', 'careOpenAll', 'careTab', 'careLetter', 'careLineAdd', 'careLineDel', 'careSave'], CHANGE: ['careDept'] });   // CARE reviews and rubrics: loaded when first used
-lazyHandlers('commitments', { ACT: ['cmAdd', 'cmEdit', 'cmDone', 'cmDel', 'cmKind', 'cmQuick', 'cmPlay'], CHANGE: ['cmHand', 'cmSound'] });   // Commitments: loaded when first used
+lazyHandlers('commitments', { ACT: ['cmAdd', 'cmEdit', 'cmDone', 'cmDel', 'cmKind', 'cmQuick', 'cmWait', 'cmPlay'], CHANGE: ['cmHand', 'cmSound', 'cmDueIn'] });   // Commitments: loaded when first used
 lazyHandlers('pulse', { ACT: ['puAnswer', 'puSkip', 'puOpen', 'puSendNow'], CHANGE: ['puSched'] });   // Team pulse: loaded when first used
 lazyHandlers('crosstrain', { ACT: ['xtAdd', 'xtSkill', 'xtRetire', 'xtMove', 'xtBack'], CHANGE: ['xtLevel', 'xtDept'] });   // the Crosstrain Matrix: loaded when first used
 lazyHandlers('outage', { ACT: ['obSet', 'obUpd', 'obSvcAdd', 'obSvcEdit', 'obSvcDel', 'obMove', 'obReport', 'obRepHandle', 'obRepOutage', 'obSettings', 'obCrew', 'obReopen'], CHANGE: ['obModule', 'obReports', 'obKeep', 'obState'] });   // the Outage board: loaded when first used

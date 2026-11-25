@@ -649,6 +649,7 @@ async function passwordSignIn(body, req) {
   }
   if (u.disabled) throw new HttpError(403, 'This account has been disabled. Contact an admin.');
   q('UPDATE users SET failed=0, locked_until=0 WHERE id=?').run(u.id);
+  if (SSO && SSO.passwordBlocked(u)) throw new HttpError(403, 'Your account signs in with “' + SSO.label() + '”. Use that button on the sign-in page.', { sso: true });   // an admin's switch: linked accounts sign in only through single sign-on
   pwRequestDone(u.id, null, 'signed_in');   // remembered it after all: nobody needs to do anything
   if (tempExpired(u)) { audit(u.id, 'login.temp_expired'); throw new HttpError(403, TEMP_EXPIRED); }
   return u;
@@ -2290,7 +2291,7 @@ const holidaysIn = (from, to) => { const out = {}; if (!isDate(from) || !isDate(
 const XT = require('./crosstrain.js')({ homeFirst, SH, db, q, now, route, bad, deny, HttpError, audit, tx });   // Crosstrain Matrix: who's trained on what, for a department's leads
 SCHED = require('./schedules.js')({ homeFirst, homeTz: () => HOME_TZ, XT, holidaysIn, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
 PTO = require('./pto.js')({ db, q, now, route, bad, deny, audit, isDate, personAccess, teamLevel, MODS });   // PTO limits and the department time-off calendar
-require('./commitments.js')({ db, q, now, route, bad, deny, audit, teamLevel, MODS, SCHED: () => SCHED });   // Commitments (a team module): what each agent told a customer they'd do
+require('./commitments.js')({ db, q, now, route, bad, deny, audit, teamLevel, MODS, SCHED: () => SCHED, OUTAGE: () => OUTAGE });   // Commitments (a team module): what each agent told a customer they'd do
 PULSE = require('./pulse.js')({ db, q, now, route, bad, deny, audit, tx, teamLevel, wallZ, atZ, validZone, homeTz: () => HOME_TZ, userTz });   // Team pulse: how the team's week felt, sent by its manager; answers carry no names
 METRICS = require('./metrics.js')({ homeFirst, SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
 require('./prep.js')({ db, q, now, route, bad, deny, audit, MODS, TNX });   // the 1x1 prep view: a manager's page of what's happened since the last 1x1

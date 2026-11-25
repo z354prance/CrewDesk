@@ -1,0 +1,63 @@
+# CrewDesk's checks, run by GitHub on its own machines (free for a public repository).
+#  - On every push and pull request: the whole test suite (node --test), and the browser check, which opens every page
+#    as an admin, a manager, an agent and a director (scripts/browser-check.js).
+#  - Every Sunday, and by hand from the Actions tab (Run workflow): the tests as if it were each of the coming year's
+#    tricky days (scripts/test-year.js --step 7), split into 8 shares that run side by side.
+# Nothing here is part of the app: CrewDesk itself still has no npm dependencies. Playwright is installed only for the
+# browser check, only on GitHub's machine.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 9 * * 0'   # Sundays, about 3am Chicago
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run the test suite
+        run: node --test
+
+  browser-check:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Playwright and Chromium (for this check only)
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - name: Open every page as each role
+        run: node scripts/browser-check.js
+
+  whole-year:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run the tests as the coming year's days (share ${{ matrix.part }} of 8)
+        run: node scripts/test-year.js --step 7 --part ${{ matrix.part }} --of 8

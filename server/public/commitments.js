@@ -12,14 +12,16 @@ const Z = () => window.CDSCHED;
 const dayKey = (ms) => Z().wallZ(Z().myTz(), ms).day;
 // "Today 4:30pm", "Tomorrow 10am", "Fri, Nov 27 10am"; late: "Late · was due 2pm"
 function dueText(c) {
+  if (c.wait && !c.wait.fixed && !c.done) return 'When ' + c.wait.name + ' is fixed';   // waiting on an outage (Outage board)
+  if (c.due == null) return '';
   const d = zd(c.due), today = dayKey(Date.now()), k = dayKey(c.due), tmr = dayKey(Date.now() + 86400e3), yd = dayKey(Date.now() - 86400e3);
   const when = (k === today ? '' : k === yd ? 'yesterday ' : k === tmr ? 'Tomorrow ' : nice(d) + ' ') + timeOf(d);
   if (c.done) return 'Done ' + (dayKey(c.done) === today ? timeOf(zd(c.done)) : nice(zd(c.done)));
   return c.late ? 'Late · was due ' + when : k === today ? 'Today ' + when : when.replace(/^yesterday/, 'Yesterday');
 }
 const title = (c) => esc(KIND[c.kind][0]) + (c.ticket ? ' · ticket ' + esc(c.ticket) : '');
-const labels = (c) => (c.from ? '<span class="cmfrom">from ' + esc(c.from) + '</span>' : '') + (c.addedBy ? '<span class="cmfrom">added by ' + esc(c.addedBy) + '</span>' : '') + (c.changedBy ? '<span class="cmfrom">changed by ' + esc(c.changedBy) + '</span>' : '');
-const soon = (c) => !c.late && c.due - Date.now() < 3 * 3600e3;
+const labels = (c) => (c.wait && c.wait.fixed && !c.done ? '<span class="cmfrom cmfixed">' + ic('checkc') + ' ' + esc(c.wait.name) + ' is fixed</span>' : '') + (c.from ? '<span class="cmfrom">from ' + esc(c.from) + '</span>' : '') + (c.addedBy ? '<span class="cmfrom">added by ' + esc(c.addedBy) + '</span>' : '') + (c.changedBy ? '<span class="cmfrom">changed by ' + esc(c.changedBy) + '</span>' : '');
+const soon = (c) => !c.late && c.due != null && c.due - Date.now() < 3 * 3600e3;
 function row(c, opts) {
   const acts = c.done ? '<button class="linkbtn" data-act="cmDone" data-id="' + c.id + '" data-undo="1">Undo</button>'
     : (opts.hand && opts.hand.length ? '<select class="cmhand" data-change="cmHand" data-id="' + c.id + '" aria-label="Hand to a teammate"><option value="">Hand to…</option>' + opts.hand.filter((p) => !c.agent || p.id !== c.agent.id).map((p) => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</select>' : '') +
@@ -71,13 +73,19 @@ const quick = () => { const m = C.mine || S.homeCommit || {}, out = [['In 1 hour
   return out; };
 const dtVal = (ms) => { const w = Z().wallZ(Z().myTz(), ms); return w.day + 'T' + String(Math.floor(w.min / 60)).padStart(2, '0') + ':' + String(w.min % 60).padStart(2, '0'); };
 const dtMs = (v) => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(String(v || '')); return m ? Z().atZ(Z().myTz(), m[1], +m[2] * 60 + +m[3]) : null; };
+// outages going on now on the Outage board, that a commitment can wait on ("When Email is fixed")
+const outages = (forUser) => ((forUser ? C.team : C.mine || S.homeCommit) || {}).outages || [];
 function form(c, forUser, forName) {
-  const kind = c ? c.kind : 'call', due = c ? c.due : Date.now() + 3600e3, Q = c ? [] : quick(), al = c ? c.alert : forUser ? null : lastAlert().on ? lastAlert() : null;
+  const waitId = c && c.wait && !c.wait.fixed ? c.wait.id : '', O = outages(forUser || (c && c.agent && c.agent.id)).slice();
+  if (c && c.wait && !c.wait.fixed && !O.some((o) => o.id === c.wait.id)) O.unshift({ id: c.wait.id, name: c.wait.name });
+  const kind = c ? c.kind : 'call', due = c && c.due != null ? c.due : Date.now() + 3600e3, Q = c ? [] : quick(), al = c ? c.alert : forUser ? null : lastAlert().on ? lastAlert() : null;
   modal('<h2>' + (c ? 'Change the commitment' : forName ? 'Add a commitment for ' + esc(forName.split(' ')[0]) : 'Add a commitment') + '</h2><p class="sub">' + (forName ? 'It goes on ' + esc(forName.split(' ')[0]) + '’s list, marked as added by you. ' : 'Something you told a customer you’d do. ') + 'Don’t put phone numbers or names here; long numbers are blanked.</p>' +
-    '<form data-form="cmSave" class="cmform"><input type="hidden" name="id" value="' + (c ? c.id : '') + '"><input type="hidden" name="user" value="' + (forUser || '') + '"><input type="hidden" name="kind" value="' + kind + '">' +
+    '<form data-form="cmSave" class="cmform"><input type="hidden" name="id" value="' + (c ? c.id : '') + '"><input type="hidden" name="user" value="' + (forUser || '') + '"><input type="hidden" name="kind" value="' + kind + '"><input type="hidden" name="waitOn" value="' + waitId + '">' +
     '<fieldset class="cmkinds"><legend>What ' + (forName ? 'they owe' : 'you owe') + '</legend>' + Object.entries(KIND).map(([k, [l, icn]]) => '<button type="button" class="cmkind' + (k === kind ? ' on' : '') + '" data-act="cmKind" data-k="' + k + '">' + ic(icn) + ' ' + (k === 'other' ? 'Something else' : l) + '</button>').join('') + '</fieldset>' +
-    '<div class="row2"><label class="f">Ticket number<input name="ticket" maxlength="20" value="' + esc(c ? c.ticket : '') + '" autocomplete="off"></label><label class="f">Due<input type="datetime-local" name="due" step="60" value="' + dtVal(due) + '"></label></div>' +
-    (Q.length ? '<div class="cmquick">' + Q.map(([l, ms]) => '<button type="button" class="btn sm" data-act="cmQuick" data-ms="' + ms + '">' + l + '</button>').join('') + '</div>' : '') +
+    '<div class="row2"><label class="f">Ticket number<input name="ticket" maxlength="20" value="' + esc(c ? c.ticket : '') + '" autocomplete="off"></label><label class="f">Due<input type="datetime-local" name="due" step="60" value="' + dtVal(due) + '" data-change="cmDueIn"' + (waitId ? ' class="cmwaiting"' : '') + '></label></div>' +
+    (Q.length || O.length ? '<div class="cmquick">' + Q.map(([l, ms]) => '<button type="button" class="btn sm" data-act="cmQuick" data-ms="' + ms + '">' + l + '</button>').join('') +
+      O.slice(0, 3).map((o) => '<button type="button" class="btn sm cmwait' + (o.id === waitId ? ' on' : '') + '" data-act="cmWait" data-id="' + o.id + '">' + ic('alert') + ' When ' + esc(o.name) + ' is fixed</button>').join('') + '</div>' : '') +
+    (O.length ? '<p class="fhelp cmwaithelp">“When … is fixed” waits on the Outage board: it’s due an hour after the outage is fixed.</p>' : '') +
     '<label class="f">Note<input name="note" maxlength="200" value="' + esc(c ? c.note : '') + '" placeholder="Confirm the refund posted" autocomplete="off"></label>' +
     '<label class="f">Account link<input name="account" type="url" maxlength="500" value="' + esc(c ? c.account : '') + '" placeholder="https://" autocomplete="off"><span class="fhelp">The customer’s account in your company’s system, so it’s one click away.</span></label>' +
     '<div class="f">Alert<div class="arow cmalert"><select name="alert" aria-label="When the alert rings"><option value="">No alert</option>' + CM_ALERT_TIMES.map(([m, l]) => '<option value="' + m + '"' + (al && al.minutes === m ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
@@ -88,11 +96,13 @@ function form(c, forUser, forName) {
 ACT.cmAdd = (b) => form(null, b.dataset.user ? +b.dataset.user : null, b.dataset.name || '');
 ACT.cmEdit = (b) => { const c = find(b.dataset.id); if (c) form(c); };
 ACT.cmKind = (b) => { const f = b.closest('form'); f.elements.kind.value = b.dataset.k; f.querySelectorAll('.cmkind').forEach((x) => x.classList.toggle('on', x === b)); };
-ACT.cmQuick = (b) => { const f = b.closest('form'); f.elements.due.value = dtVal(+b.dataset.ms); f.querySelectorAll('.cmquick .btn').forEach((x) => x.classList.toggle('on', x === b)); };
+ACT.cmQuick = (b) => { const f = b.closest('form'); f.elements.due.value = dtVal(+b.dataset.ms); f.elements.waitOn.value = ''; f.elements.due.classList.remove('cmwaiting'); f.querySelectorAll('.cmquick .btn').forEach((x) => x.classList.toggle('on', x === b)); };
+ACT.cmWait = (b) => { const f = b.closest('form'); f.elements.waitOn.value = b.dataset.id; f.elements.due.classList.add('cmwaiting'); f.querySelectorAll('.cmquick .btn').forEach((x) => x.classList.toggle('on', x === b)); };
+CHANGE.cmDueIn = (el) => { const f = el.closest('form'); f.elements.waitOn.value = ''; el.classList.remove('cmwaiting'); f.querySelectorAll('.cmquick .btn').forEach((x) => x.classList.remove('on')); };   // a time typed in: no longer waiting
 FORM.cmSave = async (d) => {
-  const due = dtMs(d.due); if (due == null) throw new Error('Pick when it’s due.');
+  const wait = d.waitOn ? +d.waitOn : null, due = wait ? null : dtMs(d.due); if (!wait && due == null) throw new Error('Pick when it’s due.');
   const alert = d.alert === '' ? null : { minutes: +d.alert, sound: d.sound };
-  const body = { kind: d.kind, ticket: d.ticket, note: d.note, account: d.account, due, alert };
+  const body = { kind: d.kind, ticket: d.ticket, note: d.note, account: d.account, alert, ...(wait ? { waitOn: wait } : { due, waitOn: null }) };
   if (!d.user) try { localStorage.setItem('cd.cmAlert', JSON.stringify(alert ? { on: true, ...alert } : { on: false, minutes: 0, sound: d.sound })); } catch {}
   if (d.id) await api('PATCH', '/api/commitments/' + d.id, body); else await api('POST', '/api/commitments', { ...body, ...(d.user ? { userId: +d.user } : {}) });
   closeModal(); toast(d.id ? 'Saved.' : 'Added.'); repaint();

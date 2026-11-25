@@ -240,9 +240,9 @@ async function ssoPaint() {
   const M = await api('GET', '/api/me/sso').catch(() => null); if (!M || (!M.on && !M.linked)) return;
   box.hidden = false;
   box.innerHTML = '<div class="between" style="align-items:center;gap:16px;flex-wrap:wrap"><div><h2>Single sign-on</h2><p class="sub" style="font-size:13px;margin-top:4px">' +
-    (M.linked ? 'Linked as <b>' + esc(M.linked.as || 'your company account') + '</b>' + (M.linked.lastUsed ? ', last used ' + when(M.linked.lastUsed).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) : '') + '. You can use “' + esc(M.label) + '” on the sign-in page' + (M.hasPassword ? ' or your password.' : '.') + (M.on ? '' : ' Single sign-on is turned off right now.')
+    (M.linked ? 'Linked as <b>' + esc(M.linked.as || 'your company account') + '</b>' + (M.linked.lastUsed ? ', last used ' + when(M.linked.lastUsed).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase()) : '') + '. ' + (M.only ? 'Use “' + esc(M.label) + '” on the sign-in page: your company has turned off signing in with a CrewDesk password for linked accounts.' : 'You can use “' + esc(M.label) + '” on the sign-in page' + (M.hasPassword ? ' or your password.' : '.')) + (M.on ? '' : ' Single sign-on is turned off right now.')
       : 'Link your company sign-in so you can use “' + esc(M.label) + '” instead of your password. Your password keeps working.') + '</p></div>' +
-    (M.linked ? (M.hasPassword ? '<button class="btn sm" data-act="ssoUnlink">Unlink</button>' : '') : '<button class="btn sm primary" data-act="ssoLink">Link my account</button>') + '</div>';
+    (M.linked ? (M.hasPassword && !M.only ? '<button class="btn sm" data-act="ssoUnlink">Unlink</button>' : '') : '<button class="btn sm primary" data-act="ssoLink">Link my account</button>') + '</div>';
 }
 ACT.ssoLink = () => { location.href = '/api/sso/start?link=1'; };
 ACT.ssoUnlink = async () => { if (!(await ask('Unlink single sign-on? You’ll sign in with your username and password until you link it again.', 'Unlink', true))) return; await api('DELETE', '/api/me/sso'); toast('Single sign-on unlinked.'); ssoPaint(); };

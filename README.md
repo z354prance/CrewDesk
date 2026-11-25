@@ -91,3 +91,10 @@ From the project folder, with Node 24 and nothing to install. The suite starts i
 clock (10am Chicago time) and checks permissions and privacy rules, attendance math, notes, calendars, backups,
 upgrades from older databases, and the games. A full run takes about 12 minutes. `scripts/test-year.js` reruns it as
 if it were each coming day, to catch date-dependent tests.
+
+`scripts/browser-check.js` opens every page in a real browser as an admin, a manager, an agent and a director, and fails
+if any page shows an error. It needs Playwright (`npm install --no-save playwright && npx playwright install chromium`),
+which the app itself never uses.
+
+GitHub runs all of this by itself (`.github/workflows/tests.yml`, under the repository's **Actions** tab): the suite and
+the browser check on every push, and the coming year's tricky days every Sunday (or any time with **Run workflow**).

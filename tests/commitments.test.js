@@ -152,3 +152,58 @@ test('Commitments', async (t) => {
     assert.ok(!(await W.admin.get('/api/admin/audit')).json.history.some((h) => /^commitments\./.test(h.action)));
   });
 });
+
+// "When the outage is fixed": a due time that waits on an outage on the department's Outage board. It's due 1 hour after
+// the fix; Undo on the fix makes it wait again; only an outage going on now, on a board its owner reads.
+test('Commitments that wait on an outage', async (t) => {
+  const srv = await startServer(); t.after(() => srv.stop());
+  const W = await seed(srv.url), I = W.ids, A = W.teams.A, base = '/api/outage/' + W.dept;
+  const sql = (s, ...a) => { const db = new DatabaseSync(path.join(srv.dir, 'crewdesk.db')); try { return db.prepare(s).all(...a); } finally { db.close(); } };
+  assert.equal((await W.tay.put('/api/teams/' + A + '/modules', { commitments: true })).status, 200);
+  assert.equal((await W.tay.put(base + '/module', { on: true })).status, 200);
+  const email = (await W.tay.post(base + '/services', { name: 'Email', icon: 'mail' })).json.service.id;
+  let inc;
+
+  await t.test('only while an outage is going on, and only on the owner’s board', async () => {
+    assert.deepEqual((await W.lani.get('/api/commitments/mine')).json.outages, []);
+    inc = (await W.tay.post('/api/outage/services/' + email + '/set', { state: 'down', what: 'Mail isn’t sending.' })).json.service.incident;
+    const id = typeof inc === 'object' ? inc.id : inc; inc = id;
+    assert.deepEqual((await W.lani.get('/api/commitments/mine')).json.outages, [{ id: inc, name: 'Email' }]);
+    assert.deepEqual((await W.tay.get('/api/teams/' + A + '/commitments')).json.outages, [{ id: inc, name: 'Email' }]);
+    assert.equal((await W.lani.post('/api/commitments', { kind: 'email', ticket: '7100', waitOn: 99999 })).status, 400, 'not an outage going on');
+  });
+
+  let c;
+  await t.test('it waits: no due time, never late, listed last', async () => {
+    const early = (await W.lani.post('/api/commitments', { kind: 'call', ticket: '7101', due: Date.now() + 2 * 3600e3 })).json.commitment;
+    c = (await W.lani.post('/api/commitments', { kind: 'email', ticket: '7102', waitOn: inc, alert: { minutes: 0, sound: 'chime' } })).json.commitment;
+    assert.equal(c.due, null); assert.equal(c.late, false); assert.deepEqual(c.wait, { id: inc, name: 'Email', fixed: null });
+    assert.deepEqual((await W.lani.get('/api/commitments/mine')).json.open.map((x) => x.id), [early.id, c.id]);
+    const forJake = await W.tay.post('/api/commitments', { userId: I.jake, ticket: '7103', waitOn: inc });
+    assert.equal(forJake.status, 200, 'the manager can set it for an agent'); assert.equal(forJake.json.commitment.wait.name, 'Email');
+    assert.equal((await W.lani.patch('/api/commitments/' + c.id, { note: 'Resend the invoice' })).json.commitment.wait.id, inc, 'a change keeps it waiting');
+  });
+
+  await t.test('fixed: due an hour later; Undo on the fix makes it wait again', async () => {
+    const up = await W.tay.post('/api/outage/services/' + email + '/set', { state: 'up', what: 'Mail is flowing.' }); assert.equal(up.status, 200, up.text);
+    let x = (await W.lani.get('/api/commitments/mine')).json.open.find((y) => y.id === c.id);
+    assert.ok(x.wait.fixed); assert.equal(x.due, x.wait.fixed + 3600e3); assert.equal(x.late, false);
+    assert.equal((await W.tay.post('/api/outage/incidents/' + inc + '/reopen')).status, 200);
+    x = (await W.lani.get('/api/commitments/mine')).json.open.find((y) => y.id === c.id);
+    assert.equal(x.wait.fixed, null); assert.equal(x.due, null);
+    // fixed for good (past the 10-minute Undo): the due time settles and it turns late an hour after the fix
+    await W.tay.post('/api/outage/services/' + email + '/set', { state: 'up', what: 'Mail is flowing.' });
+    const fixedAt = Date.now() - 2 * 3600e3; sql('UPDATE ob_incidents SET resolved_at=? WHERE id=?', fixedAt, inc);
+    x = (await W.lani.get('/api/commitments/mine')).json.open.find((y) => y.id === c.id);
+    assert.equal(x.due, fixedAt + 3600e3); assert.equal(x.late, true);
+    assert.equal(sql('SELECT wait_fixed FROM commitments WHERE id=?', c.id)[0].wait_fixed, fixedAt, 'settled, so it no longer depends on the outage');
+    sql('DELETE FROM ob_incidents WHERE id=?', inc);   // the board's history is cleared later on
+    x = (await W.lani.get('/api/commitments/mine')).json.open.find((y) => y.id === c.id);
+    assert.deepEqual([x.due, x.wait.name], [fixedAt + 3600e3, 'Email']);
+  });
+
+  await t.test('picking a time stops the wait', async () => {
+    const due = Date.now() + 3600e3, x = (await W.lani.patch('/api/commitments/' + c.id, { due })).json.commitment;
+    assert.equal(x.wait, undefined); assert.equal(x.due, due);
+  });
+});

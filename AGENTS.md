@@ -83,7 +83,10 @@ list of rules.
   The choice is held 15 minutes in memory under an `at_ssolink` cookie; nothing is saved until they choose. After linking,
   the provider alone signs them in (two-step codes are its job). Admins see who is linked and can unlink (Undo restores only
   what was just removed); an admin can never create a link, which would be a way into someone's account. It keeps password
-  sign-in working, and must keep checking the id_token's signature, issuer, audience, expiry and nonce, plus state and PKCE.
+  sign-in working, except when an admin turns on **only through single sign-on** (`sso_only`, `passwordBlocked()` in
+  sso.js, checked in `passwordSignIn()`, decided Nov 25): then a linked account that isn't an admin can't sign in with its
+  password or unlink itself (an admin can unlink it); admins keep their password; calendar app passwords keep working;
+  turning single sign-on off brings every password back. It and must keep checking the id_token's signature, issuer, audience, expiry and nonce, plus state and PKCE.
 - **Backups from Account** (`/api/me/export|import`, `server/teamdata.js`): a person only ever exports or imports their own
   things; a team backup needs `canManageTeam` (never admins) and carries only the exporter's own 1x1s: a manager's with
   the team's agents, or a director's with the team's manager (restored only by a director, onto that team's manager). A director
@@ -304,7 +307,10 @@ list of rules.
   agent's, adds and changes them (labeled "added by" / "changed by") and hands one to a teammate (labeled "from"). Managers and
   directors keep their own, private to them, and can hand one down (a manager to an agent on their teams, a director to a manager
   of their teams); Undo within 10 minutes. Never a director for agents' lists, a shared manager, a shadow or an admin;
-  `commitments.*` audit entries hold no ticket or text and are hidden from the admin's log. The alert rings for whoever's list
+  `commitments.*` audit entries hold no ticket or text and are hidden from the admin's log. A commitment can wait on an
+  outage going on now on a board its owner reads (`wait_incident`, `openFor()`/`incident()` in outage.js): due 1 hour after
+  the fix, worked out from the outage on every read; Undo on the fix makes it wait again; after the Undo window it settles
+  (`wait_fixed`). Its alert rings when the outage is fixed. The alert rings for whoever's list
   it's on, in the browser only (no push), and goes along when handed on. Done ones go after 7 days. Not in team backups.
 - **Outage board** (`server/outage.js`, front end `public/outage.js`, `ob_*` tables; a **department** module, so its switch is `ob_dept`, and `modules.js` only has a `deptMod` entry for the admin switch and counts): readable by everyone in the department (director, managers who own a team in it, those teams' agents); `roleOf()` gives lead / crew / viewer. Leads (director and managers) turn it on, set Report an issue and history (7/14/30 days), and pick the Outage team (people or whole teams). Leads and the Outage team define services and set states; viewers only read and, when reports are on, report an issue. Reports are read and handled only by leads and the Outage team; an agent sees only their own. Off or not in the department is a 404/403; admins never see it (no admin page, `outage.*` audit entries hold no names or text and are hidden from the admin's log). One open incident per service. Planned maintenance ends itself (`sweep()` on reads and in `prune()`); times are converted server-side in the sender's zone. The Home card is first and can't be hidden, and only appears while something is out or planned within 24 hours. The department backup carries it with the notes part.
 - **Leadership notes** (`/api/leadnotes/:id/notes`, `lead_*` tables; the same code as Department notes, `noteSpace()` in `teamnotes.js`): a department's director and the managers who own a team in it read and write them; never agents (even on its teams), managers outside it or admins. @mentions only reach those leaders. Pictures are `note_images` scope `lead`. `lead.notes*` audit entries are hidden from the admin's log. The director's department backup carries them (`leadNotes`, restored with the notes part unless `lead=0`, members = the leaders), and Catch up shows unread ones.
@@ -470,10 +476,14 @@ list of rules.
 
 ```sh
 node --test                    # API, permission and code checks; starts its own throwaway servers
+node scripts/browser-check.js  # every page in a browser, as each role (needs Playwright; see README)
 DATA_DIR=./data-dev COOKIE_SECURE=false node server/server.js   # run locally on http://localhost:8080
 ```
 
 - Add or update a test in `tests/` with every feature or fix, especially anything about who can see what.
+- GitHub runs the suite and the browser check on every push (`.github/workflows/tests.yml`); keep both green. A new page
+  or link is picked up by the browser check on its own. The whole-year run happens every Sunday in 8 shares
+  (`--part N --of 8`).
 - The tests run on a steady clock: today's date at 10am Chicago time (`tests/clock.js`, loaded by `helpers.js` into the test
   process and every test server). Use `Date`/`now()` in server code and never SQLite's `'now'`, so the clock applies.
   `CREWDESK_REAL_CLOCK=1 node --test` runs on the real time. `CREWDESK_TEST_DAY=2026-12-31 node --test` runs as if it were that day

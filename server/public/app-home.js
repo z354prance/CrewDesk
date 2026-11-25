@@ -46,9 +46,14 @@ function commitPaint(teamId, lead) {
 }
 // Commitments (server/commitments.js): what's open on my own list, under the greeting; its buttons load commitments.js
 const commitStrip = (r) => { if (!r || !r.on || !r.open.length) return '';
-  const late = r.open.filter((c) => c.late), next = r.open.find((c) => !c.late), K = { call: 'Call back', email: 'Email back', other: 'Follow up' }, what = (c) => K[c.kind] + (c.ticket ? ' · ticket ' + esc(c.ticket) : '');
+  const late = r.open.filter((c) => c.late), next = r.open.find((c) => !c.late && c.due != null), K = { call: 'Call back', email: 'Email back', other: 'Follow up' }, what = (c) => K[c.kind] + (c.ticket ? ' · ticket ' + esc(c.ticket) : '');
   const when = (c) => { const d = zd(c.due), today = iso(nowZ()), k = iso(d); return (k === today ? 'today' : nice(d)) + ' at ' + timeOf(d); };
+  // an outage they were waiting on is fixed: "The Email outage is fixed: 3 commitments are due now"
+  const fixed = r.open.filter((c) => c.wait && c.wait.fixed && !c.late), fx = fixed.length ? fixed.filter((c) => c.wait.id === fixed[0].wait.id) : [];
+  const waiting = r.open.filter((c) => c.wait && !c.wait.fixed).length;
   return '<div class="dpulse cmstrip' + (late.length ? ' late' : '') + '"><span class="pic" aria-hidden="true">' + ic('checkc') + '</span><span class="ptx"><b>' + r.open.length + ' commitment' + (r.open.length === 1 ? '' : 's') + '</b>' +
+    (fx.length ? ' · <b>The ' + esc(fx[0].wait.name) + ' outage is fixed: ' + (fx.length === 1 ? '1 commitment is' : fx.length + ' commitments are') + ' due now</b>' : '') +
+    (waiting && !fx.length ? ' · ' + waiting + ' waiting on an outage' : '') +
     (late.length ? ' · ' + late.length + ' late: ' + what(late[0]) + ', was due ' + when(late[0]) : '') + (next ? '<small>Next: ' + what(next) + ', ' + when(next) + '</small>' : '') + '</span>' +
     '<button class="linkbtn" data-act="cmAdd">Add</button><a class="btn sm" href="' + (S.me.role === 'agent' ? '#/status' : '#/today') + '">Open</a></div>'; };
 const mfmt = (m) => tfmt(pad(((Math.floor(m / 60) % 24) + 24) % 24) + ':' + pad(((m % 60) + 60) % 60));

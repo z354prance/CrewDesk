@@ -9,7 +9,8 @@ server/server.js       HTTP server, sessions, permissions, attendance, users/tea
 server/teamnotes.js    team notes (one rich page per team per day, with private drafts), 1x1s, pictures, the HTML sanitizer, director status
 server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords)
 server/secretkey.js    the key CrewDesk encrypts its saved secrets with (single sign-on client secret, Nextcloud passwords): data/secret.key or CALDAV_SECRET_KEY
-server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE)
+server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE); the admin switch that has
+                       linked accounts sign in only through it (passwordBlocked)
 server/encryption.js   Storage & backups › Encryption: the key (KEY_DIR, outside the data folder), the recovery key, Import's key
 server/cde.js          the encrypted file format (AES-256-GCM in 64 KiB pieces, any part readable on its own)
 server/atrest.js       Files' contents and pictures on this disk, plain or <name>.enc; converts them (and their backups) in the background
@@ -111,6 +112,8 @@ AGENTS.md, CLAUDE.md   the rules for anyone (or any coding assistant) changing C
 tests/                 node --test suite (no dependencies); tests/fixtures/ holds older database schemas and test certificates
 scripts/benchmark.js   times the busiest requests on a throwaway database (see Reliability checks)
 scripts/test-year.js   runs the suite as if it were each coming day, to catch tests that only pass on some dates
+scripts/browser-check.js   opens every page as an admin, a manager, an agent and a director and fails on any page error
+.github/workflows/tests.yml   GitHub runs the suite and the browser check on every push, and test-year.js every Sunday
 branding/              favicon.svg (used by the app) and the CrewDesk logo source files
 docs/                  this file, and DECISIONS.md: what was decided and why, including ideas turned down
 ```
@@ -196,7 +199,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `ob_dept`, `ob_crew`, `ob_crew_teams`, `ob_services`, `ob_incidents`, `ob_updates`, `ob_reports` | Outage board: a department's switch, Report-an-issue toggle and `keep_days`; the Outage team (hand-picked people and whole teams); services (soft `removed_at`, `sort`, icon); incidents (outage or maintenance, one open per service, planned `starts_at`/`ends_at`, auto-ended by `sweep()`); the update timeline; reports from agents (grouped by service, seen/dismissed/made an outage) |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
 | `recap_seen` | Your year in CrewDesk: `user_id`, `year`, `at`. Only that the person closed that year's look back; the look back itself is never stored |
-| `commitments` | Commitments: `user_id` (whose list), `kind`, `ticket`, `note`, `due_at`, `account_url` (the customer's account link, http(s) only), `alert_min`/`alert_sound` (NULL = no alert), who added or changed it, `from_user`/`handed_at` (a hand-off and its Undo), `done_at`, soft `deleted_at` |
+| `commitments` | Commitments: `user_id` (whose list), `kind`, `ticket`, `note`, `due_at`, `account_url` (the customer's account link, http(s) only), `wait_incident`/`wait_name`/`wait_fixed` (due an hour after that Outage board outage is fixed), `alert_min`/`alert_sound` (NULL = no alert), who added or changed it, `from_user`/`handed_at` (a hand-off and its Undo), `done_at`, soft `deleted_at` |
 | `ext_cals`, `ext_events` | left from connected calendars (removed Nov 24, 2026): emptied at every start, not used |
 
 Attendance math (`calc()` in `app.js`, mirrored where the server needs it): absent % = missed hours ÷ (scheduled −

@@ -15,13 +15,17 @@
 //  - Never phone numbers or names: a run of 7 or more digits in the note is blanked, and the ticket is a short code.
 //  - An account link (optional): a web address (http or https only) to the customer's account in the company's own system,
 //    so whoever does it can open the account. It's seen by exactly the people who see the commitment.
+//  - Waiting on an outage (optional): while the department's Outage board has an outage going on, the due time can be
+//    "When the outage is fixed" (wait_incident). It's due 1 hour after the outage is fixed (WAIT_AFTER), and its alert,
+//    if it has one, rings when the outage is fixed. If the fix is undone, it waits again. Worked out on every read from the
+//    outage itself; due_at only holds a placeholder (WAIT_HOLD from when it was set) for ordering and checks.
 //  - An alert (optional): it rings on whoever's list it's on, at the due time or up to 2 hours before, with the sound they
 //    pick, while CrewDesk is open in a tab (the same alert card and sounds as the calendar; app-planner.js). It stays with the
 //    commitment when it's handed on.
 //  - Done ones are kept 7 days, removed ones 1 day (for Undo), then gone (`sweep`). Audit entries hold no ticket or text
 //    and are hidden from the admin's log. A commitment belongs to the agent: if they move teams, it goes with them.
 module.exports = function setupCommitments(x) {
-  const { db, q, now, route, bad, deny, audit, teamLevel, MODS, SCHED } = x;
+  const { db, q, now, route, bad, deny, audit, teamLevel, MODS, SCHED, OUTAGE } = x;
   db.exec(`
   CREATE TABLE IF NOT EXISTS commitments(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     kind TEXT NOT NULL DEFAULT 'call', ticket TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', due_at INTEGER NOT NULL,
@@ -31,10 +35,24 @@ module.exports = function setupCommitments(x) {
   const cols = q('PRAGMA table_info(commitments)').all().map((c) => c.name);
   if (!cols.includes('handed_at')) db.exec('ALTER TABLE commitments ADD COLUMN handed_at INTEGER');   // for Undo after a hand-off
   if (!cols.includes('alert_min')) db.exec('ALTER TABLE commitments ADD COLUMN alert_min INTEGER');   // the alert: minutes before it's due (NULL = none)
+  if (!cols.includes('wait_incident')) db.exec('ALTER TABLE commitments ADD COLUMN wait_incident INTEGER');   // due when this outage (Outage board) is fixed
+  if (!cols.includes('wait_name')) db.exec('ALTER TABLE commitments ADD COLUMN wait_name TEXT');   // the outage's service name, kept for the label
+  if (!cols.includes('wait_fixed')) db.exec('ALTER TABLE commitments ADD COLUMN wait_fixed INTEGER');   // when it was fixed, once that can't be undone
   if (!cols.includes('account_url')) db.exec("ALTER TABLE commitments ADD COLUMN account_url TEXT NOT NULL DEFAULT ''");   // the customer's account link
   if (!cols.includes('alert_sound')) db.exec("ALTER TABLE commitments ADD COLUMN alert_sound TEXT NOT NULL DEFAULT 'chime'");
+  const WAIT_AFTER = 3600e3, WAIT_HOLD = 90 * 86400e3;
   const KINDS = ['call', 'email', 'other'], ALERT_MINS = [0, 5, 10, 15, 30, 60, 120], SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'], DONE_KEEP = 7 * 86400e3, GONE_KEEP = 86400e3, MAX_OPEN = 50;
-  const sweep = () => q('DELETE FROM commitments WHERE (done_at IS NOT NULL AND done_at<?) OR (deleted_at IS NOT NULL AND deleted_at<?)').run(now() - DONE_KEEP, now() - GONE_KEEP);
+  const sweep = () => {
+    q('DELETE FROM commitments WHERE (done_at IS NOT NULL AND done_at<?) OR (deleted_at IS NOT NULL AND deleted_at<?)').run(now() - DONE_KEEP, now() - GONE_KEEP);
+    // an outage fixed for longer than its Undo (10 minutes): the due time is settled, so it no longer depends on the outage
+    try { for (const c of q('SELECT c.id, i.resolved_at r FROM commitments c JOIN ob_incidents i ON i.id=c.wait_incident WHERE c.wait_fixed IS NULL AND i.resolved_at IS NOT NULL AND i.resolved_at<?').all(now() - 15 * 60e3))
+      q('UPDATE commitments SET wait_fixed=?, due_at=? WHERE id=?').run(c.r, c.r + WAIT_AFTER, c.id); } catch {}   // no Outage board tables yet
+  };
+  // a commitment waiting on an outage: { id, name, fixed } (fixed: when, or null while it's still going)
+  const waitOf = (c) => { if (!c.wait_incident) return null; const inc = c.wait_fixed ? null : OUTAGE() && OUTAGE().incident(c.wait_incident);
+    return { id: c.wait_incident, name: (inc && inc.name) || c.wait_name || 'the outage', fixed: c.wait_fixed || (inc ? inc.fixedAt : null) }; };
+  const dueOf = (c) => { const w = waitOf(c); return !w ? c.due_at : w.fixed ? w.fixed + WAIT_AFTER : null; };
+  const outagesFor = (u) => { try { return (OUTAGE() && OUTAGE().openFor(u)) || []; } catch { return []; } };
   setInterval(() => { try { sweep(); } catch {} }, 3600e3).unref();
   const nameOf = (id) => (id ? (q('SELECT name FROM users WHERE id=?').get(id) || {}).name || null : null);
 
@@ -58,7 +76,7 @@ module.exports = function setupCommitments(x) {
   const rowOf = (id) => q('SELECT * FROM commitments WHERE id=?').get(+id);
 
   // what's sent: the kind, a short ticket code, a note with no phone numbers, and a due time within reason
-  function clean(B, cur) {
+  function clean(B, cur, owner) {
     const kind = B.kind != null ? B.kind : cur ? cur.kind : 'call'; if (!KINDS.includes(kind)) bad('Pick what you owe: call back, email back or something else.');
     const ticket = String(B.ticket != null ? B.ticket : cur ? cur.ticket : '').trim().replace(/^#/, '');
     if (ticket && !/^[A-Za-z0-9-]{1,20}$/.test(ticket)) bad('Use the ticket number only: letters, digits and dashes, up to 20.');
@@ -66,9 +84,18 @@ module.exports = function setupCommitments(x) {
     note = note.replace(/[+(]*\d(?:[\s().-]*\d){6,}\)?/g, '•••').trim();   // a phone number (or any long run of digits) is never kept
     if (note.length > 200) bad('Keep the note to 200 characters.');
     if (!ticket && !note) bad('Add the ticket number or a short note, so it’s clear what this is about.');
-    const due = B.due != null ? Number(B.due) : cur ? cur.due_at : NaN;
-    if (!Number.isFinite(due)) bad('Pick when it’s due.');
-    if (due < now() - 7 * 86400e3 || due > now() + 90 * 86400e3) bad('Pick a due time within the next 90 days.');
+    // when it's due: a time, or "When the outage is fixed" (waitOn: an outage going on now on a board its owner reads)
+    let wait = cur && cur.wait_incident ? { id: cur.wait_incident, name: cur.wait_name } : null, due;
+    if (B.waitOn != null && B.waitOn !== '') {
+      const o = outagesFor(owner).find((x) => x.id === Number(B.waitOn));
+      if (!o && !(wait && wait.id === Number(B.waitOn))) bad('That outage is over or isn’t on your department’s Outage board. Pick a time instead.');
+      if (!wait || wait.id !== Number(B.waitOn)) wait = { id: o.id, name: o.name };
+      due = cur && cur.wait_incident === wait.id ? cur.due_at : now() + WAIT_HOLD;   // a placeholder: the outage decides
+    } else if (B.waitOn === null || B.due != null || !wait) {   // a time instead
+      wait = null; due = B.due != null ? Number(B.due) : cur && !cur.wait_incident ? cur.due_at : NaN;
+      if (!Number.isFinite(due)) bad('Pick when it’s due.');
+      if (due < now() - 7 * 86400e3 || due > now() + 90 * 86400e3) bad('Pick a due time within the next 90 days.');
+    } else due = cur.due_at;   // still waiting on the same outage
     // the account link: a full http(s) web address, or empty
     let account = String(B.account != null ? B.account : cur ? cur.account_url : '').trim();
     if (account) {
@@ -83,16 +110,17 @@ module.exports = function setupCommitments(x) {
       if (B.alert === null) alertMin = null;
       else { alertMin = Number(B.alert.minutes); if (!ALERT_MINS.includes(alertMin)) bad('Pick when the alert rings.'); if (B.alert.sound != null) { sound = String(B.alert.sound); if (!SOUNDS.includes(sound)) bad('Pick an alert sound.'); } }
     }
-    return { kind, ticket, note, due: Math.round(due), account, alertMin, sound };
+    return { kind, ticket, note, due: Math.round(due), account, alertMin, sound, wait };
   }
-  const out = (c, viewer) => ({ id: c.id, kind: c.kind, ticket: c.ticket, note: c.note, due: c.due_at, late: !c.done_at && c.due_at < now(), done: c.done_at || null,
-    account: c.account_url || '',
+  const out = (c, viewer) => { const due = dueOf(c), wait = waitOf(c); return { id: c.id, kind: c.kind, ticket: c.ticket, note: c.note, due, late: !c.done_at && due != null && due < now(), done: c.done_at || null,
+    account: c.account_url || '', ...(wait ? { wait } : {}),
     alert: c.alert_min == null ? null : { minutes: c.alert_min, sound: c.alert_sound },
     ...(c.from_user ? { from: nameOf(c.from_user) } : {}),
     ...(c.created_by && c.created_by !== c.user_id && c.created_by !== c.from_user ? { addedBy: nameOf(c.created_by) } : {}),
     ...(c.changed_by && c.changed_by !== c.user_id ? { changedBy: nameOf(c.changed_by) } : {}),
-    ...(viewer && viewer.id !== c.user_id ? { agent: { id: c.user_id, name: nameOf(c.user_id) } } : {}) });
-  const openOf = (uid) => q('SELECT * FROM commitments WHERE user_id=? AND done_at IS NULL AND deleted_at IS NULL ORDER BY due_at, id').all(uid);
+    ...(viewer && viewer.id !== c.user_id ? { agent: { id: c.user_id, name: nameOf(c.user_id) } } : {}) }; };
+  const openOf = (uid) => q('SELECT * FROM commitments WHERE user_id=? AND done_at IS NULL AND deleted_at IS NULL ORDER BY due_at, id').all(uid)
+    .map((c) => [c, dueOf(c)]).sort((a, b) => (a[1] ?? Infinity) - (b[1] ?? Infinity) || a[0].id - b[0].id).map((p) => p[0]);   // waiting on an outage: last
   const doneOf = (uid) => q('SELECT * FROM commitments WHERE user_id=? AND done_at IS NOT NULL AND deleted_at IS NULL ORDER BY done_at DESC').all(uid);
   // the agent's shift around now, for the "Before my shift ends" and "Start of my next shift" picks (Schedules, when on)
   function shiftTimes(uid, teamId) {
@@ -124,14 +152,14 @@ module.exports = function setupCommitments(x) {
     sweep();
     const t = user.role === 'agent' ? onTeam(user.id) : null;
     return { on: true, team: t, open: openOf(user.id).map((c) => out(c, user)), done: doneOf(user.id).map((c) => out(c, user)), ...(t ? shiftTimes(user.id, t) : {}),
-      ...(user.role !== 'agent' ? { handTo: handTargets(user) } : {}) };
+      ...(user.role !== 'agent' ? { handTo: handTargets(user) } : {}), outages: outagesFor(user) };
   });
   // ---------- the team's manager: everyone's ----------
   route('GET', '/api/teams/:id/commitments', ({ user, params }) => {
     const t = +params.id; if (!isManager(user, t) || !MODS.isOn(t, 'commitments')) deny();
     sweep();
     const agents = q("SELECT u.id, u.name FROM users u JOIN people p ON p.id=u.person_id AND p.deleted=0 WHERE p.team_id=? AND u.role='agent' AND u.disabled=0 ORDER BY u.name COLLATE NOCASE").all(t);
-    return { agents: agents.map((a) => ({ id: a.id, name: a.name, open: openOf(a.id).map((c) => out(c)), done: q('SELECT COUNT(*) n FROM commitments WHERE user_id=? AND done_at IS NOT NULL AND deleted_at IS NULL').get(a.id).n })) };
+    return { outages: outagesFor(user), agents: agents.map((a) => ({ id: a.id, name: a.name, open: openOf(a.id).map((c) => out(c)), done: q('SELECT COUNT(*) n FROM commitments WHERE user_id=? AND done_at IS NOT NULL AND deleted_at IS NULL').get(a.id).n })) };
   });
 
   // ---------- adding, changing, finishing, handing on, removing ----------
@@ -141,14 +169,16 @@ module.exports = function setupCommitments(x) {
       uid = +B.userId; const t = onTeam(uid); if (!t || !isManager(user, t)) deny();
     } else if (!ownOk(user.id)) deny();
     if (openOf(uid).length >= MAX_OPEN) bad('That’s ' + MAX_OPEN + ' open commitments. Finish or remove some first.');
-    const c = clean(B);
-    const id = Number(q('INSERT INTO commitments(user_id,kind,ticket,note,due_at,account_url,alert_min,alert_sound,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(uid, c.kind, c.ticket, c.note, c.due, c.account, c.alertMin, c.sound, user.id, now()).lastInsertRowid);
+    const c = clean(B, null, userRow(uid) && q('SELECT * FROM users WHERE id=?').get(uid));
+    const id = Number(q('INSERT INTO commitments(user_id,kind,ticket,note,due_at,account_url,alert_min,alert_sound,wait_incident,wait_name,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(uid, c.kind, c.ticket, c.note, c.due, c.account, c.alertMin, c.sound, c.wait ? c.wait.id : null, c.wait ? c.wait.name : null, user.id, now()).lastInsertRowid);
     audit(user.id, 'commitments.added', { team: onTeam(uid) || null, detail: uid === user.id ? {} : { forAgent: true } });
     return { commitment: out(rowOf(id), user) };
   });
   route('PATCH', '/api/commitments/:id', ({ user, params, body }) => {
     const cur = rowOf(params.id), a = access(user, cur); if (cur.done_at) bad('That one is done. Undo it first to change it.');
-    const c = clean(body || {}, cur);
+    const c = clean(body || {}, cur, q('SELECT * FROM users WHERE id=?').get(cur.user_id));
+    const same = c.wait && cur.wait_incident === c.wait.id;   // still waiting on the same outage: keep what's known about its fix
+    q('UPDATE commitments SET wait_incident=?, wait_name=?, wait_fixed=? WHERE id=?').run(c.wait ? c.wait.id : null, c.wait ? c.wait.name : null, same ? cur.wait_fixed : null, cur.id);
     q('UPDATE commitments SET kind=?, ticket=?, note=?, due_at=?, account_url=?, alert_min=?, alert_sound=?, changed_by=?, changed_at=? WHERE id=?').run(c.kind, c.ticket, c.note, c.due, c.account, c.alertMin, c.sound, a.mgr ? user.id : cur.changed_by, a.mgr ? now() : cur.changed_at, cur.id);
     audit(user.id, 'commitments.changed', { team: a.t });
     return { commitment: out(rowOf(cur.id), user) };

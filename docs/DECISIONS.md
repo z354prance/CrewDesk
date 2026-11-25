@@ -211,6 +211,19 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   the switch: chats come back when it's turned on, messages set to send later wait and go out then, and the usual 30-day
   clean-up keeps running. It stays a site-wide switch, not a team module. Bulletin, Cards and the Outage board, which use
   the same department circles, are unaffected.
+- Commitments that wait on an outage (Nov 25): while the department's Outage board has an outage going on, a commitment's
+  due time can be "When <service> is fixed". It's due 1 hour after the fix (the owner's choice), its alert rings when the
+  outage is fixed, and the Home greeting says "The Email outage is fixed: 3 commitments are due now". Undoing the fix
+  makes it wait again.
+- Linked accounts sign in only through single sign-on (Nov 25): an admin switch. Once on, an account linked to Keycloak
+  can't sign in with its CrewDesk password (or unlink itself to get it back), so turning someone off in Keycloak locks
+  them out of CrewDesk too. Admins keep their password and recovery codes, so someone can always get in if Keycloak is
+  down; turning single sign-on off brings every password back. Calendar app passwords keep working until an admin turns
+  the account off (turned down: stopping them after 30 days unseen through Keycloak).
+- Tests on GitHub (Nov 25): GitHub Actions runs `node --test` and a browser check (every page as each role, failing on
+  any page error) on every push, and the whole-year run every Sunday in 8 shares side by side (one job can't run longer
+  than 6 hours). The repository is public, so GitHub's machines cost nothing. Playwright is installed on GitHub's
+  machine for the browser check only; CrewDesk keeps no npm dependencies.
 - Security review (Nov 25): admin recovery codes only work for an active admin and never turn a disabled account back on;
   disabling an admin or removing the role deletes their codes. An unknown username locks after 5 tries like a real one,
   so the locked reply doesn't confirm usernames. Turned down: holding back Team pulse answers until a pulse closes or has
