@@ -250,7 +250,7 @@ FORM.stForce = async (fd) => {
     window.CD.route();
   } catch (e) { err.textContent = e.message; }
 };
-async function paintBoard() { const d = await api('GET', '/api/teams/' + ST.team + '/status'); const box = $('#stBody'); if (box) box.innerHTML = '<section class="card pad">' + board(d) + '</section>'; }
+async function paintBoard() { const d = await api('GET', '/api/teams/' + ST.team + '/status'); const box = $('#stBody'); if (box) box.innerHTML = '<section class="card pad">' + board(d) + '</section><div id="cmHost"></div>'; commitPaint(ST.team, false); }
 async function paintHistory() {
   const d = ST.hist = await api('GET', '/api/teams/' + ST.team + '/status/history?range=' + ST.range + (ST.range === 'week' && ST.back ? '&back=' + ST.back : '') + (ST.person ? '&person=' + ST.person : '')), T = new Map(d.types.map((t) => [t.id, t]));
   const RANGE = { day: 'Today', week: 'This week', month: 'This month', last30: 'Last 30 days' };

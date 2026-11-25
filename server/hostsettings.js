@@ -13,7 +13,7 @@ module.exports = (x) => {
   const env = (k) => { const v = process.env[k]; return v != null && String(v).trim() !== '' ? String(v).trim() : null; };
   const KEEPS = { keepDaily: ['BACKUP_KEEP_DAILY', 'backup_keep_daily', 7, 60, 'Nightly backups'], keepWeekly: ['BACKUP_KEEP_WEEKLY', 'backup_keep_weekly', 4, 52, 'Weekly backups'], keepMonthly: ['BACKUP_KEEP_MONTHLY', 'backup_keep_monthly', 6, 36, 'Monthly backups'] };
 
-  // company certificates: trusted for every outgoing connection (single sign-on, connected calendars, Nextcloud), on top
+  // company certificates: trusted for every outgoing connection (single sign-on, Nextcloud), on top
   // of the ones Node starts with. Needs Node 24.5 or newer; on an older one the card says so and the host's file is the way.
   const BASE_CA = typeof tls.getCACertificates === 'function' ? tls.getCACertificates('default') : null;
   const canCa = !!BASE_CA && typeof tls.setDefaultCACertificates === 'function';

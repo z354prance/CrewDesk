@@ -1,7 +1,7 @@
 'use strict';
 // Holiday touches (public/fest.js): which holiday shows on a date, for the country of a time zone, from 3 days before to
-// 3 days after; New Year's Eve and Day are one holiday; the nearer holiday wins when two windows overlap. Plus the two
-// switches: each person's (Account › Look) and the admin's for everyone.
+// 3 days after; New Year's Eve and Day are one holiday; the nearer holiday wins when two windows overlap. Always on: there's
+// no switch for a person or an admin.
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { startServer, seed } = require('./helpers');
@@ -41,18 +41,15 @@ test('holiday touches: Easter moves, and each country gets its own', () => {
   for (const h of F.HOLIDAYS) assert.ok(F.ART[h.key] && F.ART[h.key].hat && F.ART[h.key].shelf && F.ART[h.key].hero, 'art for ' + h.key);
 });
 
-test('holiday touches: each person’s switch, and the admin’s for everyone', async (t) => {
+test('holiday touches: always on, with no switch', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const W = await seed(srv.url);
-  let me = (await W.lani.get('/api/me')).json.user;
-  assert.equal(me.fest, true, 'on for the site to start'); assert.equal(me.prefs.nofest, undefined, 'and on for her');
-  assert.equal((await W.lani.put('/api/me/prefs', { fest: false })).json.prefs.nofest, true);
-  assert.equal((await W.lani.get('/api/me')).json.user.prefs.nofest, true, 'kept');
-  assert.equal((await W.lani.put('/api/me/prefs', { fest: true })).json.prefs.nofest, undefined, 'back on');
-  for (const who of ['tay', 'dina', 'lani']) assert.equal((await W[who].patch('/api/admin/settings', { fest: false })).status, 403, who);
-  assert.equal((await W.admin.patch('/api/admin/settings', { fest: false })).json.fest, false);
-  assert.equal((await W.admin.get('/api/admin/settings')).json.fest, false);
-  me = (await W.lani.get('/api/me')).json.user; assert.equal(me.fest, false, 'off for everyone');
-  assert.equal((await W.admin.patch('/api/admin/settings', { fest: true })).json.fest, true);
-  assert.equal((await W.lani.get('/api/me')).json.user.fest, true);
+  // neither a person nor an admin can turn them off: the settings aren't taken or kept
+  const p = (await W.lani.put('/api/me/prefs', { fest: false })).json.prefs;
+  assert.equal(p.nofest, undefined); assert.equal(p.fest, undefined);
+  assert.equal((await W.lani.get('/api/me')).json.user.prefs.nofest, undefined);
+  const a = (await W.admin.patch('/api/admin/settings', { fest: false })).json;
+  assert.equal(a.fest, undefined);
+  assert.equal((await W.admin.get('/api/admin/settings')).json.fest, undefined);
+  assert.equal((await W.lani.get('/api/me')).json.user.fest, undefined, 'nothing for the page to check');
 });

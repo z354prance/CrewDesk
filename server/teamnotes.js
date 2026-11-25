@@ -502,7 +502,7 @@ module.exports = function setupTeamNotes(x) {
   function cleanupImages(graceDays = 7, dryRun = false) {
     if (!dryRun) { try { pruneAudio(); } catch (e) { console.error('recording cleanup failed', e); } }
     const used = new Set(), cut = now() - graceDays * 86400e3, re = /\/api\/(?:teams\/\d+\/(?:shared-notes\/)?images|oneones\/\d+\/(?:images|audio)|departments\/\d+\/images|leadnotes\/\d+\/images|notes\/images)\/(\d+)/g;
-    for (const sql of ['SELECT data AS h FROM notes_removed', 'SELECT body AS h FROM notes', 'SELECT body AS h FROM snotes', 'SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT template AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT html AS h FROM team_reminders', 'SELECT html AS h FROM dept_notes', 'SELECT blurb AS h FROM dept_board', 'SELECT html AS h FROM lead_notes', 'SELECT blurb AS h FROM lead_board']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
+    for (const sql of ['SELECT data AS h FROM notes_removed', 'SELECT body AS h FROM notes', 'SELECT body AS h FROM snotes', 'SELECT html AS h FROM team_notes', 'SELECT blurb AS h FROM team_board', 'SELECT template AS h FROM team_board', 'SELECT html AS h FROM oneone_entries', 'SELECT media AS h FROM care_reviews', 'SELECT html AS h FROM team_reminders', 'SELECT html AS h FROM dept_notes', 'SELECT blurb AS h FROM dept_board', 'SELECT html AS h FROM lead_notes', 'SELECT blurb AS h FROM lead_board']) for (const r of q(sql).all()) for (const m of String(r.h || '').matchAll(re)) used.add(+m[1]);
     try { for (const r of q('SELECT pic FROM card_signs WHERE pic IS NOT NULL').all()) used.add(r.pic); } catch {}   // pictures on cards (cards.js)
     const gone = q('SELECT id, file, size FROM note_images WHERE created_at < ?').all(cut).filter((r) => !used.has(r.id));
     if (!dryRun && gone.length) { const del = db.prepare('DELETE FROM note_images WHERE id=?'); db.exec('BEGIN'); try { for (const r of gone) del.run(r.id); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } }
@@ -793,7 +793,7 @@ module.exports = function setupTeamNotes(x) {
     }
     entries.sort((a, b) => b.date.localeCompare(a.date) || b.updated_at - a.updated_at);
     return { today: localToday(), threads: threads.map((x) => ({ id: x.t.id, with: x.with, ...(isArchive(x.t) ? { archive: true } : {}), ...(isHeld(x.t) ? { held: true } : {}),   // held: waiting for the new team to get a manager
-       team: x.team, home: x.home, last: x.sum.last, unread: x.sum.unread, followups: isArchive(x.t) ? [] : followupsOf(x.t.id), goals: isPeer(x.t) ? [] : goalsOf(x.t.id, user), care: isArchive(x.t) ? null : CARE.monthOf(x.t) })).sort((a, b) => (b.home - a.home) || a.with.name.localeCompare(b.with.name)),
+       team: x.team, home: x.home, last: x.sum.last, unread: x.sum.unread, followups: isArchive(x.t) ? [] : followupsOf(x.t.id), goals: isPeer(x.t) ? [] : goalsOf(x.t.id, user), care: isArchive(x.t) ? null : CARE.monthOf(x.t, user) })).sort((a, b) => (b.home - a.home) || a.with.name.localeCompare(b.with.name)),
       entries: entries.slice(0, 120) };
   });
   // A director's 1x1 tab, nested so a big department stays short: each team, its manager (the director's own 1x1 with them) and,
@@ -867,7 +867,7 @@ module.exports = function setupTeamNotes(x) {
     if (care.size) { const byDate = new Map(entries.map((e) => [e.date, e])); let added = false;
       for (const [d, r] of care) { if (byDate.has(d)) byDate.get(d).care = r; else if (!sq) { entries.push({ id: null, date: d, html: '', contributors: [], care: r }); added = true; } }
       if (added) entries.sort((a, b) => b.date.localeCompare(a.date)); }
-    return { thread: threadSummary(t, user), today: localToday(), entries, followups: followupsOf(t.id), goals: isPeer(t) ? [] : goalsOf(t.id, user), care: CARE.monthOf(t) };
+    return { thread: threadSummary(t, user), today: localToday(), entries, followups: followupsOf(t.id), goals: isPeer(t) ? [] : goalsOf(t.id, user), care: CARE.monthOf(t, user) };
   });
   route('GET', '/api/oneones/:id/day', ({ user, params, url }) => {
     const t = threadFor(user, params.id); if (!canWriteDay(user, t)) deny();   // the manager (or a shadow the agent let in) writes; the agent reads
@@ -1665,7 +1665,7 @@ module.exports = function setupTeamNotes(x) {
     }
     for (const r of q('SELECT * FROM care_reviews WHERE thread_id=?').all(old.id)) {
       if (r.state !== 'done' || r.removed_at || q('SELECT 1 FROM care_reviews WHERE thread_id=? AND date=?').get(nt.id, r.date)) q('DELETE FROM care_reviews WHERE id=?').run(r.id);   // drafts were the writer's alone
-      else q('UPDATE care_reviews SET thread_id=?, handed_at=? WHERE id=?').run(nt.id, t, r.id);
+      else { q('UPDATE care_reviews SET thread_id=?, handed_at=? WHERE id=?').run(nt.id, t, r.id); CARE.handOver(r.id, re); }   // its call or email follows; a review waiting for the agent's score stops waiting
     }
     q('UPDATE oneone_followups SET thread_id=? WHERE thread_id=?').run(nt.id, old.id);
     q('UPDATE oneone_goals SET thread_id=? WHERE thread_id=?').run(nt.id, old.id); q('UPDATE oneone_goal_notes SET thread_id=? WHERE thread_id=?').run(nt.id, old.id);   // goals go with the 1x1

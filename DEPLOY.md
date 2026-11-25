@@ -215,25 +215,10 @@ After the import:
 - Everyone else signs in with their usual username and password. Calendar apps keep syncing with their existing app passwords.
 - Admins from the backup are still admins. Check **Users & roles** and change anyone who shouldn't be.
 - What the new install had before the import is kept in `data/backups/before-restore-<time>.db`.
-- Connected calendars come over, but their saved passwords can't be read on the new machine (the key isn't in the backup): people re-enter their password once under Account.
 
-**Moving the whole data folder instead** keeps everything exactly as it was, including Files, nightly backups, virus definitions and `secret.key` (so connected calendar passwords keep working): stop CrewDesk on the old machine (`docker compose stop`), copy `data/` across with its hard links (`tar -cf` on one side, `tar -xpf` on the other), check the files arrived (for example a `sha256sum` list made before the copy), make the new copy owned by uid 1000 (`chown -R 1000:1000 data`), then install and start CrewDesk next to it. Keep the old machine's copy, stopped, until the new one is working.
+**Moving the whole data folder instead** keeps everything exactly as it was, including Files, nightly backups, virus definitions and `secret.key` (so saved single sign-on and Nextcloud passwords keep working): stop CrewDesk on the old machine (`docker compose stop`), copy `data/` across with its hard links (`tar -cf` on one side, `tar -xpf` on the other), check the files arrived (for example a `sha256sum` list made before the copy), make the new copy owned by uid 1000 (`chown -R 1000:1000 data`), then install and start CrewDesk next to it. Keep the old machine's copy, stopped, until the new one is working.
 
 If a reverse proxy sits in front of CrewDesk and the upload fails with "too large", raise the proxy's upload size limit for the import, or copy the files by hand as shown under **Restore a backup** above.
-
-## Connected calendars (CalDAV)
-
-Anyone can show their own calendars from another CalDAV server in CrewDesk, read-only (Calendar, Home timeline and "Up next"): a work calendar, Nextcloud, iCloud, Fastmail, Radicale and so on.
-
-1. **Account › Calendars › Connected calendars**: enter the calendar server's address, username and password (an app password where the provider offers one), then pick the calendars to show and their colors.
-2. CrewDesk reads each calendar every 15 minutes, from a month back to six months ahead. Only that person sees the events. Nothing is ever written to the other calendar.
-
-Things to know:
-- **The CrewDesk server must be able to reach the calendar server.** A calendar on a company intranet works only when CrewDesk runs inside that network.
-- **Addresses that point back at the CrewDesk server itself** (localhost, 127.x, link-local) are refused, so the feature can't be used to probe the server's own services. Home and office network addresses (192.168.x, 10.x) are allowed. Set `CALDAV_ALLOW_LOCAL: "true"` only if you run a calendar server on the same machine.
-- **Passwords** are stored encrypted with a key kept in `data/secret.key` (created automatically, never included in backups). After moving to a new machine, people re-enter their password once (Account shows an "Update password" button), or copy `data/secret.key` across, or set the same `CALDAV_SECRET_KEY` on both.
-- **Internal certificates:** if a calendar server uses a certificate from a company's own certificate authority, give Node that CA: save it (PEM) next to `docker-compose.yml`, mount it, and set `NODE_EXTRA_CA_CERTS` (see the commented lines in `docker-compose.yml`).
-- Microsoft Exchange/Outlook doesn't offer CalDAV. Google Calendar's CalDAV needs Google sign-in (OAuth), which isn't supported.
 
 ## Single sign-on (Keycloak)
 
@@ -258,9 +243,9 @@ What happens when someone signs in this way:
 - **When someone leaves**, turning them off in Keycloak doesn't reach CrewDesk, and their CrewDesk password (if they have one) still works. **Health › Single sign-on** lists linked accounts that haven't signed in through Keycloak for 30 days; turn off the ones for people who left under **Users & roles**.
 
 Things to know:
-- **Both the browser and the CrewDesk server must reach Keycloak.** The browser is sent to Keycloak to sign in, and the server talks to Keycloak directly to finish the sign-in. With an internal certificate, set `NODE_EXTRA_CA_CERTS` as for connected calendars.
+- **Both the browser and the CrewDesk server must reach Keycloak.** The browser is sent to Keycloak to sign in, and the server talks to Keycloak directly to finish the sign-in. With an internal certificate, save the company CA (PEM) next to `docker-compose.yml`, mount it and set `NODE_EXTRA_CA_CERTS` (see the commented lines in `docker-compose.yml`), or paste it under Health › Server settings.
 - **CrewDesk works out its own address** from the request (through the reverse proxy's `X-Forwarded-*` headers). If the redirect address shown in the card is wrong, set `PUBLIC_URL` (for example `https://crewdesk.example.com`).
-- The client secret is encrypted with `data/secret.key`, like calendar passwords. After a move to a new machine, an admin enters it again (unless `secret.key` or `CALDAV_SECRET_KEY` moves too).
+- The client secret is encrypted with `data/secret.key`, like the Nextcloud passwords. After a move to a new machine, an admin enters it again (unless `secret.key` or `CALDAV_SECRET_KEY` moves too).
 - Failed SSO sign-ins are recorded in the admin's activity log with the reason.
 
 ## Settings
@@ -280,9 +265,8 @@ The variables below still work. One that is set here wins, and its field under S
 | `PORT` | `8080` | Port inside the container (change the `ports:` mapping instead). |
 | `DATA_DIR` | `/data` | Where the database lives inside the container. |
 | `KEY_DIR` | `keys` next to the data folder (`/keys` in the container) | Where the encryption key lives. Keep it off the data disk's backups; see *Encryption*. |
-| `CALDAV_SECRET_KEY` | (key file) | Optional: 64 hex characters used to encrypt saved calendar passwords and the single sign-on client secret instead of `data/secret.key`. |
+| `CALDAV_SECRET_KEY` | (key file) | Optional: 64 hex characters used to encrypt the single sign-on client secret and Nextcloud passwords instead of `data/secret.key`. (The name is from when it also protected connected-calendar passwords, a feature removed in Nov 2026.) |
 | `NODE_EXTRA_CA_CERTS` | (none) | Optional: path to a PEM file with a company's certificate authority, for an internal calendar or Keycloak server. |
-| `CALDAV_ALLOW_LOCAL` | `false` | Allow connected calendars on this same machine (localhost). |
 | `PUBLIC_URL` | (from the request) | Optional: the address people use, for example `https://crewdesk.example.com`. Only needed if single sign-on shows the wrong return address. |
 
 The container uses the host's time zone (`/etc/localtime` is mounted read-only), which decides what "today" is and when the nightly backup runs.
@@ -329,6 +313,6 @@ survives a redeploy, or everything is lost each time.
 
 New **Download a backup** archives include `manifest.json` alongside `crewdesk.db`, pictures and locally stored file bytes. It records the backup format version, application version, creation time, record counts, and each included payload's byte size and SHA-256 checksum. Import verifies the entire inventory before installing archive payloads and rejects missing, changed, duplicate or unlisted files. These checks detect damage; the manifest is not a digital signature. Older tar archives and bare databases remain supported. Legacy content-addressed attachments are checked against their names when possible.
 
-The inventory explicitly states that the encryption key is **not included**, and counts files stored only on Nextcloud. Keep the existing `secret.key` or `CALDAV_SECRET_KEY` separately if saved calendar, SSO, storage and off-site credentials need to survive a move. Remote-only file bytes still require the original Nextcloud storage or a separate copy. Nightly/off-site archives retain their existing format; the new manifest currently accompanies the on-demand download.
+The inventory explicitly states that the encryption key is **not included**, and counts files stored only on Nextcloud. Keep the existing `secret.key` or `CALDAV_SECRET_KEY` separately if saved SSO, storage and off-site credentials need to survive a move. Remote-only file bytes still require the original Nextcloud storage or a separate copy. Nightly/off-site archives retain their existing format; the new manifest currently accompanies the on-demand download.
 
 The Health restore check now checks the size and SHA-256 of locally referenced files and pictures against the snapshot's database, where that metadata is available. It reports counts and generic problems, never file names, content or people. Hashing streams bytes asynchronously so other requests can run. A successful check does not verify remote-only Nextcloud file bytes.

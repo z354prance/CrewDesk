@@ -44,12 +44,12 @@ const mentionsMe = (m) => (m.mentions || []).some((x) => x.id === S.me.id);
 // ---------- the badge and the list ----------
 function setUnread(n, at) { M.unread = n; if (at !== undefined) M.mentions = at; S.nav.unread.msg = n; S.nav.unread.msgAt = M.mentions; if (typeof paintBadges === 'function') paintBadges(); }
 async function load() {   // from loadNav: is Messages on for me, and how many are unread
-  try { const r = await api('GET', '/api/messages/unread'); M.on = !!r.on; setUnread(r.unread || 0, r.mentions || 0); } catch { M.on = false; }
+  try { const r = await api('GET', '/api/messages/unread'); M.on = !!r.on; M.off = !!r.off; setUnread(r.unread || 0, r.mentions || 0); } catch { M.on = false; }
   if (M.on) connect(); else stop();
   return M.on;
 }
 async function refreshList() {
-  try { const r = await api('GET', '/api/messages'); M.on = r.on; M.convs = r.convs; M.rev = Math.max(M.rev, r.rev || 0); setUnread(r.unread, r.mentions || 0); if (onPage()) paintList(); }
+  try { const r = await api('GET', '/api/messages'); M.on = r.on; M.off = !!r.off; M.convs = r.convs; M.rev = Math.max(M.rev, r.rev || 0); setUnread(r.unread, r.mentions || 0); if (onPage()) paintList(); }
   catch {}
 }
 const soonList = () => { clearTimeout(M.listT); M.listT = setTimeout(refreshList, 250); };
@@ -74,7 +74,7 @@ function paintList() {
 // ---------- the page ----------
 async function viewMessages(id) {
   if (!M.on) await load();
-  if (!M.on) return shell('messages', '<h1>Messages</h1><div class="card pad emptyc"><span class="emptyart">' + ic('chat') + '</span><p class="sub">' + (isMgr() ? 'You don’t run a team yet, so there’s nobody to message.' : 'You’re not on a team yet. Once a manager adds you, you can message anyone in your department.') + '</p></div>');
+  if (!M.on) return shell('messages', '<h1>Messages</h1><div class="card pad emptyc"><span class="emptyart">' + ic('chat') + '</span><p class="sub">' + (M.off ? 'Messages is turned off for everyone right now. Your chats are kept and come back when an admin turns it on again.' : isMgr() ? 'You don’t run a team yet, so there’s nobody to message.' : 'You’re not on a team yet. Once a manager adds you, you can message anyone in your department.') + '</p></div>');
   const was = M.cur; M.cur = id ? +id : null;
   if (was !== M.cur) { M.d = null; M.pend = []; M.editing = null; M.pinsOpen = false; }
   await refreshList();

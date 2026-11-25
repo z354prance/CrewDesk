@@ -50,7 +50,8 @@ async function viewHome(teamId, peekId) {
   shell('attendance',
     (isDir() ? '<a href="#/attendance" style="font-size:13px;text-decoration:none" class="noprint">← All teams</a>' : '') +
     '<header class="between"><div><h1>' + (isDir() ? esc(team.name) : 'Team overview') + helpLink(isDir() ? 'teams-overview' : 'team-attendance') + '</h1><p class="sub">' + (isDir() ? (team.owner ? 'Manager: ' + esc(team.owner) + (team.canResetOwner ? ' <button class="linkbtn noprint" style="font-size:13px" data-act="tmpPw" data-id="' + team.ownerId + '" data-name="' + esc(team.owner) + '">Temporary password</button>' : '') + ' · ' : 'No manager yet · ') : '') + (any ? 'Rolling window ' + niceY(any.start) + ' – ' + niceY(any.end) + ' · ' + hrs(any.holHrs) + ' holiday hours counted' : '') + '</p></div>' +
-    '<div class="row noprint">' + ((isMgr() && S.nav.leads && S.nav.leads.length) || shMod('crosstrain') ? '<a class="btn" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none" href="#/crosstrain">' + ic('grid') + ' Crosstrain Matrix</a>' : '') + teamActions(team, canManage) + (canManage ? '<button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
+    '<div class="row noprint">' + ((isMgr() && S.nav.leads && S.nav.leads.length) || shMod('crosstrain') ? '<a class="btn" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none" href="#/crosstrain">' + ic('grid') + ' Crosstrain Matrix</a>' : '') +
+      (team.level === 'owner' ? '<a class="btn" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none" href="#/pulse/' + team.id + '">' + ic('activity') + ' Team pulse</a>' : '') + teamActions(team, canManage) + (canManage ? '<button class="btn primary" data-act="addPerson" data-id="' + team.id + '">Add person</button>' : '') + '</div></header>' +
     '<div class="teamtabs" role="tablist" aria-label="Teams">' + teams.map((t) => '<button role="tab" aria-selected="' + (t.id === team.id) + '" class="' + (t.id === team.id ? 'on' : '') + '" data-act="pickTeam" data-id="' + t.id + '">' + esc(t.name) + '<small>' + ({ owner: 'Yours', director: 'Your department', admin: 'Admin', edit: 'Shared · edit', view: 'Shared · view', shadow: t.shadow === 'write' ? 'Shadowing · edit' : 'Shadowing · view' }[t.level]) + '</small></button>').join('') + '</div>' +
     (team.level === 'shadow' ? '<p class="banner info" style="margin:0">' + ic('learn') + ' You’re shadowing ' + (team.owner ? esc(team.owner) : 'your manager') + '. You can ' + (team.shadow === 'write' ? 'log and change' : 'see') + ' your teammates’ attendance here' + (team.shadow === 'write' ? ' (your own stays as it always is)' : '') + '.</p>' : '') +
     (team.grant ? '<p class="banner info" style="margin:0">Shared with you' + (team.grant.by ? ' by <b>' + esc(team.grant.by) + '</b>' : '') + ' · ' + esc(SHARE_LABEL[team.grant.level] || 'shared') + (team.grant.until ? ' until ' + nice(parse(team.grant.until)) : ', ongoing') + '. 1x1s aren’t shared.</p>' : '') +
@@ -147,12 +148,19 @@ async function viewDirector() {
       stat('At risk', '<span style="color:' + (per.some((x) => x.risk) ? 'var(--c2)' : 'inherit') + '">' + per.reduce((n, x) => n + x.risk, 0) + '</span>', thp(TH.risk) + ' up to ' + thp(TH.crit)) +
       stat('Critical', '<span style="color:' + (per.some((x) => x.crit) ? 'var(--red)' : 'inherit') + '">' + per.reduce((n, x) => n + x.crit, 0) + '</span>', thp(TH.crit) + ' or higher') +
       stat('Average absent', pct(A), 'everyone on your teams') + '</section>' +
+    '<div id="puDir" hidden></div>' +   // Team pulse: each team's scores, filled in below once there are any
     teamOverview(all, allPeople, 'How your teams are doing', deptTrend(per, all)) +
     '<section class="card"><div class="cardhead"><h2>Your teams</h2><span class="muted" style="font-size:12px">Highest average first</span></div><div class="scroll"><table class="dirtbl"><thead><tr><th>Team</th>' + (manyDeps ? '<th>Department</th>' : '') + '<th>Manager</th><th class="num">Agents</th><th>Average</th><th>Last 2 weeks</th><th class="num">At risk</th><th class="num">Critical</th><th>6-month trend</th><th class="num">Out today</th></tr></thead><tbody>' +
       per.map((x) => { const d = (x.avg - x.was) * 100; return '<tr class="dirrow" data-act="dirOpen" data-id="' + x.t.id + '" tabindex="0"><td><a href="#/team/' + x.t.id + '" style="color:inherit;font-weight:650;text-decoration:none">' + esc(x.t.name) + '</a></td>' + (manyDeps ? '<td class="muted">' + esc(x.t.department || '') + '</td>' : '') + '<td>' + (x.t.owner ? esc(x.t.owner) : '<span style="color:var(--c2)">No manager</span>') + '</td><td class="num">' + x.rows.length + '</td>' +
         '<td>' + (x.rows.length ? '<span class="badge lv' + lv(x.avg) + '">' + pct(x.avg) + '</span>' : '<span class="muted">—</span>') + '</td><td class="muted">' + (!x.rows.length ? '' : Math.abs(d) < 0.01 ? 'About the same' : (d < 0 ? ic('arrowdown') : ic('arrowup')) + ' ' + Math.abs(d).toFixed(2) + ' pts') + '</td>' +
         '<td class="num">' + (x.risk ? '<b style="color:var(--c2)">' + x.risk + '</b>' : 0) + '</td><td class="num">' + (x.crit ? '<b style="color:var(--red)">' + x.crit + '</b>' : 0) + '</td><td>' + (x.rows.length ? spark(x.tr) : '') + '</td><td class="num">' + x.out + '</td></tr>'; }).join('') +
     '</tbody></table></div></section>' + unassignedCard(teams));
+  dirPulse();
+}
+// Team pulse on Teams overview: each team's latest score and trend (never the written answers); nothing until a team has sent one
+async function dirPulse() {
+  const r = await api('GET', '/api/director/pulse').catch(() => null), el = $('#puDir'); if (!el || !r || !r.teams.length) return;
+  await needJs('pulse'); if (el.isConnected) { el.outerHTML = window.CDPULSE.dirCard(r.teams); }
 }
 // the department's six-month trend and each team's, on one chart and in a table: the "By team" side of the director's
 // "How your teams are doing" card. Empty with fewer than two teams that have agents (then there's no toggle).
@@ -818,6 +826,9 @@ function describe(h) {
     case 'settings.holidays_ok': return 'confirmed the company holidays are right';
     case 'settings.att_lines': return 'changed the attendance lines' + (d.after ? ' to ' + d.after.risk + '%, ' + d.after.mid + '% and ' + d.after.crit + '%' : '') + (d.before ? ' (from ' + d.before.risk + '%, ' + d.before.mid + '% and ' + d.before.crit + '%)' : '');
     case 'settings.feedback': return 'turned the Feedback button ' + (d.on ? 'on' : 'off');
+    case 'pulse.sent': return (d.how === 'schedule' ? 'a scheduled Team pulse went' : 'sent a Team pulse') + ' to ' + (+d.asked || 0) + ' agent' + (+d.asked === 1 ? '' : 's');
+    case 'pulse.schedule': return d.on ? 'set when the Team pulse goes out' : 'stopped the Team pulse schedule';
+    case 'settings.messages': return 'turned Messages ' + (d.on ? 'on' : 'off') + ' for everyone';
     case 'settings.fest': return 'turned Holiday touches ' + (d.on ? 'on' : 'off') + ' for everyone';
     case 'settings.server': return 'changed server settings: ' + esc((d.changed || []).map((k) => ({ tz: 'the time zone', address: 'CrewDesk’s address', hops: 'proxies in front', keepDaily: 'nightly backups kept', keepWeekly: 'weekly backups kept', keepMonthly: 'monthly backups kept', certs: 'company certificates', sharedAddr: 'everyone from the same address' }[k] || k)).join(', '));
     default: return esc(h.action.replace(/[._]/g, ' ')) + (d.user ? ' · ' + esc(d.user) : '') + (d.name ? ' · ' + esc(d.name) : '');

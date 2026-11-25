@@ -5,8 +5,7 @@
 //  - a faint pattern in the corner of the Home greeting
 // Which holidays someone gets follows the country of their own time zone (Account › Look, else this device, else the
 // server's), so people in other countries see their own. New Year's Eve and New Year's Day count as one holiday.
-// Decorations only: nothing to click, nothing animated, hidden when printing. Off for anyone who turns off Holiday
-// touches in Account › Look, and for everyone when an admin turns them off (Users › Sign-in options).
+// Decorations only: nothing to click, nothing animated, hidden when printing. Always on: there's deliberately no switch.
 // The art uses classes (f-red, f-gold...) whose colors are --fest-* variables in app.css, like every other color.
 (function () {
   // ---------- the country of a time zone ----------
@@ -142,7 +141,7 @@
   // ---------- on the page ----------
   // what's showing today for the signed-in person, or null (off, or no holiday near)
   function today() {
-    const me = typeof S !== 'undefined' && S.me; if (!me || !me.fest || (me.prefs && me.prefs.nofest)) return null;   // me.fest: the site allows them
+    const me = typeof S !== 'undefined' && S.me; if (!me) return null;
     const tz = (me.prefs && me.prefs.tz) || DEVICE_ZONE || me.homeTz, d = zd(Date.now());
     return pick(d.getFullYear(), d.getMonth() + 1, d.getDate(), countryOf(tz));
   }

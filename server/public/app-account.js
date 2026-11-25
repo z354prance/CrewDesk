@@ -1,5 +1,5 @@
 'use strict';
-// Account: password, two-step sign-in, personalization, my own backups, single sign-on link, connected calendars.
+// Account: password, two-step sign-in, personalization, my own backups, single sign-on link, and where to find calendar app sync.
 // Part of the front end; shares names with the other app*.js files (see app.js).
 // ---------- my account ----------
 // ---------- profile picture: optional; shown instead of your initials, to everyone signed in ----------
@@ -36,14 +36,13 @@ async function viewAccount(tab) {
     (isAdmin() ? '<section class="card pad" id="recBox"></section>' : '') +
     '<section class="card pad" id="ssoBox" hidden></section>'
     : T === 'look' ? '<section class="card pad" id="lookBox"></section>'
-    : T === 'calendars' ? '<section class="card pad" id="extBox" hidden></section>' +
-      '<section class="card pad"><h2>Your CrewDesk calendar in another app</h2><p class="sub" style="margin:4px 0 0">To see your CrewDesk events in Outlook, on your phone or in another calendar app, open <a href="#/calendar">Calendar</a> and click <b>Connect a calendar app</b>.</p></section>'
+    : T === 'calendars' ? '<section class="card pad"><h2>Your CrewDesk calendar in another app</h2><p class="sub" style="margin:4px 0 0">To see your CrewDesk events in Outlook, on your phone or in another calendar app, open <a href="#/calendar">Calendar</a> and click <b>Connect a calendar app</b>.</p></section>'
     : '<section class="card pad" id="photoBox">' + photoBox() + '</section>' +
       (isAdmin() ? '' : '<section class="card pad" id="bdayBox"></section>') +
       (S.nav.filesOn && !isAdmin() ? '<section class="card pad" id="myModBox"></section>' : '') +
       '<section class="card pad" id="dataBox"></section>';
   shell('account', '<h1>Account' + helpLink('password') + '</h1><p class="sub">Signed in as <b>' + esc(S.me.username) + '</b>.</p>' + tabs + body);
-  sessPaint(); lookPaint(); ssoPaint(); extPaint(); dataPaint(); myModPaint(); recPaint(); if (window.CDCARDS) window.CDCARDS.bdayPaint();
+  sessPaint(); lookPaint(); ssoPaint(); dataPaint(); myModPaint(); recPaint(); if (window.CDCARDS) window.CDCARDS.bdayPaint();
 }
 // Account › Modules: the personal ones (My files)
 async function myModPaint() {
@@ -81,7 +80,6 @@ function lookPaint() {
       '<div class="lookrow"><div><b>Compact layout</b><p class="sub">Tighter spacing, so more rows fit on the screen. Good for big teams.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookDensity"' + (L.density === 'compact' ? ' checked' : '') + ' aria-label="Compact layout"></label></div>' +
       '<div class="lookrow"><div><b>Three columns on Home</b><p class="sub">On very wide screens, Home shows three cards across. A full-width card takes two of the three. Edit layout still works on two columns.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookHome3"' + (S.me.prefs && S.me.prefs.home3 ? ' checked' : '') + ' aria-label="Three columns on Home"></label></div>' +
       '<div class="lookrow"><div><b>Text size</b><p class="sub">Makes text and spacing larger or smaller everywhere.</p></div><select data-change="lookSize" aria-label="Text size">' + TEXT_SIZES.map((t) => '<option value="' + t[0] + '"' + (t[0] === L.size ? ' selected' : '') + '>' + t[1] + ' (' + t[0] + '%)</option>').join('') + '</select></div>' +
-      (S.me.fest ? '<div class="lookrow"><div><b>Holiday touches</b><p class="sub">Around major holidays, a hat on the logo and a little decoration in the sidebar and on Home, for 3 days before and after. The holidays follow your time zone’s country.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookFest"' + (S.me.prefs && S.me.prefs.nofest ? '' : ' checked') + ' aria-label="Holiday touches"></label></div>' : '') +
       '<div class="lookrow"><div><b>Colorblind-friendly status colors</b><p class="sub">Shows on-track and over-the-line in blue and orange instead of green and red.</p></div><label class="lookcb"><span class="cbdots"><i style="background:#0072B2"></i><i style="background:#E69F00"></i></span><input type="checkbox" data-change="lookCb"' + (L.cb ? ' checked' : '') + ' aria-label="Colorblind-friendly status colors"></label></div>' +
     '</div>' + tzRow() + '<div style="margin-top:16px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
 }
@@ -98,9 +96,8 @@ ACT.lookPalette = (el) => saveLook({ palette: el.dataset.v === 'crewdesk' ? null
 CHANGE.lookSize = (el) => saveLook({ size: +el.value });
 CHANGE.lookCb = (el) => saveLook({ cb: el.checked });
 CHANGE.lookHome3 = (el) => saveLook({ home3: el.checked });
-CHANGE.lookFest = async (el) => { await saveLook({ fest: el.checked }); if (window.CDFEST) window.CDFEST.apply(); };
 CHANGE.lookDensity = (el) => saveLook({ density: el.checked ? 'compact' : null });
-ACT.lookReset = async () => { await saveLook({ scheme: 'light', palette: null, size: 100, cb: false, density: null, home3: false, fest: true }); if (window.CDFEST) window.CDFEST.apply(); };
+ACT.lookReset = () => saveLook({ scheme: 'light', palette: null, size: 100, cb: false, density: null, home3: false });
 // ---------- backup & restore: my own things, and (for managers) a whole team ----------
 async function dataPaint() {
   const box = $('#dataBox'); if (!box) return;
@@ -149,7 +146,7 @@ ACT.teamExport = () => {
   const t = dataTeam();
   modal('<h2>Download ' + esc(t.name) + '</h2><form data-form="teamExport" style="display:flex;flex-direction:column;gap:14px;margin-top:12px"><fieldset class="expfmt"><legend>Include</legend>' +
     '<label><input type="checkbox" name="attendance" checked><span><b>Roster and attendance</b><br><span class="muted">Everyone on the team and all their entries, and their Crosstrain Matrix levels.</span></span></label>' +
-    '<label><input type="checkbox" name="notes" checked><span><b>Team notes</b><br><span class="muted">Every day’s notes, with pictures.</span></span></label>' +
+    '<label><input type="checkbox" name="notes" checked><span><b>Team notes</b><br><span class="muted">Every day’s notes, with pictures.' + (t.level === 'owner' ? ' And the team’s pulses with their answers (never names).' : '') + '</span></span></label>' +
     (S.me.role === 'manager' ? '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s</b><br><span class="muted">Your 1x1s with the agents on this team, with pictures. Keep this file somewhere private.</span></span></label>' : '') +
     (isDir() ? '<label><input type="checkbox" name="oneones" checked><span><b>Your 1x1s with ' + esc(t.owner || 'the manager') + '</b><br><span class="muted">With pictures. Agents’ 1x1s belong to their manager and aren’t included. Keep this file somewhere private.</span></span></label>' : '') +
     ((S.nav.builds || []).concat(S.nav.status || [], S.nav.metrics || []).some((b) => b.id === t.id && b.role !== 'agent') ? '<label><input type="checkbox" name="builds" checked><span><b>Website builds, Team status and Agent metrics</b><br><span class="muted">Every build with its timeline, type and note, the build types, working hours and the pictures of finished sites (zips stay in Files), Team status’s statuses and history, Schedules, and Agent metrics’ weeks.</span></span></label>' : '') +
@@ -249,47 +246,6 @@ async function ssoPaint() {
 }
 ACT.ssoLink = () => { location.href = '/api/sso/start?link=1'; };
 ACT.ssoUnlink = async () => { if (!(await ask('Unlink single sign-on? You’ll sign in with your username and password until you link it again.', 'Unlink', true))) return; await api('DELETE', '/api/me/sso'); toast('Single sign-on unlinked.'); ssoPaint(); };
-// ---------- connected calendars (any CalDAV server), read-only, per person ----------
-const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' hr ago' : Math.round(m / 1440) + ' days ago'; };
-const hostOf = (u) => { try { return new URL(u).host; } catch { return u; } };
-async function extPaint() {
-  const box = $('#extBox'); if (!box) return;
-  const E = await api('GET', '/api/extcal').catch(() => null); if (!E) return;
-  S.ext = E; box.hidden = false;
-  box.innerHTML = '<h2>Connected calendars</h2><p class="sub" style="margin:4px 0 12px">Show events from another calendar (work, Nextcloud, iCloud, Fastmail or any CalDAV server) in CrewDesk’s Calendar and on Home, read-only. Only you see them. CrewDesk checks for changes every 15 minutes and never changes anything there.</p>' +
-    (E.cals.length ? '<div class="extlist">' + E.cals.map((c) => '<div class="extrow"><input type="color" value="' + esc(c.color) + '" data-change="extColor" data-id="' + c.id + '" aria-label="Color for ' + esc(c.name) + '">' +
-      '<span class="extinfo"><b>' + esc(c.name) + '</b> <span class="muted" style="font-size:12px">' + esc(hostOf(c.url)) + ' · ' + esc(c.username) + '</span>' +
-      '<span class="' + (c.error ? 'exterr' : 'muted') + '" style="font-size:12px;display:block">' + (c.error ? esc(c.error) : c.lastOk ? 'Updated ' + ago(c.lastOk) + ' · ' + c.events + ' event' + (c.events === 1 ? '' : 's') : 'Not updated yet') + '</span></span>' +
-      '<span class="extacts"><label class="row" style="gap:6px;font-size:13px;align-items:center"><input type="checkbox" data-change="extShow" data-id="' + c.id + '"' + (c.enabled ? ' checked' : '') + '>Show</label>' +
-      (c.error && /password/i.test(c.error) ? '<button class="btn sm" data-act="extPw" data-id="' + c.id + '">Update password</button>' : '') +
-      '<button class="btn sm" data-act="extSync" data-id="' + c.id + '">Update now</button><button class="ibtn del" data-act="extDel" data-id="' + c.id + '" aria-label="Remove ' + esc(c.name) + '">' + ic('close') + '</button></span></div>').join('') + '</div>' : '') +
-    '<details class="extadd"' + (E.cals.length ? '' : ' open') + '><summary>' + (E.cals.length ? 'Connect another calendar' : 'Connect a calendar') + '</summary>' +
-      '<form data-form="extFind" class="extform"><label class="f">Calendar server address<input name="url" required placeholder="https://calendar.example.com/" autocomplete="off"></label>' +
-      '<p class="sub" style="font-size:12px;margin:-6px 0 0">The CalDAV address from your calendar provider, for example <code>https://cloud.example.com/remote.php/dav</code> for Nextcloud or <code>https://caldav.icloud.com</code> for iCloud. A single calendar’s own address works too.</p>' +
-      '<div class="row"><label class="f" style="flex:1 1 200px">Username<input name="username" required autocomplete="off"></label><label class="f" style="flex:1 1 200px">Password<input name="password" type="password" required autocomplete="off"></label></div>' +
-      '<div class="err"></div><button class="btn primary" type="submit">Find my calendars</button><p class="sub" style="font-size:12px;margin:0">If your provider offers app passwords (iCloud, Fastmail, Google Workspace, Nextcloud), use one here. Your password is stored encrypted on this server and only used to read your calendars.</p></form><div id="extPick"></div></details>';
-}
-FORM.extFind = async (d) => {
-  const r = await api('POST', '/api/extcal/discover', { url: d.url, username: d.username, password: d.password });
-  S.extFound = { username: d.username, password: d.password, cals: r.calendars };
-  const have = new Set((S.ext.cals || []).map((c) => c.url));
-  $('#extPick').innerHTML = r.calendars.length ? '<form data-form="extAdd" class="extform"><p style="margin:8px 0 0"><b>Choose the calendars to show</b></p>' + r.calendars.map((c, i) => '<label class="extpick"><input type="checkbox" name="c' + i + '"' + (have.has(c.url) ? '' : ' checked') + '><input type="color" name="k' + i + '" value="' + esc(c.color) + '" aria-label="Color"><span>' + esc(c.name) + (have.has(c.url) ? ' <span class="muted">(already shown)</span>' : '') + '</span></label>').join('') +
-    '<div class="err"></div><button class="btn primary" type="submit">Show these calendars</button></form>' : '<p class="muted">No calendars with events were found for that account.</p>';
-};
-FORM.extAdd = async (d, f) => {
-  const F = S.extFound, pick = F.cals.map((c, i) => (f.elements['c' + i].checked ? { ...c, color: f.elements['k' + i].value } : null)).filter(Boolean);
-  if (!pick.length) throw new Error('Choose at least one calendar.');
-  f.querySelector('[type=submit]').textContent = 'Getting your events…';
-  const r = await api('POST', '/api/extcal', { username: F.username, password: F.password, calendars: pick }); S.extFound = null;
-  const bad = r.results.filter((x) => x.error), n = r.results.reduce((a, x) => a + (x.events || 0), 0);
-  toast(bad.length ? 'Connected, but ' + bad.length + ' calendar' + (bad.length === 1 ? '' : 's') + ' couldn’t be read yet.' : 'Connected: ' + n + ' event' + (n === 1 ? '' : 's') + ' will show in your Calendar.'); extPaint();
-};
-CHANGE.extColor = async (el) => { await api('PATCH', '/api/extcal/' + el.dataset.id, { color: el.value }); toast('Color saved.'); };
-CHANGE.extShow = async (el) => { await api('PATCH', '/api/extcal/' + el.dataset.id, { enabled: el.checked }); toast(el.checked ? 'Shown in your Calendar.' : 'Hidden from your Calendar.'); };
-ACT.extSync = async (b) => { b.disabled = true; b.textContent = 'Updating…'; try { const r = await api('POST', '/api/extcal/' + b.dataset.id + '/sync'); toast('Updated: ' + r.events + ' events.'); } catch (e) { toast(e.message); } extPaint(); };
-ACT.extDel = async (b) => { const c = S.ext.cals.find((x) => x.id === +b.dataset.id); if (!(await ask('Stop showing ' + c.name + '? Its events leave your CrewDesk calendar and the saved password is deleted. Nothing changes on the calendar itself.', 'Remove', true))) return; await api('DELETE', '/api/extcal/' + c.id); extPaint(); };
-ACT.extPw = (b) => modal('<h2>Update your work password</h2><form data-form="extPw"><input type="hidden" name="id" value="' + b.dataset.id + '"><label class="f">Work password<input name="password" type="password" required autocomplete="off"></label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save and update</button></div></form>');
-FORM.extPw = async (d) => { await api('PATCH', '/api/extcal/' + d.id, { password: d.password }); try { await api('POST', '/api/extcal/' + d.id + '/sync'); toast('Updated.'); } catch (e) { toast(e.message); } closeModal(); extPaint(); };
 function tfaBox() {
   return '<h2>Two-step sign-in <span class="pill ' + (S.me.totp ? 'ok' : '') + '">' + (S.me.totp ? 'On' : 'Off') + '</span></h2><p class="sub">' + (S.me.totp ? 'You’ll be asked for a code from your authenticator app each time you sign in.' : 'Optional. Adds a 6-digit code from an authenticator app (Microsoft Authenticator, Google Authenticator, Authy) after your password.') + '</p>' +
     (S.me.totp ? '<button class="btn danger" data-act="tfaOff" style="align-self:flex-start">Turn off</button>' : '<button class="btn primary" data-act="tfaStart" style="align-self:flex-start">Set up</button>');

@@ -19,7 +19,7 @@ services:
       BACKUP_KEEP_WEEKLY: "4"     # plus one a week for 4 weeks,
       BACKUP_KEEP_MONTHLY: "6"    # plus one a month for 6 months
       # PUBLIC_URL: "https://crewdesk.example.com"   # only if single sign-on shows the wrong return address
-      # A connected calendar or Keycloak with an internal certificate: uncomment, and the volume line below
+      # Keycloak or Nextcloud with an internal certificate: uncomment, and the volume line below
       # NODE_EXTRA_CA_CERTS: "/certs/company-ca.pem"
       # Virus scanning (Files) and Website snapshots come with CrewDesk: turn them on under Storage & backups.
       # They need memory (scanning ~1-1.5 GB, a snapshot ~300-500 MB), so on a machine with little memory leave them off, or build a

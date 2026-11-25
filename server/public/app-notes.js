@@ -678,6 +678,8 @@ async function loadNav() {
     S.nav.metrics = isMgr() || shMod('metrics') ? (await api('GET', '/api/metrics').catch(() => ({ teams: [] }))).teams : [];   // Agent metrics: managers and directors only
     S.nav.mymx = S.me.role === 'agent' ? (await api('GET', '/api/me/metrics?list=1').catch(() => ({ teams: [] }))).teams : [];   // My metrics: an agent's own numbers, where their team turned it on
     S.nav.games = isAdmin() ? [] : (await api('GET', '/api/play').catch(() => ({ teams: [] }))).teams;   // Games: the teams it's on for
+    S.nav.commit = isAdmin() ? { teams: [], self: false } : await api('GET', '/api/commitments/teams').catch(() => ({ teams: [], self: false }));   // Commitments: teams where I see them, and whether I keep my own
+    commitAlertsLoad();   // and their alerts (app-planner.js)
     S.nav.outage = isAdmin() ? [] : (await api('GET', '/api/outage').catch(() => ({ boards: [] }))).boards;   // Outage board: the departments where it's on for me, what's out, and reports waiting
     S.nav.msg = window.CDMSG ? await window.CDMSG.load() : false;
     S.nav.cards = window.CDCARDS && !isAdmin() ? await window.CDCARDS.load() : false;
@@ -1232,10 +1234,52 @@ function ooMgrNotes(t, e, other) {
 const CARE_KIND = { call: 'Call', email: 'Email' };
 // this month's CARE reviews in a 1x1: the average final score and how many
 const careMonth = (m, from) => (m ? '<p class="caremonth">' + ic('care') + ' CARE this month' + (from ? ' with ' + esc(from) : '') + ': <b>' + m.avg.toFixed(1) + '</b> average · ' + m.n + (m.n === 1 ? ' review' : ' reviews') + '</p>' : '');
+// The call or email a review is about: a link, a recording (gone after 90 days), the pasted email and its screenshots.
+// The email shows open; its heading folds it away.
+function careMedia(m, kind, open) {
+  if (!m) return '';
+  const parts = [];
+  if (m.audio && m.audio.url) parts.push('<div class="careaud">' + ic('music') + '<audio controls controlslist="nodownload" preload="none" src="' + esc(m.audio.url) + '"></audio><small>Kept until ' + monDay(zd(m.audio.until)) + '</small></div>');
+  else if (m.audio && m.audio.gone) parts.push('<p class="caresub">' + ic('music') + ' Call recording removed after 90 days.</p>');
+  if (m.link) parts.push('<a class="carelink" href="' + esc(m.link) + '" target="_blank" rel="noopener noreferrer">' + ic('link') + ' Open the ' + (kind === 'call' ? 'call recording' : 'email') + '</a>');
+  if (kind === 'email' && (m.text || (m.shots && m.shots.length))) {
+    const what = [m.text ? 'Pasted text' : '', m.shots && m.shots.length ? m.shots.length + ' screenshot' + (m.shots.length === 1 ? '' : 's') : ''].filter(Boolean).join(' and ');
+    parts.push('<details class="caremail" open><summary>' + ic('mail') + ' The email<small>' + what + '</small></summary>' + (m.text ? '<div class="caremtxt">' + esc(m.text) + '</div>' : '') +
+      (m.shots && m.shots.length ? '<div class="cgshots">' + m.shots.map((u, i) => '<a class="cgshot" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer"><img src="' + esc(u) + '" alt="Screenshot ' + (i + 1) + '" loading="lazy"></a>').join('') + '</div>' : '') + '</details>');
+  }
+  return parts.length ? '<div class="caremedia">' + parts.join('') + '</div>' : '';
+}
+// the person reading: "You", or someone's first name
+const careWho = (name) => (S.me && name === S.me.name ? 'You' : esc(String(name || '').split(' ')[0]));
+// the agent's own score next to the writer's, once the agent has finished (the self-review): both are final
+function careCompare(c, threadId) {
+  const S1 = c.self, mine = {}, lvl = (l) => '<span class="pill ' + (['bad', 'hot', 'info', 'ok'][l.level] || '') + '">' + l.level + ' · ' + esc(l.levelName) + '</span>';
+  S1.letters.forEach((l) => { mine[l.key] = l; });
+  const ag = careWho(S1.agent), mg = careWho(c.by && c.shadow ? c.by : S1.manager), side = (who, l) => (l.comment || l.picked.length ? '<dt>' + who + '</dt><dd>' + (l.comment ? esc(l.comment).replace(/\n/g, '<br>') : '') + (l.picked.length ? '<span class="muted">' + (l.comment ? '<br>' : '') + l.picked.map(esc).join('; ') + '</span>' : '') + '</dd>' : '');
+  return '<article class="card careblk cscmp"><div class="carehd"><div><b class="caret">' + ic('care') + ' CARE review · ' + CARE_KIND[c.kind] + (c.shadow ? ' <span class="tag shchip" title="A manager’s shadow helped write this review">shadow</span>' : '') + '</b>' +
+      '<div class="caresub">' + [c.noted ? 'Note left on ' + niceY(c.noted) : '', c.account ? '<a href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">Open the account</a>' : '', '<a href="#/care/rubric/' + threadId + '/' + c.date + '">See the whole ' + CARE_KIND[c.kind] + ' rubric</a>', ag + (ag === 'You' ? ' scored it yourself' : ' scored it too') + ' on ' + monDay(zd(S1.at))].filter(Boolean).join(' · ') + '</div></div>' +
+      '<div class="carescore csfin"><span class="carefinal"><b>' + (S1.final == null ? '–' : S1.final.toFixed(1)) + '</b><small>' + (ag === 'You' ? 'Your score' : ag + '’s score') + '</small></span><span class="carefinal"><b>' + (c.final == null ? '–' : c.final.toFixed(1)) + '</b><small>' + (mg === 'You' ? 'Your score' : mg + '’s score') + '</small></span></div></div>' +
+    careMedia(c.media, c.kind) +
+    c.letters.map((l) => { const a = mine[l.key] || { level: null, levelName: '', picked: [], comment: '' }, d = a.level == null || l.level == null ? null : Math.abs(a.level - l.level);
+      return '<div class="carel"><div class="carelh"><span class="careltr ck-' + l.key + '">' + l.key.toUpperCase() + '</span><b>' + esc(l.name) + '</b>' + (d == null ? '' : d ? '<span class="csgap">' + d + ' apart</span>' : '<span class="csmatch">Same</span>') +
+        '<span class="cswho"><small>' + ag + '</small>' + (a.level == null ? '–' : lvl(a)) + '<small>' + mg + '</small>' + lvl(l) + '</span></div>' +
+        (side(ag, a) || side(mg, l) ? '<dl class="cscm">' + side(ag, a) + side(mg, l) + '</dl>' : '') + '</div>'; }).join('') + '</article>';
+}
 function careBlock(c, threadId, write, from) {
   if (!c) return '';
   const pr = String(threadId)[0] === 'p';   // a practice 1x1's review (Manager shadow): no rubric page, no follow-ups
   const at = ' data-id="' + threadId + '" data-date="' + c.date + '"', fin = c.final == null ? '–' : c.final.toFixed(1);
+  const what = c.kind === 'call' ? 'call' : 'email';
+  // the agent, asked to score it first: which call or email it was, and the button to score it (none of the writer's scores)
+  if (c.pending) {
+    const mgr = esc(String(c.self.manager || 'Your manager').split(' ')[0]), started = (c.self.letters || []).some((l) => l.level != null);
+    return '<article class="card careblk"><div class="carehd"><div><b class="caret">' + ic('care') + ' CARE review · ' + CARE_KIND[c.kind] + (from ? ' <span class="muted">from ' + esc(from) + '</span>' : '') + '</b>' +
+      '<div class="caresub">' + [c.noted ? 'Note left on ' + niceY(c.noted) : '', c.account ? '<a href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">Open the account</a>' : '', '<a href="#/care/rubric/' + threadId + '/' + c.date + '">See the whole ' + CARE_KIND[c.kind] + ' rubric</a>'].filter(Boolean).join(' · ') + '</div></div>' +
+      '<div class="carescore"><span class="pill info">Your turn</span></div></div>' + careMedia(c.media, c.kind) +
+      '<div class="csrow"><span class="pic" aria-hidden="true">' + ic('care') + '</span><div><p><b>' + mgr + ' reviewed this ' + what + ' and asked you to score it yourself first.</b></p><p class="sub">Go through the same four letters. As soon as you finish, you’ll see ' + mgr + '’s review next to yours. Once you finish, your scores can’t be changed.</p></div></div>' +
+      '<div class="careacts noprint"><button class="btn sm primary" data-act="careSelf"' + at + '>' + (started ? 'Keep scoring' : 'Score this ' + what) + '</button></div></article>';
+  }
+  if (c.self && c.self.done && !c.draft) return careCompare(c, threadId);
   const chips = '<span class="carechips">' + c.letters.map((l) => '<span class="carechip ck-' + l.key + '"><b>' + l.key.toUpperCase() + '</b>' + (l.level == null ? '–' : l.level) + '</span>').join('') + '</span>';
   if (c.draft) return '<article class="card careblk draft noprint"><div class="carehd"><div><b class="caret">' + ic('care') + ' CARE review · ' + CARE_KIND[c.kind] + (pr ? ' <span class="pill">Practice</span>' : '') + ' <span class="pill warn">Draft</span></b><div class="caresub">' + (pr ? 'Not finished yet. It isn’t sent with the practice 1x1 until it is.' : 'Not finished yet. Only you see it until it is.') + '</div></div>' + chips + '</div>' +
     (write ? '<div class="careacts"><button class="btn sm" data-act="careEdit"' + at + '>Finish the review</button><button class="btn sm danger" data-act="careRemove"' + at + '>Remove</button></div>' : '') + '</article>';
@@ -1243,6 +1287,8 @@ function careBlock(c, threadId, write, from) {
   return '<article class="card careblk"><div class="carehd"><div><b class="caret">' + ic('care') + ' CARE review · ' + CARE_KIND[c.kind] + (from ? ' <span class="muted">from ' + esc(from) + '</span>' : '') + (pr ? ' <span class="pill">Practice</span>' : '') + (c.shadow ? ' <span class="tag shchip" title="A manager’s shadow helped write this review">shadow</span>' : '') + '</b>' +
     '<div class="caresub">' + [c.noted ? 'Note left on ' + niceY(c.noted) : '', c.account ? '<a href="' + esc(c.account) + '" target="_blank" rel="noopener noreferrer">Open the account</a>' : '', pr ? '' : '<a href="#/care/rubric/' + threadId + '/' + c.date + '">See the whole ' + CARE_KIND[c.kind] + ' rubric</a>'].filter(Boolean).join(' · ') + '</div></div>' +
     '<div class="carescore">' + chips + '<span class="carefinal"><b>' + fin + '</b><small>Final score</small></span></div></div>' +
+    (c.self && c.self.open ? '<div class="cswait">' + ic('hourglass') + '<span><b>Waiting for ' + esc(c.self.agent.split(' ')[0]) + ' to score it.</b> ' + esc(c.self.agent.split(' ')[0]) + ' can’t see this review until they’ve scored the ' + what + ' themselves.</span>' + (write ? '<button class="btn sm" data-act="careShow"' + at + '>Show my review now</button>' : '') + '</div>' : '') +
+    careMedia(c.media, c.kind) +
     c.letters.map((l) => '<div class="carel"><div class="carelh"><span class="careltr ck-' + l.key + '">' + l.key.toUpperCase() + '</span><b>' + esc(l.name) + '</b><span class="pill ' + (['bad', 'hot', 'info', 'ok'][l.level] || '') + '">' + l.level + ' · ' + esc(l.levelName) + '</span></div>' +
       (l.picked.length ? '<ul>' + l.picked.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') + (l.comment ? '<p class="carecm">' + esc(l.comment).replace(/\n/g, '<br>') + '</p>' : '') + '</div>').join('') +
     (write ? '<div class="careacts noprint"><button class="btn sm" data-act="careEdit"' + at + '>Edit the review</button>' + (low && low.level < 3 && !pr ? '<button class="btn sm" data-act="careFollow"' + at + ' data-k="' + low.key + '">Make a follow-up from ' + low.key.toUpperCase() + '</button>' : '') + '<button class="btn sm danger" data-act="careRemove"' + at + ' style="margin-left:auto">Remove</button></div>' : '') + '</article>';

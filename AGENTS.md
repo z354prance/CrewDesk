@@ -68,7 +68,7 @@ list of rules.
   department (and its director) see the department's **pre-planned** time off (name, team, hours) in the Calendar's
   **Department time off** layer (`/api/pto/dept`, `server/pto.js`). Never other categories, notes or reasons; never agents
   or admins. Agents only ever see how much room is left on a day under the PTO limits (`/api/people/:id/pto-days`), no names.
-- **Planner data** (personal calendar, notes, connected calendars) is visible only to its owner.
+- **Planner data** (personal calendar, notes) is visible only to its owner.
 - **Planner time zones:** each event's clock times are in its own zone (`cal_events.tz`; null is the server's `TZ`, as before zones).
   `/api/cal` moves every event into the viewer's zone (`zoneView`/`viewOccurrences` in `server.js`; repeating events one occurrence at
   a time); saving from the app stores it in the person's zone. CalDAV and calendar files name each event's own zone; events coming in
@@ -198,7 +198,10 @@ list of rules.
   person's zone is `userTz()` (Account choice, else what their device last reported, else the server's). Anything shown to
   someone is converted to their zone; Website builds' hours stay in the server's zone (`atZ`/`wallZ`). Shifts go into the agent's
   Calendar in their own zone (`SCHED.resync` when it changes).
-- **Messages** (`server/messages.js`, front end `public/messages.js`): always on, not a module and not switchable. People talk with
+- **Messages** (`server/messages.js`, front end `public/messages.js`): on for the whole site unless an admin turns it off
+  (`app_settings.messages`, Users & roles › Sign-in options). Off goes through `onCircles` (nobody can open, send or search; Bulletin,
+  Cards and the Outage board use `circles()` and are unaffected); nothing is deleted by the switch, send-later messages wait
+  (`sendDue` pauses), and the usual 30-day clean-up keeps running. It is not a team module. People talk with
   anyone in the same department (its director, the managers of its teams, their agents); a team without a department is its own
   circle. Only a chat's members read it: never directors who aren't in it, never admins (`circles()` is empty for admins).
   The name picker needs two letters and only returns people you can reach; there's no list of everyone. New group members see only
@@ -264,6 +267,38 @@ list of rules.
   (tasks, a day, share, a Total row, then the median time); in team notes, stat pills. Either way each channel is a pill in its
   Agent metrics color (`stat-ch-*`, allowed by the sanitizer). Same access as Agent metrics, never the report average.
   Team totals in team notes are read by everyone who reads those notes: that's the writer's choice, like typing them (Nov 18).
+  **The call or email** (Nov 24; `care_reviews.media`, `cleanMedia()`/`mediaOut()` in care.js): a link, an uploaded recording (a 1x1
+  recording through `/api/oneones/:id/audio`: same readers, **kept 90 days**, not in backups) and, for an email, its pasted text and
+  screenshots (1x1 pictures through `/api/oneones/:id/images`). Only this 1x1's own uploads are accepted. The pasted text lives as long as
+  the review; screenshots are kept while the review uses them (the picture clean-up scans `media`); a move rewrites their URLs
+  (`CARE.handOver`). Not in practice 1x1s.
+  **Self-review** (Nov 24; `self_*` columns): finishing a review, the writer can tick **Ask … to score this … first** (`self_ask`). While
+  it waits (`waiting()`: not handed over, not held, not an archive), the agent gets only which call it was (`pending`), never the
+  letters, final score, comments, the rubric page's scores or that review in their **CARE this month** line (`monthOf(t, user)`). The
+  agent scores it with the review's rubric version (`/care/self`, the thread's agent only); finishing makes **both final**: the
+  writer's PUT and DELETE are refused (`locked()`), and everyone who reads the 1x1 sees the comparison. Only the writer's score counts
+  in averages. **Show my review now** (`/care/show`, the writer) drops the ask and the agent's draft. A shadow the agent let in sees a
+  waiting review like the manager. A move ends the wait (handed days are read-only); a finished self-score rides along, and in the
+  manager's team backup. The audit log gets `oneone.care_self` / `oneone.care_shown` with a date only.
+- **Team pulse** (`server/pulse.js`, front end `public/pulse.js` lazy as `window.CDPULSE`, the Home strip `pulseStrip()` in app-home.js;
+  decided Nov 24): the team's **own manager** (owner; never a share, a shadow, a director or an admin) sends a pulse by hand
+  (**Send pulse now**) or weekly (`pulse_settings`: a weekday and a half hour in the team's zone, `sc_settings.tz`; it never sends
+  for a time from before it was set). It asks the agents with a sign-in whose home team it is; they answer once from a strip in
+  the Home greeting (never Needs your attention: many people don't use that card), or skip (Undo while it's open). **Answers are
+  final** and **carry no names**: `pulse_asked` only says asked/answered/skipped, and `pulse_answers` has no person and no time;
+  the manager's page lists each question's answers on their own in A–Z order. A pulse shows with any number of answers. It's open
+  for 7 days or until the next is sent. The director gets each team's scores and counts (`/api/director/pulse`), never the text.
+  Never agents beyond their own form, shadows or admins. Answering and skipping aren't audited; `pulse.*` audit entries hold no
+  text or names and are hidden from the admin's log. Team backups carry pulses (Team notes part) only for the team's own manager.
+- **Commitments** (`server/commitments.js`, front end `public/commitments.js` lazy as `window.CDCOMMIT`, the Home strip
+  `commitStrip()` in app-home.js, alerts `checkCommitAlerts()`/`cmRing()` in app-planner.js; decided Nov 24): a team module that
+  needs Team status. An agent keeps their own (call back, email back, something else; a ticket code, a short note with long digit
+  runs blanked so no phone numbers are kept, a due time, an optional alert). The team's **own manager** (owner only) sees every
+  agent's, adds and changes them (labeled "added by" / "changed by") and hands one to a teammate (labeled "from"). Managers and
+  directors keep their own, private to them, and can hand one down (a manager to an agent on their teams, a director to a manager
+  of their teams); Undo within 10 minutes. Never a director for agents' lists, a shared manager, a shadow or an admin;
+  `commitments.*` audit entries hold no ticket or text and are hidden from the admin's log. The alert rings for whoever's list
+  it's on, in the browser only (no push), and goes along when handed on. Done ones go after 7 days. Not in team backups.
 - **Outage board** (`server/outage.js`, front end `public/outage.js`, `ob_*` tables; a **department** module, so its switch is `ob_dept`, and `modules.js` only has a `deptMod` entry for the admin switch and counts): readable by everyone in the department (director, managers who own a team in it, those teams' agents); `roleOf()` gives lead / crew / viewer. Leads (director and managers) turn it on, set Report an issue and history (7/14/30 days), and pick the Outage team (people or whole teams). Leads and the Outage team define services and set states; viewers only read and, when reports are on, report an issue. Reports are read and handled only by leads and the Outage team; an agent sees only their own. Off or not in the department is a 404/403; admins never see it (no admin page, `outage.*` audit entries hold no names or text and are hidden from the admin's log). One open incident per service. Planned maintenance ends itself (`sweep()` on reads and in `prune()`); times are converted server-side in the sender's zone. The Home card is first and can't be hidden, and only appears while something is out or planned within 24 hours. The department backup carries it with the notes part.
 - **Leadership notes** (`/api/leadnotes/:id/notes`, `lead_*` tables; the same code as Department notes, `noteSpace()` in `teamnotes.js`): a department's director and the managers who own a team in it read and write them; never agents (even on its teams), managers outside it or admins. @mentions only reach those leaders. Pictures are `note_images` scope `lead`. `lead.notes*` audit entries are hidden from the admin's log. The director's department backup carries them (`leadNotes`, restored with the notes part unless `lead=0`, members = the leaders), and Catch up shows unread ones.
 - **Managers on the schedule** (`plannedOf()` in `schedules.js`): the team's manager has a row (`mgr: true`, first in `agents`) planned like an agent's, on their first team with Schedules (`mgrHome`); their other teams show it read-only in `extras`. The director sees it; agents only through the whole-team view. Managers are left out of coverage, adherence, late starts, Spread breaks and schedule notices (those use `agentsOf`).
@@ -285,8 +320,8 @@ list of rules.
   session refresh): around major holidays (3 days either side; New Year's Eve and Day are one), a hat drawn inside the
   sidebar logo's SVG, a scene inside the search form drawn just above it, and a pattern on the Home greeting. The holiday
   list follows the country of the person's zone (`ZONE_COUNTRY`). Decorations only, no team data. Art colors are classes
-  (`f-red`...) backed by `--fest-*` variables in app.css. Switches: `prefs.nofest` (Account › Look) and
-  `app_settings.fest` (admins, Users › Sign-in options). Tests: `tests/fest.test.js`.
+  (`f-red`...) backed by `--fest-*` variables in app.css. Always on, deliberately with no switch (the owner's easter egg).
+  Tests: `tests/fest.test.js`.
 - **Checklists** (`server/checklists.js`, front end `public/checklists.js` wrapped as `window.CDLISTS`; `#/checklists` under Planner; Nov 18): everyone's
   own lists with a schedule. **Planner data: owner-only** (every route checks `user_id`; never a manager, director or admin; nothing in the audit log;
   included in Download my data). `cl_lists.sched` is JSON: `any` (no schedule; Start over bumps `run`), `once` (optional date), `days` (weekdays, every
@@ -418,9 +453,9 @@ list of rules.
 - **Managers', directors' and admins' own attendance is not tracked:** their records are hidden from rosters,
   averages and lists (`u.role='agent'` filters), not deleted.
 - **Directors and departments are optional.** Everything must keep working with no departments at all.
-- Connected calendars (`server/extcal.js`) must refuse addresses that point at the server itself (loopback,
-  link-local) unless `CALDAV_ALLOW_LOCAL=true`. A redirect is only followed, with the username and password, to the same host or the same site (`nextHop()`), never from https to http (Nov 19); an answer is read up to 30 MB (`replyText()`). An agent who isn't on a team yet (a fresh sign-up) can't add one (`onTeam()`),
-  so an outsider who signs up can't have CrewDesk contact other servers.
+- **Connected calendars were removed** (Nov 24, 2026): CrewDesk no longer reads other calendar servers. Its own calendar still syncs
+  out to calendar apps over CalDAV (`server/dav.js`). The encryption key helpers moved to `server/secretkey.js`; an older database's
+  `ext_cals` / `ext_events` rows (with their saved passwords) are emptied at start. Don't add a way to read other people's servers back.
 
 ## How to check your work
 

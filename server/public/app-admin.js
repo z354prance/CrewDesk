@@ -5,7 +5,7 @@
 async function viewUsers() {
   let rest = null; try { rest = JSON.parse(lsGet('at.restored', 'null')); localStorage.removeItem('at.restored'); } catch {}
   const [{ users }, at, st] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/teams'), api('GET', '/api/admin/settings')]);
-  S.adminTeams = at; S.users = users.filter((u) => !u.demo); S.devOn = !!S.me.dev; S.signupOn = !!st.signup; S.festOn = st.fest !== false;   // demo accounts are on the Dev page
+  S.adminTeams = at; S.users = users.filter((u) => !u.demo); S.devOn = !!S.me.dev; S.signupOn = !!st.signup; S.msgOn = st.messages !== false;   // demo accounts are on the Dev page
   S.utab = S.utab || 'people'; S.filter = S.filter || 'all'; S.ustatus = S.ustatus || 'any'; S.uq = S.uq || '';
   const tab = (k, l) => '<button role="tab" class="' + (S.utab === k ? 'on' : '') + '" data-act="uTab" data-v="' + k + '" aria-selected="' + (S.utab === k) + '">' + l + '</button>';
   shell('users', '<header class="between"><div><h1>Users &amp; roles' + helpLink('admin-users') + '</h1><p class="sub">Accounts and what each person can do. Admins run the back end and never see team data.</p></div><button class="btn primary" data-act="newUser">New user</button></header>' +
@@ -71,8 +71,8 @@ function uGrouped(rows, row) {
 function usersSignin() {
   $('#uBody').innerHTML = '<section class="card pad between" style="align-items:center"><div><h2>Self sign-up</h2><p class="sub" style="font-size:13px">' + (S.signupOn ? 'Anyone who can reach the site can create an agent account. They only ever see their own record until a manager adds them to a team.' : 'Off. Only admins and managers can create accounts.') + '</p></div>' +
     '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="signupToggle"' + (S.signupOn ? ' checked' : '') + '>Allow</label></section>' +
-    '<section class="card pad between" style="align-items:center"><div><h2>Holiday touches</h2><p class="sub" style="font-size:13px">' + (S.festOn ? 'On. A hat on the logo and small decorations around major holidays, for each person’s own country. Anyone can turn them off under Account › Look.' : 'Off for everyone.') + '</p></div>' +
-    '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="festToggle"' + (S.festOn ? ' checked' : '') + '>On</label></section>' +
+    '<section class="card pad between" style="align-items:center"><div><h2>Messages</h2><p class="sub" style="font-size:13px">' + (S.msgOn ? 'On. People in a department can chat with each other.' : 'Off for everyone. Nobody can open, send or search messages. Chats are kept, and messages set to send later wait until it’s back on.') + '</p></div>' +
+    '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="msgToggle"' + (S.msgOn ? ' checked' : '') + '>On</label></section>' +
     '<section class="card pad between" style="align-items:center"><div><h2>Dev environment</h2><p class="sub" style="font-size:13px">' + (S.devOn ? 'On. <b>Dev</b> in the sidebar has a demo department with a director, two managers and six agents, all made up. Open any of them to see CrewDesk the way they do.' : 'A demo department with made-up people and data, so you can see what directors, managers and agents see without asking anyone to share their screen. It’s kept apart from your real teams, and you can only ever open the demo accounts.') + '</p></div>' +
     '<label class="tgl" style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" role="switch" data-change="devToggle"' + (S.devOn ? ' checked' : '') + '>On</label></section>' +
     '<section class="card pad" id="ssoAdmin"></section>';
@@ -128,7 +128,7 @@ ACT.uDelete = async (b) => {
   const P = await api('GET', '/api/admin/users/' + b.dataset.id + '/delete');
   const li = (t) => '<li>' + t + '</li>';
   modal('<h2>Delete ' + esc(P.name) + '?</h2><p class="sub">This can’t be undone. Their sign-in is removed for good, along with:</p><ul class="ulist">' +
-      li('their personal calendar, notes and connected calendars') + (P.oneones ? li('their 1x1s (' + P.oneones + '), for both people in each') : '') + (P.myFiles ? li('their My files (' + P.myFiles + (P.myFiles === 1 ? ' file' : ' files') + ')') : '') +
+      li('their personal calendar and notes') + (P.oneones ? li('their 1x1s (' + P.oneones + '), for both people in each') : '') + (P.myFiles ? li('their My files (' + P.myFiles + (P.myFiles === 1 ? ' file' : ' files') + ')') : '') +
       (P.teams.length ? li('them as manager of ' + esc(P.teams.join(', ')) + '. The team' + (P.teams.length === 1 ? ' stays' : 's stay') + ', with no manager until you choose one') : '') +
       (P.departments.length ? li('them as director of ' + esc(P.departments.join(', ')) + '. The department' + (P.departments.length === 1 ? ' stays' : 's stay') + ' without a director') : '') + '</ul>' +
     '<form data-form="uDelete" style="display:flex;flex-direction:column;gap:12px"><input type="hidden" name="id" value="' + P.id + '">' +
@@ -196,7 +196,7 @@ async function modAdminPaint() {
     '<div class="lookrows" style="margin-top:12px">' + r.modules.map((x) => '<div class="lookrow"><div><b>' + esc(x.name) + '</b><p class="sub">' + esc(x.about) + ' · ' + (x.departments ? (x.teams === 1 ? '1 department uses it' : x.teams + ' departments use it') : x.teams === 1 ? '1 team uses it' : x.teams + ' teams use it') + '</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="modAllow" data-mod="' + x.id + '"' + (x.allowed ? ' checked' : '') + ' aria-label="Offer ' + esc(x.name) + '"></label></div>').join('') + '</div>';
 }
 CHANGE.modAllow = async (el) => { await api('PUT', '/api/admin/modules', { module: el.dataset.mod, allowed: el.checked }); toast(el.checked ? 'Managers can turn it on for their teams.' : 'Turned off for every team. Nothing in it was deleted.'); if (S.selTeam && $('#teamGated')) paintTeamGated(S.selTeam); };
-CHANGE.festToggle = async (el) => { const r = await api('PATCH', '/api/admin/settings', { fest: el.checked }); S.me.fest = r.fest; toast(r.fest ? 'Holiday touches are on.' : 'Holiday touches are off for everyone.'); route(); };
+CHANGE.msgToggle = async (el) => { const r = await api('PATCH', '/api/admin/settings', { messages: el.checked }); toast(r.messages ? 'Messages is on.' : 'Messages is off for everyone. Nothing in it was deleted.'); route(); };
 CHANGE.signupToggle = async (el) => { await api('PATCH', '/api/admin/settings', { signup: el.checked }); toast(el.checked ? 'People can now create their own accounts.' : 'Self sign-up is off.'); route(); };
 const uname = (id) => (S.users.find((u) => u.id === +id) || {}).name;
 CHANGE.role = async (el) => { try { await api('PATCH', '/api/admin/users/' + el.dataset.id, { role: el.value }); toast(uname(el.dataset.id) + ' is now ' + (el.value === 'admin' ? 'an admin' : 'a ' + el.value) + '.'); } catch (e) { toast(e.message); } route(); };
@@ -371,7 +371,7 @@ function srvSetCard(V) {
       note('Only when the host hides people’s own addresses, so What CrewDesk sees shows the same one for everyone whatever Proxies in front is set to. It raises the limits on wrong sign-ins, recovery codes, calendar apps and new accounts that count per address, so one person’s mistakes can’t lock out everyone. Each account still locks after 5 wrong passwords.') + '</span></label>' +
     '<div><div class="row">' + num('keepDaily', 'Nightly backups kept', 60) + num('keepWeekly', 'Weekly', 52) + num('keepMonthly', 'Monthly', 36) + '</div>' + note('The last so many nights, then one a week, then one a month.') + '</div>' +
     '<label class="f">Company certificates' + (C.host ? ' <span class="muted" style="font-weight:400">(the host gives CrewDesk some too)</span>' : '') + '<textarea name="certs" rows="4" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"' + lock(!C.can) + ' style="font-family:ui-monospace,monospace;font-size:12px">' + esc(C.pem) + '</textarea>' +
-      note(C.can ? 'Only if single sign-on, a connected calendar or Nextcloud uses your company’s own certificate authority: paste its certificate here as text. Clear the box to remove them.' : 'This needs Node 24.5 or newer. Until then the host gives CrewDesk the certificate file.') + '</label>' + certs +
+      note(C.can ? 'Only if single sign-on or Nextcloud uses your company’s own certificate authority: paste its certificate here as text. Clear the box to remove them.' : 'This needs Node 24.5 or newer. Until then the host gives CrewDesk the certificate file.') + '</label>' + certs +
     '<div class="row"><button class="btn primary">Save</button></div></form></section>';
 }
 FORM.srvSave = async (d) => {

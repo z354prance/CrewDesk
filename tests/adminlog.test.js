@@ -23,17 +23,3 @@ test('the admin’s activity log leaves out Manager shadow, Bulletin, checklists
   assert.ok(log.some((x) => x.action === 'user.created'), 'account changes are still there');
 });
 
-test('someone who signed up and isn’t on a team yet can’t connect a calendar', async (t) => {
-  const srv = await startServer(); t.after(() => srv.stop());
-  const W = await seed(srv.url), x = new Client(srv.url);
-  assert.equal((await x.post('/api/signup', { first: 'Nobody', last: 'Yet', username: 'nobody', password: 'correcthorse77' })).status, 200);
-  for (const [p, b] of [['/api/extcal/discover', { url: 'https://cal.example.com/', username: 'a', password: 'b' }], ['/api/extcal', { url: 'https://cal.example.com/', username: 'a', password: 'b', calendars: [{ href: '/x/', name: 'X' }] }]]) {
-    const r = await x.post(p, b); assert.equal(r.status, 403, p); assert.match(r.json.error, /once you’re on a team/);
-  }
-  assert.equal((await x.get('/api/extcal')).status, 200, 'the (empty) list still opens');
-  // on a team, or a manager, director or admin: past this check (the address itself is refused next)
-  for (const c of [W.lani, W.tay, W.dina, W.admin]) assert.equal((await c.post('/api/extcal/discover', { url: 'http://127.0.0.1:9/', username: 'a', password: 'b' })).status, 400);
-  const me = (await x.get('/api/me')).json.user;
-  assert.equal((await W.tay.post('/api/people/' + me.personId + '/claim', { teamId: W.teams.A })).status, 200);
-  assert.equal((await x.post('/api/extcal/discover', { url: 'http://127.0.0.1:9/', username: 'a', password: 'b' })).status, 400, 'once a manager adds them, it’s theirs to use');
-});

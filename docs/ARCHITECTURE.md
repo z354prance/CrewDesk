@@ -8,7 +8,7 @@ A map of how CrewDesk is put together, for developers and AI assistants. The rul
 server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore, My department, an org chart (/api/org)
 server/teamnotes.js    team notes (one rich page per team per day, with private drafts), 1x1s, pictures, the HTML sanitizer, director status
 server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords)
-server/extcal.js       CalDAV client: shows a person's other calendars (any CalDAV server) read-only in CrewDesk
+server/secretkey.js    the key CrewDesk encrypts its saved secrets with (single sign-on client secret, Nextcloud passwords): data/secret.key or CALDAV_SECRET_KEY
 server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE)
 server/encryption.js   Storage & backups › Encryption: the key (KEY_DIR, outside the data folder), the recovery key, Import's key
 server/cde.js          the encrypted file format (AES-256-GCM in 64 KiB pieces, any part readable on its own)
@@ -53,12 +53,15 @@ server/feedback.js     the Feedback button (an admin turns it on): description +
 server/devdemo.js      the dev environment (admins): a made-up demo department, opened from Dev as its director, managers or agents.
                        It's made through CrewDesk's own API and fills every module; Remove deletes it all (tests/dev.test.js checks
                        that no table keeps a demo row)
-server/messages.js     Messages (always on, no module switch): chats, members, pins, messages sent later (`msg_later`), 30-day sweep, server-sent event stream (/api/messages/stream)
+server/messages.js     Messages (site-wide, an admin can turn it off; not a team module): chats, members, pins, messages sent later (`msg_later`), 30-day sweep, server-sent event stream (/api/messages/stream)
 server/shadow.js       Manager shadow: per-agent module levels set by the team's manager, drafts the manager publishes, labels, Shadow activity
 server/notebin.js      Notes recycle bin (Personal notes and Shared notes): `note_bin` holds a deleted note's whole row as JSON for 30 days; restore re-inserts it (same id when free, folder only if it still exists); deleted folders are kept too (`item='f'`, restored by `folderKit.revive`); nightly `prune()`. Not in backups
-server/care.js         CARE reviews in 1x1s: department rubrics (`care_rubrics`, versioned), reviews (`care_reviews`), the month's average for Team overview
+server/care.js         CARE reviews in 1x1s: department rubrics (`care_rubrics`, versioned), reviews (`care_reviews`) with the call or email (`media`) and the agent's own score (`self_*`), the month's average for Team overview
 server/care-rubric.js  the Call and Email rubrics a department starts with
 server/crosstrain.js   Crosstrain Matrix (leads only): a department's skills (`xt_skills`) and each agent's level on them (`xt_levels`, with a training plan on In training); `uncovered()` for the schedule
+server/commitments.js  Commitments (a team module, needs Team status): what someone told a customer they'd do, the manager's view
+                       of the team's, handing one on, managers' and directors' own lists (`commitments`); hourly sweep
+server/pulse.js        Team pulse: pulses a team's manager sends by hand or weekly (`pulses`, `pulse_settings`), who was asked and whether they answered or skipped (`pulse_asked`), and the answers with no person or time (`pulse_answers`); the director's scores
 server/prep.js         1x1 prep (a manager's tool): what's happened since the last 1x1, worked out when opened; `prep_settings` (Break/Lunch section per team)
 server/outage.js       Outage board (a department module, switch in `ob_dept`, not `team_modules`): services, incidents, updates, reports, Outage team, 7/14/30-day history, optional outage summaries
 server/cards.js        Cards (always on): birthday and other cards, signatures (note + picture/GIF or sticker), birthdays; hidden from the recipient until the day
@@ -66,7 +69,7 @@ server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags
   app.js               front end, part 1: helpers, the attendance math, layout, search, sign-in (loaded first)
   app-attendance.js    team dashboards, director views, monthly report, a person's record, imports
-  app-account.js       Account: password, two-step, personalization, own backups, SSO link, connected calendars
+  app-account.js       Account: password, two-step, personalization, own backups, SSO link, a pointer to calendar app sync
   app-admin.js         admin pages: users, sign-in options, teams, holidays, storage & backups, Health, activity
   app-planner.js       personal calendar, personal notes, alerts
   app-notes.js         team and department notes, 1x1s, sharing, the rich-text editor and composer
@@ -84,8 +87,11 @@ server/public/
   metrics.js           Agent metrics page, import preview and Who's who, the department view and Home card; My metrics page and Home card (wrapped, window.CDMETRICS; lazy-loaded)
   fun.js, fun-data.js  Home break cards and This month (agents), with the built-in words, history, riddles, facts and stretches (wrapped, window.CDFUN; lazy-loaded only when one is on Home)
   shadow.js            Manager shadow: the setup on an agent's record, Shadow activity, reviewing drafts, the Shadow tasks card, 1x1 grants and Practice 1x1s (wrapped, window.CDSHADOW)
-  care.js              CARE reviews: the guide through the rubric, the rubric to read, the rubric editor (wrapped, window.CDCARE; lazy-loaded)
+  care.js              CARE reviews: the guide through the rubric (also the agent's self-score mode), the call or email field, the rubric to read, the rubric editor (wrapped, window.CDCARE; lazy-loaded). The review card is careBlock()/careCompare()/careMedia() in app-notes.js
   crosstrain.js        Crosstrain Matrix: each team's agents against the department's skills, the skill form (wrapped, window.CDXT; lazy-loaded)
+  commitments.js       Commitments: the Today cards (mine; the manager's team list and table column), the add/change form with
+                       its alert (wrapped, window.CDCOMMIT); the Home strip is commitStrip() in app-home.js, the alert card cmRing() in app-planner.js
+  pulse.js             Team pulse: the answer form (the Home strip is pulseStrip() in app-home.js), the manager's page, the director's card on Teams overview (wrapped, window.CDPULSE; lazy-loaded)
   cards.js             Cards page, one card, signing, Start a card, birthdays, the Home pieces and confetti (wrapped, window.CDCARDS)
   bulletin.js          Bulletin page and the onboarding checklist on an agent's record and Home
   fest.js              Holiday touches: which holiday is near for the person's time zone, and its hat, sidebar scene and Home pattern (wrapped, window.CDFEST)
@@ -160,7 +166,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `teams`, `team_access`, `departments` | structure and sharing. `team_access.level` is `notes`/`attview`/`full`, `until` (null = ongoing), `agents`, `granted_by`; `shareFor()` in server.js returns a share that's in force |
 | `holidays` | company holidays (fixed date, nth weekday, or one-off), with hours |
 | `audit` | activity log (actions and small details; never 1x1 or planner contents) |
-| `app_settings` | key/value settings (`signup`; `fest`: Holiday touches for everyone, on unless `0`; single sign-on: `sso_on`, `sso_issuer`, `sso_client_id`, `sso_secret` (encrypted), `sso_label`) |
+| `app_settings` | key/value settings (`signup`; `messages`: Messages for everyone, on unless `0`; single sign-on: `sso_on`, `sso_issuer`, `sso_client_id`, `sso_secret` (encrypted), `sso_label`) |
 | `pw_requests` | "Forgot your password?" from a locked sign-in: who asked and when, and who gave the temporary password (or that they signed in after all). Open for a day; shown to their manager, director and the admins |
 | `prep_settings` | Per team: whether 1x1 Prep lists time over Break and Lunch limits (off to start; the team's manager turns it on) |
 | `team_board` (header, logo and the daily `template`), `team_notes`, `team_note_takers`, `team_note_seen`, `team_note_reacts`, `team_note_mentions`, `team_reminders` | team notes |
@@ -181,21 +187,21 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `shadow`, `shadow_mod`, `shadow_drafts`, `shadow_marks`, `shadow_log` | Manager shadow: who shadows on which (home) team until when; each module's level (`read`/`write`) and `drafts`; drafts waiting for the manager (`kind` tnote/dnote/bulletin/schedule, soft `removed_at`); what a shadow wrote (`kind` tnote/dnote/bl/entry/oo + row id), for the label; the manager's activity list (no text) |
 | `oneone_grants`, `oneone_asks`, `practice_1x1`, `practice_care` | an agent letting a shadow into their 1x1 thread until `ends_at` (or `stopped_at`); the manager's request for that (`state` open/yes/no/withdrawn); a shadow's practice 1x1s, `submitted_at` for the manager's feedback; a practice 1x1's practice CARE review |
 | `note_bin` | the notes recycle bin: `kind` p (personal, `user_id`) or s (shared, `team_id`), the note as JSON in `data`, `title`/`snippet` for the list, `deleted_by`, `deleted_at`; capped at 500 per bin; cascades with the user or team |
-| `care_rubrics`, `care_reviews` | CARE: a department's Call and Email rubrics, one row per version (`department_id` 0 = teams outside a department); one review per 1x1 day (`thread_id`, `date`), with the letters' scores, ticked lines and comments as JSON in `data`, `final` (average), `state` draft/done, `by_shadow`, `removed_at` for Undo |
+| `care_rubrics`, `care_reviews` | CARE: a department's Call and Email rubrics, one row per version (`department_id` 0 = teams outside a department); one review per 1x1 day (`thread_id`, `date`), with the letters' scores, ticked lines and comments as JSON in `data`, `final` (average), `state` draft/done, `by_shadow`, `removed_at` for Undo; `media` (JSON: a link, a 1x1 recording URL, an email's pasted text and screenshot URLs; scanned by the picture clean-up); `self_ask`, `self_data`, `self_final`, `self_state`, `self_at` (the agent's own score when asked to score it first) |
 | `xt_skills`, `xt_levels` | Crosstrain Matrix: a department's skills (`cover` = needs someone every day, `retired_at`), and a person's level (1 In training, 2 Trained, 3 Can train others) with `set_at` |
 | `ob_dept`, `ob_crew`, `ob_crew_teams`, `ob_services`, `ob_incidents`, `ob_updates`, `ob_reports` | Outage board: a department's switch, Report-an-issue toggle and `keep_days`; the Outage team (hand-picked people and whole teams); services (soft `removed_at`, `sort`, icon); incidents (outage or maintenance, one open per service, planned `starts_at`/`ends_at`, auto-ended by `sweep()`); the update timeline; reports from agents (grouped by service, seen/dismissed/made an outage) |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
-| `ext_cals`, `ext_events` | connected calendars and their cached events (passwords encrypted with `data/secret.key`) |
+| `commitments` | Commitments: `user_id` (whose list), `kind`, `ticket`, `note`, `due_at`, `alert_min`/`alert_sound` (NULL = no alert), who added or changed it, `from_user`/`handed_at` (a hand-off and its Undo), `done_at`, soft `deleted_at` |
+| `ext_cals`, `ext_events` | left from connected calendars (removed Nov 24, 2026): emptied at every start, not used |
 
 Attendance math (`calc()` in `app.js`, mirrored where the server needs it): absent % = missed hours ÷ (scheduled −
 pre-planned) over the rolling window; scheduled = weeks × days × hours − company-holiday hours in the window.
 Levels: under 4% green, 4% / 5% warnings, 6% critical.
 
-## Background jobs (server.js / extcal.js)
+## Background jobs (server.js)
 
 - 2:15 AM nightly (and once at start-up for the first step): remove activity-log rows older than a year (`pruneAudit`, `AUDIT_DAYS`), clean up unused pictures (7-day grace), `VACUUM`, back up (`data/backups/YYYY-MM-DD/`, pictures
   hard-linked), prune to 7 daily / 4 weekly / 6 monthly.
-- Every 5 minutes: refresh connected calendars that are due (each every 15 minutes).
 - Every 10 minutes: drop expired sessions and old rate-limit entries.
 - Every minute (and at start): Messages' sweep. Deleted messages and people who left go for good after the 10-minute Undo, a chat
   nobody is in goes, and unpinned messages older than 30 days go. Every 25 seconds the live streams get a keep-alive and any whose
@@ -241,8 +247,7 @@ duplicate names across the files and the load order.
   under 50 ms, most under 10 ms, on an ordinary x86 machine. A small ARM board is a few times slower.
 - One Node process and one SQLite file. Writes take their turn, but each is tiny. Downloading a backup or the
   nightly copy pauses requests for a few seconds at that size.
-- Disk writes are kept low: WAL with `synchronous=NORMAL`; sessions note "last seen" every 5 minutes; connected
-  calendars are only rewritten when they changed (`ext_cals.content_hash`); the nightly job only compacts the
+- Disk writes are kept low: WAL with `synchronous=NORMAL`; sessions note "last seen" every 5 minutes; the nightly job only compacts the
   database when over 10% of it is free space.
 - Sign-in limits assume a whole office may share one address: only wrong sign-ins count against an address
   (100 per 15 minutes), and each account locks after 5 wrong passwords.

@@ -65,6 +65,40 @@ function checkAlerts() {
     });
   }
 }
+// --- Commitments' alerts (commitments.js sets them): the same card and sounds as the calendar's, for whoever's list it's on ---
+const CM_ALERT_TIMES = [[0, 'When it’s due'], [5, '5 minutes before'], [10, '10 minutes before'], [15, '15 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [120, '2 hours before']];
+let alertCommits = [];
+const commitAlertsSet = (r) => { if (r && r.open) alertCommits = r.open.filter((c) => c.alert); };
+async function commitAlertsLoad() { if (!S.me || !S.nav || !S.nav.commit || !S.nav.commit.self) return; try { commitAlertsSet(await api('GET', '/api/commitments/mine')); } catch {} }
+function checkCommitAlerts() {
+  const t = Date.now();   // due times are moments, not clock times
+  for (const c of alertCommits) {
+    const at = c.due - c.alert.minutes * 60e3, key = 'cm|' + c.id + '|' + c.due + '|' + c.alert.minutes;
+    if (t >= at && t - at < 15 * 60e3 && !fired[key]) { fired[key] = t; saveFired(); cmRing(c); }
+  }
+}
+const CM_KIND = { call: 'Call back', email: 'Email back', other: 'Follow up' };
+function cmRing(c) {
+  let box = $('#ring'); if (!box) { box = document.createElement('div'); box.id = 'ring'; box.setAttribute('aria-live', 'assertive'); document.body.appendChild(box); }
+  const what = CM_KIND[c.kind] + (c.ticket ? ' · ticket ' + c.ticket : ''), d = zd(c.due), mins = Math.round((c.due - Date.now()) / 60e3);
+  const when = (mins > 0 ? 'Due in ' + (mins < 60 ? mins + ' min' : Math.round(mins / 60) + ' hr') + ' · ' : 'Due now · ') + timeOf(d), sound = c.alert.sound;
+  const card = document.createElement('div'); card.className = 'ringcard';
+  card.innerHTML = '<div class="muted" style="font-size:12px">' + ic('checkc') + ' Commitment</div><b>' + esc(what) + '</b>' + (c.note ? '<div>' + esc(c.note) + '</div>' : '') + '<div class="muted">' + esc(when) + '</div>' + (sound !== 'none' && !soundReady() ? '<div class="muted" style="font-size:12px">Click anywhere to hear the alert sound.</div>' : '') +
+    '<div class="acts"><button class="btn sm" data-r="snooze">Snooze 5 min</button><button class="btn sm" data-r="done">Done</button><button class="btn sm primary" data-r="ok">Dismiss</button></div>';
+  box.appendChild(card);
+  let plays = 0; const max = sound === 'alarm' ? 40 : 3, began = Date.now();
+  const loop = () => { if (!card.isConnected || plays >= max || Date.now() - began > 15 * 60e3) return; let s = 0; if (soundReady()) { plays++; s = playSound(sound); } card._t = setTimeout(loop, (s + 1.5) * 1000); };
+  loop();
+  card.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-r]'); if (!b) return; clearTimeout(card._t); card.remove(); tabTitle();
+    if (b.dataset.r === 'snooze') setTimeout(() => { if (alertCommits.some((x) => x.id === c.id)) cmRing(c); }, 5 * 60e3);
+    if (b.dataset.r === 'done') { try { await api('POST', '/api/commitments/' + c.id + '/done', {}); alertCommits = alertCommits.filter((x) => x.id !== c.id); toast('Done.', { label: 'Undo', fn: async () => { await api('POST', '/api/commitments/' + c.id + '/done', { done: false }); commitAlertsLoad(); } }); if (window.CDCOMMIT) window.CDCOMMIT.repaint(); } catch (err) { toast(err.message); } }
+  });
+  if ('Notification' in window && Notification.permission === 'granted' && (document.hidden || !document.hasFocus())) {
+    try { const n = new Notification(what, { body: when, tag: 'cm' + c.id, requireInteraction: true }); n.onclick = () => { window.focus(); n.close(); }; } catch {}
+  }
+  document.title = 'Due: ' + what;
+}
 // --- timers: each person's own countdowns (the Timers card on Home). They ring on any page while CrewDesk is open. ---
 const TM = { list: [], skew: 0, rung: new Set() };
 const timersSet = (r) => { if (r && r.timers) { TM.list = r.timers; TM.skew = Date.now() - r.now; } return TM.list; };
@@ -138,7 +172,7 @@ ACT.tmDel = async (b) => {
 function startAlerts() {
   if (alertTimers) return;
   refreshAlerts().then(checkAlerts); timersLoad();
-  alertTimers = [setInterval(checkAlerts, 15e3), setInterval(refreshAlerts, 5 * 60e3)];
+  alertTimers = [setInterval(checkAlerts, 15e3), setInterval(refreshAlerts, 5 * 60e3), setInterval(checkCommitAlerts, 15e3), setInterval(commitAlertsLoad, 5 * 60e3)];
 }
 function whenText(ev) {
   const st = evStart(ev), mins = Math.round((st - nowZ().getTime()) / 60e3), at = ev.start_time ? tfmt(ev.start_time) : 'all day';
@@ -339,12 +373,6 @@ ACT.calMove = (b) => { flushDayNote(); PL.month = new Date(PL.month.getFullYear(
 ACT.calToday = () => { flushDayNote(); const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); route(); };
 ACT.calNew = () => eventForm(null, PL.sel);
 ACT.calEdit = (b) => {
-  if (b.dataset.id[0] === 'x') {   // an event from a connected calendar: shown, not edited here
-    const e = PL.data.events.find((x) => x.id === b.dataset.id && x.occurs === b.dataset.o); if (!e) return;
-    const when = e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : nice(parse(e.date)) + (e.start_time ? ', ' + tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : ', all day');
-    return modal('<h2>' + esc(e.title) + '</h2><p class="sub"><span class="extdot" style="--ev:' + esc(e.color) + '"></span>' + esc(e.cal) + ' · from a connected calendar</p><p style="margin:10px 0">' + when + '</p>' + (e.details ? '<p class="muted" style="white-space:pre-wrap">' + esc(e.details) + '</p>' : '') +
-      '<p class="sub" style="font-size:13px">To change it, use the calendar it comes from. Changes show up here within 15 minutes.</p><div class="acts"><button class="btn" data-act="closeModal">Close</button></div>');
-  }
   if (b.dataset.id[0] === 't') {   // a team or department event: whoever can change it gets the form, everyone else just reads it
     const e = PL.data.events.find((x) => x.id === b.dataset.id && x.occurs === b.dataset.o); if (!e) return;
     if (e.canEdit) return eventForm(e);

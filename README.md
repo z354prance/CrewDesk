@@ -34,8 +34,8 @@ status, files, chat, and a personal calendar for everyone. One Node.js process a
 **Notes and 1x1s**
 - Team notes: one rich page per team per day (tables, charts, pictures, @mentions, reactions, Seen by, reminders,
   search, print, import from Word, Save as draft). Department notes and Leadership notes work the same way.
-- 1x1s: private notes between a manager and one agent, with follow-ups, CARE reviews (a department rubric) and a
-  1x1 prep view for the manager. The director reads them; nobody else does.
+- 1x1s: private notes between a manager and one agent, with follow-ups, CARE reviews (a department rubric; the
+  call or email attached, and the agent can be asked to score it first) and a 1x1 prep view for the manager. The director reads them; nobody else does.
 - Every kind of note keeps earlier versions (restore with Undo) and can hold to-do lists; 1x1s have a rhythm
   (every week, two weeks or month) that drives what's due.
 - Manager shadow: a manager lets an agent help with chosen parts of the job; everything a shadow writes is labeled.
@@ -43,12 +43,13 @@ status, files, chat, and a personal calendar for everyone. One Node.js process a
 **Team tools** (modules a manager turns on per team): Team status, Schedules, Today, Website builds, Agent metrics
 and My metrics, Shared notes, Department files, Games (16 multiplayer games, rooms in memory only). Also always on:
 Messages (chat, kept 30 days), Bulletin (announcements, polls, quick links and Cards, onboarding checklists), Files, the Crosstrain
-Matrix (for a department's leads) and the Outage board (a department module).
+Matrix (for a department's leads), Team pulse (a manager asks how the team's week felt; answers never show who wrote them), Commitments (what an agent told a customer they'd do, with a ticket number, a due time and an optional alert)
+and the Outage board (a department module).
 
 **Personal:** a private calendar and notes planner with recurring events and alerts, Checklists, two-way CalDAV sync
-with calendar apps, other calendars shown read-only, break cards on Home, and a backup of your own things. Around
+with calendar apps, break cards on Home, and a backup of your own things. Around
 major holidays, small Holiday touches (a hat on the logo, a little decoration in the sidebar and on Home) follow the
-holidays of each person's time zone; anyone can turn them off, and an admin can for everyone.
+holidays of each person's time zone.
 
 **Running it:** individual sign-ins with optional two-step codes or single sign-on (Keycloak or any OpenID Connect
 provider), self sign-up, nightly backups kept 7 days / 4 weeks / 6 months with a weekly restore check, optional

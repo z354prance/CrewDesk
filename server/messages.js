@@ -1,7 +1,9 @@
 'use strict';
 // Messages (module "messages"): live chat between people in the same department. Direct messages (two people) and group
 // chats (up to 12). There's no list of everyone: you start a chat by typing a name.
-// Who: anyone in a department (its director, the managers of its teams, their agents). It's always on, with no switch.
+// Who: anyone in a department (its director, the managers of its teams, their agents). On unless an admin turns Messages
+// off for everyone (app_settings 'messages', Users & roles › Sign-in options): then nobody can open, send or search it,
+// nothing is deleted, and messages set to send later wait until it's back on.
 // A team that isn't in a department is its own circle (its manager and agents). Admins never see messages, and directors
 // only see the chats they're in. Message text, chat names and people's names never go in the audit log.
 // Membership: anyone in a group adds people (up to 12); only the person who started it removes people; anyone leaves.
@@ -58,7 +60,7 @@ module.exports = function setupMessages(x) {
     if (user.role === 'director') for (const d of q('SELECT id FROM departments WHERE director_id=?').all(user.id)) out.add('d' + d.id);
     return [...out];
   }
-  const onCircles = circles;   // Messages is always on: everyone in a circle can talk
+  const onCircles = (user) => (x.msgOn() ? circles(user) : []);   // everyone in a circle can talk, while Messages is on for the site
   const enabled = (user) => onCircles(user).length > 0;
   const userById = (id) => q('SELECT * FROM users WHERE id=? AND disabled=0').get(+id);
   function reachable(a, b) {
@@ -128,7 +130,7 @@ module.exports = function setupMessages(x) {
   const saveMentions = (msgId, convId, body, authorId) => { q('DELETE FROM msg_mentions WHERE msg_id=?').run(msgId); for (const m of mentionsIn(convId, body, authorId)) q('INSERT INTO msg_mentions(msg_id,user_id,token) VALUES(?,?,?)').run(msgId, m.id, m.token); };
   const mentionsOf = (c, m, userId) => q('SELECT COUNT(*) n FROM msg_mentions x JOIN msg_msgs g ON g.id=x.msg_id WHERE g.conv_id=? AND x.user_id=? AND g.id>? AND g.deleted_at IS NULL').get(c.id, userId, Math.max(m.since_id, m.read_id)).n;
 
-  const need = (user) => { if (!enabled(user)) throw new HttpError(403, user && user.role === 'admin' ? 'Admins don’t use Messages.' : 'You’re not on a team yet, so there’s nobody to message.'); };
+  const need = (user) => { if (!enabled(user)) throw new HttpError(403, user && user.role === 'admin' ? 'Admins don’t use Messages.' : !x.msgOn() ? 'Messages is turned off.' : 'You’re not on a team yet, so there’s nobody to message.'); };
 
   // ---------- conversations ----------
   const member = (convId, userId) => q('SELECT * FROM msg_members WHERE conv_id=? AND user_id=? AND left_at IS NULL').get(convId, userId);
@@ -239,13 +241,13 @@ module.exports = function setupMessages(x) {
 
   // ---------- routes ----------
   route('GET', '/api/messages', ({ user }) => {
-    if (!enabled(user)) return { on: false, convs: [], unread: 0, mentions: 0 };
+    if (!enabled(user)) return { on: false, off: !x.msgOn(), convs: [], unread: 0, mentions: 0 };
     syncUser(user);
     const convs = myConvs(user).map((c) => convOut(c, user, c));
     return { on: true, convs, unread: convs.reduce((n, c) => n + (c.muted ? 0 : c.unread), 0), mentions: convs.reduce((n, c) => n + c.mentions, 0), rev: curRev() };
   });
   route('GET', '/api/messages/unread', ({ user }) => {
-    if (!enabled(user)) return { on: false, unread: 0, mentions: 0 };
+    if (!enabled(user)) return { on: false, off: !x.msgOn(), unread: 0, mentions: 0 };
     syncUser(user);
     const list = myConvs(user);
     return { on: true, unread: list.reduce((n, c) => n + (c.muted ? 0 : unreadOf(c, c, user.id)), 0), mentions: list.reduce((n, c) => n + mentionsOf(c, c, user.id), 0) };
@@ -324,6 +326,7 @@ module.exports = function setupMessages(x) {
   // messages sent later: each one whose time has come goes out (checked again: its writer still in the chat, still allowed to
   // write to that person, and the files still theirs to share). One that can't go any more is dropped.
   function sendDue(convId) {
+    if (!x.msgOn()) return;   // Messages is off for the site: they wait (nothing is sent or dropped) until it's back on
     const due = convId ? q('SELECT * FROM msg_later WHERE conv_id=? AND send_at<=? ORDER BY send_at, id').all(convId, now()) : q('SELECT * FROM msg_later WHERE send_at<=? ORDER BY send_at, id').all(now());
     for (const l of due) {
       q('DELETE FROM msg_later WHERE id=?').run(l.id);

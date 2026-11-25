@@ -35,6 +35,22 @@ function shiftItems(evs, ref, nowM) {
   while (keep.length > 1 && keep[keep.length - 1].e - keep[0].s > 1200) { if (nowM != null && keep[0].e <= nowM) keep.shift(); else keep.pop(); }
   return keep.flatMap((b) => b.items);
 }
+// Team pulse (server/pulse.js): the strip in the greeting while one is open for this agent; its buttons load pulse.js
+const pulseStrip = (r) => { const p = r && r.open && r.open[0]; if (!p) return '';
+  return '<div class="dpulse"><span class="pic" aria-hidden="true">' + ic('activity') + '</span><span class="ptx"><b>Team pulse:</b> how was your week?<small>' + (p.from ? 'From ' + esc(p.from) + ' · ' : '') + 'about a minute · your name isn’t shown with your answers</small></span>' +
+    '<button class="linkbtn" data-act="puSkip" data-id="' + p.id + '">Not this week</button><button class="btn sm primary" data-act="puAnswer" data-id="' + p.id + '" data-from="' + esc(p.from || '') + '">Answer</button></div>'; };
+// Commitments on the Today board (status.js for agents, schedules.js for leads): the lists load with commitments.js
+function commitPaint(teamId, lead) {
+  const N = S.nav.commit || {}; if (!N.self && !(lead && (N.teams || []).some((t) => t.id === +teamId))) return;
+  needJs('commitments').then(() => window.CDCOMMIT.paint(teamId, lead)).catch(() => {});
+}
+// Commitments (server/commitments.js): what's open on my own list, under the greeting; its buttons load commitments.js
+const commitStrip = (r) => { if (!r || !r.on || !r.open.length) return '';
+  const late = r.open.filter((c) => c.late), next = r.open.find((c) => !c.late), K = { call: 'Call back', email: 'Email back', other: 'Follow up' }, what = (c) => K[c.kind] + (c.ticket ? ' · ticket ' + esc(c.ticket) : '');
+  const when = (c) => { const d = zd(c.due), today = iso(nowZ()), k = iso(d); return (k === today ? 'today' : nice(d)) + ' at ' + timeOf(d); };
+  return '<div class="dpulse cmstrip' + (late.length ? ' late' : '') + '"><span class="pic" aria-hidden="true">' + ic('checkc') + '</span><span class="ptx"><b>' + r.open.length + ' commitment' + (r.open.length === 1 ? '' : 's') + '</b>' +
+    (late.length ? ' · ' + late.length + ' late: ' + what(late[0]) + ', was due ' + when(late[0]) : '') + (next ? '<small>Next: ' + what(next) + ', ' + when(next) + '</small>' : '') + '</span>' +
+    '<button class="linkbtn" data-act="cmAdd">Add</button><a class="btn sm" href="' + (S.me.role === 'agent' ? '#/status' : '#/today') + '">Open</a></div>'; };
 const mfmt = (m) => tfmt(pad(((Math.floor(m / 60) % 24) + 24) % 24) + ':' + pad(((m % 60) + 60) % 60));
 // ===== the Today card: one line on what's now and next, then a window of the day around now =====
 const durTxt = (m) => (m < 60 ? Math.max(1, m) + ' min' : Math.floor(m / 60) + ' hr' + (m >= 120 ? 's' : '') + (m % 60 ? ' ' + (m % 60) + ' min' : ''));
@@ -206,6 +222,8 @@ async function viewDashboard() {
     fb: isAdmin() ? api('GET', '/api/admin/feedback').catch(() => null) : null,
     fbn: !isAdmin() ? api('GET', '/api/feedback/new').catch(() => null) : null,   // replies to your own feedback
     msg: S.nav.msg && !isAdmin() ? api('GET', '/api/messages').catch(() => null) : null,
+    pulse: S.me.role === 'agent' ? api('GET', '/api/pulse/mine').catch(() => null) : null,
+    commit: S.nav.commit && S.nav.commit.self ? api('GET', '/api/commitments/mine').catch(() => null) : null,   // Commitments: my open ones, in the greeting   // Team pulse: one open for me, shown in the greeting
     // teams whose schedule already shows inside Team right now (while that card is on Home) are left out of Team today
     tt: window.CDSCHED && window.CDSCHED.homeTeamToday && !isAdmin() ? window.CDSCHED.homeTeamToday(isDir() && (S.nav.status || []).length > 1 ? { merged: window.CDSTATUS && homeOn(homeLayout(), 'status') ? S.nav.status.slice(0, 12).map((x) => x.id) : [], all: true } : { merged: window.CDSTATUS && homeOn(homeLayout(), 'status') ? (S.nav.status || []).slice(0, 3).map((x) => x.id) : [] }).catch(() => '') : null,
   };
@@ -215,6 +233,7 @@ async function viewDashboard() {
   const link = (href, label) => '<a href="' + href + '" class="dashlink">' + label + '</a>';
   const rows = [], ts = iso(t), wk = iso(mondayOf(t));
   // hero: what's next, today's timeline, the next 7 days
+  S.homeCommit = R.commit; commitAlertsSet(R.commit); const pz = pulseStrip(R.pulse) + commitStrip(R.commit);   // Team pulse: an open one for this agent sits right under the summary line
   let today = [], later = [], col = () => 'var(--accent)', hero = '', doneMode = false, tItems = () => [], weekAhead = '';
   if (R.cal) {
     const ev = R.cal.events, cats = R.cal.categories || [];
@@ -230,9 +249,9 @@ async function viewDashboard() {
       let nd = null; for (let i = 1; i <= 7 && !nd; i++) { const ds = iso(addDays(t, i)), es = ev.filter((e) => e.occurs === ds), its = shiftItems(ev, ds, null); if (its.length) nd = { ds, es, its }; }
       const wd = nd ? (nd.ds === iso(addDays(t, 1)) ? 'Tomorrow' : WD[parse(nd.ds).getDay()]) : '';
       const firstEv = nd ? nd.its[0].e : null, odd = nd ? nd.es.filter((e) => !routine(e) && !(e.end_date && e.date < nd.ds)) : [];
-      hero = '<div class="tdsumrow"><p class="tdsum" id="dnext">' + ic('checkc') + ' <b>Done for today.</b> ' + (nd ? '<span class="tdnx">Next: ' + esc(firstEv.title) + ', ' + wd + ' at ' + mfmt(nd.its[0].s) + '</span>' + (odd.length ? ' · also ' + odd.slice(0, 2).map((e) => esc(e.title)).join(', ') : '') : 'Nothing else on your calendar this week.') + '</p>' + tdToggle(nd) + '</div>' +
+      hero = '<div class="tdsumrow"><p class="tdsum" id="dnext">' + ic('checkc') + ' <b>Done for today.</b> ' + (nd ? '<span class="tdnx">Next: ' + esc(firstEv.title) + ', ' + wd + ' at ' + mfmt(nd.its[0].s) + '</span>' + (odd.length ? ' · also ' + odd.slice(0, 2).map((e) => esc(e.title)).join(', ') : '') : 'Nothing else on your calendar this week.') + '</p>' + tdToggle(nd) + '</div>' + pz +
         (nd ? '<p class="tlcap">' + wd + '’s schedule</p>' + dashTimeline(nd.its, col, true) : '');
-    } else hero = '<div class="tdsumrow"><p class="tdsum" id="dnext">' + dashNext(items, later) + '</p>' + tdToggle(items.length) + '</div>' + (flags ? '<div class="dflags">' + flags + '</div>' : '') +
+    } else hero = '<div class="tdsumrow"><p class="tdsum" id="dnext">' + dashNext(items, later) + '</p>' + tdToggle(items.length) + '</div>' + pz + (flags ? '<div class="dflags">' + flags + '</div>' : '') +
       dashTimeline(items, col) + (note && note.body.trim() ? '<a class="dashnote" href="#/calendar">' + esc(note.body.slice(0, 220)) + '</a>' : '');
     weekAhead = weekStrip(R, t, col);
   }
@@ -481,7 +500,7 @@ async function viewDashboard() {
     ...(R.fun && window.CDFUN ? window.CDFUN.homeTiles(R.fun) : FUN_KEYS.map((k) => ({ k, label: FUN_LABEL[k], empty: true })))].filter((x) => x && (x.html || x.empty) && cardAllowed(x.k, S.me.role));
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero tod-' + (nowZ().getHours() < 12 ? 'am' : nowZ().getHours() < 17 ? 'pm' : 'eve') + '"><div class="dhead"><div><h1>' + hello + ', <span class="dfirst">' + esc(first) + '</span></h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' +
     '<div class="qacts">' + qa + '<button type="button" class="qbtn dedit" data-act="homeEdit">' + icon('modules') + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></div></div>' +
-    coverNotice(R.nav) + hero + '</section>' + back + (R.cards ? window.CDCARDS.homeBanner(R.cards) : '') + fbHomeNote(R.fbn) + homeTiles(tiles) + '</div>');
+    coverNotice(R.nav) + (hero || pz) + '</section>' + back + (R.cards ? window.CDCARDS.homeBanner(R.cards) : '') + fbHomeNote(R.fbn) + homeTiles(tiles) + '</div>');
   layoutTimeline(); fitTiles(); setTimeout(fitTiles, 400); pageRoom();
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);

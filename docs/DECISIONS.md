@@ -14,7 +14,7 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
 - **Attendance is a tracker, not an approval system.** Managers record what happened; there are no requests, approvals
   or blocks. PTO limits are a heads-up, never a refusal.
 - **No dependencies, no build step.** Node 24 built-ins only, vanilla browser JavaScript, a strict Content Security
-  Policy, no CDNs, no outside services unless an admin sets one up (single sign-on, Nextcloud, connected calendars).
+  Policy, no CDNs, no outside services unless an admin sets one up (single sign-on, Nextcloud).
   This keeps it small enough for one person to understand and safe to run on a company network.
 - **Undo instead of "Are you sure?"** for anything reversible. Show data, not configuration, on Home cards.
 - **Not built for:** phones (they aren't allowed on the floor), push notifications, or accessibility work. These were
@@ -55,7 +55,7 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
 - An agent can let their manager's shadow into their own 1x1 for 1 to 30 days, and stop it any time.
 
 **Messages and Games**
-- Messages is built in and always on. If the company's Zulip is ever used instead, Messages is the part that changes,
+- Messages is built in (on unless an admin turns it off). If the company's Zulip is ever used instead, Messages is the part that changes,
   which is why Games got its own page and its own live connection rather than living in chats.
 - Games: 16 team games, rooms in memory only. Nothing written or drawn in a game is stored, backed up or logged;
   scores are gone when the room closes. Built-in libraries only (teams don't add questions); teams are always drawn at
@@ -200,11 +200,51 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   printing. The holidays follow the country of the person's own time zone (a built-in zone table: a good guess, not a
   certainty; an unknown zone gets New Year's only). Holidays: New Year's, Valentine's Day, St. Patrick's Day, Easter,
   Canada Day, July 4, Halloween, Thanksgiving (US and Canadian dates) and Christmas, each for the countries that keep
-  it. All in the browser (`public/fest.js`); the server keeps only the switches: `prefs.nofest` (each person, Account ›
-  Look) and `app_settings.fest` (an admin, for everyone; on to start). Lunar holidays (Lunar New Year, Diwali) were
-  left out for now: they'd need a table of dates kept up to date.
+  it. All in the browser (`public/fest.js`). **Always on, with no switch** (the owner's call, Nov 24: it's a little
+  easter egg; a per-person switch and an admin switch were built first and taken out the same day; a `fest` key or a
+  `nofest` preference left in a database from then is ignored). It's in the User guide (Account › Look and What's new).
+  Lunar holidays (Lunar New Year, Diwali) were left out for now: they'd need a table of dates kept up to date.
 - The CrewDesk logo keeps its own colors in every theme (Nov 24): its ring uses `--logo1`/`--logo2` (the default
   theme's blue and teal), not the theme's `--brand1`/`--brand2`. Themes still color everything else.
+- Messages can be turned off by an admin for the whole site (Nov 24; it used to be always on with no switch). Off means
+  nobody can open, send or search it, and its sidebar link, Home rows and User guide topic go away. Nothing is deleted by
+  the switch: chats come back when it's turned on, messages set to send later wait and go out then, and the usual 30-day
+  clean-up keeps running. It stays a site-wide switch, not a team module. Bulletin, Cards and the Outage board, which use
+  the same department circles, are unaffected.
+- Commitments (Nov 24): named Commitments (not "callbacks", since many are emails or other follow-ups). A team module that
+  needs Team status, because it lives on the Today board and the Home greeting rather than Needs your attention. The team's
+  own manager sees every agent's any time and can add, change and hand them on (labeled), so nothing is lost when someone is
+  out; directors don't see agents' lists, nor do shadows, shared managers or admins. Managers and directors keep their own,
+  private, and can hand one down. No tie to CARE or metrics. Phone numbers and names are kept out: long digit runs in the note
+  are blanked and the ticket is a short code. Each can carry an alert like a calendar alert (when it's due, or up to 2 hours
+  before, with a sound), ringing in the browser only since there are no push notifications. Done ones go after 7 days; they're
+  short-lived, so team backups leave them out.
+- Team pulse (Nov 24): a pulse of the team, not a check-in on each agent (managers asked for "a simple check in what
+  went good/bad this week and if there anything they need to tell their manager but didn't get to"). The team's own manager
+  sends it by hand or every week; agents answer How did this week feel? (1 to 5), What went well?, What didn't? and Anything
+  your manager should know?, all optional. Answers are final: the point of a pulse is to send it out and get a response.
+  Names aren't kept with answers, but there's no minimum number of answers before the manager sees them (the owner isn't
+  worried about the anonymous side; on a very small team people may guess who wrote what, and the guide says so). The prompt
+  sits in the Home greeting because many people don't use Needs your attention. The director sees each team's scores,
+  never the text. Managers a team is shared with don't see it (like the CARE average).
+  Turned down: a named weekly check-in inside each agent's 1x1, a suggestion box (always-open ideas with statuses and
+  "You said, we did" replies), and editing an answer after sending.
+- CARE reviews carry the call or email itself (Nov 24): a link or an uploaded recording for a call; a link, the pasted
+  text and screenshots for an email. Recordings follow the 1x1 recording rule (90 days, not in backups); the pasted email
+  is kept as long as the 1x1, and screenshots follow the 1x1 picture rule (the owner's call: "pasted emails are fine to
+  keep as long as the 1x1 is retained for. the image should follow the image retention"). A 90-day limit on emails and
+  screenshots was turned down.
+- CARE self-review (Nov 24): the manager, after finishing their own review, can ask the agent to score the same call or
+  email first; the agent sees the comparison as soon as they finish. The agent's score is final; once it's in, the
+  manager's review can't be changed or removed either. The manager can show their review any time instead. The agent is
+  told only in the 1x1, can't skip it, and a shadow the agent let in sees it like the manager. Only the manager's score
+  counts in averages. Turned down: a prompt in the Home greeting, the agent skipping or changing their score, an automatic
+  time limit, the manager editing after the agent has scored.
+- Connected calendars removed (Nov 24): CrewDesk no longer shows other calendars (work, Nextcloud, iCloud) read-only
+  inside it, and no longer contacts other calendar servers. The owner's call; CrewDesk's own calendar still syncs out to
+  calendar apps (Calendar › Connect a calendar app). What older installs had saved for it (the calendars, their saved
+  passwords and the copied events, all copies of calendars that live elsewhere) is cleared at start. The encryption key
+  (`data/secret.key`, `CALDAV_SECRET_KEY`) stays for single sign-on and Nextcloud.
 
 ## Parked (designed or discussed, not built)
 
@@ -262,5 +302,9 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   for the one-person game cards. Ideas offered and not picked: a typing race, This or that, One clue each, Odd one out,
   Categories, Two truths and a lie, a word hunt, On the scale, Bluff dice, Higher or lower, Acronyms, Memory match,
   Five clues, Four of a kind, Scramble, Riddles.
+- **Ideas offered Nov 24, not picked:** "Off today" shown in Messages, a buddy for new agents, planning Crosstrain
+  training sessions on the schedule, an admin page of what's being used (the whole app is supported, not just parts),
+  raising a hand for a lead (a help queue on the Today board), CARE calibration sessions for leads, a welcome tour on
+  first sign-in, moving several agents at once. A switch for Holiday touches (see above).
 - **Other:** team events in CalDAV, printing a received card as a PDF, web-page import improvements, the Crosstrain
   Matrix as a sidebar item, Outage board as a shadow part.

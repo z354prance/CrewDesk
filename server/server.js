@@ -381,8 +381,8 @@ const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const k
     mode: h.mode === 'pages' ? 'pages' : 'scroll', pages, on }; };   // size: a card's columns (1–2) and rows (1–4) set in Edit layout   // fold/open: cards shown as one line, and default-folded ones someone opened   // short/tall: cards kept at a fixed height (they scroll)
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5), ...(v.care ? { care: true } : {}) }; };   // care: the CARE average column, off until ticked
-function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb, ...(p.home3 ? { home3: true } : {}), ...(p.nofest ? { nofest: true } : {}) }; }   // home3: Home three cards across on very wide screens; nofest: Holiday touches off
-const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, shadow: SH && u.role === 'agent' ? SH.forMe(u) : null, feedback: feedbackOn(), fest: festOn(), fbNew: FEEDBACK && u.role !== 'admin' ? FEEDBACK.newFor(u.id) : 0, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
+function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb, ...(p.home3 ? { home3: true } : {})}; }   // home3: Home three cards across on very wide screens
+const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, shadow: SH && u.role === 'agent' ? SH.forMe(u) : null, feedback: feedbackOn(), fbNew: FEEDBACK && u.role !== 'admin' ? FEEDBACK.newFor(u.id) : 0, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -428,7 +428,7 @@ function clientIp(req) {
 const keepOf = (envName, key, d) => +(process.env[envName] || getSetting(key, d)) || d;
 const KEEP = { get daily() { return keepOf('BACKUP_KEEP_DAILY', 'backup_keep_daily', 7); }, get weekly() { return keepOf('BACKUP_KEEP_WEEKLY', 'backup_keep_weekly', 4); }, get monthly() { return keepOf('BACKUP_KEEP_MONTHLY', 'backup_keep_monthly', 6); } };
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-let LISTS = null, NB = null, TRANSFER = null, SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null, PTO = null, OUTAGE = null;   // team notes module: picture storage and cleanup
+let PULSE = null, LISTS = null, NB = null, TRANSFER = null, SH = null, PICS = null, MSG = null, CARDS = null, BULL = null, FUN = null, TNX = null, MODS = null, FILES = null, SNAP = null, BUILDS = null, STATUS = null, SCHED = null, METRICS = null, SIDE = null, HEALTH = null, OFFSITE = null, PTO = null, OUTAGE = null;   // team notes module: picture storage and cleanup
 function linkOrCopy(src, dst) { try { fs.linkSync(src, dst); } catch { fs.copyFileSync(src, dst); } }
 function backupNow(dir) {
   dir = dir || path.join(BACKUP_DIR, today());
@@ -538,15 +538,15 @@ route('POST', '/api/signup', { auth: false }, async ({ body, req, res }) => {
   return { ok: true };
 });
 const feedbackOn = () => true;   // the Feedback button is always on (Nov 13: no switch)
-const festOn = () => getSetting('fest', '1') === '1';   // Holiday touches for everyone (each person can still turn them off for themselves)
+const messagesOn = () => getSetting('messages', '1') === '1';   // Messages for everyone (admins can turn it off; nothing in it is deleted)   // Holiday touches for everyone (each person can still turn them off for themselves)
 let FEEDBACK = null;   // set once server/feedback.js loads; publicUser asks it for unread replies   // the sidebar's Feedback button (server/feedback.js)
-route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), feedback: feedbackOn(), fest: festOn() }; });
+route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), feedback: feedbackOn(), messages: messagesOn() }; });
 route('PATCH', '/api/admin/settings', ({ user, body }) => {
   requireAdmin(user);
   // logged only when it actually changes
   if (body.signup != null && signupOpen() !== !!body.signup) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
-  if (body.fest != null && festOn() !== !!body.fest) { setSetting('fest', body.fest ? '1' : '0'); audit(user.id, 'settings.fest', { detail: { on: !!body.fest } }); }
-  return { signup: signupOpen(), feedback: feedbackOn(), fest: festOn() };
+  if (body.messages != null && messagesOn() !== !!body.messages) { setSetting('messages', body.messages ? '1' : '0'); audit(user.id, 'settings.messages', { detail: { on: !!body.messages } }); }
+  return { signup: signupOpen(), feedback: feedbackOn(), messages: messagesOn() };
 });
 // ---------- someone signed up who's probably already on a roster (a nickname, a first name only) ----------
 const NICK = [['jacob', 'jake', 'jay'], ['michael', 'mike', 'mikey'], ['william', 'will', 'bill', 'billy', 'liam'], ['robert', 'rob', 'bob', 'bobby', 'robbie'], ['richard', 'rick', 'rich', 'ricky'],
@@ -805,7 +805,6 @@ route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
   if (b.att !== undefined) next.att = cleanAtt(b.att);   // Team attendance: sort, who to show, columns
   if (b.density !== undefined) next.density = b.density === 'compact' ? 'compact' : null;   // Compact: tighter spacing everywhere
   if (b.home3 !== undefined) { if (b.home3) next.home3 = true; else delete next.home3; }   // Home: three columns on very wide screens (off to start)
-  if (b.fest !== undefined) { if (b.fest) delete next.nofest; else next.nofest = true; }   // Holiday touches (on to start)
   if (b.nav !== undefined) next.nav = b.nav === 'rail' ? 'rail' : null;   // the sidebar folded down to icons
   if (b.tz !== undefined) { if (b.tz !== null && !validZone(b.tz)) throw new HttpError(400, 'Choose a time zone from the list.'); next.tz = b.tz; }
   if (b.devTz !== undefined && validZone(b.devTz)) next.devTz = b.devTz;   // what this device says, kept for when nothing's chosen
@@ -1203,7 +1202,7 @@ route('POST', '/api/admin/users/:id/delete', ({ user, params, body }) => {
       q('DELETE FROM entries WHERE person_id=?').run(u.person_id);
       q('DELETE FROM people WHERE id=?').run(u.person_id);
     }
-    q('DELETE FROM users WHERE id=?').run(u.id);   // sessions, 1x1s, planner, connected calendars, SSO link and team access go with it
+    q('DELETE FROM users WHERE id=?').run(u.id);   // sessions, 1x1s, planner, SSO link and team access go with it
     audit(user.id, 'user.deleted', { detail: { user: u.username, name: u.name, role: u.role, recordErased: eraseRecord, teamsLeftWithoutManager: plan.teams, departmentsLeftWithoutDirector: plan.departments } });
   });
   return { ok: true, recordKept: !!plan.record && !eraseRecord };
@@ -1555,8 +1554,8 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
-// changes, team notes, 1x1s and connected calendars are team or personal information and stay out.
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'play.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT LIKE 'shadow.%' AND a.action NOT LIKE 'crosstrain.%' AND a.action NOT LIKE 'care.%' AND a.action NOT LIKE 'bulletin.%' AND a.action NOT LIKE 'onboarding.%' AND a.action NOT LIKE 'pto.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+// changes, team notes and 1x1s are team or personal information and stay out (extcal.* is from connected calendars, removed Nov 24, 2026).
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'play.%' AND a.action NOT LIKE 'pulse.%' AND a.action NOT LIKE 'commitments.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT LIKE 'shadow.%' AND a.action NOT LIKE 'crosstrain.%' AND a.action NOT LIKE 'care.%' AND a.action NOT LIKE 'bulletin.%' AND a.action NOT LIKE 'onboarding.%' AND a.action NOT LIKE 'pto.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1805,14 +1804,13 @@ function occurrences(ev, from, to) {
   return out;
 }
 const ownEvent = (user, id) => q('SELECT * FROM cal_events WHERE id=? AND user_id=?').get(+id, user.id) || deny();
-let EXT = null, SSO = null;
+let SEC = null, SSO = null;
 route('GET', '/api/cal', ({ user, url }) => {
   const from = url.searchParams.get('from'), to = url.searchParams.get('to');
   if (!isDate(from) || !isDate(to) || to < from) bad('Choose a date range.');
   if ((D(to) - D(from)) / 86400e3 > 400) bad('That range is too long.');
   const cats = categories(user.id), events = [], vz = userTz(user), wide = (d, n) => ds(plusDays(D(d), n));
   for (const r of q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR COALESCE(end_date,date)>=?)").all(user.id, wide(to, 1), wide(from, -1))) events.push(...viewOccurrences(eventOut(r), from, to, vz));
-  if (EXT) events.push(...EXT.eventsFor(user, from, to, (ev, f, t) => viewOccurrences(ev, f, t, vz)));   // their company calendars, read-only
   events.push(...teamEventsFor(user, from, to, vz));   // their teams' and department's events, read-only here
   events.sort((a, b) => (a.occurs + (a.start_time || '') + a.title).localeCompare(b.occurs + (b.start_time || '') + b.title));
   // the person's own absence entries, read-only
@@ -2240,9 +2238,9 @@ NB = require('./notebin.js')({ db, q, now, route, bad, deny, tx });
 MODS = require('./modules.js')({ homeFirst, VERS, NB: () => NB,  db, personTeams, q, now, route, teamLevel, audit, bad, deny, HttpError, tx, getSetting, setSetting, requireAdmin, folderKit, TNX: () => TNX, SIDE: () => SIDE });
 SIDE = require('./sidecars.js')({ DATA_DIR, getSetting });
 SIDE.setSnapNeed(() => MODS.buildsInUse());   // the website snapshot helper runs while any team uses Website builds   // helpers that run inside CrewDesk's Docker image (snapshots, virus scanning)
-FILES = require('./files.js')({ homeFirst, db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, CRYPT, AR, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t) });
+FILES = require('./files.js')({ homeFirst, db, personTeams, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS, SIDE, CRYPT, AR, enc: (t) => SEC.enc(t), dec: (t) => SEC.dec(t) });
 require('./devdemo.js')({ QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS, port: () => server.address().port });   // the dev environment (admins only)
-PICS = require('./teamdata.js')({ XT: () => XT, OUTAGE: () => OUTAGE, METRICS: () => METRICS, BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
+PICS = require('./teamdata.js')({ PULSE: () => PULSE, XT: () => XT, OUTAGE: () => OUTAGE, METRICS: () => METRICS, BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
 const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, rateFull, perAddr, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
 // ---------- search across everything: each kind of thing only where this person can already read it ----------
@@ -2275,7 +2273,7 @@ const HX = { FILES, SIDE, CRYPT, AR, STARTED: Date.now() };   // the Health page
 const seenBy = (req) => ({ address: clientIp(req), socket: req.socket.remoteAddress || '', forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 300), proto: String(req.headers['x-forwarded-proto'] || '').slice(0, 20), host: String(req.headers['x-forwarded-host'] || req.headers.host || '').slice(0, 200), trust: TRUST_PROXY, hops: proxyHops() });
 HEALTH = require('./health.js')(Object.assign(HX, { seenBy, db, q, now, route, requireAdmin, DATA_DIR, BACKUP_DIR, listBackups, getSetting, setSetting, today, audit }));
 require('./hostsettings.js')({ route, requireAdmin, getSetting, setSetting, audit, bad, validZone, setHomeTz, homeTz: () => HOME_TZ, tzHost: TZ_HOST, seenUrl, proxyHops, hopsChanged: () => { hopsSaved = null; } });   // Health > Server settings
-OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => EXT.enc(t), dec: (t) => EXT.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES, CRYPT });   // copies of the backups on Nextcloud
+OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin, HttpError, getSetting, setSetting, enc: (t) => SEC.enc(t), dec: (t) => SEC.dec(t), audit, listBackups, keepSet, DATA_DIR, sendTar, FILES, CRYPT });   // copies of the backups on Nextcloud
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE, MODS });   // the website snapshot helper (Website builds)
 BUILDS = require('./builds.js')({ homeFirst, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
 STATUS = require('./status.js')({ homeFirst, SH, MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
@@ -2286,10 +2284,12 @@ const holidaysIn = (from, to) => { const out = {}; if (!isDate(from) || !isDate(
 const XT = require('./crosstrain.js')({ homeFirst, SH, db, q, now, route, bad, deny, HttpError, audit, tx });   // Crosstrain Matrix: who's trained on what, for a department's leads
 SCHED = require('./schedules.js')({ homeFirst, homeTz: () => HOME_TZ, XT, holidaysIn, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
 PTO = require('./pto.js')({ db, q, now, route, bad, deny, audit, isDate, personAccess, teamLevel, MODS });   // PTO limits and the department time-off calendar
+require('./commitments.js')({ db, q, now, route, bad, deny, audit, teamLevel, MODS, SCHED: () => SCHED });   // Commitments (a team module): what each agent told a customer they'd do
+PULSE = require('./pulse.js')({ db, q, now, route, bad, deny, audit, tx, teamLevel, wallZ, atZ, validZone, homeTz: () => HOME_TZ, userTz });   // Team pulse: how the team's week felt, sent by its manager; answers carry no names
 METRICS = require('./metrics.js')({ homeFirst, SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
 require('./prep.js')({ db, q, now, route, bad, deny, audit, MODS, TNX });   // the 1x1 prep view: a manager's page of what's happened since the last 1x1
 require('./play.js')({ homeFirst, q, now, route, bad, deny, HttpError, audit, personTeams, MODS });   // Games (a team module): rooms a team plays in together; they live in memory only
-MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS });   // Messages (department-wide chat)
+MSG = require('./messages.js')({ db, personTeams, q, now, route, bad, deny, HttpError, audit, tx, MODS, FILES, rateLimit, STATUS: () => STATUS, msgOn: messagesOn });   // Messages (department-wide chat)
 CARDS = require('./cards.js')({ db, q, now, route, personTeams, bad, deny, HttpError, audit, tx, MSG: () => MSG, TNX, userTz });   // Cards (birthdays and other occasions)
 BULL = require('./bulletin.js')({ SH, db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, teamLevel, canManageTeam, personTeams, isDate, today });   // Bulletin: announcements, polls, quick links; new-agent checklists
 OUTAGE = require('./outage.js')({ db, q, now, route, bad, deny, HttpError, audit, tx, MSG: () => MSG, userTz, getSetting });   // Outage board (a department module): services, outages, reports
@@ -2297,8 +2297,10 @@ TRANSFER = require('./transfer.js')({ db, q, now, route, bad, deny, audit, tx, t
 LISTS = require('./checklists.js')({ db, q, now, route, bad, deny, tx, HttpError, userTz, wallZ });   // Checklists: everyone's own, under Planner (owner-only)
 FUN = require('./fun.js')({ db, q, now, route, bad, deny, today, MSG: () => MSG, readPrefs });   // Home break cards: daily trivia, the word puzzle, private badges
 pruneExtras();   // extra teams that stopped qualifying while the server was down
-EXT = require('./extcal.js')({ db, q, now, route, bad, deny, HttpError, DATA_DIR, ics: dav.ics, audit, getSetting, setSetting, str, isDate, rateLimit });
-SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, perAddr, clientIp, newSession, tx, baseUrl, enc: EXT.enc, dec: EXT.dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck });
+SEC = require('./secretkey.js')({ DATA_DIR, HttpError });   // encrypts saved secrets (single sign-on, Nextcloud) with data/secret.key
+// connected calendars were removed on Nov 24, 2026: what an older install saved for them (the calendars, their saved passwords and copied events) is cleared
+for (const t of ['ext_events', 'ext_cals']) if (q("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t)) q('DELETE FROM ' + t).run();
+SSO = require('./sso.js')({ db, q, now, route, bad, deny, HttpError, audit, getSetting, setSetting, str, rateLimit, perAddr, clientIp, newSession, tx, baseUrl, enc: SEC.enc, dec: SEC.dec, requireAdmin, COOKIE_SECURE, parseCookies, passwordSignIn, totpCheck });
 
 // ---------- My department, an org chart (decided Nov 22): who's who in your department, read-only. Names and teams only: the director, each
 // team with its manager and agents. Everyone in the department; never admins. A team outside a department shows alone.
