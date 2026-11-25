@@ -203,5 +203,7 @@ module.exports = function setupFun(x) {
     return { badges: out, earned: out.filter((b) => b.earned).length, fresh };
   });
 
-  return { questionOf, wordOf, marks };
+  // a badge's name from its key ('tdays-10' → 'Curious mind'), for the year recap (server/recap.js)
+  const badgeTitle = (key) => { const [stat, need] = String(key).split('-'), t = TIERS.find((x) => x[0] === stat), tier = t && t[4].find((x) => x[0] === +need); return tier ? tier[1] : ''; };
+  return { questionOf, wordOf, marks, badgeTitle };
 };

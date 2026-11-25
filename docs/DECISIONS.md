@@ -211,6 +211,13 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   the switch: chats come back when it's turned on, messages set to send later wait and go out then, and the usual 30-day
   clean-up keeps running. It stays a site-wide switch, not a team module. Bulletin, Cards and the Outage board, which use
   the same department circles, are unaffected.
+- Your year in CrewDesk (Nov 25): a once-a-year look back at the person's own year, as a full card that slides up with
+  confetti on their first visit in January (offered until Jan 31), covering Jan 1 to Dec 31 just ended. Only the person
+  sees it. It celebrates rather than reviews: no attendance (sick days), CARE, metrics, Team pulse, time in each status
+  (reads like monitoring) or Crosstrain levels (agents can't see the matrix), and no comparisons with anyone (those
+  would use other people's data). Messages, Commitments and Games can't be counted for a year (kept 30 days, 7 days,
+  never). Turned down: an admin switch, a sound, saving it as a picture or posting it to the Bulletin, and showing it
+  again after it's closed.
 - Commitments (Nov 24): named Commitments (not "callbacks", since many are emails or other follow-ups). A team module that
   needs Team status, because it lives on the Today board and the Home greeting rather than Needs your attention. The team's
   own manager sees every agent's any time and can add, change and hand them on (labeled), so nothing is lost when someone is

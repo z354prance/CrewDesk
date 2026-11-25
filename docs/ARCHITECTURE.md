@@ -61,6 +61,8 @@ server/care-rubric.js  the Call and Email rubrics a department starts with
 server/crosstrain.js   Crosstrain Matrix (leads only): a department's skills (`xt_skills`) and each agent's level on them (`xt_levels`, with a training plan on In training); `uncovered()` for the schedule
 server/commitments.js  Commitments (a team module, needs Team status): what someone told a customer they'd do, the manager's view
                        of the team's, handing one on, managers' and directors' own lists (`commitments`); hourly sweep
+server/recap.js        Your year in CrewDesk: each person's own look back at the year that just ended, worked out on request in
+                       January and never stored; `recap_seen` marks it closed for good
 server/pulse.js        Team pulse: pulses a team's manager sends by hand or weekly (`pulses`, `pulse_settings`), who was asked and whether they answered or skipped (`pulse_asked`), and the answers with no person or time (`pulse_answers`); the director's scores
 server/prep.js         1x1 prep (a manager's tool): what's happened since the last 1x1, worked out when opened; `prep_settings` (Break/Lunch section per team)
 server/outage.js       Outage board (a department module, switch in `ob_dept`, not `team_modules`): services, incidents, updates, reports, Outage team, 7/14/30-day history, optional outage summaries
@@ -91,6 +93,8 @@ server/public/
   crosstrain.js        Crosstrain Matrix: each team's agents against the department's skills, the skill form (wrapped, window.CDXT; lazy-loaded)
   commitments.js       Commitments: the Today cards (mine; the manager's team list and table column), the add/change form with
                        its alert (wrapped, window.CDCOMMIT); the Home strip is commitStrip() in app-home.js, the alert card cmRing() in app-planner.js
+  recap.js             Your year in CrewDesk: the card that slides up with confetti (wrapped, window.CDRECAP); recapCheck() in
+                       app-main.js opens it in January
   pulse.js             Team pulse: the answer form (the Home strip is pulseStrip() in app-home.js), the manager's page, the director's card on Teams overview (wrapped, window.CDPULSE; lazy-loaded)
   cards.js             Cards page, one card, signing, Start a card, birthdays, the Home pieces and confetti (wrapped, window.CDCARDS)
   bulletin.js          Bulletin page and the onboarding checklist on an agent's record and Home
@@ -191,6 +195,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `xt_skills`, `xt_levels` | Crosstrain Matrix: a department's skills (`cover` = needs someone every day, `retired_at`), and a person's level (1 In training, 2 Trained, 3 Can train others) with `set_at` |
 | `ob_dept`, `ob_crew`, `ob_crew_teams`, `ob_services`, `ob_incidents`, `ob_updates`, `ob_reports` | Outage board: a department's switch, Report-an-issue toggle and `keep_days`; the Outage team (hand-picked people and whole teams); services (soft `removed_at`, `sort`, icon); incidents (outage or maintenance, one open per service, planned `starts_at`/`ends_at`, auto-ended by `sweep()`); the update timeline; reports from agents (grouped by service, seen/dismissed/made an outage) |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
+| `recap_seen` | Your year in CrewDesk: `user_id`, `year`, `at`. Only that the person closed that year's look back; the look back itself is never stored |
 | `commitments` | Commitments: `user_id` (whose list), `kind`, `ticket`, `note`, `due_at`, `account_url` (the customer's account link, http(s) only), `alert_min`/`alert_sound` (NULL = no alert), who added or changed it, `from_user`/`handed_at` (a hand-off and its Undo), `done_at`, soft `deleted_at` |
 | `ext_cals`, `ext_events` | left from connected calendars (removed Nov 24, 2026): emptied at every start, not used |
 

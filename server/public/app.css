@@ -3364,3 +3364,29 @@ body:has(.dpages) #toast{bottom:76px}   /* above Home's page buttons */
 .cmdue .ico{width:13px;height:13px;vertical-align:-2px}
 .cmacct{display:inline-flex;gap:4px;align-items:center;font-size:13px;margin-top:2px}
 .cmacct .ico{width:14px;height:14px}
+/* ---------- Your year in CrewDesk (recap.js): slides up once in January, with confetti ---------- */
+.rcback{position:fixed;inset:0;background:color-mix(in srgb,var(--nav) 55%,transparent);z-index:900;animation:rcfade .4s ease-out}
+.rccard{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(760px,94vw);max-height:92vh;overflow:auto;background:var(--panel);color:var(--ink);border-radius:20px 20px 0 0;box-shadow:0 -12px 48px rgba(0,0,0,.28);z-index:902;padding:32px 36px 24px;animation:rcup .7s cubic-bezier(.2,.9,.25,1.05)}
+.rccard.out{transition:transform .45s ease-in;transform:translate(-50%,110%)}.rcback.out{transition:opacity .45s;opacity:0}
+@keyframes rcup{from{transform:translate(-50%,110%)}to{transform:translate(-50%,0)}}
+@keyframes rcfade{from{opacity:0}to{opacity:1}}
+.rcconf{position:fixed;inset:0;pointer-events:none;z-index:901;overflow:hidden}
+.rcconf i{position:absolute;top:-24px;height:14px;border-radius:var(--r-xxs);opacity:.95;animation-name:rcfall;animation-timing-function:cubic-bezier(.3,.6,.6,1);animation-fill-mode:both}
+@keyframes rcfall{from{transform:translate(0,0) rotate(0)}to{transform:translate(var(--rcx),110vh) rotate(var(--rcr))}}
+.rchead{text-align:center}
+.rcspark{width:56px;height:56px;border-radius:var(--r-dlg);display:grid;place-items:center;margin:0 auto 12px;background:linear-gradient(135deg,var(--brand1),var(--brand2));color:var(--on-fill)}
+.rcspark .ico{width:28px;height:28px}
+.rcyear{font-size:13px;font-weight:700;letter-spacing:.12em;color:var(--accent)}
+.rchead h2{font-size:30px;margin:4px 0 6px}.rchead p{color:var(--muted);margin:0}
+.rchero{margin:24px 0 8px;padding:20px;border-radius:var(--r-dlg);background:linear-gradient(135deg,color-mix(in srgb,var(--brand1) 14%,var(--panel)),color-mix(in srgb,var(--brand2) 14%,var(--panel)));display:flex;gap:20px;align-items:center}
+.rchero .big{font-size:56px;font-weight:800;line-height:1;color:var(--accent)}
+.rchero b{font-size:18px;display:block}.rchero span{color:var(--muted)}
+.rcgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+.rctile{border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;background:var(--panel2)}
+.rctile .ic{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:var(--r-md);background:var(--accent-soft);color:var(--accent);margin-bottom:8px}
+.rctile .n{font-size:28px;font-weight:800;line-height:1.1}.rctile .l{font-size:14px}.rctile .s{font-size:12px;color:var(--muted);margin-top:2px}
+.rcsec{margin-top:20px}.rcsec h3{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px}
+.rcline{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.rcsec h3+.rcline{border-top:0}.rcline>.ico{color:var(--accent);flex:none}.rcline .d{margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
+.rcfoot{display:flex;align-items:center;gap:16px;margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
+.rcfoot small{color:var(--muted)}.rcfoot .btn{margin-left:auto}

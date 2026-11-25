@@ -8,7 +8,12 @@ async function recordDeviceZone() { let z = null; try { z = Intl.DateTimeFormat(
 let signOutTimer = null;
 function signOutWarn(ms) { clearTimeout(signOutTimer); if (!(ms > 0)) return; const at = Date.now() + ms;
   signOutTimer = setTimeout(() => { if (S.me) toast('You’ll be signed out at ' + timeOf(zd(at)) + ', 12 hours after you signed in. Save anything you’re writing, then sign in again.'); }, Math.max(0, ms - 10 * 60e3)); }
-async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; if (r.lines) Object.assign(TH, r.lines); signOutWarn(r.signOutIn); applyLook(); await recordDeviceZone(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); } }
+async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; if (r.lines) Object.assign(TH, r.lines); signOutWarn(r.signOutIn); applyLook(); await recordDeviceZone(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); recapCheck(); } }
+// Your year in CrewDesk (recap.js, server/recap.js): in January, the person's own look back slides up once; the server decides
+function recapCheck() {
+  if (S.me.role === 'admin' || ![11, 0].includes(new Date().getMonth())) return;   // the server works in their zone; this only skips the call the rest of the year
+  api('GET', '/api/recap').then((r) => { if (r && r.show) return needJs('recap').then(() => window.CDRECAP.show(r)); }).catch(() => {});
+}
 let routing = 0;
 // soft gray placeholders shown while a page's information loads
 function skeleton(h) {

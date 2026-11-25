@@ -290,6 +290,13 @@ list of rules.
   for 7 days or until the next is sent. The director gets each team's scores and counts (`/api/director/pulse`), never the text.
   Never agents beyond their own form, shadows or admins. Answering and skipping aren't audited; `pulse.*` audit entries hold no
   text or names and are hidden from the admin's log. Team backups carry pulses (Team notes part) only for the team's own manager.
+- **Your year in CrewDesk** (`server/recap.js`, front end `public/recap.js` lazy as `window.CDRECAP`, opened by
+  `recapCheck()` in app-main.js; decided Nov 25): in January (the person's zone) their own look back at the year that just
+  ended slides up once, over any page. Built on request only for the person asking and only from their own activity; never
+  stored, never for admins, never shown to anyone else, never compared with anyone, nothing in the activity log. Only the
+  button closes it, and closing it is for good (`recap_seen`, per person and year; no Undo, by the owner's choice). Not
+  offered after Jan 31 or to someone who joined after the year ended. Never attendance, CARE, Agent metrics, Team pulse,
+  time in each status or Crosstrain levels. No admin switch, no sound, no saving or sharing.
 - **Commitments** (`server/commitments.js`, front end `public/commitments.js` lazy as `window.CDCOMMIT`, the Home strip
   `commitStrip()` in app-home.js, alerts `checkCommitAlerts()`/`cmRing()` in app-planner.js; decided Nov 24): a team module that
   needs Team status. An agent keeps their own (call back, email back, something else; a ticket code, a short note with long digit

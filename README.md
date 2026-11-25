@@ -43,7 +43,7 @@ status, files, chat, and a personal calendar for everyone. One Node.js process a
 **Team tools** (modules a manager turns on per team): Team status, Schedules, Today, Website builds, Agent metrics
 and My metrics, Shared notes, Department files, Games (16 multiplayer games, rooms in memory only). Also always on:
 Messages (chat, kept 30 days), Bulletin (announcements, polls, quick links and Cards, onboarding checklists), Files, the Crosstrain
-Matrix (for a department's leads), Team pulse (a manager asks how the team's week felt; answers never show who wrote them), Commitments (what an agent told a customer they'd do, with a ticket number, a due time and an optional alert)
+Matrix (for a department's leads), Team pulse (a manager asks how the team's week felt; answers never show who wrote them), Your year in CrewDesk (in January, each person's own look back at the year, once), Commitments (what an agent told a customer they'd do, with a ticket number, a due time and an optional alert)
 and the Outage board (a department module).
 
 **Personal:** a private calendar and notes planner with recurring events and alerts, Checklists, two-way CalDAV sync

@@ -13,6 +13,7 @@ module.exports = function retention({ backupKeep }) {
     { what: 'Call recordings in 1x1s and CARE reviews', keep: '90 days from when they’re added', note: 'The notes and the review stay, with a line where the recording was. Recordings aren’t in backups. Pictures and pasted emails stay with the 1x1.' },
     { what: 'Files, Bulletin, Cards, Website builds, Crosstrain levels, Team pulse answers, your calendar and notes', keep: 'Until someone deletes them (Team pulse answers go only with their team)' },
     { what: 'Commitments', keep: '7 days after they’re done', note: 'Open ones stay until they’re done or removed. A removed one can be undone for a day.' },
+    { what: 'Your year in CrewDesk', keep: 'Only that you’ve closed it', note: 'The look back is worked out when it opens and never stored; CrewDesk keeps only a mark per year so it doesn’t show again.' },
     { what: 'Messages', keep: '30 days', note: 'Pinned messages stay until they’re unpinned. A deleted message can be undone for 10 minutes. A message sent later waits until its time (30 days ahead at most).' },
     { what: 'Team status history and its day notes', keep: '400 days' },
     { what: 'Agent metrics', keep: '365 days of weekly reports' },

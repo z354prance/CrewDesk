@@ -2296,6 +2296,7 @@ OUTAGE = require('./outage.js')({ db, q, now, route, bad, deny, HttpError, audit
 TRANSFER = require('./transfer.js')({ db, q, now, route, bad, deny, audit, tx, today, pruneExtras, TNX, STATUS: () => STATUS });   // moving an agent to another team or department
 LISTS = require('./checklists.js')({ db, q, now, route, bad, deny, tx, HttpError, userTz, wallZ });   // Checklists: everyone's own, under Planner (owner-only)
 FUN = require('./fun.js')({ db, q, now, route, bad, deny, today, MSG: () => MSG, readPrefs });   // Home break cards: daily trivia, the word puzzle, private badges
+require('./recap.js')({ db, q, now, route, deny, userTz, wallZ, atZ, FUN: () => FUN });   // Your year in CrewDesk: each person's own look back, shown once in January
 pruneExtras();   // extra teams that stopped qualifying while the server was down
 SEC = require('./secretkey.js')({ DATA_DIR, HttpError });   // encrypts saved secrets (single sign-on, Nextcloud) with data/secret.key
 // connected calendars were removed on Nov 24, 2026: what an older install saved for them (the calendars, their saved passwords and copied events) is cleared
