@@ -211,6 +211,12 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   the switch: chats come back when it's turned on, messages set to send later wait and go out then, and the usual 30-day
   clean-up keeps running. It stays a site-wide switch, not a team module. Bulletin, Cards and the Outage board, which use
   the same department circles, are unaffected.
+- Security review (Nov 25): admin recovery codes only work for an active admin and never turn a disabled account back on;
+  disabling an admin or removing the role deletes their codes. An unknown username locks after 5 tries like a real one,
+  so the locked reply doesn't confirm usernames. Turned down: holding back Team pulse answers until a pulse closes or has
+  3+ answers (the owner kept answers showing as they come in).
+- Your year in CrewDesk counts only the 1x1 sessions a manager wrote and the goals they set, not an earlier manager's
+  from before an agent moved over.
 - Your year in CrewDesk (Nov 25): a once-a-year look back at the person's own year, as a full card that slides up with
   confetti on their first visit in January (offered until Jan 31), covering Jan 1 to Dec 31 just ended. Only the person
   sees it. It celebrates rather than reviews: no attendance (sick days), CARE, metrics, Team pulse, time in each status

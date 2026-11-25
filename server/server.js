@@ -634,7 +634,12 @@ async function passwordSignIn(body, req) {
   if (u) u = q('SELECT * FROM users WHERE id=?').get(u.id);
   const fail = 'That username and password don’t match.';
   if (!u || !ok) rateHit(ipKey);
-  if (!u) throw new HttpError(401, fail);
+  if (!u) {   // a username nobody has "locks" after 5 tries too, so the locked reply never confirms that a username exists
+    const ghost = 'loginghost:' + String(body.username || '').trim().toLowerCase();
+    if (rateFull(ghost, 5, 15 * 60e3)) throw new HttpError(423, LOCKED_MSG, { locked: true });
+    rateHit(ghost); if (rateFull(ghost, 5, 15 * 60e3)) throw new HttpError(423, LOCKED_MSG, { locked: true });
+    throw new HttpError(401, fail);
+  }
   if (u.locked_until > now()) throw new HttpError(423, LOCKED_MSG, { locked: true });
   if (!ok) {
     const f = u.failed + 1;
@@ -704,17 +709,17 @@ route('POST', '/api/me/recovery', async ({ user, body, sess }) => {   // new cod
 route('POST', '/api/recover', { auth: false }, async ({ body, req }) => {
   const ipKey = 'recoverfail:' + clientIp(req), b = body || {};
   if (rateFull(ipKey, perAddr(10), 15 * 60e3)) throw new HttpError(429, 'Too many tries from this network. Wait 15 minutes and try again.');
-  const u = q("SELECT * FROM users WHERE username=? AND role='admin'").get(String(b.username || '').trim()), code = normCode(b.code);
+  const u = q("SELECT * FROM users WHERE username=? AND role='admin' AND disabled=0").get(String(b.username || '').trim()), code = normCode(b.code);   // never a turned-off admin
   const row = u && code.length === 12 ? q('SELECT code_hash FROM recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL').get(u.id, sha256(code)) : null;
   if (u && rateFull('recoverfail:u' + u.id, 5, 15 * 60e3)) throw new HttpError(429, 'Too many tries for this account. Wait 15 minutes and try again.');
   if (!row) { rateHit(ipKey); if (u) { rateHit('recoverfail:u' + u.id); audit(u.id, 'login.recovery_failed'); } throw new HttpError(401, 'That username and recovery code don’t match. Recovery codes only work for admin accounts.'); }
   const pp = pwProblem(b.password); if (pp) bad(pp);
   const passHash = await hashPassword(b.password);
   tx(() => {
-    const fresh = unchangedPasswordTarget(u); if (fresh.role !== 'admin') deny();
+    const fresh = unchangedPasswordTarget(u); if (fresh.role !== 'admin' || fresh.disabled) deny();
     if (!q('SELECT 1 FROM recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL').get(u.id, row.code_hash)) throw new HttpError(409, 'This recovery code was already used or replaced. Use an unused code.');
     q('UPDATE recovery_codes SET used_at=? WHERE user_id=? AND code_hash=?').run(now(), u.id, row.code_hash);
-    q('UPDATE users SET pass_hash=?, must_change=0, temp_until=NULL, failed=0, locked_until=0, disabled=0 WHERE id=?').run(passHash, u.id);
+    q('UPDATE users SET pass_hash=?, must_change=0, temp_until=NULL, failed=0, locked_until=0 WHERE id=?').run(passHash, u.id);
     if (b.twoStep) q("UPDATE users SET totp_enabled=0, totp_secret=NULL, backup_codes='[]' WHERE id=?").run(u.id);
     q('DELETE FROM sessions WHERE user_id=?').run(u.id);
   });
@@ -1149,13 +1154,14 @@ route('PATCH', '/api/admin/users/:id', ({ user, params, body }) => {
     if (lastAdmin && body.role !== 'admin') bad(u.name + ' is the last admin. Make someone else an admin first.');
     q('UPDATE users SET role=? WHERE id=?').run(body.role, u.id);
     clearLeadRoles(u.id, body.role);
+    if (body.role !== 'admin') q('DELETE FROM recovery_codes WHERE user_id=?').run(u.id);   // recovery codes are for admins only
     audit(user.id, 'user.role_changed', { detail: { user: u.username, from: u.role, to: body.role } });
   }
   if (body.disabled != null) {
     if (body.disabled && lastAdmin) bad('The last remaining admin can’t be disabled.');
     if (body.disabled && u.id === user.id) bad('You can’t disable your own account.');
     q('UPDATE users SET disabled=? WHERE id=?').run(body.disabled ? 1 : 0, u.id);
-    if (body.disabled) { q('DELETE FROM sessions WHERE user_id=?').run(u.id); clearLeadRoles(u.id, 'agent'); }
+    if (body.disabled) { q('DELETE FROM sessions WHERE user_id=?').run(u.id); q('DELETE FROM recovery_codes WHERE user_id=?').run(u.id); clearLeadRoles(u.id, 'agent'); }   // a turned-off admin's recovery codes go too
     audit(user.id, body.disabled ? 'user.disabled' : 'user.enabled', { detail: { user: u.username } });
   }
   if (body.name != null) q('UPDATE users SET name=? WHERE id=?').run(str(body.name, 80, 'Name'), u.id);

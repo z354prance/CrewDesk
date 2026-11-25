@@ -410,8 +410,10 @@ list of rules.
 - **Temporary passwords** (`/api/users/:id/temp-password`, `canResetPassword` in `server.js`): a manager for the agents on teams
   they own; a director for the agents and managers of their department's teams; never your own, never through a share. Directors
   are reset by admins (`/api/admin/users/:id/reset-password`). Admins keep printed one-time recovery codes (`recovery_codes`, stored
-  as SHA-256; `/api/me/recovery`, `/api/recover` on the sign-in page, admin accounts only, rate limited per network and per account,
-  logged). Last resort on the machine itself: `server/recover-admin.js`. A temporary password is good for 7 days (`users.temp_until`,
+  as SHA-256; `/api/me/recovery`, `/api/recover` on the sign-in page, active admin accounts only, never turning a disabled account
+  back on; disabling an admin or taking the role away deletes their codes; rate limited per network and per account, logged). A
+  username nobody has "locks" after 5 wrong tries like a real one (`loginghost:` in `passwordSignIn()`), so the reply never
+  confirms a username exists. Last resort on the machine itself: `server/recover-admin.js`. A temporary password is good for 7 days (`users.temp_until`,
   `TEMP_DAYS`/`tempExpired()` in `server.js`): after that sign-in and the first password change are refused until someone gives a new
   one; choosing a password clears it. Set it wherever `must_change=1` is set. `/api/temp-passwords` feeds Needs your attention:
   names only for people the viewer can give a new one to (`canResetPassword`); admins get a count.

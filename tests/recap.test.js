@@ -62,6 +62,9 @@ test('Your year in CrewDesk', async (t) => {
   });
 
   await t.test('a manager’s year: 1x1s held, notes, cards started, people welcomed, goals reached', async () => {
+    // an earlier manager's session and goal in the same thread (the agent moved over): not counted for Tay
+    sql("INSERT INTO oneone_entries(thread_id,date,html,text,created_by,created_at,updated_at) VALUES(?,?,'<p>x</p>','x',?,?,?)", th, ymd(1, 20), I.max, inYear(1, 20), inYear(1, 20));
+    sql("INSERT INTO oneone_goals(thread_id,title,due,state,created_by,created_at,ended_at) VALUES(?,'Earlier goal',?,'done',?,?,?)", th, ymd(1, 25), I.max, inYear(1, 7), inYear(1, 25));
     const r = (await W.tay.get('/api/recap')).json;
     assert.deepEqual([r.hero.n, r.hero.label, r.hero.sub], ['3', '1x1 sessions held', 'With one person.']);
     const labels = r.tiles.map((x) => x.label + ':' + x.n);

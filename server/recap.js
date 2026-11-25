@@ -66,13 +66,13 @@ module.exports = function recap({ db, q, now, route, deny, userTz, wallZ, atZ, F
       S.goals = out.goals.length;
     }
     if (lead) {
-      const oo = one("SELECT COUNT(*) n, COUNT(DISTINCT t.agent_id) p FROM oneone_entries e JOIN oneone_threads t ON t.id=e.thread_id WHERE t.manager_id=? AND e.html<>'' AND e.date BETWEEN ? AND ?", me, ...D);
+      const oo = one("SELECT COUNT(*) n, COUNT(DISTINCT t.agent_id) p FROM oneone_entries e JOIN oneone_threads t ON t.id=e.thread_id WHERE t.manager_id=? AND e.created_by=? AND e.html<>'' AND e.date BETWEEN ? AND ?", me, me, ...D);   // sessions they wrote (not an earlier manager's, after a move)
       S.oneones = oo.n || 0; S.oneonePeople = oo.p || 0;
       S.teamNotes = n('SELECT COUNT(*) n FROM team_notes WHERE created_by=? AND created_at>=? AND created_at<?', me, ...R);
       S.deptNotes = n('SELECT COUNT(*) n FROM dept_notes WHERE created_by=? AND created_at>=? AND created_at<?', me, ...R);
       const started = one('SELECT COUNT(*) n, (SELECT COUNT(*) FROM card_signs s JOIN cards c2 ON c2.id=s.card_id WHERE c2.created_by=? AND c2.recipient_id<>? AND c2.created_at>=? AND c2.created_at<?) s FROM cards WHERE created_by=? AND recipient_id<>? AND created_at>=? AND created_at<?', me, me, ...R, me, me, ...R);
       S.started = started.n || 0; S.startedSigns = started.s || 0;
-      S.coached = n("SELECT COUNT(*) n FROM oneone_goals g JOIN oneone_threads t ON t.id=g.thread_id WHERE t.manager_id=? AND g.state='done' AND g.deleted_at IS NULL AND g.ended_at>=? AND g.ended_at<?", me, ...R);
+      S.coached = n("SELECT COUNT(*) n FROM oneone_goals g JOIN oneone_threads t ON t.id=g.thread_id WHERE t.manager_id=? AND g.created_by=? AND g.state='done' AND g.deleted_at IS NULL AND g.ended_at>=? AND g.ended_at<?", me, me, ...R);   // goals they set
       const owned = all('SELECT id, name, created_at FROM teams WHERE owner_id=? AND created_at<? ORDER BY name', me, W.to);   // teams they ran in the year
       S.owned = owned;
       // people who joined their teams in the year: new on the team, moved in, or added as an extra team
