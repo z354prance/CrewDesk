@@ -6,6 +6,9 @@ These steps work on any Linux host with Docker, on arm64 or x86. The image is bu
 
 - Docker Engine 24+ with the Compose plugin (`docker compose version` should work)
 - A domain name and HTTPS in front of the app (a reverse proxy, see step 4). Sign-in cookies are marked *Secure* by default, so plain `http://` only works if you turn that off for testing.
+- The optional Weather card on Home needs nothing from the server's network: it's fetched by each
+  person's browser from `api.weather.gov` and `radar.weather.gov`, so those must be reachable from people's computers
+  (not from the server). Admins can turn Weather off under Users & roles › Sign-in options.
 
 ## 2. Get the code
 

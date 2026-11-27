@@ -211,6 +211,22 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   the switch: chats come back when it's turned on, messages set to send later wait and go out then, and the usual 30-day
   clean-up keeps running. It stays a site-wide switch, not a team module. Bulletin, Cards and the Outage board, which use
   the same department circles, are unaffected.
+- Weather card (Nov 27): an optional Home card (off until someone adds it; movable) for each person's own ZIP: now,
+  the next 12 hours, 5 days, warnings and the radar, from the US National Weather Service, °F or °C.
+  - Each person's browser fetches it, not the server (owner's choice: a mostly work-from-home crew means close to one ZIP
+    per person, so server fetching would mean thousands of places from one address). The browser keeps a copy for 15
+    minutes (the point lookup a day) in its own storage.
+  - For that, the Content-Security-Policy allows exactly two outside addresses while an admin has Weather on (on to
+    start): connect-src https://api.weather.gov and img-src https://radar.weather.gov. With it off, the policy is
+    CrewDesk only again. Scripts stay CrewDesk only either way.
+  - The server only turns a ZIP into a point, from server/weather-zips.txt (the Census Bureau's ZIP Code Tabulation
+    Areas, public domain, rounded to about 100 m); nothing is looked up online. The ZIP and unit live in the person's
+    own prefs, which only they read. Nothing about weather is audited (the admin switch is).
+  - Warnings (and Severe or Extreme alerts) show as a banner at the top of Home; watches and advisories only on the
+    card. The radar shows the latest picture and plays the loop only while hovered (it's about a megabyte).
+  - Agents, managers and directors only: admins' Home keeps to admin and planner cards (admins hold the switch).
+  - Not done: the NWS's own icons (pictures from its server; CrewDesk draws its own), a "you are here" dot on the radar
+    (the picture's map projection isn't known to the page), an office ZIP set by an admin, a radar that always loops.
 - Calendar round C (Nov 27): notes for events and invites.
   - Notes for an event: a normal personal note (owner-only, in Personal notes) linked by notes.event_ref ('e:', 't:' or
     'i:' plus the id) and notes.event_on (the day; a repeating event gets one per day). It's not a "Linked day" note, so

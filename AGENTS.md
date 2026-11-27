@@ -441,6 +441,10 @@ list of rules.
 - **Team and department events** (`team_events`, `/api/cal/team-events`): a team's manager posts to their team, a director to their department or its teams. `/api/cal` adds them, read-only, for the
   team's agents (extra teams too), manager and director, or everyone in the department, in the viewer's zone. They never become `cal_events` rows (planner data stays owner-only), aren't in CalDAV, and
   `teamevent.*` audit entries hold no titles and are hidden from the admin's log.
+- **Weather card** (`server/weather.js`, `public/weather.js`): each person's browser fetches from the National Weather
+  Service itself. The CSP adds exactly `connect-src https://api.weather.gov` and `img-src https://radar.weather.gov`, and
+  only while the admin switch (`app_settings.weather`, on to start) is on; scripts stay `'self'`. The server only maps a
+  ZIP to a point from `server/weather-zips.txt` (no calls out) and keeps it in the person's own prefs (`prefs.wx`).
 - **Calendar invites** (`cal_invites`, `server/invites.js`): set with `invitees` on `POST`/`PATCH /api/cal/events` (owner only); invitees answer
   (`/api/cal/invites/:id/answer`), set their own alerts and clear "Changed" (`seen_sig`). Removing someone or deleting the event leaves a
   one-time note (`cal_invite_gone`, `/api/cal/invites/canceled`). CalDAV serves them read-only as `invitations/`.

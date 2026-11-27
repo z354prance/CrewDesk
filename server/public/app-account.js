@@ -81,7 +81,7 @@ function lookPaint() {
       '<div class="lookrow"><div><b>Three columns on Home</b><p class="sub">On very wide screens, Home shows three cards across. A full-width card takes two of the three. Edit layout still works on two columns.</p></div><label class="lookcb tgl"><input type="checkbox" role="switch" data-change="lookHome3"' + (S.me.prefs && S.me.prefs.home3 ? ' checked' : '') + ' aria-label="Three columns on Home"></label></div>' +
       '<div class="lookrow"><div><b>Text size</b><p class="sub">Makes text and spacing larger or smaller everywhere.</p></div><select data-change="lookSize" aria-label="Text size">' + TEXT_SIZES.map((t) => '<option value="' + t[0] + '"' + (t[0] === L.size ? ' selected' : '') + '>' + t[1] + ' (' + t[0] + '%)</option>').join('') + '</select></div>' +
       '<div class="lookrow"><div><b>Colorblind-friendly status colors</b><p class="sub">Shows on-track and over-the-line in blue and orange instead of green and red.</p></div><label class="lookcb"><span class="cbdots"><i style="background:#0072B2"></i><i style="background:#E69F00"></i></span><input type="checkbox" data-change="lookCb"' + (L.cb ? ' checked' : '') + ' aria-label="Colorblind-friendly status colors"></label></div>' +
-    '</div>' + tzRow() + '<div style="margin-top:16px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
+    '</div>' + tzRow() + wxRow() + '<div style="margin-top:16px"><button class="btn sm" data-act="lookReset">Restore defaults</button></div>';
 }
 // your time zone: schedules (and anything else that shows times for you) use it; Automatic follows the device you're on
 function tzRow() {
@@ -91,6 +91,16 @@ function tzRow() {
     '<option value=""' + (p.tz ? '' : ' selected') + '>Automatic' + (dev ? ': ' + esc(Z.tzName(dev)) : '') + '</option>' + Z.tzOptions(p.tz || '') + '</select></div></div>';
 }
 CHANGE.lookTz = (el) => saveLook({ tz: el.value || null });
+// the Weather card's ZIP and °F/°C (only while an admin has Weather on). Only this person sees their ZIP.
+function wxRow() {
+  if (!S.me.weather || S.me.role === 'admin') return '';   // admins' Home has no Weather card
+  const w = (S.me.prefs && S.me.prefs.wx) || null;
+  return '<h3 class="lookh">Weather</h3><div class="lookrows"><div class="lookrow"><div><b>Your ZIP code</b><p class="sub">For the Weather card on Home (add it from <b>Edit layout</b> › <b>Add a card</b>) and weather warnings at the top of Home. Only you see it.</p></div>' +
+    '<form data-form="wxAcct" class="row" style="gap:8px;flex-wrap:nowrap;align-items:center"><input name="zip" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" placeholder="ZIP" aria-label="ZIP code" value="' + esc(w ? w.zip : '') + '" style="width:90px">' +
+    '<select name="unit" aria-label="Units"><option value="f"' + (w && w.unit === 'c' ? '' : ' selected') + '>°F</option><option value="c"' + (w && w.unit === 'c' ? ' selected' : '') + '>°C</option></select><button class="btn sm">Save</button>' + (w ? '<button type="button" class="btn sm ghost" data-act="wxClear">Clear</button>' : '') + '</form></div></div>';
+}
+FORM.wxAcct = async (d) => { const was = S.me.prefs.wx || null; S.me.prefs = (await api('PUT', '/api/me/prefs', { wx: d.zip ? { zip: d.zip, unit: d.unit } : null })).prefs; lookPaint(); toast(d.zip ? 'Saved. The Weather card uses ' + d.zip + '.' : 'Cleared.', was ? { label: 'Undo', fn: async () => { S.me.prefs = (await api('PUT', '/api/me/prefs', { wx: { zip: was.zip, unit: was.unit } })).prefs; lookPaint(); } } : undefined); };
+ACT.wxClear = async () => { const was = S.me.prefs.wx; S.me.prefs = (await api('PUT', '/api/me/prefs', { wx: null })).prefs; lookPaint(); toast('Your ZIP code is cleared.', { label: 'Undo', fn: async () => { S.me.prefs = (await api('PUT', '/api/me/prefs', { wx: { zip: was.zip, unit: was.unit } })).prefs; lookPaint(); } }); };
 ACT.lookScheme = (el) => saveLook({ scheme: el.dataset.v });
 ACT.lookPalette = (el) => saveLook({ palette: el.dataset.v === 'crewdesk' ? null : el.dataset.v });
 CHANGE.lookSize = (el) => saveLook({ size: +el.value });

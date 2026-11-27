@@ -381,8 +381,8 @@ const cleanHome = (h) => { if (!h || typeof h !== 'object') return null; const k
     mode: h.mode === 'pages' ? 'pages' : 'scroll', pages, on }; };   // size: a card's columns (1–2) and rows (1–4) set in Edit layout   // fold/open: cards shown as one line, and default-folded ones someone opened   // short/tall: cards kept at a fixed height (they scroll)
 const cleanAtt = (v) => { if (!v || typeof v !== 'object') return null; const w = (x, ok) => (ok.includes(x) ? x : null);
   return { sort: w(v.sort, ['absent', 'name', 'missed', 'pto', 'next']) || 'absent', show: w(v.show, ['all', 'risk', 'critical', 'edited']) || 'all', hide: (Array.isArray(v.hide) ? v.hide : []).filter((k) => ['absent', 'missed', 'pto', 'trend', 'next'].includes(k)).slice(0, 5), ...(v.care ? { care: true } : {}) }; };   // care: the CARE average column, off until ticked
-function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb, ...(p.home3 ? { home3: true } : {})}; }   // home3: Home three cards across on very wide screens
-const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, shadow: SH && u.role === 'agent' ? SH.forMe(u) : null, feedback: feedbackOn(), fbNew: FEEDBACK && u.role !== 'admin' ? FEEDBACK.newFor(u.id) : 0, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
+function readPrefs(u) { let p = {}; try { p = JSON.parse(u.prefs || '{}') || {}; } catch {} return { home: cleanHome(p.home), att: cleanAtt(p.att), density: p.density === 'compact' ? 'compact' : null, nav: p.nav === 'rail' ? 'rail' : null, tz: validZone(p.tz) ? p.tz : null, devTz: validZone(p.devTz) ? p.devTz : null, scheme: ['light', 'dark', 'system'].includes(p.scheme) ? p.scheme : null, palette: PALETTES.includes(p.palette) ? p.palette : null, size: TEXT_SIZES.includes(p.size) ? p.size : 100, cb: !!p.cb, ...(p.home3 ? { home3: true } : {}), ...(WX.read(p.wx) ? { wx: WX.read(p.wx) } : {})}; }   // wx: their Weather card's ZIP, its point and °F/°C   // home3: Home three cards across on very wide screens
+const publicUser = (u) => ({ prefs: readPrefs(u), id: u.id, username: u.username, name: u.name, role: u.role, totp: !!u.totp_enabled, mustChange: !!u.must_change, hasPassword: String(u.pass_hash).startsWith('scrypt$'), personId: u.person_id, homeTz: HOME_TZ, dav: !!u.dav_hash, davCreated: u.dav_created || null, shadow: SH && u.role === 'agent' ? SH.forMe(u) : null, feedback: feedbackOn(), weather: WX.on(), fbNew: FEEDBACK && u.role !== 'admin' ? FEEDBACK.newFor(u.id) : 0, ...(u.role === 'admin' && HEALTH ? { admin: { ...HEALTH.adminBits(), recoveryLeft: recoveryLeft(u.id) } } : {}) });   // version and warnings: admins only
 
 // ---------- rate limiting (per client address) ----------
 const hits = new Map();
@@ -539,14 +539,16 @@ route('POST', '/api/signup', { auth: false }, async ({ body, req, res }) => {
 });
 const feedbackOn = () => true;   // the Feedback button is always on (Nov 13: no switch)
 const messagesOn = () => getSetting('messages', '1') === '1';   // Messages for everyone (admins can turn it off; nothing in it is deleted)   // Holiday touches for everyone (each person can still turn them off for themselves)
+const WX = require('./weather.js')({ getSetting });   // the Weather card: ZIP lookup and the admin switch
 let FEEDBACK = null;   // set once server/feedback.js loads; publicUser asks it for unread replies   // the sidebar's Feedback button (server/feedback.js)
-route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), feedback: feedbackOn(), messages: messagesOn() }; });
+route('GET', '/api/admin/settings', ({ user }) => { requireAdmin(user); return { signup: signupOpen(), feedback: feedbackOn(), messages: messagesOn(), weather: WX.on() }; });
 route('PATCH', '/api/admin/settings', ({ user, body }) => {
   requireAdmin(user);
   // logged only when it actually changes
   if (body.signup != null && signupOpen() !== !!body.signup) { setSetting('signup', body.signup ? '1' : '0'); audit(user.id, 'settings.signup', { detail: { on: !!body.signup } }); }
   if (body.messages != null && messagesOn() !== !!body.messages) { setSetting('messages', body.messages ? '1' : '0'); audit(user.id, 'settings.messages', { detail: { on: !!body.messages } }); }
-  return { signup: signupOpen(), feedback: feedbackOn(), messages: messagesOn() };
+  if (body.weather != null && WX.on() !== !!body.weather) { setSetting('weather', body.weather ? '1' : '0'); audit(user.id, 'settings.weather', { detail: { on: !!body.weather } }); }
+  return { signup: signupOpen(), feedback: feedbackOn(), messages: messagesOn(), weather: WX.on() };
 });
 // ---------- someone signed up who's probably already on a roster (a nickname, a first name only) ----------
 const NICK = [['jacob', 'jake', 'jay'], ['michael', 'mike', 'mikey'], ['william', 'will', 'bill', 'billy', 'liam'], ['robert', 'rob', 'bob', 'bobby', 'robbie'], ['richard', 'rick', 'rich', 'ricky'],
@@ -814,6 +816,7 @@ route('PUT', '/api/me/prefs', { allowMustChange: true }, ({ user, body }) => {
   if (b.nav !== undefined) next.nav = b.nav === 'rail' ? 'rail' : null;   // the sidebar folded down to icons
   if (b.tz !== undefined) { if (b.tz !== null && !validZone(b.tz)) throw new HttpError(400, 'Choose a time zone from the list.'); next.tz = b.tz; }
   if (b.devTz !== undefined && validZone(b.devTz)) next.devTz = b.devTz;   // what this device says, kept for when nothing's chosen
+  if (b.wx !== undefined) { const w = WX.clean(b.wx, bad); if (w) next.wx = w; else delete next.wx; }   // the Weather card's ZIP and °F/°C (null clears it)
   q('UPDATE users SET prefs=? WHERE id=?').run(JSON.stringify(next), user.id);
   if ((cur.tz || cur.devTz) !== (next.tz || next.devTz) && SCHED) SCHED.resync(user.id);   // their shifts in the Calendar follow their zone
   return { prefs: next };
@@ -2388,8 +2391,10 @@ route('POST', '/api/admin/setup/holidays-ok', ({ user }) => { requireAdmin(user)
 
 // ---------- HTTP server ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const CSP_BASE = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const SEC_HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  // read each time it's sent: while an admin has Weather on it also lets browsers reach the National Weather Service (server/weather.js)
+  get 'Content-Security-Policy'() { return WX.csp(CSP_BASE); },
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
 FEEDBACK = require('./feedback.js')({ db, q, now, route, bad, HttpError, audit, getSetting, setSetting, requireAdmin, rateLimit, SEC_HEADERS, live: (...a) => MSG.push(...a) });   // the Feedback button (an admin turns it on) and the admins' Feedback card

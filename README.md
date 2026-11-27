@@ -47,7 +47,7 @@ Matrix (for a department's leads), Team pulse (a manager asks how the team's wee
 and the Outage board (a department module).
 
 **Personal:** a private calendar (month, week and list views, meeting links, drag to move, your shifts and commitments shown on it, invites, notes for events) and notes planner with recurring events and alerts, Checklists, two-way CalDAV sync
-with calendar apps, break cards on Home, and a backup of your own things. Around
+with calendar apps, break cards and an optional Weather card (the National Weather Service, fetched by each browser) on Home, and a backup of your own things. Around
 major holidays, small Holiday touches (a hat on the logo, a little decoration in the sidebar and on Home) follow the
 holidays of each person's time zone.
 

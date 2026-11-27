@@ -8,6 +8,8 @@ A map of how CrewDesk is put together, for developers and AI assistants. The rul
 server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore, My department, an org chart (/api/org)
 server/teamnotes.js    team notes (one rich page per team per day, with private drafts), 1x1s, pictures, the HTML sanitizer, director status
 server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords); invitations read-only
+server/weather.js      Weather card: the admin switch, a ZIP to a point (weather-zips.txt), the CSP's two NWS addresses
+server/weather-zips.txt  ZIP Code Tabulation Areas and a point in each (Census Bureau, public domain), for the Weather card
 server/invites.js      Calendar invites: people invited to someone's own event (cal_invites), answers, their own alerts, canceled notes
 server/secretkey.js    the key CrewDesk encrypts its saved secrets with (single sign-on client secret, Nextcloud passwords): data/secret.key or CALDAV_SECRET_KEY
 server/sounds.js       the alert sounds by name (the browser makes them; its own copy is SOUND_NAMES in app-planner.js)
@@ -96,6 +98,7 @@ server/public/
   crosstrain.js        Crosstrain Matrix: each team's agents against the department's skills, the skill form (wrapped, window.CDXT; lazy-loaded)
   commitments.js       Commitments: the Today cards (mine; the manager's team list and table column), the add/change form with
                        its alert (wrapped, window.CDCOMMIT); the Home strip is commitStrip() in app-home.js, the alert card cmRing() in app-planner.js
+  weather.js           The Weather card and Home's weather warning banner: fetched by the browser straight from the National Weather Service (wrapped, window.CDWEATHER; lazy-loaded when the card is on Home or a ZIP is set)
   recap.js             Your year in CrewDesk: the card that slides up with confetti (wrapped, window.CDRECAP); recapCheck() in
                        app-main.js opens it in January
   pulse.js             Team pulse: the answer form (the Home strip is pulseStrip() in app-home.js), the manager's page, the director's card on Teams overview (wrapped, window.CDPULSE; lazy-loaded)

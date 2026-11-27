@@ -829,6 +829,7 @@ function describe(h) {
     case 'pulse.sent': return (d.how === 'schedule' ? 'a scheduled Team pulse went' : 'sent a Team pulse') + ' to ' + (+d.asked || 0) + ' agent' + (+d.asked === 1 ? '' : 's');
     case 'pulse.schedule': return d.on ? 'set when the Team pulse goes out' : 'stopped the Team pulse schedule';
     case 'settings.messages': return 'turned Messages ' + (d.on ? 'on' : 'off') + ' for everyone';
+    case 'settings.weather': return 'turned Weather ' + (d.on ? 'on' : 'off') + ' for everyone';
     case 'settings.fest': return 'turned Holiday touches ' + (d.on ? 'on' : 'off') + ' for everyone';
     case 'settings.server': return 'changed server settings: ' + esc((d.changed || []).map((k) => ({ tz: 'the time zone', address: 'CrewDesk’s address', hops: 'proxies in front', keepDaily: 'nightly backups kept', keepWeekly: 'weekly backups kept', keepMonthly: 'monthly backups kept', certs: 'company certificates', sharedAddr: 'everyone from the same address' }[k] || k)).join(', '));
     default: return esc(h.action.replace(/[._]/g, ' ')) + (d.user ? ' · ' + esc(d.user) : '') + (d.name ? ' · ' + esc(d.name) : '');

@@ -211,6 +211,8 @@ async function viewDashboard() {
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
     mgrs: window.CDSTATUS && window.CDSTATUS.homeManagers ? window.CDSTATUS.homeManagers().catch(() => '') : null,   // managers who share their status
     timers: api('GET', '/api/me/timers').catch(() => null),
+    // Weather: this browser fetches from the National Weather Service itself (weather.js), when the card is on Home or a ZIP is set (for the warning banner)
+    wx: S.me.weather && !isAdmin() && (S.me.prefs.wx || homeOn(homeLayout(), 'weather')) ? needJs('weather').then(() => window.CDWEATHER.homeData()).catch(() => null) : null,
     fun: (() => { const L = homeLayout(), on = FUN_KEYS.filter((k) => homeOn(L, k) && cardAllowed(k, S.me.role));   // the break cards: their script loads only when one is on Home
       return on.length ? needJs('fun-data').then(() => needJs('fun')).then(() => window.CDFUN.homeData(on)).catch(() => null) : null; })(),
     cards: window.CDCARDS && !isAdmin() ? window.CDCARDS.homeData().catch(() => null) : null,
@@ -501,11 +503,12 @@ async function viewDashboard() {
     ...sections.filter((x) => x.k === 'managers'), catchup && { k: 'catchup', label: 'Catch up', html: catchup }, R.tt && { k: 'teamtoday', label: 'Team today', html: R.tt },
     R.status && { k: 'status', label: isDir() && (S.nav.status || []).length > 1 ? 'Department right now' : 'Team right now', html: R.status, wide: R.status.includes('class="sttt"') }, R.mgrs && { k: 'mgrs', label: 'Managers', html: R.mgrs },
     R.timers && { k: 'timers', label: 'Timers', html: (timersSet(R.timers), timersCard()) }, wkS && { k: 'week', label: 'Last week', html: wkS }, adhCard && { k: 'adherence', label: 'Schedule adherence', html: adhCard, empty: !adhRows.length && !R.adh.some((y) => y.pct != null) }, R.mx && { k: 'metrics', label: 'Agent metrics', html: R.mx.html, empty: !!R.mx.empty }, R.mymx && { k: 'mymetrics', label: 'My metrics', html: R.mymx.html, empty: !!R.mymx.empty }, ...sections.filter((x) => x.k !== 'managers'),
+    S.me.weather && (R.wx && window.CDWEATHER ? window.CDWEATHER.homeTile(R.wx) : { k: 'weather', label: 'Weather', empty: true }),
     weekAhead && { k: 'weekahead', label: 'Week ahead', html: card('Week ahead', link('#/calendar', 'Open calendar'), weekAhead, 'dwk') }, upnext && { k: 'upnext', label: 'Up next', html: upnext },
     ...(R.fun && window.CDFUN ? window.CDFUN.homeTiles(R.fun) : FUN_KEYS.map((k) => ({ k, label: FUN_LABEL[k], empty: true })))].filter((x) => x && (x.html || x.empty) && cardAllowed(x.k, S.me.role));
   shell('home', '<div class="dhome' + (S.homeEdit ? ' editing' : '') + '"><section class="dhero tod-' + (nowZ().getHours() < 12 ? 'am' : nowZ().getHours() < 17 ? 'pm' : 'eve') + '"><div class="dhead"><div><h1>' + hello + ', <span class="dfirst">' + esc(first) + '</span></h1><p class="sub">' + WD[t.getDay()] + ', ' + MONTHS[t.getMonth()] + ' ' + t.getDate() + '</p></div>' +
     '<div class="qacts">' + qa + '<button type="button" class="qbtn dedit" data-act="homeEdit">' + icon('modules') + (S.homeEdit ? 'Done' : 'Edit layout') + '</button></div></div>' +
-    coverNotice(R.nav) + (hero || pz) + '</section>' + back + (R.cards ? window.CDCARDS.homeBanner(R.cards) : '') + fbHomeNote(R.fbn) + homeTiles(tiles) + '</div>');
+    coverNotice(R.nav) + (hero || pz) + '</section>' + back + (R.wx && R.wx.d && window.CDWEATHER ? window.CDWEATHER.banner(R.wx.d) : '') + (R.cards ? window.CDCARDS.homeBanner(R.cards) : '') + fbHomeNote(R.fbn) + homeTiles(tiles) + '</div>');
   layoutTimeline(); fitTiles(); setTimeout(fitTiles, 400); pageRoom();
   if (!R.cal) return;
   if (DASHT) clearInterval(DASHT);
@@ -616,13 +619,14 @@ const HOME_CARDS = {
   typing: ['agent manager director', 'fun', 'Typing sprint: 30 seconds, words per minute and accuracy. Play as often as you like', 'pencil'],
   memory: ['agent manager director', 'fun', 'Memory match: find the eight pairs in as few turns as you can', 'copy'],
   badges: ['agent manager director', 'fun', 'Small badges for trivia, puzzles, notes and showing up. Only you see yours', 'medal'],
+  weather: ['agent manager director', 'you', 'Now, the next hours and days, warnings and the radar for your ZIP code, from the National Weather Service', 'wpartly'],
 };
 // the break cards and This month live in fun.js (lazy-loaded): their keys and names, for Add a card before it loads
 const FUN_KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'badges', 'month'];
 const FUN_LABEL = { word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', sudoku: 'Mini sudoku', lights: 'Lights out', mines: 'Mini minesweeper', tiles: 'Sliding tiles', number: 'Make the number', typing: 'Typing sprint', memory: 'Memory match', puzzle: 'Daily puzzle', badges: 'Badges', month: 'This month' };
 const cardAllowed = (k, role) => !!HOME_CARDS[k] && HOME_CARDS[k][0].split(' ').includes(role);
-const HOME_OFF = new Set(['weekahead', 'upnext', 'catchup', 'timers', 'word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'badges', 'month']);   // in Add a card, not on Home until someone adds it
-const HOME_FULL = new Set(['outage', 'setup', 'reminders', 'managers', 'coverage', 'teamcards', 'teamtoday']);   // full width unless someone makes them half
+const HOME_OFF = new Set(['weather', 'weekahead', 'upnext', 'catchup', 'timers', 'word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'badges', 'month']);   // in Add a card, not on Home until someone adds it
+const HOME_FULL = new Set(['weather', 'outage', 'setup', 'reminders', 'managers', 'coverage', 'teamcards', 'teamtoday']);   // full width unless someone makes them half
 const HOME_OLD = { team: ['coverage', 'teamcards', 'timeoff'], me: ['myatt', 'timehol', 'myshout', 'pins'], admin: ['accounts', 'adteams', 'adstorage', 'adactivity'] };   // cards that used to be one
 const HOME_GONE = { links: 'bulletin' };   // cards folded into another: their place in the order passes on; hiding, sizes and folds don't
 function homeLayout() {
@@ -638,7 +642,7 @@ function homeLayout() {
 // boxes; folded = 1 row), else the card's own starting size.
 const HOME_ROW = 150, HOME_MAXH = 4;
 const homeMinH = (k) => (k === 'reminders' ? 1 : 2);   // one row only fits the reminders strip; everything else needs at least two
-const HOME_H = { reminders: 1, teamtoday: 3, status: 3, trivia: 3, puzzle: 3, sudoku: 3, lights: 3, mines: 3, tiles: 3, number: 3, typing: 2, memory: 3 };   // starting heights in rows (2 when not listed)
+const HOME_H = { weather: 3, reminders: 1, teamtoday: 3, status: 3, trivia: 3, puzzle: 3, sudoku: 3, lights: 3, mines: 3, tiles: 3, number: 3, typing: 2, memory: 3 };   // starting heights in rows (2 when not listed)
 const HOME_SMALL = { director: new Set(['timeoff', 'pins', 'timehol']) };   // directors' Home runs long: these start at their smallest
 function homeSize(L, k, wideHint) {
   const s = L.size[k], lo = homeMinH(k); if (s && s.length === 2) return [Math.min(2, Math.max(1, s[0] | 0)), Math.min(HOME_MAXH, Math.max(lo, s[1] | 0))];
