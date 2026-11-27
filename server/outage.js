@@ -27,6 +27,8 @@ module.exports = function setupOutage(x) {
   CREATE INDEX IF NOT EXISTS ob_inc_service ON ob_incidents(service_id, resolved_at);
   CREATE TABLE IF NOT EXISTS ob_updates(id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL REFERENCES ob_incidents(id) ON DELETE CASCADE, at INTEGER NOT NULL,
     kind TEXT NOT NULL, state TEXT, what TEXT NOT NULL DEFAULT '', todo TEXT NOT NULL DEFAULT '', by INTEGER);
+  CREATE TABLE IF NOT EXISTS ob_calls(id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL REFERENCES ob_incidents(id) ON DELETE CASCADE, user_id INTEGER, at INTEGER NOT NULL);   -- "I got a call about this": one row per call; only the total is ever shown
+  CREATE INDEX IF NOT EXISTS ob_calls_inc ON ob_calls(incident_id);
   CREATE TABLE IF NOT EXISTS ob_reports(id INTEGER PRIMARY KEY, department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
     service_id INTEGER REFERENCES ob_services(id) ON DELETE SET NULL, note TEXT NOT NULL DEFAULT '', by INTEGER REFERENCES users(id) ON DELETE SET NULL, at INTEGER NOT NULL,
     state TEXT NOT NULL DEFAULT 'open', handled_by INTEGER, handled_at INTEGER, incident_id INTEGER);
@@ -103,7 +105,7 @@ module.exports = function setupOutage(x) {
     for (const r of q('SELECT department_id d, keep_days k FROM ob_dept').all()) {
       const cut = now() - r.k * DAY, svc = 'SELECT id FROM ob_services WHERE department_id=?';
       const old = q(`SELECT id FROM ob_incidents WHERE resolved_at IS NOT NULL AND resolved_at<? AND service_id IN (${svc})`).all(cut, r.d).map((y) => y.id);
-      for (const id of old) { q('DELETE FROM ob_updates WHERE incident_id=?').run(id); q('DELETE FROM ob_incidents WHERE id=?').run(id); n++; }
+      for (const id of old) { q('DELETE FROM ob_updates WHERE incident_id=?').run(id); q('DELETE FROM ob_calls WHERE incident_id=?').run(id); q('DELETE FROM ob_incidents WHERE id=?').run(id); n++; }
       n += q("DELETE FROM ob_reports WHERE department_id=? AND ((state IN ('open','seen') AND at<?) OR (state NOT IN ('open','seen') AND COALESCE(handled_at, at)<?))").run(r.d, cut, cut).changes;
       q('DELETE FROM ob_services WHERE department_id=? AND retired_at IS NOT NULL AND retired_at<? AND NOT EXISTS (SELECT 1 FROM ob_incidents i WHERE i.service_id=ob_services.id)').run(r.d, cut);
     }
@@ -113,7 +115,8 @@ module.exports = function setupOutage(x) {
   // ---------- reading ----------
   const updatesOf = (id) => q('SELECT * FROM ob_updates WHERE incident_id=? ORDER BY at, id').all(id).map((u) => ({ id: u.id, at: u.at, kind: u.kind, state: u.state, what: u.what, todo: u.todo, by: nameOf(u.by) }));
   const openOf = (serviceId) => q('SELECT * FROM ob_incidents WHERE service_id=? AND resolved_at IS NULL ORDER BY id DESC').get(serviceId);
-  const incOut = (i, withUpdates) => ({ id: i.id, state: i.state, what: i.what, todo: i.todo, startsAt: i.starts_at, endsAt: i.ends_at, planned: i.starts_at > now(), by: nameOf(i.created_by), fromReport: !!i.from_report,
+  const callsOf = (id) => q('SELECT COUNT(*) c FROM ob_calls WHERE incident_id=?').get(id).c;
+  const incOut = (i, withUpdates) => ({ id: i.id, calls: callsOf(i.id), state: i.state, what: i.what, todo: i.todo, startsAt: i.starts_at, endsAt: i.ends_at, planned: i.starts_at > now(), by: nameOf(i.created_by), fromReport: !!i.from_report,
     ...(withUpdates ? { updates: updatesOf(i.id) } : {}) });
   const svcOut = (s, opts) => { const open = openOf(s.id), live = open && open.starts_at <= now();
     return { id: s.id, name: s.name, icon: s.icon, instructions: s.instructions, retired: !!s.retired_at, state: live ? open.state : 'up', incident: open ? incOut(open, !opts || opts.updates !== false) : null }; };
@@ -121,7 +124,7 @@ module.exports = function setupOutage(x) {
   function summary(d, role) {
     const rows = q('SELECT s.id, s.name, s.icon, s.instructions FROM ob_services s WHERE s.department_id=? AND s.retired_at IS NULL ORDER BY s.pos, s.id').all(d), active = [], planned = [];
     for (const s of rows) { const i = openOf(s.id); if (!i) continue;
-      const o = { id: i.id, service: s.id, name: s.name, icon: s.icon, state: i.state, what: i.what, todo: i.todo || s.instructions, since: i.starts_at, until: i.ends_at, by: nameOf(i.created_by) };
+      const o = { id: i.id, calls: callsOf(i.id), service: s.id, name: s.name, icon: s.icon, state: i.state, what: i.what, todo: i.todo || s.instructions, since: i.starts_at, until: i.ends_at, by: nameOf(i.created_by) };
       (i.starts_at <= now() ? active : planned).push(o); }
     active.sort((a, b) => RANK[b.state] - RANK[a.state] || a.since - b.since); planned.sort((a, b) => a.since - b.since);
     const reports = role && role !== 'viewer' ? q("SELECT COUNT(*) c FROM ob_reports WHERE department_id=? AND state='open'").get(d).c : 0;
@@ -206,7 +209,7 @@ module.exports = function setupOutage(x) {
     const ups = updatesOf(i.id), peak = ups.reduce((m, u) => (u.state && RANK[u.state] > RANK[m] ? u.state : m), i.state), cancelled = ups.some((u) => u.kind === 'cancel');
     return { dept: d.name, service: i.sname, icon: i.sicon, state: peak, what: i.what, todo: i.todo, startsAt: i.starts_at, endsAt: i.ends_at, resolvedAt: i.resolved_at, cancelled,
       minutes: cancelled ? 0 : Math.max(0, Math.round((i.resolved_at - i.starts_at) / 60e3)), by: nameOf(i.created_by), resolvedBy: nameOf(i.resolved_by), fromReport: !!i.from_report,
-      reports: q('SELECT COUNT(*) c FROM ob_reports WHERE incident_id=?').get(i.id).c, updates: ups };
+      reports: q('SELECT COUNT(*) c FROM ob_reports WHERE incident_id=?').get(i.id).c, calls: callsOf(i.id), updates: ups };
   });
   route('PUT', '/api/outage/:id/crew', ({ user, params, body }) => {   // { users: [ids], teams: [ids] }: replaces the Outage team
     const { d } = need(user, params.id, 'lead'), b = body || {};
@@ -327,6 +330,23 @@ module.exports = function setupOutage(x) {
     tx(() => { q('UPDATE ob_incidents SET resolved_at=NULL, resolved_by=NULL WHERE id=?').run(i.id); if (last) q('DELETE FROM ob_updates WHERE id=?').run(last.id); });
     audit(user.id, 'outage.reopened', { detail: { department: s.department_id } });
     return { service: svcOut(q('SELECT * FROM ob_services WHERE id=?').get(s.id)) };
+  });
+
+  // ---------- "I got a call about this": anyone who reads the board counts a customer call while an outage is going on.
+  // Only the total is shown (to everyone who reads the board, and in the outage summary); never who logged them.
+  const liveIncident = (user, id) => { const r = incidentFor(user, id); if (r.i.resolved_at || r.i.starts_at > now()) bad('That outage is over.'); return r; };
+  route('POST', '/api/outage/incidents/:id/call', ({ user, params }) => {
+    const { i } = liveIncident(user, params.id);
+    const last = q('SELECT at FROM ob_calls WHERE incident_id=? AND user_id=? ORDER BY id DESC').get(i.id, user.id);
+    if (last && now() - last.at < 5e3) return { calls: callsOf(i.id) };   // a double click counts once
+    q('INSERT INTO ob_calls(incident_id,user_id,at) VALUES(?,?,?)').run(i.id, user.id, now());
+    return { calls: callsOf(i.id) };
+  });
+  route('POST', '/api/outage/incidents/:id/call/undo', ({ user, params }) => {   // Undo: your own last one, within 10 minutes
+    const { i } = incidentFor(user, params.id);
+    const last = q('SELECT id FROM ob_calls WHERE incident_id=? AND user_id=? AND at>? ORDER BY id DESC').get(i.id, user.id, now() - UNDO_MS);
+    if (last) q('DELETE FROM ob_calls WHERE id=?').run(last.id);
+    return { calls: callsOf(i.id) };
   });
 
   // ---------- Report an issue ----------

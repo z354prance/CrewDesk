@@ -15,7 +15,7 @@
 module.exports = function setupFiles(x) {
   const homeFirst = x.homeFirst;   // the person's own team first (server.js)
   const { db, q, now, route, personTeams, bad, deny, HttpError, audit, getSetting, setSetting, teamLevel, visibleTeams, tx, DATA_DIR, requireAdmin, MODS } = x;
-  const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), zlib = require('node:zlib');
+  const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), zlib = require('node:zlib'), { pdfText } = require('./pdftext.js');   // PDFs' words, for Search everything
 
   db.exec(`
   CREATE TABLE IF NOT EXISTS file_spaces(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('team','dept','user','lead')),
@@ -725,10 +725,10 @@ module.exports = function setupFiles(x) {
     return res.sort((a, b) => b.at - a.at).slice(0, take);
   }
   // ---------- the words inside documents, for Search everything (Nov 22) ----------
-  // Word (.docx), plain text, Markdown and CSV files: their text, held in memory only (never written to the database or to
+  // Word (.docx), PDF (server/pdftext.js; not scanned ones), plain text, Markdown and CSV files: their text, held in memory only (never written to the database or to
   // disk, so Files kept encrypted stay encrypted at rest), keyed by contents. Filled in the background a few files at a time
   // after a start and after each upload. A file over 10 MB, or one that can't be read, isn't searched inside.
-  const TEXT_EXT = new Set(['docx', 'txt', 'md', 'markdown', 'csv']), TEXT_MAX = 10 * 1024 * 1024, TEXT_KEEP = 200000, TEXT = new Map(), TEXT_SKIP = new Set();
+  const TEXT_EXT = new Set(['docx', 'pdf', 'txt', 'md', 'markdown', 'csv']), TEXT_MAX = 10 * 1024 * 1024, TEXT_KEEP = 200000, TEXT = new Map(), TEXT_SKIP = new Set();
   let textBusy = false, textAgain = false;
   // one member of a zip (a .docx is one): stored or deflated
   function unzipOne(buf, want) {
@@ -750,6 +750,7 @@ module.exports = function setupFiles(x) {
     const ext = extOf(name);
     if (ext === 'docx') { const xml = unzipOne(buf, 'word/document.xml'); if (!xml) return null;
       return xml.toString('utf8').replace(/<\/w:p>/g, '\n').replace(/<w:(tab|br)\/>/g, ' ').replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|apos);/g, (m, k) => ENT[k]).replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n)); }
+    if (ext === 'pdf') { const t = pdfText(buf); return t ? t : null; }   // a scanned or encrypted PDF has nothing to find
     return buf.toString('utf8');
   }
   async function indexText() {

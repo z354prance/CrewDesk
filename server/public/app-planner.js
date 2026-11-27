@@ -75,6 +75,41 @@ function checkAlerts() {
     });
   }
 }
+// --- the status nudge: when one of your own events (or an invite you accepted) starts, offer Away; when it ends, offer
+// Available again. Only with Team status on, only from Available, and only if you took the first offer. It never sets your
+// status by itself (agents always set their own), and it makes no sound.
+const NUDGE_WINDOW = 5 * 60e3;
+function checkNudge() {
+  const me = window.CDSTATUS && window.CDSTATUS.me && window.CDSTATUS.me(); if (!S.me || !me || !me.on || !me.current) return;
+  const away = me.types.find((x) => x.base === 'away'), avail = me.types.find((x) => x.base === 'available'); if (!away || !avail) return;
+  const t = nowZ().getTime();
+  for (const ev of alertEvents) {
+    if (!ev.start_time || !ev.end_time || ev.end_date || (ev.source && /^schedule:/.test(ev.source))) continue;   // timed, same-day, not a shift
+    if (typeof ev.id !== 'number' && !(ev.invite && ev.invite.answer === 'yes')) continue;   // your own, or an invite you accepted
+    const st = evStart(ev).getTime(), en = st + (tmin(ev.end_time) - tmin(ev.start_time)) * 60e3, key = 'nudge|' + ev.id + '|' + ev.occurs;
+    if (en <= st) continue;
+    if (t >= st && t - st < NUDGE_WINDOW && !fired[key] && me.current.base === 'available') { fired[key] = t; saveFired(); nudgeCard(ev, 'start', away); }
+    else if (t >= en && t - en < NUDGE_WINDOW && fired[key + '|set'] && !fired[key + '|end'] && me.current.id === away.id) { fired[key + '|end'] = t; saveFired(); nudgeCard(ev, 'end', avail); }
+  }
+}
+function nudgeCard(ev, when, type) {
+  let box = $('#ring'); if (!box) { box = document.createElement('div'); box.id = 'ring'; box.setAttribute('aria-live', 'assertive'); document.body.appendChild(box); }
+  const card = document.createElement('div'); card.className = 'ringcard nudge';
+  card.innerHTML = '<div class="muted" style="font-size:12px">' + ic('status') + ' Your status</div><b>' + esc(ev.title) + (when === 'start' ? ' is starting.' : ' is over.') + '</b><div class="muted">Set ' + esc(type.name) + '?</div>' +
+    '<div class="acts"><button class="btn sm" data-r="no">Not now</button>' + (when === 'start' && ev.link ? '<a class="btn sm" data-r="join" href="' + esc(ev.link) + '" target="_blank" rel="noopener noreferrer">' + ic('link') + ' Join</a>' : '') + '<button class="btn sm primary" data-r="set">Set ' + esc(type.name) + '</button></div>';
+  box.appendChild(card);
+  const gone = setTimeout(() => card.remove(), NUDGE_WINDOW + 60e3);
+  card.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-r]'); if (!b) return; clearTimeout(gone); card.remove();
+    if (b.dataset.r !== 'set') return;
+    try {
+      await api('PUT', '/api/status/me', { typeId: type.id });
+      if (when === 'start') { fired['nudge|' + ev.id + '|' + ev.occurs + '|set'] = Date.now(); saveFired(); }
+      if (window.CDSTATUS.refresh) await window.CDSTATUS.refresh();
+      toast('You’re ' + type.name + '.');
+    } catch (err) { toast(err.message); }
+  });
+}
 // --- Commitments' alerts (commitments.js sets them): the same card and sounds as the calendar's, for whoever's list it's on ---
 const CM_ALERT_TIMES = [[0, 'When it’s due'], [5, '5 minutes before'], [10, '10 minutes before'], [15, '15 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [120, '2 hours before']];
 let alertCommits = [];
@@ -183,7 +218,7 @@ ACT.tmDel = async (b) => {
 function startAlerts() {
   if (alertTimers) return;
   refreshAlerts().then(checkAlerts); timersLoad();
-  alertTimers = [setInterval(checkAlerts, 15e3), setInterval(refreshAlerts, 5 * 60e3), setInterval(checkCommitAlerts, 15e3), setInterval(commitAlertsLoad, 5 * 60e3)];
+  alertTimers = [setInterval(checkAlerts, 15e3), setInterval(checkNudge, 15e3), setInterval(refreshAlerts, 5 * 60e3), setInterval(checkCommitAlerts, 15e3), setInterval(commitAlertsLoad, 5 * 60e3)];
 }
 function whenText(ev) {
   const st = evStart(ev), mins = Math.round((st - nowZ().getTime()) / 60e3), at = ev.start_time ? tfmt(ev.start_time) : 'all day';
@@ -703,12 +738,18 @@ ACT.invAnswer = async (b) => {
 ACT.invAlerts = async () => { await api('PATCH', '/api/cal/invites/' + PL.ev.ev.invite.id, { alerts: PL.ev.alerts }); closeModal(); toast('Saved.'); refreshAlerts(); route(); };
 
 // ---------- notes taken on an event: one personal note per event and day ----------
+// a meeting (an event you invited people to, or one you're invited to) starts its note with who and the usual headings;
+// an invitee sees only who invited them, since invitees don't see each other
+const meetingNote = (e) => {
+  const who = e.invite ? 'Invited by ' + (e.by || 'the organizer') : e.invitees && e.invitees.length ? 'Invited: ' + e.invitees.map((p) => p.name).join(', ') : '';
+  return who ? '**' + who + '**\n\n## Agenda\n\n- \n\n## Notes\n\n\n\n## Next steps\n\n- [ ] \n' : '';
+};
 const evRefOf = (e) => (typeof e.id === 'number' ? 'e:' + e.id : String(e.id)[0] + ':' + String(e.id).slice(1));
 const noteBtn = (e) => (e && e.id != null && e.occurs ? '<button type="button" class="btn" data-act="evNotes" data-id="' + esc(String(e.id)) + '" data-o="' + e.occurs + '">' + ic('notes') + (e.noteId ? ' Open notes' : ' Take notes') + '</button>' : '');
 ACT.evNotes = async (b) => {
   const e = PL.data.events.find((x) => String(x.id) === b.dataset.id && x.occurs === b.dataset.o); if (!e) return;
   let id = e.noteId;
-  if (!id) { const d = parse(e.occurs), r = await api('POST', '/api/notes', { title: e.title + ' · ' + WD[d.getDay()].slice(0, 3) + ', ' + MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate(), body: '', eventRef: evRefOf(e), eventOn: e.occurs }); id = r.note.id; }
+  if (!id) { const d = parse(e.occurs), r = await api('POST', '/api/notes', { title: e.title + ' · ' + WD[d.getDay()].slice(0, 3) + ', ' + MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate(), body: meetingNote(e), eventRef: evRefOf(e), eventOn: e.occurs }); id = r.note.id; }
   closeModal(); PL.cur = { id }; PL.fview = 'all'; location.hash = '#/notes';
 };
 // from the note back to its day on the Calendar
@@ -1031,9 +1072,38 @@ function renderEditor() {
     (n.event_on ? '<p class="nevline">' + ic('calendar') + ' Notes for an event on ' + esc(nice(parse(n.event_on))) + ' · <button class="linkbtn" data-act="noteToCal">Open in Calendar</button></p>' : '') +
     '<input id="nTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '"><div class="row" style="padding:0 20px;align-items:center;font-size:13px;flex-wrap:wrap" ><span class="muted">Linked day</span><input type="date" id="nDate" value="' + (n.date || '') + '" style="height:32px">' +
       '<span class="muted" style="margin-left:8px">Folder</span><select data-change="noteFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + fpOptions(PL.folders, n.folder_id) + '</select></div>' +
-    (PL.preview ? '<div class="nprev" id="nPrev">' + md(n.body) + '</div>' : fmtBar('nBody') + '<textarea id="nBody" class="nbody" aria-label="Note" placeholder="Write here…">' + esc(n.body) + '</textarea>');
+    (PL.preview ? '<div class="nprev" id="nPrev">' + noteLinksHtml(md(n.body)) + '</div>' : fmtBar('nBody') + '<span class="nlinkwrap"><textarea id="nBody" class="nbody" aria-label="Note" placeholder="Write here… Type [[ to link another note.">' + esc(n.body) + '</textarea><span class="nlinkpick" id="nLinkPick" hidden></span></span>') +
+    backlinks(n);
   const sched = () => { $('#nState').textContent = 'Saving…'; clearTimeout(PL.saveTimer); PL.saveTimer = setTimeout(saveNote, 700); };
-  $('#nTitle').addEventListener('input', sched); $('#nDate').addEventListener('change', sched); if ($('#nBody')) { $('#nBody').addEventListener('input', sched); notePicWire($('#nBody'), () => ({ kind: 'me' })); }
+  $('#nTitle').addEventListener('input', sched); $('#nDate').addEventListener('change', sched); if ($('#nBody')) { $('#nBody').addEventListener('input', sched); notePicWire($('#nBody'), () => ({ kind: 'me' })); noteLinkWire($('#nBody')); }
+}
+// ---------- links between personal notes: [[Title]] links to your note with that title; each note lists what links to it ----------
+const nkey = (t) => String(t || '').trim().toLowerCase();
+const noteByTitle = (t) => PL.notes.find((n) => !n.template && nkey(n.title) === nkey(t));
+const LINK_RE = /\[\[([^\[\]\n]{1,200})\]\]/g;
+// in Preview, [[Title]] becomes a link (md() leaves the brackets alone); a title with no note shows as such
+const noteLinksHtml = (html) => html.replace(LINK_RE, (m, t) => { const n = noteByTitle(t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'"));
+  return n ? '<button type="button" class="nlink" data-act="noteOpen" data-id="' + n.id + '">' + t + '</button>' : '<span class="nlink none" title="You have no note with this title">' + t + '</span>'; });
+function backlinks(n) {
+  if (!n.title || !n.title.trim()) return '';
+  const k = nkey(n.title), from = PL.notes.filter((x) => x.id !== n.id && !x.template && [...String(x.body || '').matchAll(LINK_RE)].some((m) => nkey(m[1]) === k));
+  return from.length ? '<div class="nbacklinks"><span class="muted">' + ic('link') + ' Linked from</span>' + from.map((x) => '<button type="button" class="linkbtn" data-act="noteOpen" data-id="' + x.id + '">' + esc(x.title || 'Untitled') + '</button>').join('') + '</div>' : '';
+}
+// in the editor: typing [[ offers your other notes' titles
+function noteLinkWire(ta) {
+  const pick = $('#nLinkPick'); let found = [];
+  const close = () => { pick.hidden = true; found = []; };
+  const at = () => { const before = ta.value.slice(0, ta.selectionStart), m = /\[\[([^\[\]\n]{0,60})$/.exec(before); return m ? { start: ta.selectionStart - m[1].length, term: m[1] } : null; };
+  const insert = (n) => { const a = at(); if (!a) return close(); const after = ta.value.slice(ta.selectionStart).replace(/^[^\]\n]*\]\]/, ''); ta.value = ta.value.slice(0, a.start) + n.title + ']]' + after; const c = a.start + n.title.length + 2; ta.setSelectionRange(c, c); ta.dispatchEvent(new Event('input')); close(); ta.focus(); };
+  ta.addEventListener('input', () => {
+    const a = at(); if (!a) return close();
+    found = PL.notes.filter((n) => n.id !== PL.cur.id && !n.template && n.title && nkey(n.title).includes(nkey(a.term))).slice(0, 8);
+    if (!found.length) return close();
+    pick.innerHTML = '<span class="muted">Link a note</span>' + found.map((n, i) => '<button type="button" data-i="' + i + '"' + (i ? '' : ' class="on"') + '>' + ic('notes') + esc(n.title) + '</button>').join(''); pick.hidden = false;
+  });
+  ta.addEventListener('keydown', (e) => { if (pick.hidden) return; if (e.key === 'Escape') { e.preventDefault(); close(); } else if ((e.key === 'Enter' || e.key === 'Tab') && found[0]) { e.preventDefault(); insert(found[0]); } });
+  pick.addEventListener('mousedown', (e) => { const b = e.target.closest('button[data-i]'); if (b) { e.preventDefault(); insert(found[+b.dataset.i]); } });
+  ta.addEventListener('blur', () => setTimeout(close, 150));
 }
 function flushNote() { if (PL.saveTimer) { clearTimeout(PL.saveTimer); saveNote(); } }
 async function saveNote(extra) {

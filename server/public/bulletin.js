@@ -50,7 +50,8 @@ function newsHtml(p) {
     (p.body ? '<div class="nprev blbody">' + md(p.body) + '</div>' : '') +
     '<div class="blfoot">' + (p.until ? '<span class="muted">Shows until ' + dayTxt(p.until) + '</span>' : '') + '<span class="cdgrow"></span>' +
     (p.readBy && !p.later ? '<button class="linkbtn" data-act="blReaders" data-id="' + p.id + '">' + ic('eye') + ' Read by ' + rb + ' of ' + p.readBy.length + (p.must && p.notRead ? ' · <b class="oolate">' + p.notRead + ' haven’t</b>' : '') + '</button>' : '') +
-    (!p.read && !p.mine ? '<button class="btn sm primary" data-act="blRead" data-id="' + p.id + '">' + ic('checkc') + (p.must ? ' I’ve read this' : ' Got it') + '</button>' : p.mine ? '' : '<span class="cdsigned">' + ic('checkc') + ' Read</span>') + '</div></article>';
+    (p.quizStats && p.quizStats[0] && p.quizStats[0].of ? '<button class="linkbtn" data-act="blQuizStats" data-id="' + p.id + '">' + ic('checkc') + ' Check: ' + p.quizStats.map((s) => Math.round(s.right / s.of * 100) + '%').join(' · ') + ' right</button>' : '') +
+    (!p.read && !p.mine ? readBtn(p, true) : p.mine ? '' : '<span class="cdsigned">' + ic('checkc') + (p.quiz ? ' Read and passed' : ' Read') + '</span>') + '</div></article>';
 }
 function bars(p) {
   const tot = p.results.reduce((a, b) => a + b, 0), top = Math.max(...p.results);
@@ -76,6 +77,29 @@ function linksHtml(xs, can) {
 }
 
 // ---------- reading, voting ----------
+// a must-read with a knowledge check is read by passing it
+const readBtn = (p, big) => (p.quiz ? '<button class="btn sm primary" data-act="blQuiz" data-id="' + p.id + '">' + ic('checkc') + ' Take the check (' + p.quiz.length + ')</button>'
+  : '<button class="btn sm primary" data-act="blRead" data-id="' + p.id + '">' + (big ? ic('checkc') + (p.must ? ' I’ve read this' : ' Got it') : 'Got it') + '</button>');
+const quizPost = (id) => (B.d && B.d.posts.find((x) => x.id === +id)) || (B.home && B.home.posts.find((x) => x.id === +id));
+ACT.blQuiz = (b) => {
+  const p = quizPost(b.dataset.id); if (!p || !p.quiz) return;
+  modal('<h2>' + esc(p.title) + '</h2><p class="sub">A quick check that it’s clear. Get them all right to mark it read.</p>' + (p.body ? '<details class="blqread"><summary>Read it again</summary><div class="nprev blbody">' + md(p.body) + '</div></details>' : '') +
+    '<form data-form="blQuiz" data-id="' + p.id + '" class="cdform">' + p.quiz.map((x, i) => '<fieldset class="blq" id="blq' + i + '"><legend>' + (i + 1) + '. ' + esc(x.q) + '</legend>' + x.options.map((o, j) => '<label class="radio"><input type="radio" name="q' + i + '" value="' + j + '" required> ' + esc(o) + '</label>').join('') + '<p class="blqwrong" hidden>Not quite. Have another look.</p></fieldset>').join('') +
+    '<div class="err"></div><div class="row end"><button type="button" class="btn" data-act="closeModal">Later</button><button class="btn primary">Check my answers</button></div></form>');
+};
+FORM.blQuiz = async (d, f) => {
+  const p = quizPost(f.dataset.id), r = await api('POST', '/api/bulletin/' + p.id + '/answer', { answers: p.quiz.map((_, i) => +d['q' + i]) });
+  if (r.passed) { closeModal(); toast('All right. It’s marked read.'); afterChange(); return; }
+  p.quiz.forEach((_, i) => { const fs = $('#blq' + i); fs.classList.toggle('wrong', r.wrong.includes(i)); fs.querySelector('.blqwrong').hidden = !r.wrong.includes(i); });
+  f.querySelector('.err').textContent = (r.wrong.length === 1 ? 'One answer isn’t right' : r.wrong.length + ' answers aren’t right') + '. Change ' + (r.wrong.length === 1 ? 'it' : 'them') + ' and check again.';
+};
+// the poster: how many got each question right the first time
+ACT.blQuizStats = (b) => {
+  const p = quizPost(b.dataset.id); if (!p || !p.quizStats) return;
+  modal('<h2>The check</h2><p class="sub">' + esc(p.title) + ' · how many got each question right on their first try</p><ol class="blqstats">' + p.quiz.map((x, i) => { const s = p.quizStats[i], pc = s.of ? Math.round(s.right / s.of * 100) : 0;
+    return '<li><b>' + esc(x.q) + '</b><span class="blqbar"><i style="width:' + pc + '%"></i></span><span class="muted">' + s.right + ' of ' + s.of + ' (' + pc + '%) · the answer: ' + esc(x.options[p.quizAnswers ? p.quizAnswers[i] : 0]) + '</span></li>'; }).join('') + '</ol>' +
+    '<p class="muted" style="font-size:13px">Who hasn’t passed yet is under <b>Read by</b>.</p><div class="row end"><button class="btn" data-act="closeModal">Close</button></div>');
+};
 ACT.blRead = async (b) => { try { await api('POST', '/api/bulletin/' + b.dataset.id + '/read'); } catch (e) { return toast(e.message); } afterChange(); };
 ACT.blVote = async (b) => {
   const p = B.d && B.d.posts.find((x) => x.id === +b.dataset.id), i = +b.dataset.i, same = p && p.myChoice === i;
@@ -111,10 +135,24 @@ function form(kind, p) {
     '<label class="f">' + L[1] + '<input name="title" maxlength="160" required placeholder="' + esc(L[2]) + '" value="' + esc(p ? p.title : '') + '"></label>' +
     (kind === 'link' ? '<label class="f">Web address<input name="url" type="url" required placeholder="https://" value="' + esc(p ? p.url : '') + '"></label><label class="f">Note <small class="muted">(optional)</small><input name="body" maxlength="200" value="' + esc(p ? p.body : '') + '"></label>'
       : '<div class="f"><span>' + (kind === 'poll' ? 'More about it <small class="muted">(optional)</small>' : 'Message') + '</span>' + fmtBar('blBody', true) + '<textarea id="blBody" name="body" class="ta" rows="' + (kind === 'poll' ? 2 : 6) + '">' + esc(p ? p.body : '') + '</textarea></div>') +
-    opts + until + (kind === 'announce' ? '<label class="cdcheck"><input type="checkbox" name="must"' + (p && p.must ? ' checked' : '') + '> <span><b>Must read</b>: everyone it’s for is asked to say they’ve read it, and you see who hasn’t</span></label>' : '') +
+    opts + until + (kind === 'announce' ? '<label class="cdcheck"><input type="checkbox" name="must" data-change="blMust"' + (p && p.must ? ' checked' : '') + '> <span><b>Must read</b>: everyone it’s for is asked to say they’ve read it, and you see who hasn’t</span></label>' + quizEditor(p) : '') +
     (kind !== 'link' && (!p || p.later) && !(sc.length && sc.every((s) => s.shadow)) ? '<label class="f">Post it later <small class="muted">(optional; leave empty to post now)</small><input type="datetime-local" name="later" value="' + (p && p.later ? localDT(p.later) : '') + '"></label>' : '') + (kind === 'announce' && !p ? '<p class="muted" style="font-size:13px;margin:0">Everyone it’s for sees it on Home until they click <b>Got it</b>. You’ll see who has.</p>' : kind === 'poll' && !p ? '<p class="muted" style="font-size:13px;margin:0">Votes are anonymous. You see the totals as they come in; everyone else sees them once it closes.</p>' : '') +
     '<div class="err"></div><div class="row end"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">' + (p ? 'Save' : kind === 'link' ? 'Add link' : 'Post') + '</button></div></form>');
 }
+// the knowledge check on a must-read: up to 3 questions, 2 to 4 answers, the right one ticked
+function quizEditor(p) {
+  const qz = p && p.quiz ? p.quiz.map((x, i) => ({ ...x, correct: p.quizAnswers ? p.quizAnswers[i] : 0 })) : [], locked = !!(p && p.quizStats && p.quizStats[0] && p.quizStats[0].of);
+  return '<div class="blqed" id="blQuizEd"' + (p && p.must ? '' : ' hidden') + '><div class="between"><b>Knowledge check <small class="muted">(optional)</small></b>' + (locked ? '<small class="muted">locked: people have answered</small>' : '<button type="button" class="linkbtn" data-act="blQAdd">' + ic('plus') + ' Add a question</button>') + '</div>' +
+    '<p class="muted" style="font-size:13px;margin:2px 0 6px">Up to 3 questions. Reading it means getting them all right; people see which ones to look at again, never the answers.</p><div id="blQs">' + qz.map((x, i) => qBlock(i, x, locked)).join('') + '</div></div>';
+}
+const qBlock = (i, x, locked) => '<div class="blqe" data-q="' + i + '"><input name="qq' + i + '" maxlength="200" placeholder="Question ' + (i + 1) + '" value="' + esc(x ? x.q : '') + '"' + (locked ? ' disabled' : '') + '>' +
+  [0, 1, 2, 3].map((j) => '<label class="blqo"><input type="radio" name="qc' + i + '" value="' + j + '"' + ((x ? x.correct : 0) === j ? ' checked' : '') + (locked ? ' disabled' : '') + ' aria-label="The right answer"><input name="qo' + i + '_' + j + '" maxlength="100" placeholder="' + (j < 2 ? 'Answer ' + (j + 1) : 'Answer ' + (j + 1) + ' (optional)') + '" value="' + esc(x && x.options[j] || '') + '"' + (locked ? ' disabled' : '') + '></label>').join('') +
+  (locked ? '' : '<button type="button" class="linkbtn danger" data-act="blQDel" data-q="' + i + '">Remove this question</button>') + '</div>';
+CHANGE.blMust = (el) => { const e = $('#blQuizEd'); if (e) e.hidden = !el.checked; };
+ACT.blQAdd = () => { const box = $('#blQs'), n = box.querySelectorAll('.blqe').length; if (n >= 3) return toast('Up to 3 questions.'); box.insertAdjacentHTML('beforeend', qBlock(n)); box.lastElementChild.querySelector('input').focus(); };
+ACT.blQDel = (b) => { const box = $('#blQs'); b.closest('.blqe').remove(); const keep = [...box.querySelectorAll('.blqe')].map((e) => readQ(e)); box.innerHTML = keep.map((x, i) => qBlock(i, x)).join(''); };
+const readQ = (e) => { const i = e.dataset.q, v = (n) => (e.querySelector('[name="' + n + '"]') || {}).value || '', opts = [0, 1, 2, 3].map((j) => v('qo' + i + '_' + j).trim()), c = +((e.querySelector('[name="qc' + i + '"]:checked') || {}).value || 0);
+  const kept = opts.map((o, j) => [o, j]).filter(([o]) => o); return { q: v('qq' + i).trim(), options: kept.map(([o]) => o), correct: Math.max(0, kept.findIndex(([, j]) => j === c)) }; };
 ACT.blOptAdd = () => { const box = $('#blOpts'), n = box.querySelectorAll('input').length; if (n >= 8) return toast('A poll can have up to 8 answers.');
   box.insertAdjacentHTML('beforeend', '<input name="o' + n + '" maxlength="100" placeholder="Answer ' + (n + 1) + '">'); box.lastElementChild.focus(); };
 const localDT = (ms) => { const x = new Date(ms), p = (n) => String(n).padStart(2, '0'); return x.getFullYear() + '-' + p(x.getMonth() + 1) + '-' + p(x.getDate()) + 'T' + p(x.getHours()) + ':' + p(x.getMinutes()); };
@@ -122,6 +160,7 @@ FORM.blSave = async (d, f) => {
   const kind = f.dataset.kind, id = f.dataset.id, b = { title: d.title, body: d.body || '' };
   if (kind === 'link') b.url = d.url; else b.until = d.until || null;
   if (kind === 'announce') b.must = !!f.querySelector('input[name=must]:checked');
+  if (kind === 'announce' && b.must && !f.querySelector('#blQs input[disabled]')) b.quiz = [...f.querySelectorAll('#blQs .blqe')].map(readQ).filter((x) => x.q || x.options.length);
   if (f.querySelector('input[name=later]')) b.later = d.later ? new Date(d.later).getTime() : null;
   if (kind === 'poll' && !f.querySelector('#blOpts input[disabled]')) b.options = Object.keys(d).filter((k) => /^o\d$/.test(k)).sort().map((k) => d[k]);
   const r = id ? await api('PATCH', '/api/bulletin/' + id, b) : await api('POST', '/api/bulletin', Object.assign(b, { kind, scope: d.scope }));
@@ -181,7 +220,7 @@ function homeTiles(R) {
     const justClosed = b.posts.filter((p) => p.kind === 'poll' && p.closed && p.results).slice(0, 1);
     // the latest announcements already read (or posted by you) under what's new, so the card always shows the Bulletin
     const recent = b.posts.filter((p) => p.kind === 'announce' && (p.read || p.mine)).slice(0, 6);
-    const rows = news.map((p) => '<div class="blhn"><div class="between"><b>' + esc(p.title) + '</b><button class="btn sm primary" data-act="blRead" data-id="' + p.id + '">Got it</button></div><span class="blmeta">' + esc(p.by || '') + ' · ' + esc(p.where) + '</span>' +
+    const rows = news.map((p) => '<div class="blhn"><div class="between"><b>' + esc(p.title) + '</b>' + readBtn(p) + '</div><span class="blmeta">' + esc(p.by || '') + ' · ' + esc(p.where) + '</span>' +
         (p.body ? '<div class="nprev blbody blclip">' + md(p.body) + '</div>' : '') + '</div>').join('') +
       polls.map((p) => '<div class="blhn"><b>' + esc(p.title) + '</b><span class="blmeta">Poll · ' + esc(p.where) + (p.until ? ' · closes ' + dayTxt(p.until) : '') + '</span><div class="blopts sm">' + p.options.map((x, i) => '<button class="blopt" data-act="blVote" data-id="' + p.id + '" data-i="' + i + '"><span class="blradio"></span>' + esc(x) + '</button>').join('') + '</div></div>').join('') +
       justClosed.map((p) => '<div class="blhn"><b>' + esc(p.title) + '</b><span class="blmeta">Poll results · ' + p.voters + ' answered</span>' + bars(p) + '</div>').join('') +

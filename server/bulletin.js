@@ -18,6 +18,13 @@ module.exports = function setupBulletin(x) {
   // up later (publish_at: until then only the person who wrote it sees it), and an archive of announcements past their end
   // date and polls closed over a week ago.
   for (const [col, def] of [['must', 'INTEGER NOT NULL DEFAULT 0'], ['publish_at', 'INTEGER']]) if (!q('PRAGMA table_info(bl_posts)').all().some((c) => c.name === col)) db.exec('ALTER TABLE bl_posts ADD COLUMN ' + col + ' ' + def);
+  // Nov 27: a knowledge check on a must-read announcement: up to 3 multiple-choice questions (bl_posts.quiz, JSON with the
+  // right answers, which never leave the server). Reading it means passing it; bl_quiz keeps each reader's first answers
+  // (for the poster's "how many got each one right") and when they passed. Wrong answers are pointed out, never the right ones.
+  if (!q('PRAGMA table_info(bl_posts)').all().some((c) => c.name === 'quiz')) db.exec('ALTER TABLE bl_posts ADD COLUMN quiz TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS bl_quiz(post_id INTEGER NOT NULL REFERENCES bl_posts(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    first TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 1, passed_at INTEGER, at INTEGER NOT NULL, PRIMARY KEY(post_id, user_id))`);
+  const quizOf = (p) => { try { const v = JSON.parse(p.quiz || 'null'); return Array.isArray(v) && v.length ? v : null; } catch { return null; } };
   const KINDS = ['announce', 'poll', 'link'], LATER_MAX = 60 * 864e5;
   const isUp = (p) => !p.publish_at || p.publish_at <= now();   // published (not waiting for its time)
   const userById = (id) => q("SELECT * FROM users WHERE id=? AND disabled=0 AND role<>'admin'").get(+id);
@@ -80,6 +87,12 @@ module.exports = function setupBulletin(x) {
       o.read = !!q('SELECT 1 FROM bl_reads WHERE post_id=? AND user_id=?').get(p.id, u.id);
       if (lead) { const aud = audienceOf(p.scope).filter((x) => x.id !== p.created_by), seen = new Set(q('SELECT user_id FROM bl_reads WHERE post_id=?').all(p.id).map((r) => r.user_id));
         o.readBy = aud.map((x) => ({ id: x.id, name: x.name, read: seen.has(x.id) })).sort((a, b) => a.name.localeCompare(b.name)); o.notRead = o.readBy.filter((x) => !x.read).length; }
+      const qz = p.must ? quizOf(p) : null;
+      if (qz) {   // everyone gets the questions, never which answer is right; the poster (and a lead) also gets how many got each one right the first time
+        o.quiz = qz.map((x) => ({ q: x.q, options: x.options }));
+        if (lead) { const firsts = q('SELECT first FROM bl_quiz WHERE post_id=?').all(p.id).map((r) => { try { return JSON.parse(r.first); } catch { return []; } });
+          o.quizStats = qz.map((x, i) => ({ right: firsts.filter((f) => f[i] === x.correct).length, of: firsts.length })); if (o.mine || o.canEdit) o.quizAnswers = qz.map((x) => x.correct); }
+      }
     }
     if (p.kind === 'poll') {
       const opts = JSON.parse(p.options || '[]'), votes = q('SELECT user_id, choice FROM bl_votes WHERE post_id=?').all(p.id), mine = votes.find((v) => v.user_id === u.id);
@@ -128,6 +141,18 @@ module.exports = function setupBulletin(x) {
     if (until) { if (!isDate(until) || until < today()) bad(kind === 'poll' ? 'Pick when the poll closes (today or later).' : 'Pick a day, today or later.'); r.until = until; }
     else if (kind === 'poll') r.until = null;
     r.must = kind === 'announce' && !!(b.must !== undefined ? b.must : old?.must) ? 1 : 0;
+    // the knowledge check (must-read announcements only): up to 3 questions, 2 to 4 answers each, one of them right
+    const qz = b.quiz !== undefined ? b.quiz : old ? quizOf(old) : null;
+    if (r.must && Array.isArray(qz) && qz.length) {
+      if (qz.length > 3) bad('Up to 3 questions.');
+      r.quiz = JSON.stringify(qz.map((x, i) => {
+        const qq = String(x && x.q || '').trim(), o = (x && Array.isArray(x.options) ? x.options : []).map((s) => String(s || '').trim()).filter(Boolean);
+        if (!qq) bad('Write question ' + (i + 1) + '.'); if (qq.length > 200) bad('Keep each question to 200 characters.');
+        if (o.length < 2 || o.length > 4) bad('Give question ' + (i + 1) + ' 2 to 4 answers.'); if (o.some((s) => s.length > 100)) bad('Keep each answer to 100 characters.');
+        const c = x.correct; if (!Number.isInteger(c) || c < 0 || c >= o.length) bad('Pick the right answer for question ' + (i + 1) + '.');
+        return { q: qq, options: o, correct: c };
+      }));
+    } else r.quiz = null;
     const later = b.later !== undefined ? b.later : old && old.publish_at > now() ? old.publish_at : null;   // a time to go up; a post that's up stays up
     if (later) { const at = Math.round(+later); if (!(at > now() + 60e3) || at > now() + LATER_MAX) bad('Pick a time to post it, from a minute from now to 60 days ahead.'); if (r.until && Date.parse(r.until + 'T23:59:59') < at) bad('It would end before it goes up. Pick a later end date.'); r.publish_at = at; }
     else r.publish_at = old && old.publish_at && old.publish_at <= now() ? old.publish_at : null;
@@ -141,7 +166,7 @@ module.exports = function setupBulletin(x) {
     if (asShadow && c.publish_at) bad('Post it now, or ask your manager to post it later.');
     if (asShadow && shadowTeam(user, b.scope).drafts) return { draft: SH.draft(user, team, 'bulletin', { kind, scope: b.scope, ...c }) };   // waits for the manager
     const pos = kind === 'link' ? ((q("SELECT MAX(pos) m FROM bl_posts WHERE kind='link' AND scope=?").get(b.scope) || {}).m ?? -1) + 1 : null;
-    const id = q('INSERT INTO bl_posts(kind,scope,title,body,url,options,until,pos,created_by,created_at,must,publish_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(kind, b.scope, c.title, c.body, c.url, c.options, c.until, pos, user.id, now(), c.must, c.publish_at).lastInsertRowid;
+    const id = q('INSERT INTO bl_posts(kind,scope,title,body,url,options,until,pos,created_by,created_at,must,publish_at,quiz) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(kind, b.scope, c.title, c.body, c.url, c.options, c.until, pos, user.id, now(), c.must, c.publish_at, c.quiz).lastInsertRowid;
     if (kind === 'announce') q('INSERT OR IGNORE INTO bl_reads(post_id,user_id,at) VALUES(?,?,?)').run(id, user.id, now());
     audit(user.id, 'bulletin.' + kind + '_posted', {});
     if (asShadow) SH.did(user, team, 'bulletin', { mark: ['bl', id], link: '#/bulletin' });
@@ -165,7 +190,8 @@ module.exports = function setupBulletin(x) {
     if (b.reopen) { q('UPDATE bl_posts SET closed_at=NULL WHERE id=?').run(p.id); return { ok: true }; }
     const c = clean(p.kind, b, p);
     if (p.kind === 'poll' && b.options && q('SELECT 1 FROM bl_votes WHERE post_id=?').get(p.id) && c.options !== p.options) bad('People have voted, so the answers can’t change. Close this poll and start another.');
-    q('UPDATE bl_posts SET title=?, body=?, url=?, options=?, until=?, must=?, publish_at=? WHERE id=?').run(c.title, c.body, c.url, c.options, c.until, c.must, c.publish_at, p.id);
+    if ((c.quiz || null) !== (p.quiz || null) && q('SELECT 1 FROM bl_quiz WHERE post_id=?').get(p.id)) bad('People have answered the questions, so they can’t change. Post a new announcement instead.');
+    q('UPDATE bl_posts SET title=?, body=?, url=?, options=?, until=?, must=?, publish_at=?, quiz=? WHERE id=?').run(c.title, c.body, c.url, c.options, c.until, c.must, c.publish_at, c.quiz, p.id);
     return { ok: true };
   });
   route('DELETE', '/api/bulletin/:id', ({ user, params }) => {
@@ -181,7 +207,20 @@ module.exports = function setupBulletin(x) {
   // reading an announcement ("Got it"), and voting
   route('POST', '/api/bulletin/:id/read', ({ user, params }) => {
     const p = needPost(user, params.id); if (p.kind !== 'announce') bad('Only announcements are marked read.');
+    if (p.must && quizOf(p) && p.created_by !== user.id && !q('SELECT 1 FROM bl_reads WHERE post_id=? AND user_id=?').get(p.id, user.id)) bad('Answer the questions first.');
     q('INSERT OR IGNORE INTO bl_reads(post_id,user_id,at) VALUES(?,?,?)').run(p.id, user.id, now()); return { ok: true };
+  });
+  // the knowledge check: all right passes (and counts as read); otherwise which ones to look at again, never the right answers
+  route('POST', '/api/bulletin/:id/answer', ({ user, params, body }) => {
+    const p = needPost(user, params.id), qz = p.must ? quizOf(p) : null; if (!qz) bad('There are no questions on this one.');
+    if (!scopesOf(user).has(p.scope) || !isUp(p) || p.created_by === user.id) deny();
+    const a = body && Array.isArray(body.answers) ? body.answers : []; if (a.length !== qz.length || a.some((x, i) => !Number.isInteger(x) || x < 0 || x >= qz[i].options.length)) bad('Answer every question.');
+    const wrong = qz.map((x, i) => (a[i] === x.correct ? -1 : i)).filter((i) => i >= 0), passed = !wrong.length;
+    const had = q('SELECT * FROM bl_quiz WHERE post_id=? AND user_id=?').get(p.id, user.id);
+    if (had) q('UPDATE bl_quiz SET tries=tries+1, passed_at=COALESCE(passed_at, ?), at=? WHERE post_id=? AND user_id=?').run(passed ? now() : null, now(), p.id, user.id);
+    else q('INSERT INTO bl_quiz(post_id,user_id,first,tries,passed_at,at) VALUES(?,?,?,1,?,?)').run(p.id, user.id, JSON.stringify(a), passed ? now() : null, now());
+    if (passed) q('INSERT OR IGNORE INTO bl_reads(post_id,user_id,at) VALUES(?,?,?)').run(p.id, user.id, now());
+    return { passed, wrong };
   });
   route('PUT', '/api/bulletin/:id/vote', ({ user, params, body }) => {
     const p = needPost(user, params.id); if (p.kind !== 'poll') bad('That isn’t a poll.');

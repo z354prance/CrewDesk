@@ -50,7 +50,7 @@ ACT.obOpen = (b) => {
   const inc = s.incident, live = inc && !inc.planned, todo = inc ? (inc.todo || s.instructions) : '';
   const sec = (h, x) => '<section class="obsec"><h3>' + h + '</h3>' + x + '</section>';
   let now = '';
-  if (live) now = sec('What’s happening', '<p class="obbig">' + nl(inc.what) + '</p>') + (todo ? sec('What to do', '<div class="obdo obbigdo"><p>' + nl(todo) + '</p></div>') : '') +
+  if (live) now = sec('What’s happening', '<p class="obbig">' + nl(inc.what) + '</p>') + (todo ? sec('What to do', '<div class="obdo obbigdo"><p>' + nl(todo) + '</p></div>') : '') + callRow(inc) +
     '<p class="muted obmeta">' + (s.state === 'maintenance' ? 'Started ' + whenTxt(inc.startsAt) + (inc.endsAt ? ' · ends ' + whenTxt(inc.endsAt) : '') : 'Since ' + whenTxt(inc.startsAt)) + (inc.by ? ' · set by ' + esc(inc.by) : '') + (inc.fromReport ? ' · from a report' : '') + '</p>';
   else if (inc) now = sec('Planned maintenance', '<p class="obbig">' + esc(span(inc.startsAt, inc.endsAt)) + '<br>' + nl(inc.what) + '</p>' + (todo ? '<div class="obdo obbigdo"><b>What to do</b><p>' + nl(todo) + '</p></div>' : ''));
   else now = '<p class="obbig muted">All clear. Nothing is out right now.</p>' + (s.instructions ? sec('If it goes down', '<div class="obdo obbigdo"><p>' + nl(s.instructions) + '</p></div>') : '');
@@ -62,6 +62,16 @@ ACT.obOpen = (b) => {
   modal('<div class="obmodh">' + svcIcon(s.icon) + '<h2>' + esc(s.name) + '</h2>' + (live ? pill(s.state) : '<span class="pill ok">Up</span>') + '</div>' + now +
     sec('History, newest first', (cur + past) || '<p class="sub">Nothing has happened here in the last ' + d.keepDays + ' days.</p>') + '<div class="obmfoot">' + (d.run ? svcActs(s, d) + svcTools(s, d.services.indexOf(s), d) : '') + '<span class="cdgrow"></span><button type="button" class="btn" data-act="closeModal">Close</button></div>');
   const box = $('#modal .modal'); box.style.maxWidth = '1100px'; box.classList.add('obmodal');
+};
+// "I got a call about this": count a customer call about an outage that's going on. Everyone sees the total, never who.
+const callsTxt = (n) => (n === 1 ? '1 call so far' : n + ' calls so far');
+const callRow = (inc) => '<div class="obcall noprint"><button type="button" class="btn" data-act="obCall" data-inc="' + inc.id + '">' + ic('phoneout') + ' I got a call about this</button><span class="muted" data-calls="' + inc.id + '">' + callsTxt(inc.calls || 0) + '</span></div>';
+ACT.obCall = async (b) => {
+  const id = +b.dataset.inc, paint = (n) => { document.querySelectorAll('[data-calls="' + id + '"]').forEach((el) => { el.textContent = el.dataset.short ? (n === 1 ? '1 call' : n + ' calls') : callsTxt(n); el.hidden = !n && !!el.dataset.short; }); };
+  try {
+    const r = await api('POST', '/api/outage/incidents/' + id + '/call'); paint(r.calls);
+    toast('Counted. ' + callsTxt(r.calls) + '.', { label: 'Undo', fn: async () => { const u = await api('POST', '/api/outage/incidents/' + id + '/call/undo'); paint(u.calls); } });
+  } catch (e) { toast(e.message); }
 };
 function svcTools(s, i, d) {
   return !d.run ? '' : '<span class="obtools noprint"><button class="ibtn" data-act="obMove" data-id="' + s.id + '" data-dir="-1" title="Move up" aria-label="Move ' + esc(s.name) + ' up"' + (i === 0 ? ' disabled' : '') + '>' + ic('arrowup') + '</button><button class="ibtn" data-act="obMove" data-id="' + s.id + '" data-dir="1" title="Move down" aria-label="Move ' + esc(s.name) + ' down"' + (i === d.services.length - 1 ? ' disabled' : '') + '>' + ic('arrowdown') + '</button><button class="ibtn" data-act="obSvcEdit" data-id="' + s.id + '" title="Edit ' + esc(s.name) + '" aria-label="Edit ' + esc(s.name) + '">' + ic('pencil') + '</button></span>';
@@ -77,7 +87,7 @@ function svcHtml(s, i, d) {
   const msg = inc ? nl(inc.what) : 'All clear.';
   const meta = live ? (s.state === 'maintenance' ? 'Until ' + (inc.endsAt ? whenTxt(inc.endsAt) : 'further notice') : 'Since ' + whenTxt(inc.startsAt)) : inc ? span(inc.startsAt, inc.endsAt) : '';
   return '<article class="card obsvc obtile' + cls + '" data-act="obOpen" data-id="' + s.id + '" tabindex="0" title="Open ' + esc(s.name) + '"><div class="obtitle">' + svcIcon(s.icon) + '<h2>' + esc(s.name) + '</h2></div>' +
-    (live ? pill(s.state) : inc ? pill('maintenance') : '<span class="pill ok">Up</span>') + '<p class="obclamp' + (inc ? '' : ' muted') + '">' + msg + '</p>' + (meta ? '<p class="muted obmeta">' + esc(meta) + '</p>' : '') + '</article>';
+    (live ? pill(s.state) : inc ? pill('maintenance') : '<span class="pill ok">Up</span>') + '<p class="obclamp' + (inc ? '' : ' muted') + '">' + msg + '</p>' + (meta ? '<p class="muted obmeta">' + esc(meta) + (live && inc.calls ? ' · <span data-calls="' + inc.id + '" data-short="1">' + (inc.calls === 1 ? '1 call' : inc.calls + ' calls') + '</span>' : '') + '</p>' : '') + '</article>';
 }
 const tl = (ups, label) => (label ? '<details class="obtl"><summary>' + esc(label) + '</summary>' : '<div class="obtl">') + '<ol>' + ups.map((u) => '<li><span class="obtlt">' + esc(whenTxt(u.at)) + '</span><span class="obtlb"><b>' + (u.kind === 'resolve' && u.by == null ? 'Ended on schedule' : KIND[u.kind] || 'Update') + '</b>' + (u.state && u.kind !== 'resolve' && u.kind !== 'cancel' ? ' ' + pill(u.state) : '') +
   (u.what && !(u.kind === 'resolve' && u.by == null) ? '<br>' + nl(u.what) : '') + (u.todo ? '<br><span class="muted">What to do: ' + esc(u.todo) + '</span>' : '') + (u.by ? '<br><span class="muted">' + esc(u.by) + '</span>' : '') + '</span></li>').join('') + '</ol>' + (label ? '</details>' : '</div>');
@@ -223,7 +233,7 @@ CHANGE.obSummaries = async (el) => { const tid = back(el); try { await api('PUT'
 ACT.obSummary = async (b) => {
   let s; try { s = await api('GET', '/api/outage/incidents/' + b.dataset.id + '/summary'); } catch (e) { return toast(e.message); }
   modal('<div class="obsum"><h2>' + svcIcon(s.icon) + ' ' + esc(s.service) + ': ' + (s.cancelled ? 'cancelled' : 'outage summary') + '</h2><p class="sub">' + esc(s.dept) + '</p>' +
-    '<div class="wbfacts">' + [['Worst it got', s.cancelled ? 'Cancelled' : pill(s.state)], ['Started', esc(whenTxt(s.startsAt))], ['Back up', esc(whenTxt(s.resolvedAt))], ['How long', s.cancelled ? '–' : esc(dur(s.minutes))], ['Reports that led to it', String(s.reports)]].map(([l, v]) => '<div class="wbfact"><span class="l">' + l + '</span><b>' + v + '</b></div>').join('') + '</div>' +
+    '<div class="wbfacts">' + [['Worst it got', s.cancelled ? 'Cancelled' : pill(s.state)], ['Started', esc(whenTxt(s.startsAt))], ['Back up', esc(whenTxt(s.resolvedAt))], ['How long', s.cancelled ? '–' : esc(dur(s.minutes))], ['Reports that led to it', String(s.reports)], ['Customer calls logged', String(s.calls || 0)]].map(([l, v]) => '<div class="wbfact"><span class="l">' + l + '</span><b>' + v + '</b></div>').join('') + '</div>' +
     '<h3>What happened</h3><p>' + nl(s.what) + '</p>' + (s.todo ? '<h3>What agents were told to do</h3><p>' + nl(s.todo) + '</p>' : '') +
     '<h3>Timeline</h3><table><thead><tr><th>When</th><th>What</th><th>Who</th></tr></thead><tbody>' + s.updates.map((u) => '<tr><td class="nowrap">' + esc(whenTxt(u.at)) + '</td><td>' + (KIND[u.kind] || esc(u.kind)) + (STATE[u.state] ? ' ' + pill(u.state) : '') + (u.what ? '<br>' + nl(u.what) : '') + '</td><td>' + esc(u.by || '') + '</td></tr>').join('') + '</tbody></table>' +
     '<p class="sub" style="font-size:12px;margin-top:12px">Put on the board by ' + esc(s.by || 'someone') + (s.resolvedBy ? '; marked up by ' + esc(s.resolvedBy) : '') + '. Only the department’s leads see summaries.</p></div>' +
@@ -260,7 +270,8 @@ function homeCard(r) {
   const html = card('<span class="obhomeh">' + ic('alert') + ' Outage board</span>', '<a href="#/outage">Open</a>', rows.map(({ b, a, kind }) =>
     '<a class="arow obrow st-' + (kind === 'planned' ? 'maintenance' : a.state) + '" href="#/outage/' + b.dept + '"><span class="aic" aria-hidden="true">' + ic(a.icon || 'globe') + '</span><span class="atext"><b>' + esc(a.name) + '</b> ' + (kind === 'planned' ? '<span class="pill info">Planned maintenance</span>' : pill(a.state)) + (many ? ' <span class="muted">' + esc(b.name) + '</span>' : '') +
     '<span class="aprep">' + nl(a.what) + '</span>' + (a.todo ? '<span class="aprep obtodo"><b>What to do:</b> ' + esc(a.todo) + '</span>' : '') +
-    '<span class="aprep muted">' + (kind === 'planned' ? esc(span(a.since, a.until || a.since)) : 'Since ' + esc(whenTxt(a.since)) + (a.until ? ' · ends ' + esc(whenTxt(a.until)) : '')) + '</span></span></a>').join(''), 'dattn outcard');
+    '<span class="aprep muted">' + (kind === 'planned' ? esc(span(a.since, a.until || a.since)) : 'Since ' + esc(whenTxt(a.since)) + (a.until ? ' · ends ' + esc(whenTxt(a.until)) : '')) + '</span></span></a>' +
+    (kind === 'active' ? '<div class="obhomecall">' + callRow({ id: a.id, calls: a.calls }) + '</div>' : '')).join(''), 'dattn outcard');
   return { html, empty: false, top: true };
 }
 

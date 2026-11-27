@@ -211,6 +211,30 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   the switch: chats come back when it's turned on, messages set to send later wait and go out then, and the usual 30-day
   clean-up keeps running. It stays a site-wide switch, not a team module. Bulletin, Cards and the Outage board, which use
   the same department circles, are unaffected.
+- Knowledge check, note links and PDF search (Nov 27):
+  - Knowledge check: on must-read announcements only (bl_posts.quiz; up to 3 questions, 2 to 4 answers, one right).
+    Reading it means passing it (the plain "I've read this" is refused). Wrong answers are named, never the right ones;
+    tries are unlimited. The poster and leads see how many got each question right on the first try (bl_quiz.first) and,
+    under Read by, who hasn't passed. The questions lock once anyone has answered. Not offered on a shadow's drafts.
+  - Note links: [[Title]] in personal notes links the note with that title (case doesn't matter; templates left out);
+    typing [[ offers titles; Linked from lists backlinks. Worked out in the browser from the person's own notes, so
+    nothing new is stored or shared. Renaming a note doesn't rewrite links to it (turned down for now: silent edits to
+    other notes).
+  - PDF search: server/pdftext.js, no dependencies (Node's zlib): ToUnicode maps, two-byte fonts, object streams,
+    ASCII85 + Flate. Scanned and password-protected PDFs give nothing. Same 10 MB limit and memory-only rule as the
+    other documents. Same-line moves add no space (search matches parts of words, so a missing space costs less than a
+    stray one).
+- Status nudge, outage calls and meeting notes (Nov 27):
+  - Status nudge: when one of your own timed events, or an invite you accepted, starts (within 5 minutes), a quiet card
+    offers Away; when it ends, Available again, only if you took the first offer and are still on that Away. Only while
+    you're Available, only with Team status on, never changes status by itself, no sound. Shifts, team events and
+    several-day events are left out. Remembered per browser like alerts.
+  - "I got a call about this" (Outage board): anyone who reads the board counts a call on an outage that's going on (not
+    planned maintenance that hasn't started); everyone sees the total, never who (ob_calls keeps the user only for Undo
+    and the double-click guard: 5 seconds); the summary shows the total; calls go with the outage when history ages out.
+    Not audited (too frequent to be useful).
+  - Meeting notes: Take notes on an event with invitees starts with "Invited: …" (the owner) or "Invited by …" (an
+    invitee, who never sees the other invitees), then Agenda, Notes and Next steps. Other events still start blank.
 - Weather card (Nov 27): an optional Home card (off until someone adds it; movable) for each person's own ZIP: now,
   the next 12 hours, 5 days, warnings and the radar, from the US National Weather Service, °F or °C.
   - Each person's browser fetches it, not the server (owner's choice: a mostly work-from-home crew means close to one ZIP

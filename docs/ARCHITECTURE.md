@@ -8,6 +8,7 @@ A map of how CrewDesk is put together, for developers and AI assistants. The rul
 server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore, My department, an org chart (/api/org)
 server/teamnotes.js    team notes (one rich page per team per day, with private drafts), 1x1s, pictures, the HTML sanitizer, director status
 server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords); invitations read-only
+server/pdftext.js      The words in a PDF for Search everything (no dependencies): fonts' ToUnicode maps, object streams, Flate/ASCII85
 server/weather.js      Weather card: the admin switch, a ZIP to a point (weather-zips.txt), the CSP's two NWS addresses
 server/weather-zips.txt  ZIP Code Tabulation Areas and a point in each (Census Bureau, public domain), for the Weather card
 server/invites.js      Calendar invites: people invited to someone's own event (cal_invites), answers, their own alerts, canceled notes
@@ -48,7 +49,7 @@ server/metrics.js      Agent metrics (a team module): the weekly report's By Age
                        My metrics (team module mymetrics): an agent's own row only
 server/transfer.js     moving an agent to another team or department: what follows, who holds the 1x1, Undo, notices
 server/pto.js          PTO limits and the Department time off calendar: Pre-planned hours only; a heads-up, never a block
-server/bulletin.js     Bulletin: announcements with "read by" (or must read), polls, quick links, posts that go up later, the archive (team or department), and a new agent's onboarding checklist
+server/bulletin.js     Bulletin: announcements with "read by" (or must read, with an optional knowledge check), polls, quick links, posts that go up later, the archive (team or department), and a new agent's onboarding checklist
 server/checklists.js   Checklists: each person's own lists with a schedule (owner-only planner data), shown on their own Calendar
 server/games.js        quick game cards: lights out, minesweeper, sliding tiles, make the number (daily boards), typing sprint, memory match; private scores
 server/sudoku.js       the mini sudoku's daily 6×6 grid, made from the date (one solution, same for everyone)
@@ -70,7 +71,7 @@ server/recap.js        Your year in CrewDesk: each person's own look back at the
                        January and never stored; `recap_seen` marks it closed for good
 server/pulse.js        Team pulse: pulses a team's manager sends by hand or weekly (`pulses`, `pulse_settings`), who was asked and whether they answered or skipped (`pulse_asked`), and the answers with no person or time (`pulse_answers`); the director's scores
 server/prep.js         1x1 prep (a manager's tool): what's happened since the last 1x1, worked out when opened; `prep_settings` (Break/Lunch section per team)
-server/outage.js       Outage board (a department module, switch in `ob_dept`, not `team_modules`): services, incidents, updates, reports, Outage team, 7/14/30-day history, optional outage summaries
+server/outage.js       Outage board (a department module, switch in `ob_dept`, not `team_modules`): services, incidents, updates, reports, customer call counts, Outage team, 7/14/30-day history, optional outage summaries
 server/cards.js        Cards (always on): birthday and other cards, signatures (note + picture/GIF or sticker), birthdays; hidden from the recipient until the day
 server/public/
   index.html           the one page; loads the scripts below with ?v= cache-busting tags

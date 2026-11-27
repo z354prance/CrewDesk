@@ -122,17 +122,47 @@ test('modules: bulletin, send later, build checklists, training plans, outage su
     assert.ok(!('plan' in (await W.tay.get('/api/crosstrain')).json.depts[0].teams.find((x) => x.id === A).people.find((p) => p.id === W.ids.jakePerson).levels[sk]), 'Trained ends the plan');
   });
 
-  await t.test('search looks inside Word, text and Markdown files, only ones you can open', async () => {
+  await t.test('bulletin: a knowledge check on a must-read', async () => {
+    const post = (b) => W.tay.post('/api/bulletin', { kind: 'announce', scope: 't' + A, title: 'Chargebacks', body: 'How we handle them now.', must: true, ...b });
+    const Q = [{ q: 'Who gets chargebacks?', options: ['Billing desk', 'Tier 1', 'Nobody'], correct: 0 }, { q: 'How fast?', options: ['Same day', 'Within 3 days'], correct: 1 }];
+    assert.equal((await post({ quiz: [Q[0], Q[0], Q[0], Q[0]] })).status, 400, 'up to 3');
+    assert.equal((await post({ quiz: [{ q: 'Only one?', options: ['Yes'], correct: 0 }] })).status, 400, '2 to 4 answers');
+    assert.equal((await post({ quiz: [{ q: 'Which?', options: ['A', 'B'], correct: 2 }] })).status, 400, 'a right answer that exists');
+    const plain = await W.tay.post('/api/bulletin', { kind: 'announce', scope: 't' + A, title: 'Not a must-read', quiz: Q });
+    assert.ok(!('quiz' in (await W.jake.get('/api/bulletin')).json.posts.find((p) => p.id === plain.json.id)), 'only on a must-read');
+    const m = await post({ quiz: Q }); assert.equal(m.status, 200, m.text); const id = m.json.id, url = '/api/bulletin/' + id;
+    const seen = (await W.jake.get('/api/bulletin')).json.posts.find((p) => p.id === id);
+    assert.deepEqual(seen.quiz, Q.map((x) => ({ q: x.q, options: x.options }))); assert.ok(!JSON.stringify(seen).includes('correct') && !('quizAnswers' in seen) && !('quizStats' in seen), 'never the answers');
+    assert.match((await W.jake.post(url + '/read')).json.error, /Answer the questions/);
+    assert.equal((await W.jake.post(url + '/answer', { answers: [0] })).status, 400, 'every question');
+    assert.deepEqual((await W.jake.post(url + '/answer', { answers: [0, 0] })).json, { passed: false, wrong: [1] });
+    assert.ok((await W.jake.get('/api/bulletin/mustread')).json.posts.some((p) => p.id === id), 'still to do');
+    assert.deepEqual((await W.jake.post(url + '/answer', { answers: [0, 1] })).json, { passed: true, wrong: [] });
+    assert.ok(!(await W.jake.get('/api/bulletin/mustread')).json.posts.some((p) => p.id === id)); assert.equal((await W.jake.get('/api/bulletin')).json.posts.find((p) => p.id === id).read, true);
+    assert.equal((await W.lani.post(url + '/answer', { answers: [0, 1] })).json.passed, true);
+    assert.equal((await W.olive.post(url + '/answer', { answers: [0, 1] })).status, 404, 'not another team');
+    assert.equal((await W.tay.post(url + '/answer', { answers: [0, 1] })).status, 403, 'not the poster');
+    const lead = (await W.tay.get('/api/bulletin')).json.posts.find((p) => p.id === id);
+    assert.deepEqual(lead.quizStats, [{ right: 2, of: 2 }, { right: 1, of: 2 }], 'first tries'); assert.deepEqual(lead.quizAnswers, [0, 1]);
+    assert.match((await W.tay.patch(url, { quiz: [Q[0]] })).json.error, /can’t change/);
+    assert.equal((await W.tay.patch(url, { title: 'Chargebacks (updated)' })).status, 200, 'the rest can');
+  });
+
+  await t.test('search looks inside Word, PDF, text and Markdown files, only ones you can open', async () => {
     assert.equal((await W.tay.put('/api/teams/' + A + '/modules', { files: true })).status, 200);
     const S = (await W.tay.get('/api/files')).json.teams.find((x) => x.team === A).id;
     const up = (c, sp, name, data) => c.req('POST', '/api/files/space/' + sp + '/upload?name=' + encodeURIComponent(name), Buffer.from(data), { 'Content-Type': 'application/octet-stream' });
     assert.equal((await up(W.tay, S, 'Refunds.docx', docx('Refunds over two hundred need a lead &amp; a ticket number'))).status, 200);
     assert.equal((await up(W.tay, S, 'Phones.md', '# Phone tree\nPress 4 for the escalation queue.')).status, 200);
+    const body = 'BT /F1 12 Tf 72 720 Td (Chargebacks go to the billing desk.) Tj ET';   // a PDF with plain text (server/pdftext.js)
+    const pdfFile = '%PDF-1.4\n1 0 obj\n<< /Type /Page /Resources << /Font << /F1 2 0 R >> >> /Contents 3 0 R >>\nendobj\n2 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n3 0 obj\n<< /Length ' + body.length + ' >>\nstream\n' + body + '\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n';
+    assert.equal((await up(W.tay, S, 'Billing.pdf', pdfFile)).status, 200);
     const mine = (await W.olive.get('/api/files')).json;   // Olive's own My files: nobody else's
     const OS = mine.me && mine.me.id; if (OS) assert.equal((await up(W.olive, OS, 'Private.txt', 'escalation plan for Team B only')).status, 200);
     const find = async (c, term) => { for (let i = 0; i < 40; i++) { const g = (await c.get('/api/search?q=' + encodeURIComponent(term))).json.groups.find((x) => x.kind === 'fileText'); if (g) return g.items; await new Promise((r) => setTimeout(r, 100)); } return []; };
     const r = await find(W.jake, 'ticket number'); assert.deepEqual(r.map((x) => x.name), ['Refunds.docx']); assert.match(r[0].snippet, /lead & a ticket number/);
     assert.deepEqual((await find(W.jake, 'escalation')).map((x) => x.name), ['Phones.md'], 'not Olive’s private file');
+    assert.deepEqual((await find(W.jake, 'billing desk')).map((x) => x.name), ['Billing.pdf'], 'PDFs too');
     assert.deepEqual((await find(W.olive, 'ticket number')), [], 'not another team’s files');
     const ad = (await W.admin.get('/api/search?q=escalation')).json.groups || []; assert.ok(!ad.some((x) => x.kind === 'fileText'), 'never admins');
   });

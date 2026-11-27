@@ -112,6 +112,27 @@ test('the outage board', async (t) => {
     assert.match((await tay.post('/api/outage/incidents/' + h.id + '/reopen')).json.error, /can’t be undone/, 'after 10 minutes it stays resolved');
   });
 
+  await t.test('"I got a call about this": everyone in the department counts calls; only the total shows', async () => {
+    const r = await tay.post('/api/outage/services/' + hosting + '/set', { state: 'down', what: 'Sites are down again.' }); assert.strictEqual(r.status, 200, r.text);
+    const inc = r.json.service.incident.id, url = '/api/outage/incidents/' + inc + '/call';
+    assert.strictEqual((await jake.post(url)).json.calls, 1);
+    assert.strictEqual((await jake.post(url)).json.calls, 1, 'a double click counts once');
+    db().prepare('UPDATE ob_calls SET at=at-?').run(10e3);
+    assert.strictEqual((await jake.post(url)).json.calls, 2);
+    assert.strictEqual((await dina.post(url)).json.calls, 3, 'the director too');
+    for (const c of [olive, admin]) assert.strictEqual((await c.post(url)).status, 403, 'not another department, never an admin');
+    const seen = (await board(lani)).services[0].incident; assert.strictEqual(seen.calls, 3);
+    assert.ok(!JSON.stringify(await board(lani)).includes('user_id'), 'never who');
+    assert.strictEqual((await lani.get('/api/outage')).json.boards[0].active[0].calls, 3, 'on the Home card too');
+    assert.strictEqual((await jake.post(url + '/undo')).json.calls, 2, 'Undo takes back your own last one');
+    assert.strictEqual((await lani.post(url + '/undo')).json.calls, 2, 'nobody else’s');
+    await tay.put(base + '/settings', { summaries: true });
+    await tay.post('/api/outage/services/' + hosting + '/set', { state: 'up', what: 'Back.' });
+    assert.match((await jake.post(url)).json.error, /over/, 'only while it’s going on');
+    assert.strictEqual((await tay.get('/api/outage/incidents/' + inc + '/summary')).json.calls, 2, 'the summary has the total');
+    await tay.put(base + '/settings', { summaries: false });
+  });
+
   await t.test('maintenance: planned for later, running now, and ending on its own', async () => {
     const bad1 = await tay.post('/api/outage/services/' + email + '/set', { state: 'maintenance', what: 'Mail upgrade', startDay: tomorrow(), startTime: '02:00', endDay: tomorrow(), endTime: '01:00' });
     assert.match(bad1.json.error, /end after it starts/);

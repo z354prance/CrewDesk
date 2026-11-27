@@ -441,6 +441,11 @@ list of rules.
 - **Team and department events** (`team_events`, `/api/cal/team-events`): a team's manager posts to their team, a director to their department or its teams. `/api/cal` adds them, read-only, for the
   team's agents (extra teams too), manager and director, or everyone in the department, in the viewer's zone. They never become `cal_events` rows (planner data stays owner-only), aren't in CalDAV, and
   `teamevent.*` audit entries hold no titles and are hidden from the admin's log.
+- **Bulletin knowledge check** (`bl_posts.quiz`, `bl_quiz`, `POST /api/bulletin/:id/answer`): must-read only; the right
+  answers (`correct`) never go to readers, only to the poster and leads (`quizAnswers`, `quizStats`); passing marks it read.
+- **PDF text** (`server/pdftext.js`): used only by Files' memory-only search index; never stored.
+- **Outage calls** (`ob_calls`, `POST /api/outage/incidents/:id/call` and `/call/undo`): anyone who reads the board, on a live
+  outage only; outputs carry only the total (`calls`), never who.
 - **Weather card** (`server/weather.js`, `public/weather.js`): each person's browser fetches from the National Weather
   Service itself. The CSP adds exactly `connect-src https://api.weather.gov` and `img-src https://radar.weather.gov`, and
   only while the admin switch (`app_settings.weather`, on to start) is on; scripts stay `'self'`. The server only maps a
