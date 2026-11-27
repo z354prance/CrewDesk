@@ -3427,3 +3427,61 @@ body:has(.dpages) #toast{bottom:76px}   /* above Home's page buttons */
 .wknow{position:absolute;left:0;right:0;height:2px;background:var(--bad-fg);pointer-events:none}
 .wknow::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--bad-fg)}
 .wkev.short{flex-direction:row;gap:6px;align-items:baseline;padding:2px 6px}.wkev.short b{flex:0 1 auto;min-width:0}.wkev.short span{flex:0 100 auto;min-width:0;overflow:hidden}
+/* Calendar › List (renderCalList() in app-planner.js), and Join buttons for meeting links */
+.callist{display:flex;flex-direction:column}
+.lsday{border-bottom:1px solid var(--line);padding:8px 16px 12px}
+.lsday:last-child{border-bottom:0}.lsday.sel{background:color-mix(in srgb,var(--accent) 4%,transparent)}
+.lshead{all:unset;cursor:pointer;display:flex;gap:8px;align-items:center;padding:8px 0;font-size:15px}
+.lshead:hover b{color:var(--accent)}
+.lsrow{display:flex;gap:12px;align-items:center;padding:6px 0;min-height:32px;color:var(--ink);text-decoration:none}
+a.lsrow:hover b{color:var(--accent)}
+.lstime{flex:none;width:130px;font-size:13px;color:var(--muted)}
+.lsrow .dot{width:10px;height:10px;border-radius:50%;background:var(--ev,var(--ev-blue));flex:none}
+.lsrow .chip{flex:none}
+.lsopen{all:unset;cursor:pointer;display:flex;flex-direction:column;flex:1;min-width:0}
+.lsopen b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lsopen .muted{font-size:12px}
+.lsopen:hover b{color:var(--accent)}
+.lsrow .btn,.evjoin{flex:none;display:inline-flex;gap:4px;align-items:center;text-decoration:none}
+.evjoin{display:flex!important;width:max-content;margin:-2px 0 10px 12px}
+.ringcard a.btn{text-decoration:none;display:inline-flex;gap:4px;align-items:center}
+
+/* Calendar layers: shifts from Schedules, My commitments, and dragging in the week view */
+.wkshift{all:unset;box-sizing:border-box;position:absolute;left:2px;width:7px;cursor:pointer;z-index:1}
+.wkshift span{position:absolute;left:0;right:0;background:var(--ev,var(--accent));border-radius:var(--r-xxs)}
+.wkshift:hover span{filter:brightness(1.15)}.wkshift:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.chip.shiftbar{background:color-mix(in srgb,var(--ev,var(--accent)) 14%,transparent);color:var(--ink);border-left:3px solid var(--ev,var(--accent));border-radius:var(--r-xxs)}
+.wkcm{all:unset;box-sizing:border-box;position:absolute;left:12px;right:2px;height:20px;margin-top:-10px;z-index:2;cursor:pointer;display:flex;align-items:center;gap:4px;padding:0 6px;border-radius:var(--r-pill);font-size:11px;background:var(--panel);color:var(--accent-deep);border:1px solid var(--accent);box-shadow:var(--sh-1)}
+.wkcm svg{width:12px;height:12px;flex:none}.wkcm span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wkcm.late{border-color:var(--amber);color:var(--warn-fg);background:var(--warn-bg)}
+.wkcm:hover{filter:brightness(1.05)}
+.chip.cmchip{--ev:var(--accent);display:flex;align-items:center;gap:4px}.chip.cmchip svg{width:12px;height:12px;flex:none}.chip.cmchip.late{--ev:var(--amber)}
+.evrow.cmev b svg{width:14px;height:14px;vertical-align:-2px}.evrow.cmev.late{border-color:var(--warn-line);background:var(--warn-bg)}
+.lsrow.lscm.late .lstime{color:var(--warn-fg);font-weight:600}
+.wkev[data-drag]{touch-action:none;user-select:none}
+.wkev.dragging{z-index:5;opacity:.9;box-shadow:var(--sh-2);cursor:grabbing;transition:none}
+.wkgrip{position:absolute;left:0;right:0;bottom:0;height:7px;cursor:ns-resize}
+.wkgrip::after{content:"";position:absolute;left:50%;bottom:2px;width:18px;margin-left:-9px;height:2px;border-radius:1px;background:currentColor;opacity:0;transition:opacity .15s}
+.wkev:hover .wkgrip::after{opacity:.6}
+
+/* Calendar invites and notes for events */
+.invchips{display:flex;flex-wrap:wrap;gap:6px}.invchips:empty{display:none}
+.invchip{display:inline-flex;align-items:center;gap:6px;padding:2px 4px 2px 3px;border:1px solid var(--line);border-radius:var(--r-pill);font-size:13px;font-weight:400;background:var(--panel)}
+.invchip .ibtn{width:22px;height:22px}.invchip .ibtn svg{width:12px;height:12px}
+.invans{font-size:11px;font-weight:600;padding:1px 6px;border-radius:var(--r-pill);background:var(--x-pill-bg);color:var(--x-pill-fg)}.invans.ok{background:var(--ok-bg);color:var(--ok-fg)}.invans.bad{background:var(--bad-bg);color:var(--bad-fg)}
+.invsearch{position:relative;display:block}.invsearch input{width:100%}
+.invpick{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:5;display:flex;flex-direction:column;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh-2);font-weight:400}
+.invpick[hidden]{display:none}.invpick>.muted{padding:8px}
+.invpick button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--r-sm);cursor:pointer;font-size:14px}
+.invpick button:hover,.invpick button:focus-visible{background:var(--panel2)}.invpick button .muted{margin-left:auto;font-size:12px}
+.invanswer{display:flex;align-items:center;gap:8px;margin:14px 0;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md)}.invanswer>span{margin-right:auto;font-weight:600}
+.invanswer .btn.on{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-line)}
+.wkev.invpend{background:var(--panel);color:var(--ev,var(--ev-blue));border:1.5px dashed var(--ev,var(--ev-blue))}
+.chip.invpend{background:transparent;color:var(--ink);outline:1px dashed var(--ev,var(--ev-blue));outline-offset:-1px}
+.evrow.invpend{border-style:dashed;border-left-style:solid}
+.lsopen.invpend b{font-style:italic}
+.evrow b .pill{font-size:11px;padding:1px 7px;vertical-align:1px;margin-left:4px}.evrow b .pill svg{width:11px;height:11px;vertical-align:-1px}
+.lsopen b .pill{font-size:11px;padding:1px 7px;margin-left:6px;font-style:normal}.lsopen b .pill svg{width:11px;height:11px;vertical-align:-1px}
+.evnote svg{width:13px;height:13px;vertical-align:-1px;color:var(--muted)}
+.wkev b svg,.lsopen b>svg{width:11px;height:11px;vertical-align:-1px;margin-right:1px}
+.nevline{display:flex;align-items:center;gap:6px;margin:0;padding:6px 20px 0;font-size:13px;color:var(--muted)}.nevline svg{width:14px;height:14px}
+.invchip .av,.invpick .av{width:22px;height:22px;min-width:22px;font-size:10px}

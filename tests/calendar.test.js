@@ -30,3 +30,19 @@ test('planner calendar', async (t) => {
     assert.strictEqual((await new Client(srv.url).get('/api/cal?from=2026-11-02&to=2026-11-08')).status, 401);
   });
 });
+
+test('meeting links on events', async (t) => {
+  const { startServer, seed } = require('./helpers');
+  const srv = await startServer(); t.after(() => srv.stop());
+  const W = await seed(srv.url);
+  assert.equal((await W.lani.post('/api/cal/events', { title: 'Standup', date: '2026-12-01', start_time: '09:00', link: 'javascript:alert(1)' })).status, 400, 'only http and https');
+  assert.equal((await W.lani.post('/api/cal/events', { title: 'Standup', date: '2026-12-01', start_time: '09:00', link: 'meet.example' })).status, 400, 'a whole link');
+  const r = await W.lani.post('/api/cal/events', { title: 'Standup', date: '2026-12-01', start_time: '09:00', end_time: '09:15', link: 'https://meet.example.com/j/123?pwd=abc' });
+  assert.equal(r.status, 200, r.text);
+  const ev = (await W.lani.get('/api/cal?from=2026-12-01&to=2026-12-01')).json.events.find((e) => e.title === 'Standup');
+  assert.equal(ev.link, 'https://meet.example.com/j/123?pwd=abc');
+  const ics = (await W.lani.get('/api/cal/export')).text;
+  assert.match(ics, /\r?\nURL:https:\/\/meet\.example\.com\/j\/123\?pwd=abc\r?\n/, 'calendar apps get it as the event’s URL');
+  assert.equal((await W.lani.patch('/api/cal/events/' + ev.id, { link: '' })).status, 200);
+  assert.equal((await W.lani.get('/api/cal?from=2026-12-01&to=2026-12-01')).json.events.find((e) => e.id === ev.id).link, '', 'cleared');
+});

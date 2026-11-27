@@ -66,6 +66,7 @@ test('floating breaks and lunch', async (t) => {
     const ev = (await W.lani.get('/api/cal?from=' + today + '&to=' + today)).json.events.find((e) => e.title === 'Work shift');
     assert.ok(!/Lunch$/m.test(ev.details.split('\n').filter((x) => /–/.test(x) && !/when you need/.test(x)).join('\n')), 'no planned lunch in her Calendar');
     assert.match(ev.details, /2 breaks and lunch \(between 9am and 2pm\), when you need them/);
+    assert.deepStrictEqual(JSON.parse(ev.shift_blocks), [], 'the week view marks no planned lunch either');
     const sh = (await W.lani.get('/api/people/' + W.ids.laniPerson + '/shifts?from=' + today)).json.days;
     assert.strictEqual(sh[today], 8.5, '9 hours less a 30-minute lunch');
   });

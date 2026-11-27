@@ -1666,6 +1666,8 @@ addCol('sessions', 'ua', 'TEXT');   // the browser that signed in (Account › W
 addCol('sessions', 'back_to', 'INTEGER');   // a demo account opened from Dev: the admin it goes back to
 addCol('users', 'prefs', 'TEXT');
 addCol('notes', 'folder_id', 'INTEGER REFERENCES note_folders(id) ON DELETE SET NULL');   // Personal notes folders
+addCol('notes', 'event_ref', 'TEXT');   // a note taken on a calendar event: 'e:<own event>', 't:<team or department event>' or 'i:<invite>'
+addCol('notes', 'event_on', 'TEXT');    // ... and the day it happens (a repeating event gets one note per day)
 addCol('users', 'dav_created', 'INTEGER');
 addCol('users', 'temp_until', 'INTEGER');   // when a temporary password stops working (null: not a temporary password)
 // temporary passwords given before they expired: a week from this upgrade, once
@@ -1681,6 +1683,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS cal_categories(
 CREATE UNIQUE INDEX IF NOT EXISTS cal_categories_slug ON cal_categories(user_id, slug);`);
 addCol('cal_events', 'category_id', 'INTEGER');
 addCol('cal_events', 'tz', 'TEXT');
+addCol('cal_events', 'link', "TEXT NOT NULL DEFAULT ''");   // a meeting link (Teams, Zoom…): a Join button on the event and its alert
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 const CAT_COLORS = ['#2F5BEA', '#15803D', '#B91C1C', '#C2410C', '#7C3AED', '#0E7490', '#BE185D', '#64748B'];
 function categories(userId) {   // every person always has at least one category
@@ -1709,6 +1712,14 @@ const COLORS = ['blue', 'green', 'red', 'orange', 'purple', 'gray'];
 const SOUNDS = require('./sounds.js');   // alert sounds by name (made in the browser)
 const isTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const jsonArr = (s) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v : []; } catch { return []; } };
+// a meeting link: a full http(s) web address up to 500 characters, or empty
+function meetingLink(v) {
+  const s = String(v ?? '').trim(); if (!s) return '';
+  let u; try { u = new URL(s); } catch { bad('Paste the whole meeting link, starting with https://'); }
+  if (!['http:', 'https:'].includes(u.protocol)) bad('A meeting link starts with https:// or http://');
+  if (u.href.length > 500) bad('That meeting link is too long.');
+  return u.href;
+}
 function cleanEvent(b) {
   const e = { title: str(b.title, 200, 'Title'), date: isDate(b.date) ? b.date : bad('Choose a date.') };
   e.start_time = b.start_time ? (isTime(b.start_time) ? b.start_time : bad('Enter a valid start time.')) : null;
@@ -1730,16 +1741,13 @@ function cleanEvent(b) {
   if (e.until && e.until < e.date) bad('The repeat end date is before the start date.');
   const ex = Array.isArray(b.exceptions) ? b.exceptions : [];
   if (ex.some((d) => !isDate(d))) bad('Bad skipped date.'); e.exceptions = JSON.stringify([...new Set(ex)].sort().slice(-2000));
-  const al = Array.isArray(b.alerts) ? b.alerts : []; if (al.length > 5) bad('Up to 5 alerts per event.');
-  e.alerts = JSON.stringify(al.map((a) => {
-    const m = Math.round(+a.minutes); if (!(m >= 0 && m <= 40320)) bad('Alerts can be up to 4 weeks before.');
-    return { minutes: m, sound: SOUNDS.includes(a.sound) ? a.sound : bad('Choose an alert sound.') };
-  }));
+  e.alerts = cleanAlerts(b.alerts);
   e.details = String(b.details ?? '').slice(0, 10000);
+  e.link = meetingLink(b.link);
   e.tz = validZone(b.tz) ? b.tz : null;   // the time zone its clock times are in (none: CrewDesk's own)
   return e;
 }
-const EV_COLS = ['category_id', 'title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details', 'tz'];
+const EV_COLS = ['category_id', 'title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details', 'link', 'tz'];
 const eventOut = (r) => ({ ...r, weekdays: jsonArr(r.weekdays), exceptions: jsonArr(r.exceptions), alerts: jsonArr(r.alerts) });
 // dates are handled as UTC midnight so daylight-saving changes never shift a day
 const D = (s) => new Date(s + 'T00:00:00Z'), ds = (d) => d.toISOString().slice(0, 10);
@@ -1756,6 +1764,14 @@ const dayDiff = (a, b) => Math.round((D(a) - D(b)) / 86400e3);
 // one clock time (day + "HH:MM") from one zone to another
 const moveTime = (from, to, day, time) => { const w = wallZ(to, atZ(from, day, tmin(time))); return { day: w.day, time: thhmm(w.min) }; };
 // the event as someone in zone `vz` sees it (a new object; the same one when nothing moves)
+// an event's alerts, as stored: up to 5, each up to 4 weeks before, with a known sound (also an invitee's own alerts)
+function cleanAlerts(v) {
+  const al = Array.isArray(v) ? v : []; if (al.length > 5) bad('Up to 5 alerts per event.');
+  return JSON.stringify(al.map((a) => {
+    const m = Math.round(+(a && a.minutes)); if (!(m >= 0 && m <= 40320)) bad('Alerts can be up to 4 weeks before.');
+    return { minutes: m, sound: SOUNDS.includes(a.sound) ? a.sound : bad('Choose an alert sound.') };
+  }));
+}
 function zoneView(ev, vz) {
   const ez = ev.tz || HOME_TZ; if (!ev.start_time || ez === vz) return ev;
   const s = moveTime(ez, vz, ev.date, ev.start_time), dd = dayDiff(s.day, ev.date), out = { ...ev, tz: vz, tzFrom: ez, date: s.day, start_time: s.time };
@@ -1817,8 +1833,13 @@ route('GET', '/api/cal', ({ user, url }) => {
   if (!isDate(from) || !isDate(to) || to < from) bad('Choose a date range.');
   if ((D(to) - D(from)) / 86400e3 > 400) bad('That range is too long.');
   const cats = categories(user.id), events = [], vz = userTz(user), wide = (d, n) => ds(plusDays(D(d), n));
-  for (const r of q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR COALESCE(end_date,date)>=?)").all(user.id, wide(to, 1), wide(from, -1))) events.push(...viewOccurrences(eventOut(r), from, to, vz));
+  const own = q("SELECT * FROM cal_events WHERE user_id=? AND date<=? AND (repeat<>'none' OR COALESCE(end_date,date)>=?)").all(user.id, wide(to, 1), wide(from, -1)), inv = INV.inviteesOf(own.map((r) => r.id));
+  for (const r of own) events.push(...viewOccurrences({ ...eventOut(r), ...(inv.has(r.id) ? { invitees: inv.get(r.id) } : {}) }, from, to, vz));   // who they invited, and each answer
   events.push(...teamEventsFor(user, from, to, vz));   // their teams' and department's events, read-only here
+  events.push(...INV.forViewer(user, from, to, vz));   // events they're invited to, read-only: no details
+  // notes taken on an event (Take notes): which event and day each is for
+  const evNotes = new Map(q('SELECT id, event_ref, event_on FROM notes WHERE user_id=? AND event_ref IS NOT NULL AND event_on BETWEEN ? AND ?').all(user.id, from, to).map((n) => [n.event_ref + '@' + n.event_on, n.id]));
+  for (const e of events) { const k = evRef(e) + '@' + e.occurs; if (evNotes.has(k)) e.noteId = evNotes.get(k); }
   events.sort((a, b) => (a.occurs + (a.start_time || '') + a.title).localeCompare(b.occurs + (b.start_time || '') + b.title));
   // the person's own absence entries, read-only
   const absences = user.person_id ? q('SELECT id, date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date').all(user.person_id, from, to) : [];
@@ -1957,27 +1978,29 @@ route('POST', '/api/me/import', { stream: true }, async ({ user, req, url }) => 
 });
 const ownCat = (userId, id) => { const list = categories(userId); return (list.find((c) => c.id === +id) || list[0]).id; };
 function insertEvent(userId, e, uid, href) {
-  uid = uid || crypto.randomUUID(); e = { ...e, category_id: ownCat(userId, e.category_id) };
+  uid = uid || crypto.randomUUID(); e = { link: '', ...e, category_id: ownCat(userId, e.category_id) };   // events made elsewhere (Schedules' shifts) have no meeting link
   const r = q(`INSERT INTO cal_events(user_id,uid,href,${EV_COLS.join(',')},created_at,updated_at) VALUES(?,?,?,${EV_COLS.map(() => '?').join(',')},?,?)`).run(userId, uid, href || uid + '.ics', ...EV_COLS.map((k) => e[k] ?? null), now(), now());
   return r.lastInsertRowid;
 }
 function updateEvent(userId, id, e) {
-  e = { ...e, category_id: ownCat(userId, e.category_id) };
+  e = { link: '', ...e, category_id: ownCat(userId, e.category_id) };
   q(`UPDATE cal_events SET ${EV_COLS.map((k) => k + '=?').join(',')}, updated_at=? WHERE id=? AND user_id=?`).run(...EV_COLS.map((k) => e[k] ?? null), now(), id, userId);
 }
 // times typed in the app are in the person's own zone; HOME_TZ is stored as none, like events from before zones
 const myZone = (user) => { const z = userTz(user); return z === HOME_TZ ? null : z; };
 route('POST', '/api/cal/events', ({ user, body }) => {
   const id = insertEvent(user.id, { ...cleanEvent(body), tz: myZone(user) });
+  if (body && body.invitees) INV.setInvitees(user, id, body.invitees);   // people invited (Calendar invites)
   return { event: zoneView(eventOut(q('SELECT * FROM cal_events WHERE id=?').get(id)), userTz(user)) };
 });
 route('PATCH', '/api/cal/events/:id', ({ user, params, body }) => {
   const old = eventOut(ownEvent(user, params.id)), vz = userTz(user);   // changing it moves it into their zone, as they see it
   updateEvent(user.id, old.id, { ...cleanEvent({ ...zoneView(old, vz), ...body }), tz: myZone(user) });
+  if (body && body.invitees) INV.setInvitees(user, old.id, body.invitees);
   return { event: zoneView(eventOut(q('SELECT * FROM cal_events WHERE id=?').get(old.id)), vz) };
 });
 route('DELETE', '/api/cal/events/:id', ({ user, params }) => {
-  const ev = ownEvent(user, params.id); q('DELETE FROM cal_events WHERE id=? AND user_id=?').run(ev.id, user.id); return { ok: true };
+  const ev = ownEvent(user, params.id); INV.eventDeleted(user, ev); q('DELETE FROM cal_events WHERE id=? AND user_id=?').run(ev.id, user.id); return { ok: true };
 });
 // ---------- team and department events: one event on the calendar of everyone on a team, or in a department ----------
 // A team's manager posts to their team; a director to their department or any team in it. Everyone on the team (agents on it as
@@ -2011,6 +2034,8 @@ function teamEventOut(r, user, post) {
   return { ...eventOut({ ...e, exceptions: '[]', alerts: '[]' }), id: 't' + r.id, ext: true, shared: r.scope, scopeId: r.scope_id, cal: name, color: TEAM_EV_COLOR[r.scope], tz: r.tz, category_id: null,
     by: (q('SELECT name FROM users WHERE id=?').get(r.created_by) || {}).name || null, canEdit: canEditTeamEvent(user, r, post) };
 }
+// Calendar invites (server/invites.js): people invited to someone's own event
+const INV = require('./invites.js')({ db, q, now, route, bad, deny, tx, eventOut, viewOccurrences, cleanAlerts, userTz });
 function teamEventsFor(user, from, to, vz) {
   const v = eventViewScopes(user), post = eventPostScopes(user), out = [];
   const rows = (scope, ids) => (ids.length ? q('SELECT * FROM team_events WHERE scope=? AND deleted_at IS NULL AND scope_id IN (' + ids.map(() => '?').join(',') + ')').all(scope, ...ids) : []);
@@ -2204,10 +2229,24 @@ route('GET', '/api/notes', ({ user, url }) => {
   return { notes: (s ? q("SELECT * FROM notes WHERE user_id=? AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\') ORDER BY " + NF.ORDER).all(user.id, like, like)
     : q('SELECT * FROM notes WHERE user_id=? ORDER BY ' + NF.ORDER).all(user.id)), bin: NB.count({ kind: 'p', user_id: user.id }) };
 });
+// the event a note is for: one of their own, a team or department event they see, or one they're invited to
+const evRef = (e) => (typeof e.id === 'number' ? 'e:' + e.id : String(e.id)[0] + ':' + String(e.id).slice(1));
+function noteEventRef(user, b) {
+  if (!b || b.eventRef == null) return null;
+  const m = /^([eti]):(\d+)$/.exec(String(b.eventRef)); if (!m || !isDate(b.eventOn)) bad('Pick the event.');
+  const id = +m[2], v = eventViewScopes(user);
+  const ok = m[1] === 'e' ? !!q('SELECT 1 FROM cal_events WHERE id=? AND user_id=?').get(id, user.id)
+    : m[1] === 'i' ? INV.exists(user, id)
+    : (() => { const r = q('SELECT scope, scope_id FROM team_events WHERE id=? AND deleted_at IS NULL').get(id); return !!r && (r.scope === 'team' ? v.teams : v.depts).includes(r.scope_id); })();
+  if (!ok) deny();
+  return { ref: m[1] + ':' + id, on: b.eventOn };
+}
 route('POST', '/api/notes', ({ user, body }) => {
   if (q('SELECT COUNT(*) c FROM notes WHERE user_id=?').get(user.id).c >= 5000) bad('You have reached the limit of 5,000 notes.');
+  const ev = noteEventRef(user, body);
+  if (ev) { const had = q('SELECT * FROM notes WHERE user_id=? AND event_ref=? AND event_on=?').get(user.id, ev.ref, ev.on); if (had) return { note: had }; }   // one note per event and day
   const n = cleanNote(body), fid = myFolder(user, body && body.folderId);
-  const r = q('INSERT INTO notes(user_id,title,body,date,pinned,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(user.id, n.title, n.body, n.date, n.pinned, fid, now(), now());
+  const r = q('INSERT INTO notes(user_id,title,body,date,pinned,folder_id,event_ref,event_on,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(user.id, n.title, n.body, n.date, n.pinned, fid, ev ? ev.ref : null, ev ? ev.on : null, now(), now());
   return { note: q('SELECT * FROM notes WHERE id=?').get(r.lastInsertRowid) };
 });
 route('PATCH', '/api/notes/:id', ({ user, params, body }) => {
@@ -2249,7 +2288,7 @@ FILES = require('./files.js')({ homeFirst, db, personTeams, q, now, route, bad, 
 require('./devdemo.js')({ QUIET_TOKENS, q, now, route, bad, deny, HttpError, requireAdmin, audit, getSetting, setSetting, crypto, sha256, setCookie, newSession, syncDirectors, tx, SESSION_IDLE_MS, port: () => server.address().port });   // the dev environment (admins only)
 PICS = require('./teamdata.js')({ PULSE: () => PULSE, XT: () => XT, OUTAGE: () => OUTAGE, METRICS: () => METRICS, BUILDS: () => BUILDS, STATUS: () => STATUS, SCHED: () => SCHED, MODS, q, now, route, bad, deny, HttpError, audit, teamLevel, canManageTeam, cleanEntry, cleanSettings, tx, rateLimit, readText, syncDirectors, TN: TNX });
 if (RESTORED) { q('DELETE FROM sessions WHERE user_id<>?').run(RESTORED.keepUser || 0); audit(RESTORED.keepUser || null, 'backup.restored', { detail: RESTORED }); }   // everyone else signs in fresh on the imported data   // everyone signs in fresh on restored data
-const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, rateFull, perAddr, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX });
+const dav = require('./dav.js')({ db, q, now, sha256, rateLimit, rateFull, perAddr, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, EV_COLS, isDate, categories, addCategory, HEX, invitesFor: (u) => INV.davList(u) });
 // ---------- search across everything: each kind of thing only where this person can already read it ----------
 route('GET', '/api/search', ({ user, url }) => {
   const term = String(url.searchParams.get('q') || '').trim().slice(0, 100);

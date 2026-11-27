@@ -46,7 +46,7 @@ Messages (chat, kept 30 days), Bulletin (announcements, polls, quick links and C
 Matrix (for a department's leads), Team pulse (a manager asks how the team's week felt; answers never show who wrote them), Your year in CrewDesk (in January, each person's own look back at the year, once), Commitments (what an agent told a customer they'd do, with a ticket number, a due time and an optional alert)
 and the Outage board (a department module).
 
-**Personal:** a private calendar (month and week views) and notes planner with recurring events and alerts, Checklists, two-way CalDAV sync
+**Personal:** a private calendar (month, week and list views, meeting links, drag to move, your shifts and commitments shown on it, invites, notes for events) and notes planner with recurring events and alerts, Checklists, two-way CalDAV sync
 with calendar apps, break cards on Home, and a backup of your own things. Around
 major holidays, small Holiday touches (a hat on the logo, a little decoration in the sidebar and on Home) follow the
 holidays of each person's time zone.

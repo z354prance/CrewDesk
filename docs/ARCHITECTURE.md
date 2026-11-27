@@ -7,7 +7,8 @@ A map of how CrewDesk is put together, for developers and AI assistants. The rul
 ```
 server/server.js       HTTP server, sessions, permissions, attendance, users/teams/departments, planner, backups, restore, My department, an org chart (/api/org)
 server/teamnotes.js    team notes (one rich page per team per day, with private drafts), 1x1s, pictures, the HTML sanitizer, director status
-server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords)
+server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords); invitations read-only
+server/invites.js      Calendar invites: people invited to someone's own event (cal_invites), answers, their own alerts, canceled notes
 server/secretkey.js    the key CrewDesk encrypts its saved secrets with (single sign-on client secret, Nextcloud passwords): data/secret.key or CALDAV_SECRET_KEY
 server/sounds.js       the alert sounds by name (the browser makes them; its own copy is SOUND_NAMES in app-planner.js)
 server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE); the admin switch that has
@@ -30,7 +31,7 @@ server/modules.js      team modules a manager turns on per team (admin switch fo
 server/files.js        Files (a module): team, department, leadership and personal spaces, uploads, versions, recycle bin; bytes in data/files/<sha256>; the words inside documents for search (in memory only)
 server/builds.js       Website builds (a team module an admin or the director turns on): builds, timeline, working hours, library, dashboard, an optional checklist per build type; zips via files.js
 server/status.js       Team status (a team module): statuses, the board, history (st_log), automatic Offline, pauses/resumes builds
-server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub (an overnight shift is stored on its start day with end past 1440, up to 16h), publish → notices + Work schedule calendar events, adherence, floating breaks, auto repeat and the change history of published weeks (sc_changes)
+server/schedules.js    Schedules (a team module, keeps status on): sc_days draft/pub (an overnight shift is stored on its start day with end past 1440, up to 16h), publish → notices + Work schedule calendar events (with lunch and breaks in cal_events.shift_blocks), adherence, floating breaks, auto repeat and the change history of published weeks (sc_changes)
 server/play.js         Games (a team module): rooms a team plays in together, kept in memory only; visitors ask to join; a small live stream per room
 server/play-data.js    the built-in libraries for Games: number questions for Closest guess, opening lines for Story chain
 server/play-trivia-1.js, play-trivia-2.js   Trivia: ten categories of sixty multiple-choice questions
@@ -75,7 +76,7 @@ server/public/
   app-attendance.js    team dashboards, director views, monthly report, a person's record, imports
   app-account.js       Account: password, two-step, personalization, own backups, SSO link, a pointer to calendar app sync
   app-admin.js         admin pages: users, sign-in options, teams, holidays, storage & backups, Health, activity
-  app-planner.js       personal calendar (month and week views), personal notes, alerts and their sounds
+  app-planner.js       personal calendar (month, week and list views; keyboard shortcuts; dragging in week; shifts and My commitments layers; invites; notes for events), personal notes, alerts and their sounds
   app-notes.js         team and department notes, 1x1s, sharing, the rich-text editor and composer
   app-home.js          Home for every role, and Last week
   app-main.js          routing, team modules, shared notes, User guide, start-up (loaded last)

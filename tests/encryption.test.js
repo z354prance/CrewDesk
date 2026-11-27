@@ -285,6 +285,10 @@ test('off-site copies and downloaded backups', async (t) => {
     const ran = (await W.admin.post('/api/admin/offsite/run')).json.ran; assert.strictEqual(ran.ok, true, JSON.stringify(ran));
     assert.deepStrictEqual(names(), ['crewdesk-' + day + '.tar', 'crewdesk-' + yday + '.tar', 'files/' + sha].sort());
     assert.ok(there('files/' + sha).equals(Buffer.from(secret)));
+    // the copies on this disk are turned back in the background a moment after the switch; until then a download is still
+    // (rightly) encrypted, so wait for that before checking it's plain
+    const encHere = () => ['files', 'images'].some((d) => { try { return fs.readdirSync(path.join(a.dir, d)).some((n) => n.endsWith('.enc')); } catch { return false; } });
+    await until(() => !encHere());
     const r = await fetch(a.url + '/api/admin/backup', { headers: { Cookie: W.admin.cookie, 'X-Requested-With': 'AbsenceTracker' } });
     assert.match(r.headers.get('content-disposition'), /\.tar"/); assert.ok(!CDE.isEncrypted(Buffer.from(await r.arrayBuffer())));
   });

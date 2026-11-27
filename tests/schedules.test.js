@@ -52,6 +52,10 @@ test('schedules', async (t) => {
     const cal = (await W.lani.get('/api/cal?from=' + today + '&to=' + today)).json; const ev = cal.events.find((e) => e.title === 'Work shift');
     assert.ok(ev, 'in their calendar'); assert.ok(cal.categories.some((c) => c.name === 'Work schedule'));
     assert.match(ev.details, /Lunch/);
+    // the week view marks lunch and breaks inside the shift: minutes from its start, never the work blocks
+    assert.match(ev.source, /^schedule:/);
+    assert.deepStrictEqual(JSON.parse(ev.shift_blocks), [{ at: 720, len: 60, kind: 'lunch', name: 'Lunch' }]);
+    assert.ok(!(await W.jake.get('/api/cal?from=' + today + '&to=' + today)).json.events.some((e) => e.title === 'Work shift'), 'nobody else’s Calendar gets it');
     assert.strictEqual((await W.tay.get(base + '?week=' + wk)).json.dirty, false);
   });
 

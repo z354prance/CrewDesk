@@ -8,12 +8,13 @@
 //   /dav/calendars/<user>/planner/           your events: read + write
 //   /dav/calendars/<user>/absences/          your absence entries: read-only
 //   /dav/calendars/<user>/holidays/          company holidays: read-only
+//   /dav/calendars/<user>/invitations/       events others invited you to (server/invites.js): read-only, declined ones left out
 //
 // Sign-in is HTTP Basic with the tracker username and a calendar app password (never the real password).
 const crypto = require('node:crypto');
 
 module.exports = function setupDav(x) {
-  const { q, now, sha256, rateLimit, rateFull = () => false, perAddr = (n) => n, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate, categories, addCategory, HEX } = x;
+  const { q, now, sha256, rateLimit, rateFull = () => false, perAddr = (n) => n, clientIp, HttpError, cleanEvent, eventOut, occurrences, insertEvent, updateEvent, isDate, categories, addCategory, HEX, invitesFor = () => [] } = x;
   const PRODID = '-//CrewDesk//CrewDesk//EN';
   const fs = require('node:fs'), path = require('node:path'), DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
   // Troubleshooting log of what calendar apps send: on while data/dav-debug-on exists (tools\20/21 switch it), or with DAV_DEBUG_LOG set.
@@ -28,6 +29,7 @@ module.exports = function setupDav(x) {
   const FIXED = {
     absences: { name: 'Absences', desc: 'Your absent and pre-planned time (read-only; change it in CrewDesk)', color: '#B91C1C', write: false },
     holidays: { name: 'Company holidays', desc: 'Company holidays (read-only)', color: '#64748B', write: false },
+    invitations: { name: 'Invitations', desc: 'Events people invited you to (read-only; answer them in CrewDesk)', color: '#2F5BEA', write: false },
   };
   // the person's calendars: one per category (read + write), then absences and holidays (read-only)
   function calList(user) {
@@ -124,6 +126,7 @@ module.exports = function setupDav(x) {
       if (ev.exceptions.length) L.push('EXDATE' + (allDay ? ';VALUE=DATE:' + ev.exceptions.map(compact).join(',') : ';TZID=' + Z + ':' + ev.exceptions.map((d) => compact(d) + 'T' + ev.start_time.replace(':', '') + '00').join(',')));
     }
     if (ev.details) L.push('DESCRIPTION:' + icsText(ev.details));
+    if (ev.link) L.push('URL:' + ev.link);   // the meeting link (checked to be http/https when saved)
     for (const a of ev.alerts) {   // all-day alerts ring at 9:00 AM, i.e. 9 hours after the start of the day
       const trig = 'TRIGGER:' + trigger(allDay ? ALLDAY_AT - a.minutes : -a.minutes);
       if (SOUND_FILE[a.sound]) L.push('BEGIN:VALARM', 'ACTION:AUDIO', trig, 'ATTACH;FMTTYPE=audio/ogg:' + soundUri(a.sound), 'X-AT-SOUND:' + a.sound, 'END:VALARM');
@@ -211,6 +214,9 @@ module.exports = function setupDav(x) {
     else if (en) { if (en.date > st.date) { e.end_date = en.date; e.end_time = en.time; if (en.date === addDays(st.date, 1) && en.time < st.time && prop(ve, 'RRULE')) e.end_date = null; } else if (en.time > st.time) e.end_time = en.time; }   // a repeating overnight shift: just the end time
     const loc = prop(ve, 'LOCATION'), desc = unText(prop(ve, 'DESCRIPTION') && prop(ve, 'DESCRIPTION').value);
     e.details = (loc && loc.value.trim() && !desc.includes(unText(loc.value)) ? 'Location: ' + unText(loc.value) + (desc ? '\n' : '') : '') + desc;
+    // the meeting link: from URL if the app sends one (only http/https), else kept as it was (some apps drop URL)
+    const url = prop(ve, 'URL'), uv = url ? url.value.trim() : '';
+    e.link = /^https?:\/\/\S+$/i.test(uv) && uv.length <= 500 ? uv : existing ? existing.link || '' : '';
     e.color = existing ? existing.color : 'blue';
     // repeats
     e.repeat = 'none'; e.interval = 1; e.weekdays = []; e.until = null;
@@ -291,6 +297,9 @@ module.exports = function setupDav(x) {
         const body = simpleIcs('absence-' + e.id + '@absence-tracker', e.date, addDays(e.date, 1), (e.cat === 'absent' ? 'Absent' : 'Pre-planned') + ': ' + e.type + ' (' + e.hours + ' h)', e.note, e.cat === 'absent' ? 'Absent' : 'Pre-planned', e.updated_at || e.created_at);
         return { href: 'absence-' + e.id + '.ics', body, etag: etagOf(body), modified: e.updated_at || e.created_at };
       });
+    }
+    if (calName === 'invitations') {   // the title, times and meeting link only; "Invited by" in place of the owner's details; your own alerts
+      return invitesFor(user).map(({ inv, ev }) => { const body = eventIcs(ev); return { href: 'invite-' + inv.id + '.ics', body, etag: etagOf(body), modified: ev.updated_at }; });
     }
     if (calName === 'holidays') {
       const y = new Date().getFullYear(), out = [];

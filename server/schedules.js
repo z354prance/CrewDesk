@@ -36,6 +36,9 @@ module.exports = function setupSchedules(x) {
   for (const [col, def] of [['repeat_on', 'INTEGER NOT NULL DEFAULT 0'], ['repeat_from', 'TEXT'], ['repeat_last', 'TEXT'], ['repeat_by', 'INTEGER']]) if (!q('PRAGMA table_info(sc_settings)').all().some((c) => c.name === col)) db.exec('ALTER TABLE sc_settings ADD COLUMN ' + col + ' ' + def);
   if (!q('PRAGMA table_info(sc_days)').all().some((c) => c.name === 'auto')) db.exec('ALTER TABLE sc_days ADD COLUMN auto INTEGER NOT NULL DEFAULT 0');
   if (!q('PRAGMA table_info(cal_events)').all().some((c) => c.name === 'source')) db.exec('ALTER TABLE cal_events ADD COLUMN source TEXT');   // "schedule:<team>" for shifts Schedules puts in a Calendar
+  // a shift's lunch and breaks, for the Calendar's week view to mark inside the shift: JSON [{ at, len, kind: 'lunch'|'break', name }],
+  // minutes from the shift's start (so they stay right whatever time zone the Calendar is shown in)
+  if (!q('PRAGMA table_info(cal_events)').all().some((c) => c.name === 'shift_blocks')) db.exec('ALTER TABLE cal_events ADD COLUMN shift_blocks TEXT');
   // change history of published weeks (Nov 22): each publish (or auto repeat fill) and the days it changed, with who planned
   // each day (labeled when it was the manager's shadow). For the team's manager and director only. Kept 400 days.
   db.exec(`CREATE TABLE IF NOT EXISTS sc_changes(id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, week TEXT NOT NULL,
@@ -511,7 +514,8 @@ module.exports = function setupSchedules(x) {
           const endMin = e.min + 1, over = e.day !== s.day && !(endMin < s.min && e.day === addDays(s.day, 1));
           const id = insertEvent(uid, { category_id: cat.id, title: 'Work shift', date: s.day, end_date: over ? e.day : null, start_time: hhmm(s.min), end_time: endMin >= 1440 ? '23:59' : hhmm(endMin), color: 'blue', repeat: 'none', interval: 1, weekdays: '[]', until: null, exceptions: '[]', alerts: '[]', tz: mine === homeTz() ? null : mine,
             details: blocks.map((k) => hmAt(mine, atZ(tz, r.day, k.start)) + '–' + hmAt(mine, atZ(tz, r.day, k.end)) + ' ' + (names.get(k.type) || '')).concat(floatLine ? [floatLine.charAt(0).toUpperCase() + floatLine.slice(1)] : []).join('\n').slice(0, 2000) });
-          q('UPDATE cal_events SET source=? WHERE id=?').run('schedule:' + teamId + ':' + r.day, id);
+          const t0 = atZ(tz, r.day, r.start), marks = blocks.filter((k) => OT.has(k.type)).map((k) => ({ at: Math.round((atZ(tz, r.day, k.start) - t0) / 60e3), len: Math.round((atZ(tz, r.day, k.end) - atZ(tz, r.day, k.start)) / 60e3), kind: OT.get(k.type), name: names.get(k.type) || '' }));
+          q('UPDATE cal_events SET source=?, shift_blocks=? WHERE id=?').run('schedule:' + teamId + ':' + r.day, JSON.stringify(marks), id);
         }
       });
     } catch (e) { console.error('schedule calendar', e); }

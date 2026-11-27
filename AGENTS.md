@@ -68,7 +68,10 @@ list of rules.
   department (and its director) see the department's **pre-planned** time off (name, team, hours) in the Calendar's
   **Department time off** layer (`/api/pto/dept`, `server/pto.js`). Never other categories, notes or reasons; never agents
   or admins. Agents only ever see how much room is left on a day under the PTO limits (`/api/people/:id/pto-days`), no names.
-- **Planner data** (personal calendar, notes) is visible only to its owner.
+- **Planner data** (personal calendar, notes) is visible only to its owner. The one exception is **invites**
+  (`server/invites.js`): the owner chooses people (anyone with an account, never admins) who then see that event's title,
+  times, repeat and meeting link with "Invited by <owner>", never its details, notes or alerts. The owner sees each
+  invitee's answer; invitees don't see each other. Nothing about invites is audited, and admins never see them.
 - **Planner time zones:** each event's clock times are in its own zone (`cal_events.tz`; null is the server's `TZ`, as before zones).
   `/api/cal` moves every event into the viewer's zone (`zoneView`/`viewOccurrences` in `server.js`; repeating events one occurrence at
   a time); saving from the app stores it in the person's zone. CalDAV and calendar files name each event's own zone; events coming in
@@ -438,6 +441,11 @@ list of rules.
 - **Team and department events** (`team_events`, `/api/cal/team-events`): a team's manager posts to their team, a director to their department or its teams. `/api/cal` adds them, read-only, for the
   team's agents (extra teams too), manager and director, or everyone in the department, in the viewer's zone. They never become `cal_events` rows (planner data stays owner-only), aren't in CalDAV, and
   `teamevent.*` audit entries hold no titles and are hidden from the admin's log.
+- **Calendar invites** (`cal_invites`, `server/invites.js`): set with `invitees` on `POST`/`PATCH /api/cal/events` (owner only); invitees answer
+  (`/api/cal/invites/:id/answer`), set their own alerts and clear "Changed" (`seen_sig`). Removing someone or deleting the event leaves a
+  one-time note (`cal_invite_gone`, `/api/cal/invites/canceled`). CalDAV serves them read-only as `invitations/`.
+- **Notes for an event:** a personal note with `notes.event_ref` ('e:'/'t:'/'i:' + id) and `notes.event_on`; `POST /api/notes` with
+  `eventRef`/`eventOn` checks the event is one the person sees and returns the existing note for that event and day.
 - **Pictures in personal and shared notes** are kept like team notes' pictures (`note_images`, scope `note` by user, `snote` by team), not in Files:
   `/api/notes/images/N` (owner only) and `/api/teams/:id/shared-notes/images/N` (whoever reads the team's shared notes). `md()` only turns those addresses
   (and older Files links, `/api/files/node/N/download?inline=1`) into an `<img>`. `cleanupImages()` reads `notes.body` and `snotes.body`; personal and team

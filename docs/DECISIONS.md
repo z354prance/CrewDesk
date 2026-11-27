@@ -211,6 +211,38 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   the switch: chats come back when it's turned on, messages set to send later wait and go out then, and the usual 30-day
   clean-up keeps running. It stays a site-wide switch, not a team module. Bulletin, Cards and the Outage board, which use
   the same department circles, are unaffected.
+- Calendar round C (Nov 27): notes for events and invites.
+  - Notes for an event: a normal personal note (owner-only, in Personal notes) linked by notes.event_ref ('e:', 't:' or
+    'i:' plus the id) and notes.event_on (the day; a repeating event gets one per day). It's not a "Linked day" note, so
+    it never takes the day note's place. Asking twice for the same event and day returns the same note. A note can be
+    linked only to an event its owner sees. Personal backups keep the note but not the link (event ids change on restore).
+  - Invites (owner's answers, Nov 27): anyone with an account can be invited, never admins; an invitee sees the title,
+    times, how it repeats and the link, with "Invited by", never the details, notes or the owner's alerts, and sets their
+    own alerts. A change shows "Changed" until they open it; taking someone off or deleting the event leaves a one-time
+    note ("took you off" or "canceled"), not for those who declined. The owner sees each answer; invitees don't see each
+    other. Invitations reach calendar apps in a read-only "Invitations" calendar. Repeating events can be invited to
+    (the whole series, one answer). Shifts from Schedules and team or department events can't have invites. Undo on a
+    deleted event invites the same people again, with their answers reset (only an invitee can give an answer).
+  - Not in the audit log, and admins never see invites (like all planner data).
+- Calendar round B (Nov 27): layers and dragging.
+  - Shifts: the published shifts Schedules already puts in the "Work schedule" category are drawn as a narrow strip
+    down the left edge of the day in Week (gaps for lunch and breaks; events sit beside it; the owner preferred a strip
+    to shading the whole day) and a bar in Month. No new chip: the category's own chip shows and
+    hides them, and calendar apps keep getting them as before. Lunch and breaks are stored on the event
+    (cal_events.shift_blocks) as minutes from the shift's start, so they stay right in any time zone; with floating
+    breaks nothing is marked, since they float. Only the person's own shifts, as before.
+  - My commitments: the person's own open commitments (never anyone else's, so nothing new is shared), from the same
+    /api/commitments/mine. A marker at the due time in Week (late ones amber), a count in Month, a list in the day panel and
+    List. One waiting on an outage has no time yet, so it isn't shown. On by default; its chip hides it.
+  - Dragging (Week only): moves your own timed events by 15 minutes or to another day, or drags the bottom edge to change
+    the end. A repeating event asks "Just this one" (split off, like the form) or "All of them" (the series shifts: its
+    start date, weekdays, skipped days and end date move by the same number of days). Undo on every drop. Team and
+    department events and shifts aren't draggable.
+- Calendar round A (Nov 27): a List view (the next 30 days, empty days skipped), meeting links on events (http/https only;
+  a Join button in the day panel, the List and the alert card; sent to calendar apps as the event's URL, and kept when an
+  app doesn't send one back), Duplicate (a one-off copy on a date you pick) and keyboard shortcuts (T, M, W, L, arrows,
+  N; never while typing or with a dialog open). Turned down the same day: more snooze choices, an alert volume setting,
+  and Find a time for invites.
 - Calendar week view and more alert sounds (Nov 27): the Calendar has Month and Week (remembered per computer). Week
   shows an all-day row and an hour grid (7am–7pm, stretched to fit the week's events; side-by-side lanes for overlaps;
   an empty hour starts a new event then). Alerts gained 10 sounds, still made in the browser from tones (no sound

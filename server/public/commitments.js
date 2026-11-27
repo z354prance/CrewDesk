@@ -57,8 +57,9 @@ async function paint(teamId, lead) {
   if (team) for (const td of document.querySelectorAll('td.cmcell')) { const a = team.agents.find((x) => x.id === +td.dataset.uid), n = a ? a.open.length : 0, l = a ? a.open.filter((c) => c.late).length : 0;
     td.innerHTML = n ? n + (l ? ' · <b class="cmlate">' + l + ' late</b>' : '') : '<span class="muted">–</span>'; }
 }
-const repaint = () => { commitAlertsLoad(); if ($('#cmHost')) return paint(C.teamId, C.lead); if (/^#\/home/.test(location.hash) || location.hash === '') window.CD.route(); };
-const find = (id) => [...((C.mine && C.mine.open) || []), ...((C.mine && C.mine.done) || []), ...((C.team && C.team.agents.flatMap((a) => a.open)) || []), ...((S.homeCommit && S.homeCommit.open) || [])].find((c) => c.id === +id);
+// after a change: the list it's on, Home, or the Calendar (its My commitments layer)
+const repaint = () => { commitAlertsLoad(); if ($('#cmHost')) return paint(C.teamId, C.lead); if (/^#\/(home|calendar)/.test(location.hash) || location.hash === '') window.CD.route(); };
+const find = (id) => [...((C.mine && C.mine.open) || []), ...((C.mine && C.mine.done) || []), ...((C.team && C.team.agents.flatMap((a) => a.open)) || []), ...((S.homeCommit && S.homeCommit.open) || []), ...((S.calCommit && S.calCommit.open) || [])].find((c) => c.id === +id);
 
 // ---------- adding and changing ----------
 // a new one of your own starts with the alert you picked last time (this browser only)
