@@ -3398,3 +3398,32 @@ body:has(.dpages) #toast{bottom:76px}   /* above Home's page buttons */
 .cmquick .cmwait .ico{width:14px;height:14px}
 .cmwaithelp{margin-top:-4px}
 .cmfixed{color:var(--ok-fg)}.cmfixed .ico{width:12px;height:12px;vertical-align:-2px}
+/* ---------- Calendar › Week (renderCalWeek() in app-planner.js) ---------- */
+.calviews{height:36px}
+.calweek{--wkl:56px;display:flex;flex-direction:column}
+.wkhead,.wkallday,.wkbody{display:grid;grid-template-columns:var(--wkl) repeat(7,minmax(0,1fr))}
+.wkhead{border-bottom:1px solid var(--line)}
+.wkday{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;border-left:1px solid var(--line2)}
+.wkday span{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--faint)}
+.wkday b{font-size:20px;line-height:1;width:34px;height:34px;display:grid;place-items:center;border-radius:var(--r-pill)}
+.wkday:hover{background:var(--panel2)}.wkday.sel b{box-shadow:inset 0 0 0 2px var(--accent)}
+.wkday.today b{background:var(--accent);color:var(--on-fill)}
+.wkallday{border-bottom:1px solid var(--line);min-height:34px}
+.wklbl{font-size:11px;color:var(--faint);padding:8px 6px;text-align:right}
+.wkcell{display:flex;flex-direction:column;gap:3px;padding:4px;border-left:1px solid var(--line2);min-width:0}
+.wkcell.sel,.wkcol.sel{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.wkchip{all:unset;box-sizing:border-box;cursor:pointer;font-size:12px;line-height:1.3;padding:2px 6px;border-radius:var(--r-xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--ev,var(--ev-blue));color:var(--on-fill)}
+.wkcell a.chip{text-decoration:none}
+.wkscroll{max-height:620px;overflow-y:auto}
+.wkbody{position:relative}
+.wktimes span{display:block;height:var(--h);font-size:11px;color:var(--faint);text-align:right;padding:0 8px 0 0;transform:translateY(-7px)}
+.wktimes span:first-child{transform:none}
+.wkcol{position:relative;border-left:1px solid var(--line2)}
+.wkslot{all:unset;box-sizing:border-box;display:block;width:100%;height:var(--h);border-top:1px solid var(--line2);cursor:pointer}
+.wkslot:hover{background:var(--panel2)}
+.wkev{all:unset;box-sizing:border-box;position:absolute;overflow:hidden;cursor:pointer;padding:3px 6px;border-radius:var(--r-sm);background:var(--ev,var(--ev-blue));color:var(--on-fill);font-size:12px;line-height:1.3;display:flex;flex-direction:column;box-shadow:0 0 0 1px var(--panel)}
+.wkev b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wkev span{opacity:.9;white-space:nowrap}
+.wkev:hover{filter:brightness(1.08)}
+.wknow{position:absolute;left:0;right:0;height:2px;background:var(--bad-fg);pointer-events:none}
+.wknow::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--bad-fg)}
+.wkev.short{flex-direction:row;gap:6px;align-items:baseline;padding:2px 6px}.wkev.short b{flex:0 1 auto;min-width:0}.wkev.short span{flex:0 100 auto;min-width:0;overflow:hidden}

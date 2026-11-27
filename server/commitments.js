@@ -41,7 +41,7 @@ module.exports = function setupCommitments(x) {
   if (!cols.includes('account_url')) db.exec("ALTER TABLE commitments ADD COLUMN account_url TEXT NOT NULL DEFAULT ''");   // the customer's account link
   if (!cols.includes('alert_sound')) db.exec("ALTER TABLE commitments ADD COLUMN alert_sound TEXT NOT NULL DEFAULT 'chime'");
   const WAIT_AFTER = 3600e3, WAIT_HOLD = 90 * 86400e3;
-  const KINDS = ['call', 'email', 'other'], ALERT_MINS = [0, 5, 10, 15, 30, 60, 120], SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'], DONE_KEEP = 7 * 86400e3, GONE_KEEP = 86400e3, MAX_OPEN = 50;
+  const KINDS = ['call', 'email', 'other'], ALERT_MINS = [0, 5, 10, 15, 30, 60, 120], SOUNDS = require('./sounds.js'), DONE_KEEP = 7 * 86400e3, GONE_KEEP = 86400e3, MAX_OPEN = 50;
   const sweep = () => {
     q('DELETE FROM commitments WHERE (done_at IS NOT NULL AND done_at<?) OR (deleted_at IS NOT NULL AND deleted_at<?)').run(now() - DONE_KEEP, now() - GONE_KEEP);
     // an outage fixed for longer than its Undo (10 minutes): the due time is settled, so it no longer depends on the outage

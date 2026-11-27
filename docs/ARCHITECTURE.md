@@ -9,6 +9,7 @@ server/server.js       HTTP server, sessions, permissions, attendance, users/tea
 server/teamnotes.js    team notes (one rich page per team per day, with private drafts), 1x1s, pictures, the HTML sanitizer, director status
 server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords)
 server/secretkey.js    the key CrewDesk encrypts its saved secrets with (single sign-on client secret, Nextcloud passwords): data/secret.key or CALDAV_SECRET_KEY
+server/sounds.js       the alert sounds by name (the browser makes them; its own copy is SOUND_NAMES in app-planner.js)
 server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE); the admin switch that has
                        linked accounts sign in only through it (passwordBlocked)
 server/encryption.js   Storage & backups › Encryption: the key (KEY_DIR, outside the data folder), the recovery key, Import's key
@@ -74,7 +75,7 @@ server/public/
   app-attendance.js    team dashboards, director views, monthly report, a person's record, imports
   app-account.js       Account: password, two-step, personalization, own backups, SSO link, a pointer to calendar app sync
   app-admin.js         admin pages: users, sign-in options, teams, holidays, storage & backups, Health, activity
-  app-planner.js       personal calendar, personal notes, alerts
+  app-planner.js       personal calendar (month and week views), personal notes, alerts and their sounds
   app-notes.js         team and department notes, 1x1s, sharing, the rich-text editor and composer
   app-home.js          Home for every role, and Last week
   app-main.js          routing, team modules, shared notes, User guide, start-up (loaded last)

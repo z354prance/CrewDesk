@@ -211,6 +211,10 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   the switch: chats come back when it's turned on, messages set to send later wait and go out then, and the usual 30-day
   clean-up keeps running. It stays a site-wide switch, not a team module. Bulletin, Cards and the Outage board, which use
   the same department circles, are unaffected.
+- Calendar week view and more alert sounds (Nov 27): the Calendar has Month and Week (remembered per computer). Week
+  shows an all-day row and an hour grid (7am–7pm, stretched to fit the week's events; side-by-side lanes for overlaps;
+  an empty hour starts a new event then). Alerts gained 10 sounds, still made in the browser from tones (no sound
+  files); the server keeps one list of names (server/sounds.js) and a test keeps the browser's copy in step.
 - Commitments that wait on an outage (Nov 25): while the department's Outage board has an outage going on, a commitment's
   due time can be "When <service> is fixed". It's due 1 hour after the fix (the owner's choice), its alert rings when the
   outage is fixed, and the Home greeting says "The Email outage is fixed: 3 commitments are due now". Undoing the fix

@@ -20,7 +20,7 @@ module.exports = function setupDav(x) {
   const debugLog = () => process.env.DAV_DEBUG_LOG || (fs.existsSync(path.join(DATA_DIR, 'dav-debug-on')) ? path.join(DATA_DIR, 'dav-debug.log') : '');
   const dlog = (text) => { const f = debugLog(); if (f) try { fs.appendFileSync(f, text); } catch {} };
   const ALLDAY_AT = 9 * 60;   // the tracker rings all-day alerts at 9:00 AM
-  const SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
+  const SOUNDS = require('./sounds.js');
   // closest match in the freedesktop sound theme that Linux desktops ship (/usr/share/sounds/freedesktop/stereo)
   const SOUND_FILE = { chime: 'complete', bell: 'bell', marimba: 'message-new-instant', beep: 'dialog-warning', digital: 'phone-incoming-call', alarm: 'alarm-clock-elapsed' };
   const soundUri = (s) => 'file:///usr/share/sounds/freedesktop/stereo/' + SOUND_FILE[s] + '.oga';

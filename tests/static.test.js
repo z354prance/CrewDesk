@@ -56,3 +56,11 @@ test('Home switches to two columns at a laptop-friendly width', () => {
   const m = css.match(/@container \(min-width:(\d+)px\)\{\.dtiles\{grid-template-columns:repeat\(2/);
   assert.ok(m, 'the two-column Home rule is there'); assert.ok(+m[1] <= 900, 'two columns from ' + m[1] + 'px');
 });
+
+test('alert sounds: the browser and the server know the same ones, and each one plays', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '../server/public/app-planner.js'), 'utf8');
+  const names = JSON.parse(src.match(/const SOUND_NAMES = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
+  assert.deepStrictEqual(names, require('../server/sounds.js'), 'SOUND_NAMES in app-planner.js matches server/sounds.js');
+  for (const n of names.filter((x) => x !== 'none')) assert.ok(src.includes("case '" + n + "':"), 'playSound() has a sound for ' + n);
+});

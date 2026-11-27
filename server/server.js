@@ -1706,7 +1706,7 @@ function addCategory(userId, name, color, slug) {
 }
 const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly'];
 const COLORS = ['blue', 'green', 'red', 'orange', 'purple', 'gray'];
-const SOUNDS = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
+const SOUNDS = require('./sounds.js');   // alert sounds by name (made in the browser)
 const isTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 const jsonArr = (s) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v : []; } catch { return []; } };
 function cleanEvent(b) {

@@ -3,14 +3,14 @@
 // Part of the front end; shares names with the other app*.js files (see app.js).
 // ---------- planner: personal calendar, notes and alerts ----------
 // Everything here is private to the signed-in person (the server only ever returns their own rows).
-const SOUND_NAMES = ['chime', 'bell', 'marimba', 'beep', 'digital', 'alarm', 'none'];
+const SOUND_NAMES = ['chime', 'bell', 'marimba', 'ping', 'doorbell', 'harp', 'kalimba', 'sonar', 'twinkle', 'cuckoo', 'gong', 'woodblock', 'fanfare', 'beep', 'digital', 'alarm', 'none'];   // same list as server/sounds.js
 const soundLabel = (s) => (s === 'none' ? 'Silent' : s[0].toUpperCase() + s.slice(1));
 const ALERT_TIMES = [[0, 'At time of event'], [5, '5 minutes before'], [10, '10 minutes before'], [15, '15 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before'], [2880, '2 days before'], [10080, '1 week before']];
 const UNIT = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
 const tfmt = (t) => { if (!t) return ''; let [h, m] = t.split(':').map(Number); const ap = h < 12 ? 'am' : 'pm'; h = h % 12 || 12; return m ? h + ':' + pad(m) + ap : h + ap; };
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-const PL = { month: null, sel: null, data: null, ev: null, nq: '', notes: [], folders: [], fview: 'all', cur: null, preview: false, saveTimer: null, dayTimer: null, sound: lsGet('at.sound', 'chime') };
+const PL = { cview: lsGet('at.calView', 'month') === 'week' ? 'week' : 'month', month: null, sel: null, data: null, ev: null, nq: '', notes: [], folders: [], fview: 'all', cur: null, preview: false, saveTimer: null, dayTimer: null, sound: lsGet('at.sound', 'chime') };
 
 // --- sounds (made in the browser, no audio files) ---
 let actx = null;
@@ -24,7 +24,7 @@ const soundReady = () => !!actx && actx.state === 'running';
 function tone(c, t, f, dur, o) {
   o = Object.assign({ type: 'sine', vol: 0.25, attack: 0.01 }, o);
   const osc = c.createOscillator(), g = c.createGain();
-  osc.type = o.type; osc.frequency.setValueAtTime(f, t);
+  osc.type = o.type; osc.frequency.setValueAtTime(f, t); if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t + (o.slide || dur));   // o.to: glide to another pitch
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(o.vol, t + o.attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   osc.connect(g).connect(c.destination); osc.start(t); osc.stop(t + dur + 0.05);
 }
@@ -37,6 +37,16 @@ function playSound(name) {
     case 'marimba': [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(c, t + i * 0.12, f, 0.45, { type: 'triangle', vol: 0.3 })); return 1;
     case 'beep': for (let i = 0; i < 3; i++) tone(c, t + i * 0.3, 1000, 0.18, { type: 'square', vol: 0.08, attack: 0.005 }); return 1;
     case 'digital': for (let r = 0; r < 2; r++) for (let i = 0; i < 4; i++) tone(c, t + r * 0.7 + i * 0.1, 2093, 0.06, { type: 'square', vol: 0.06, attack: 0.002 }); return 1.5;
+    case 'ping': tone(c, t, 1568, 1.4, { vol: 0.22 }); tone(c, t, 3136, 0.5, { vol: 0.05 }); return 1.5;
+    case 'doorbell': tone(c, t, 659.25, 1.4, { vol: 0.28 }); tone(c, t + 0.45, 523.25, 1.8, { vol: 0.28 }); return 2.3;
+    case 'harp': [392, 493.88, 587.33, 783.99, 987.77, 1174.66].forEach((f, i) => tone(c, t + i * 0.07, f, 1.4, { type: 'triangle', vol: 0.16 })); return 1.8;
+    case 'kalimba': [[1318.5, 0], [987.77, 0.16], [1174.66, 0.32], [1567.98, 0.56]].forEach(([f, d]) => { tone(c, t + d, f, 0.6, { vol: 0.24, attack: 0.003 }); tone(c, t + d, f * 3, 0.15, { vol: 0.04, attack: 0.002 }); }); return 1.2;
+    case 'sonar': [0, 0.55, 1.1].forEach((d, i) => tone(c, t + d, 1200, 1.2, { vol: 0.22 / (i + 1), to: 1150, slide: 0.4 })); return 2.3;
+    case 'twinkle': [2093, 2637, 3136, 2349.3, 2793.8, 3520].forEach((f, i) => tone(c, t + i * 0.09 + (i % 2) * 0.03, f, 0.5, { vol: 0.09, attack: 0.003 })); return 1.1;
+    case 'cuckoo': for (let r = 0; r < 2; r++) { tone(c, t + r * 0.7, 784, 0.32, { vol: 0.25, attack: 0.02 }); tone(c, t + r * 0.7 + 0.3, 622.25, 0.4, { vol: 0.25, attack: 0.02 }); } return 1.5;
+    case 'gong': [1, 1.48, 2.02, 2.69, 3.4].forEach((m, i) => tone(c, t, 110 * m, 3.2 / (1 + i * 0.4), { vol: 0.2 / (i + 1), attack: 0.03 })); return 3;
+    case 'woodblock': [0, 0.18, 0.36, 0.72, 0.9].forEach((d) => tone(c, t + d, 1100, 0.08, { type: 'triangle', vol: 0.3, attack: 0.001, to: 700, slide: 0.05 })); return 1.1;
+    case 'fanfare': [[523.25, 0, 0.18], [659.25, 0.2, 0.18], [783.99, 0.4, 0.18], [1046.5, 0.6, 0.7]].forEach(([f, d, l]) => { tone(c, t + d, f, l, { type: 'sawtooth', vol: 0.06, attack: 0.02 }); tone(c, t + d, f, l, { type: 'triangle', vol: 0.12, attack: 0.02 }); }); return 1.4;
     case 'alarm': for (let i = 0; i < 8; i++) tone(c, t + i * 0.25, i % 2 ? 880 : 660, 0.22, { type: 'sawtooth', vol: 0.09, attack: 0.005 }); return 2;
   }
   return 0;
@@ -283,8 +293,15 @@ FORM.catDel = async (d) => {
 
 // --- calendar ---
 function calRange() {
+  if (PL.cview === 'week') { const s = weekStart(); return [s, addDays(s, 6)]; }
   const first = PL.month, start = addDays(first, -first.getDay());
   return [start, addDays(start, 41)];
+}
+const weekStart = () => { const d = parse(PL.sel); return addDays(d, -d.getDay()); };   // the Sunday of the selected day's week
+// "Nov 22 – 28, 2026", "Nov 29 – Dec 5, 2026", "Dec 27, 2026 – Jan 2, 2027"
+function weekLabel() {
+  const a = weekStart(), b = addDays(a, 6), M = (d) => MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate();
+  return a.getFullYear() !== b.getFullYear() ? M(a) + ', ' + a.getFullYear() + ' – ' + M(b) + ', ' + b.getFullYear() : M(a) + ' – ' + (a.getMonth() === b.getMonth() ? b.getDate() : M(b)) + ', ' + b.getFullYear();
 }
 // which time zone the calendar's times are in, when it isn't CrewDesk's own
 function calZoneNote() {
@@ -299,12 +316,14 @@ async function viewCalendar() {
   // Department time off (managers in a department and its director): read-only, switched on with its chip
   PL.pto = isMgr() ? await api('GET', '/api/pto/dept?from=' + iso(a) + '&to=' + iso(b)).catch(() => null) : null;
   shell('calendar', planSwitch('calendar') + '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.' + calZoneNote() + '</p></div>' +
-    '<div class="row noprint" style="align-items:center"><button class="btn" data-act="calMove" data-v="-1" aria-label="Previous month">‹</button><b class="calmonth">' + MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear() + '</b>' +
-    '<button class="btn" data-act="calMove" data-v="1" aria-label="Next month">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">' + ic('plus') + ' Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button><span class="flmenu"><button class="btn" data-act="flmToggle" aria-haspopup="true">' + ic('bell') + ' Alerts ' + ic('chevdown') + '</button>' + alertSettings() + '</span></div></header>' +
+    '<div class="row noprint" style="align-items:center"><div class="seg calviews" role="group" aria-label="Show"><button class="' + (PL.cview === 'month' ? 'on' : '') + '" data-act="calView" data-v="month">Month</button><button class="' + (PL.cview === 'week' ? 'on' : '') + '" data-act="calView" data-v="week">Week</button></div>' +
+    '<button class="btn" data-act="calMove" data-v="-1" aria-label="Previous ' + PL.cview + '">‹</button><b class="calmonth">' + (PL.cview === 'week' ? weekLabel() : MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear()) + '</b>' +
+    '<button class="btn" data-act="calMove" data-v="1" aria-label="Next ' + PL.cview + '">›</button><button class="btn" data-act="calToday">Today</button><button class="btn primary" data-act="calNew">' + ic('plus') + ' Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button><span class="flmenu"><button class="btn" data-act="flmToggle" aria-haspopup="true">' + ic('bell') + ' Alerts ' + ic('chevdown') + '</button>' + alertSettings() + '</span></div></header>' +
     catBar() +
-    '<div class="calwrap"><section class="card calmain"><div class="caldow">' + WD.map((w) => '<div>' + w.slice(0, 3) + '</div>').join('') + '</div><div class="calgrid" id="calGrid"></div></section>' +
+    '<div class="calwrap"><section class="card calmain">' + (PL.cview === 'week' ? '<div class="calweek" id="calGrid"></div>' : '<div class="caldow">' + WD.map((w) => '<div>' + w.slice(0, 3) + '</div>').join('') + '</div><div class="calgrid" id="calGrid"></div>') + '</section>' +
     '<aside class="card pad calday" id="calDay"></aside></div>');
   renderCalGrid(); renderCalDay();
+  if (PL.cview === 'week') calWeekScroll();
 }
 function dayItems(k) {
   const d = PL.data, [a, b] = calRange();
@@ -318,6 +337,7 @@ function dayItems(k) {
   };
 }
 function renderCalGrid() {
+  if (PL.cview === 'week') return renderCalWeek();
   const [s] = calRange(), td = iso(todayD()); let h = '';
   for (let i = 0; i < 42; i++) {
     const d = addDays(s, i), k = iso(d), it = dayItems(k);
@@ -332,6 +352,53 @@ function renderCalGrid() {
   }
   $('#calGrid').innerHTML = h;
 }
+// --- the week view: a row for all-day things, then the hours, with each timed event at its time ---
+const WK_H = 56;   // pixels per hour
+const tmin = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+const timedEv = (e) => e.start_time && !e.end_date;   // a timed event on one day; the rest go in the all-day row
+const evEnd = (s, en) => (en == null ? s + 60 : en > s ? en : 1440);   // no end time: an hour; ends after midnight: shown to midnight
+function weekHours(days) {   // 7am–7pm, stretched to fit the week's events
+  let a = 7 * 60, b = 19 * 60;
+  for (const it of days) for (const e of it.evs.filter(timedEv)) { const s = tmin(e.start_time), en = Math.max(s + 30, evEnd(s, tmin(e.end_time))); a = Math.min(a, s); b = Math.max(b, Math.min(en, 1440)); }
+  return [Math.floor(a / 60), Math.ceil(b / 60)];
+}
+// side-by-side lanes for events that overlap on one day
+function lanes(evs) {
+  const items = evs.map((e) => { const s = tmin(e.start_time), en = tmin(e.end_time); return { e, s, en: Math.min(1440, evEnd(s, en)) }; }).sort((x, y) => x.s - y.s || y.en - x.en);
+  let group = [], end = -1; const out = [];
+  const close = () => { const n = Math.max(...group.map((g) => g.lane)) + 1; group.forEach((g) => { g.of = n; out.push(g); }); group = []; };
+  for (const it of items) {
+    if (it.s >= end && group.length) close();
+    const used = new Set(group.filter((g) => g.en > it.s).map((g) => g.lane)); let l = 0; while (used.has(l)) l++;
+    it.lane = l; group.push(it); end = Math.max(end, it.en);
+  }
+  if (group.length) close();
+  return out;
+}
+function renderCalWeek() {
+  const s = weekStart(), td = iso(todayD()), days = [...Array(7)].map((_, i) => { const d = addDays(s, i), k = iso(d); return { d, k, ...dayItems(k) }; });
+  const [h0, h1] = weekHours(days), hours = [...Array(h1 - h0)].map((_, i) => h0 + i), hl = (h) => tfmt(String(h % 24).padStart(2, '0') + ':00');
+  const chipsOf = (it) => it.hol.map((x) => '<div class="chip hol">' + esc(x.name) + '</div>')
+    .concat(it.abs.map((x) => '<div class="chip ' + x.cat + '">' + esc(x.type) + ' ' + hrs(x.hours) + 'h</div>'))
+    .concat(it.pto.map((p) => '<div class="chip pto' + (p.over ? ' over' : '') + '">Time off · ' + p.x.people.length + ', ' + hrs(p.x.hours) + 'h</div>'))
+    .concat(it.evs.filter((e) => !timedEv(e)).map((e) => '<button class="chip wkchip" data-act="calEdit" data-id="' + e.id + '" data-o="' + e.occurs + '"' + evStyle(e) + '>' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</button>'))
+    .concat(it.lists.map((x) => '<a class="chip list' + (x.done >= x.total ? ' done' : '') + '" href="#/checklists">' + (x.due ? tfmt(x.due) + ' ' : '') + esc(x.name) + '</a>'))
+    .concat(it.note && it.note.body.trim() ? ['<span class="chip note">' + ic('notes') + ' ' + esc(it.note.title || it.note.body.split('\n')[0]) + '</span>'] : []);
+  const now = nowZ(), nowMin = now.getHours() * 60 + now.getMinutes();
+  $('#calGrid').innerHTML = '<div class="wkhead"><span></span>' + days.map((x) => '<button class="wkday' + (x.k === td ? ' today' : '') + (x.k === PL.sel ? ' sel' : '') + '" data-act="calPick" data-d="' + x.k + '"><span>' + WD[x.d.getDay()].slice(0, 3) + '</span><b>' + x.d.getDate() + '</b></button>').join('') + '</div>' +
+    '<div class="wkallday"><span class="wklbl">All day</span>' + days.map((x) => '<div class="wkcell' + (x.k === PL.sel ? ' sel' : '') + '">' + chipsOf(x).join('') + '</div>').join('') + '</div>' +
+    '<div class="wkscroll" id="wkScroll"><div class="wkbody" style="--h:' + WK_H + 'px">' +
+      '<div class="wktimes">' + hours.map((h) => '<span>' + hl(h) + '</span>').join('') + '</div>' +
+      days.map((x) => '<div class="wkcol' + (x.k === td ? ' today' : '') + (x.k === PL.sel ? ' sel' : '') + '">' +
+        hours.map((h) => '<button class="wkslot" data-act="calSlot" data-d="' + x.k + '" data-h="' + h + '" aria-label="New event ' + esc(nice(x.d)) + ' at ' + hl(h) + '"></button>').join('') +
+        lanes(x.evs.filter(timedEv)).map((g) => '<button class="wkev' + (g.en - g.s < 45 ? ' short' : '') + '" title="' + esc(g.e.title + ' · ' + tfmt(g.e.start_time) + (g.e.end_time ? ' – ' + tfmt(g.e.end_time) : '')) + '" data-act="calEdit" data-id="' + g.e.id + '" data-o="' + g.e.occurs + '"' + evStyle(g.e).replace(/"$/, ';') +
+          'top:' + ((g.s - h0 * 60) / 60 * WK_H) + 'px;height:' + Math.max(20, (g.en - g.s) / 60 * WK_H - 2) + 'px;left:calc(' + (g.lane / g.of * 100) + '% + 2px);width:calc(' + (100 / g.of) + '% - 4px)"' + '>' +
+          '<b>' + esc(g.e.title) + '</b><span>' + tfmt(g.e.start_time) + (g.e.end_time ? ' – ' + tfmt(g.e.end_time) : '') + '</span></button>').join('') +
+        (x.k === td && nowMin >= h0 * 60 && nowMin <= h1 * 60 ? '<span class="wknow" style="top:' + ((nowMin - h0 * 60) / 60 * WK_H) + 'px"></span>' : '') + '</div>').join('') +
+    '</div></div>';
+}
+// open the hours at the morning (or the week's first event), not at the top
+function calWeekScroll() { const el = $('#wkScroll'); if (!el) return; const tops = [...el.querySelectorAll('.wkev')].map((x) => x.offsetTop); el.scrollTop = tops.length ? Math.max(0, Math.min(...tops) - WK_H / 2) : 0; }
 const repeatText = (e) => (e.repeat === 'none' ? '' : ' · ' + ic('repeat') + ' ' + (e.interval > 1 ? 'every ' + e.interval + ' ' + UNIT[e.repeat] + 's' : e.repeat));
 function renderCalDay() {
   const k = PL.sel, d = parse(k), it = dayItems(k);
@@ -366,11 +433,21 @@ async function saveDayNote() {
 }
 ACT.calPick = (b) => {
   flushDayNote(); PL.sel = b.dataset.d; const d = parse(PL.sel);
+  if (PL.cview === 'week') { renderCalGrid(); renderCalDay(); return; }
   if (d.getMonth() !== PL.month.getMonth()) { PL.month = new Date(d.getFullYear(), d.getMonth(), 1); route(); return; }
   renderCalGrid(); renderCalDay();
   if (window.innerWidth < 900) $('#calDay').scrollIntoView({ behavior: 'smooth', block: 'start' });
 };
-ACT.calMove = (b) => { flushDayNote(); PL.month = new Date(PL.month.getFullYear(), PL.month.getMonth() + +b.dataset.v, 1); route(); };
+ACT.calMove = (b) => {
+  flushDayNote();
+  if (PL.cview === 'week') { const d = addDays(parse(PL.sel), 7 * +b.dataset.v); PL.sel = iso(d); PL.month = new Date(d.getFullYear(), d.getMonth(), 1); }
+  else PL.month = new Date(PL.month.getFullYear(), PL.month.getMonth() + +b.dataset.v, 1);
+  route();
+};
+// Month or Week, remembered on this computer
+ACT.calView = (b) => { flushDayNote(); PL.cview = b.dataset.v === 'week' ? 'week' : 'month'; lsSet('at.calView', PL.cview); if (PL.cview === 'month') { const d = parse(PL.sel); PL.month = new Date(d.getFullYear(), d.getMonth(), 1); } route(); };
+// an empty hour in the week view: a new event then, an hour long
+ACT.calSlot = (b) => { flushDayNote(); PL.sel = b.dataset.d; const h = String(+b.dataset.h % 24).padStart(2, '0'); eventForm(null, b.dataset.d, h + ':00'); };
 ACT.calToday = () => { flushDayNote(); const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); route(); };
 ACT.calNew = () => eventForm(null, PL.sel);
 ACT.calEdit = (b) => {
@@ -410,7 +487,7 @@ ACT.davOff = async () => { if (!(await ask('Turn off calendar app sync? Connecte
 ACT.davCopy = (b) => { const el = $('#' + b.dataset.id); el.select(); try { navigator.clipboard.writeText(el.value); } catch { document.execCommand('copy'); } b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); };
 
 // --- event form (modal) ---
-function eventForm(ev, date) {
+function eventForm(ev, date, at) {   // at: a start time for a new event ("14:00"), from an hour in the week view
   const shared = !!ev && !!ev.shared, series = !!ev && ev.repeat !== 'none' && !shared;   // a team event changes as a whole series
   const scopes = PL.scopes || [], forSel = scopes.length && (!ev || shared) ? '<label class="f">For<select name="forwho" data-change="evFor">' + (shared ? '' : '<option value="">Just me</option>') +
     scopes.map((s) => '<option value="' + s.scope + ':' + s.id + '"' + (shared && ev.shared === s.scope && ev.scopeId === s.id ? ' selected' : '') + '>Everyone ' + (s.scope === 'dept' ? 'in the ' + esc(s.name) + ' department' : 'on ' + esc(s.name)) + '</option>').join('') +
@@ -428,7 +505,7 @@ function eventForm(ev, date) {
       '<div class="row" id="evWdRow" style="align-items:center">On<span class="wdpick">' + WD.map((w, i) => '<button type="button" data-act="evWd" data-v="' + i + '" title="' + w + '" aria-pressed="false">' + w[0] + '</button>').join('') + '</span></div>' +
       '<div class="row" style="align-items:center">Ends<select name="ends" data-change="evRepeat" style="height:34px">' + o([['never', 'Never'], ['on', 'On date']], ev && ev.until ? 'on' : 'never') + '</select><input type="date" name="until" value="' + (ev && ev.until || '') + '" style="height:34px"></div>' +
       '<div class="muted" id="evHint" style="font-size:12px"></div></div>' +
-    '<div class="row"><label class="f">Start time (optional)<input type="time" name="start_time" value="' + (ev && ev.start_time || '') + '"></label><label class="f">End time<input type="time" name="end_time" value="' + (ev && ev.end_time || '') + '"></label></div>' +
+    '<div class="row"><label class="f">Start time (optional)<input type="time" name="start_time" value="' + (ev && ev.start_time || at || '') + '"></label><label class="f">End time<input type="time" name="end_time" value="' + (ev && ev.end_time || (at && !ev ? String(Math.min(23, +at.slice(0, 2) + 1)).padStart(2, '0') + at.slice(2) : '')) + '"></label></div>' +
     '<div class="fgrp" id="evAlertsF">Alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">' + ic('plus') + ' Add alert</button>' +
       '<span class="fhelp">All-day events alert from 9am. Alerts ring while CrewDesk is open in a browser tab.</span></div>' +
     '<label class="f" id="evCatF">Category<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><span class="dot big" id="evCatDot"></span><select name="category_id" data-change="evCat" style="flex:1">' + PL.cats.map((c) => '<option value="' + c.id + '"' + (c.id === PL.ev.category ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="new">New category…</option></select></span></label>' +
