@@ -777,7 +777,7 @@ ACT.evNotes = async (b) => {
   const e = PL.data.events.find((x) => String(x.id) === b.dataset.id && x.occurs === b.dataset.o); if (!e) return;
   let id = e.noteId;
   if (!id) { const d = parse(e.occurs), r = await api('POST', '/api/notes', { title: e.title + ' · ' + WD[d.getDay()].slice(0, 3) + ', ' + MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate(), body: meetingNote(e), eventRef: evRefOf(e), eventOn: e.occurs }); id = r.note.id; }
-  closeModal(); PL.cur = { id }; PL.fview = 'all'; location.hash = '#/notes';
+  closeModal(); PL.cur = { id }; PL.openEdit = !e.noteId; PL.fview = 'all'; location.hash = '#/notes';   // a note just made for the event opens ready to type
 };
 // from the note back to its day on the Calendar
 ACT.noteToCal = () => { const k = PL.cur && PL.cur.event_on; if (!k) return; flushNote(); const d = parse(k); PL.sel = k; PL.month = new Date(d.getFullYear(), d.getMonth(), 1); location.hash = '#/calendar'; };
@@ -888,7 +888,7 @@ ACT.evDelete = async () => {
 async function viewNotes() {
   flushDayNote();
   [PL.notes, PL.folders] = await Promise.all([api('GET', '/api/notes' + (PL.nq ? '?q=' + encodeURIComponent(PL.nq) : '')).then((r) => { PL.bin = r.bin || 0; return r.notes; }), api('GET', '/api/notes/folders').then((r) => r.folders)]);
-  if (PL.cur) PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null;
+  if (PL.cur) { PL.cur = PL.notes.find((n) => n.id === PL.cur.id) || null; PL.preview = !PL.openEdit && noteHasText(PL.cur); PL.openEdit = false; }
   shell('notes', notesKind('personal') + '<header class="between"><div><h1>Personal notes' + helpLink('notes') + '</h1><p class="sub">Private to you.</p></div><div class="row"><button class="btn" data-act="nfOpen" data-kind="me">Import</button>' + nbinBtn('/api/notes', PL.bin) + '</div></header>' +
     '<div class="notesgrid withfp' + (PL.cur ? ' editing' : '') + '" id="notesGrid"><section class="card fpane" id="nfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="nq" type="search" placeholder="Search notes" aria-label="Search notes" value="' + esc(PL.nq) + '"><button class="btn primary" data-act="noteNew">' + ic('plus') + ' New</button></div><div id="nselbar"></div><div id="nitems"></div></section>' +
     '<section class="card neditor" id="neditor"></section></div>');
@@ -1095,7 +1095,7 @@ function renderEditor() {
   if (!n) { box.innerHTML = '<div class="emptyc" style="padding:56px 20px"><span class="emptyart">' + ic('notes') + '</span><p class="sub">Pick a note, or make a new one.</p></div>'; return; }
   box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="noteBack">‹ Notes</button>' + (n.template ? '<button class="btn sm primary" data-act="noteFromTpl">' + ic('copy') + ' Use this template</button>' : '<button class="btn sm" data-act="notePin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>') +
     '<button class="btn sm" data-act="noteTpl" title="' + (n.template ? 'Make this a regular note again' : 'Keep this note as a template to start new notes from') + '">' + (n.template ? 'Not a template' : 'Save as template') + '</button>' +
-    '<button class="btn sm" data-act="notePreview">' + (PL.preview ? 'Edit' : 'Preview') + '</button>' + (PL.preview ? '' : '<button class="btn sm" data-act="notePic" title="Add a picture (or paste one into the note)">' + ic('image') + ' Picture</button>') + '<span class="muted" id="nState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="noteDelete">Delete</button></div>' +
+    '<button class="btn sm' + (PL.preview ? ' primary' : '') + '" data-act="notePreview">' + (PL.preview ? ic('pencil') + ' Edit' : 'Done') + '</button>' + (PL.preview ? '' : '<button class="btn sm" data-act="notePic" title="Add a picture (or paste one into the note)">' + ic('image') + ' Picture</button>') + '<span class="muted" id="nState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="noteDelete">Delete</button></div>' +
     (n.event_on ? '<p class="nevline">' + ic('calendar') + ' Notes for an event on ' + esc(nice(parse(n.event_on))) + ' · <button class="linkbtn" data-act="noteToCal">Open in Calendar</button></p>' : '') +
     '<input id="nTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '"><div class="row" style="padding:0 20px;align-items:center;font-size:13px;flex-wrap:wrap" ><span class="muted">Linked day</span><input type="date" id="nDate" value="' + (n.date || '') + '" style="height:32px">' +
       '<span class="muted" style="margin-left:8px">Folder</span><select data-change="noteFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + fpOptions(PL.folders, n.folder_id) + '</select></div>' +
@@ -1150,7 +1150,9 @@ ACT.noteTpl = async () => { const n = PL.cur; if (!n) return; flushNote(); const
 ACT.noteFromTpl = async () => { const t = PL.cur; if (!t) return; flushNote(); const r = await api('POST', '/api/notes', { title: t.title, body: t.body });
   PL.notes.unshift(r.note); PL.cur = r.note; PL.preview = false; PL.fview = 'all'; renderNoteList(); renderEditor(); toast('New note from the template.'); const ti = $('#nTitle'); if (ti) ti.select(); };
 ACT.noteNew = async () => { flushNote(); const r = await api('POST', '/api/notes', { title: '', body: '', folderId: PL.fview[0] === 'f' ? +PL.fview.slice(1) : null }); PL.notes.unshift(r.note); PL.cur = r.note; PL.preview = false; $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); $('#nTitle').focus(); };
-ACT.noteOpen = (b) => { flushNote(); PL.cur = PL.notes.find((n) => n.id === +b.dataset.id); PL.preview = false; $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); };
+// a saved note opens formatted (Edit to change it, like Shared notes); an empty one opens ready to type
+const noteHasText = (n) => !!(n && n.body && n.body.trim());
+ACT.noteOpen = (b) => { flushNote(); PL.cur = PL.notes.find((n) => n.id === +b.dataset.id); PL.preview = noteHasText(PL.cur); $('#notesGrid').classList.add('editing'); renderNoteList(); renderEditor(); };
 ACT.noteBack = () => { flushNote(); PL.cur = null; $('#notesGrid').classList.remove('editing'); renderNoteList(); renderEditor(); };
 // the Folders window: make, rename and delete (a deleted folder's notes stay, with no folder)
 ACT.notePin = async () => { flushNote(); await saveNote({ pinned: !PL.cur.pinned }); PL.notes.sort((a, b) => b.pinned - a.pinned || b.updated_at - a.updated_at); renderNoteList(); renderEditor(); };

@@ -216,6 +216,9 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
     Reading it means passing it (the plain "I've read this" is refused). Wrong answers are named, never the right ones;
     tries are unlimited. The poster and leads see how many got each question right on the first try (bl_quiz.first) and,
     under Read by, who hasn't passed. The questions lock once anyone has answered. Not offered on a shadow's drafts.
+  - A saved personal note opens formatted, the way Shared notes do, with Edit and Done to switch. A new or empty note
+    (and a note just made for an event or from a template) opens ready to type. Personal notes stay Markdown in a
+    plain text box; the rich editor used by Shared notes was turned down for them for now.
   - Note links: [[Title]] in personal notes links the note with that title (case doesn't matter; templates left out);
     typing [[ offers titles; Linked from lists backlinks. Worked out in the browser from the person's own notes, so
     nothing new is stored or shared. Renaming a note doesn't rewrite links to it (turned down for now: silent edits to
