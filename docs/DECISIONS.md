@@ -283,9 +283,14 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
     /api/commitments/mine. A marker at the due time in Week (late ones amber), a count in Month, a list in the day panel and
     List. One waiting on an outage has no time yet, so it isn't shown. On by default; its chip hides it.
   - Dragging (Week only): moves your own timed events by 15 minutes or to another day, or drags the bottom edge to change
-    the end. A repeating event asks "Just this one" (split off, like the form) or "All of them" (the series shifts: its
-    start date, weekdays, skipped days and end date move by the same number of days). Undo on every drop. Team and
-    department events and shifts aren't draggable.
+    the end. A repeating event asks "Just this one" (split off, like the form) or "This and later ones" (see below). Undo
+    on every drop. Team and department events and shifts aren't draggable.
+  - Repeating events change from the day you're on (Nov 30): the form's second choice is "This one and the ones after it"
+    (it was "Every event in the series"), and it covers saving, deleting and dragging. The days before stay as they were.
+    The server splits the series (POST /api/cal/events/:id/split): the old one ends the day before, a new one starts on
+    that day with the changes. Notes taken on later days, and each invitee's answer, alerts and suggested status, move to
+    the new one; Undo (/unsplit) moves them back. Deleting from a day on just ends the series the day before. Opened on
+    the series' first day, it's a plain change to the whole series. Team and department events still change as a whole.
 - Calendar round A (Nov 27): a List view (the next 30 days, empty days skipped), meeting links on events (http/https only;
   a Join button in the day panel, the List and the alert card; sent to calendar apps as the event's URL, and kept when an
   app doesn't send one back), Duplicate (a one-off copy on a date you pick) and keyboard shortcuts (T, M, W, L, arrows,

@@ -2049,6 +2049,33 @@ route('PATCH', '/api/cal/events/:id', ({ user, params, body }) => {
   if (body && body.invitees) INV.setInvitees(user, old.id, body.invitees);
   return { event: zoneView(eventOut(q('SELECT * FROM cal_events WHERE id=?').get(old.id)), vz) };
 });
+// "This one and the ones after it": a repeating event changes from one day (`from`, in the viewer's zone) on, and the days
+// before stay as they were. The old series ends the day before; a new one starts with the changes. What belongs to the later
+// days moves with them: notes taken on them, and each invitee's answer, alerts and suggested status (for people still
+// invited). The first day of a series isn't split: that's a plain change (PATCH). Undo is POST /unsplit with what it returns.
+const dayBefore = (d) => new Date(Date.parse(d + 'T12:00:00Z') - 86400e3).toISOString().slice(0, 10);
+route('POST', '/api/cal/events/:id/split', ({ user, params, body }) => {
+  const old = eventOut(ownEvent(user, params.id)), vz = userTz(user), from = body && body.from, ov = zoneView(old, vz);
+  if (old.repeat === 'none') bad('That event doesn’t repeat.');
+  if (!isDate(from) || from <= ov.date) bad('Pick a day after the series starts.');
+  const st = 'status' in body ? statusPick(user, body.status) : old.status_id || null;
+  const rest = { ...cleanEvent(body), tz: myZone(user) }, was = { until: ov.until, exceptions: ov.exceptions };
+  updateEvent(user.id, old.id, { ...cleanEvent({ ...ov, until: dayBefore(from), exceptions: ov.exceptions.filter((x) => x < from) }), tz: myZone(user) });
+  const id = insertEvent(user.id, rest);
+  if (st) q('UPDATE cal_events SET status_id=? WHERE id=?').run(st, id);
+  INV.setInvitees(user, id, Array.isArray(body.invitees) ? body.invitees : (INV.inviteesOf([old.id]).get(old.id) || []).map((p) => p.id));
+  tx(() => { INV.carryOver(old.id, id); q('UPDATE notes SET event_ref=? WHERE user_id=? AND event_ref=? AND event_on>=?').run('e:' + id, user.id, 'e:' + old.id, from); });
+  INV.moveNotes(old.id, id, from);
+  return { event: zoneView(eventOut(q('SELECT * FROM cal_events WHERE id=?').get(id)), vz), was };
+});
+// Undo a split: the later days go back into the series they came from, with their notes, and the new event goes away quietly
+route('POST', '/api/cal/events/:id/unsplit', ({ user, params, body }) => {
+  const ev = ownEvent(user, params.id), into = eventOut(ownEvent(user, body && body.into)), vz = userTz(user), was = (body && body.was) || {};
+  q('UPDATE notes SET event_ref=? WHERE user_id=? AND event_ref=?').run('e:' + into.id, user.id, 'e:' + ev.id); INV.moveNotes(ev.id, into.id, '0000-00-00');
+  q('DELETE FROM cal_events WHERE id=? AND user_id=?').run(ev.id, user.id);
+  updateEvent(user.id, into.id, { ...cleanEvent({ ...zoneView(into, vz), until: was.until || null, exceptions: Array.isArray(was.exceptions) ? was.exceptions : [] }), tz: myZone(user) });
+  return { ok: true };
+});
 route('DELETE', '/api/cal/events/:id', ({ user, params }) => {
   const ev = ownEvent(user, params.id); INV.eventDeleted(user, ev); q('DELETE FROM cal_events WHERE id=? AND user_id=?').run(ev.id, user.id); return { ok: true };
 });

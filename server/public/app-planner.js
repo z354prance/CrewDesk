@@ -524,11 +524,19 @@ function wkDragInit() {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up, { once: true }); window.addEventListener('pointercancel', up, { once: true });
   });
 }
-// a repeating event: just this one, or every time it happens (the same choice the event form gives)
+// "This one and the ones after it" for a repeating event: from the day it was opened on, the series changes; the days before
+// stay as they were (the server ends the old series the day before and starts a new one). Opened on the series' first day,
+// it's simply the whole series. Undo puts the later days back into the old series.
+const laterOnly = (ev) => ev.repeat !== 'none' && ev.occurs > ev.date;
+async function splitSeries(ev, body) {
+  const r = await api('POST', '/api/cal/events/' + ev.id + '/split', { ...body, from: ev.occurs });
+  return async () => { await api('POST', '/api/cal/events/' + r.event.id + '/unsplit', { into: ev.id, was: r.was }); };
+}
+// a repeating event: just this one, or this one and the ones after it (the same choice the event form gives)
 function askScope(ev) {
   return new Promise((done) => {
     PL.scopeDone = done;
-    modal('<h2>Move “' + esc(ev.title) + '”?</h2><p class="sub">It repeats. Move just the one on ' + esc(nice(parse(ev.occurs))) + ', or every time it happens?</p><div class="acts"><button type="button" class="btn" data-act="dragScope" data-v="">Cancel</button><button type="button" class="btn" data-act="dragScope" data-v="all">All of them</button><button type="button" class="btn primary" data-act="dragScope" data-v="one">Just this one</button></div>');
+    modal('<h2>Move “' + esc(ev.title) + '”?</h2><p class="sub">It repeats. Move just the one on ' + esc(nice(parse(ev.occurs))) + ', or this one and the ones after it? ' + (laterOnly(ev) ? 'The ones before stay where they are.' : '') + '</p><div class="acts"><button type="button" class="btn" data-act="dragScope" data-v="">Cancel</button><button type="button" class="btn" data-act="dragScope" data-v="all">This and later ones</button><button type="button" class="btn primary" data-act="dragScope" data-v="one">Just this one</button></div>');
   });
 }
 ACT.dragScope = (b) => { const f = PL.scopeDone; PL.scopeDone = null; closeModal(); if (f) f(b.dataset.v || null); };
@@ -547,6 +555,12 @@ async function wkDrop(D, s0, e0) {
     if (ev.invitees && ev.invitees.length) keep.invitees = ev.invitees.map((p) => p.id);
     const r = await api('POST', '/api/cal/events', { ...keep, date: day, end_date: null, ...times, repeat: 'none', interval: 1, weekdays: [], until: null });
     toast('Moved to ' + said + '.', { label: 'Undo', fn: async () => { await api('DELETE', '/api/cal/events/' + r.event.id); await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions }); toast('Put back.'); back(); } });
+  } else if (laterOnly(ev)) {   // this one and the later ones move; the earlier ones stay
+    const keep = {}; for (const k of ['category_id', 'title', 'color', 'alerts', 'details', 'link', 'repeat', 'interval']) keep[k] = ev[k];
+    keep.status = stKeep(ev);
+    const undo = await splitSeries(ev, { ...keep, ...times, date: day, end_date: null, weekdays: ev.weekdays.map((w) => (w + D.ds + 7) % 7),
+      exceptions: ev.exceptions.filter((x) => x >= ev.occurs).map(shift), until: ev.until ? shift(ev.until) : null });
+    toast('Moved this “' + ev.title + '” and the ones after it.', { label: 'Undo', fn: async () => { await undo(); toast('Put back.'); back(); } });
   } else {
     const was = { date: ev.date, start_time: ev.start_time, end_time: ev.end_time, weekdays: ev.weekdays, exceptions: ev.exceptions, until: ev.until };
     const body = ev.repeat === 'none' ? { date: day, ...times } : { ...times, ...(D.ds ? { date: shift(ev.date), exceptions: ev.exceptions.map(shift), until: ev.until ? shift(ev.until) : null, weekdays: ev.weekdays.map((w) => (w + D.ds + 7) % 7) } : {}) };
@@ -708,7 +722,7 @@ function eventForm(ev, date, at, src) {
   const o = (arr, cur) => arr.map(([v, l]) => '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + l + '</option>').join('');
   modal('<h2>' + (ev ? 'Edit event' : src ? 'Duplicate “' + esc(src.title) + '”' : 'New event') + '</h2>' + (src ? '<p class="sub">Pick the date for the copy. It doesn’t repeat; change anything else you like.</p>' : '') + '<form data-form="calEvent" id="evForm">' +
     (series ? '<div class="banner info" style="font-size:13px">This event repeats. Change:<label class="radio"><input type="radio" name="scope" value="one" data-change="evScope" checked> Only ' + nice(parse(ev.occurs)) + '</label>' +
-      '<label class="radio"><input type="radio" name="scope" value="all" data-change="evScope"> Every event in the series</label></div>' : '') +
+      '<label class="radio"><input type="radio" name="scope" value="all" data-change="evScope"> This one and the ones after it</label>' + (laterOnly(ev) ? '<span class="fhelp">The ones before ' + nice(parse(ev.occurs)) + ' stay as they are.</span>' : '') + '</div>' : '') +
     '<label class="f">Title<input name="title" required maxlength="200" value="' + esc(P ? P.title : '') + '"></label>' + forSel +
     '<div class="row"><label class="f">Date<input type="date" name="date" required value="' + (series ? ev.occurs : ev ? ev.date : date || iso(todayD())) + '"></label>' +
     '<label class="f" id="evEndF">Ends on (optional)<input type="date" name="end_date" value="' + (ev && ev.end_date || '') + '"></label>' +
@@ -821,7 +835,7 @@ function evRepeatUI() {
   $('#evHint').textContent = s + '.';
 }
 CHANGE.evRepeat = evRepeatUI;
-CHANGE.evScope = (el) => { const f = $('#evForm'); f.elements.date.value = el.value === 'one' ? PL.ev.ev.occurs : PL.ev.ev.date; evRepeatUI(); };
+CHANGE.evScope = (el) => { const f = $('#evForm'); f.elements.date.value = el.value === 'one' || laterOnly(PL.ev.ev) ? PL.ev.ev.occurs : PL.ev.ev.date; evRepeatUI(); };
 ACT.evWd = (b) => {
   const v = +b.dataset.v, daily = $('#evForm').elements.repeat.value === 'daily';
   if (daily && !PL.ev.weekdays.length) PL.ev.weekdays = [0, 1, 2, 3, 4, 5, 6];   // daily starts with every day on; tap days to turn them off
@@ -869,6 +883,10 @@ FORM.calEvent = async (d) => {
   if (one) {   // split this one day off the series: skip it there, save it as its own event
     await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
     await api('POST', '/api/cal/events', { ...body, repeat: 'none', interval: 1, weekdays: [], until: null, end_date: null });
+  } else if (ev && laterOnly(ev)) {   // this one and the ones after it; skipped days after it stay skipped if the date didn't move
+    const undo = await splitSeries(ev, { ...body, exceptions: d.date === ev.occurs ? ev.exceptions.filter((x) => x >= ev.occurs) : [] });
+    PL.sel = d.date; const dd = parse(d.date); PL.month = new Date(dd.getFullYear(), dd.getMonth(), 1);
+    closeModal(); toast('Saved from ' + nice(parse(ev.occurs)) + ' on. The ones before stay as they were.', { label: 'Undo', fn: async () => { await undo(); toast('Put back.'); refreshAlerts(); route(); } }); refreshAlerts(); route(); return;
   } else if (ev) await api('PATCH', '/api/cal/events/' + ev.id, body);
   else await api('POST', '/api/cal/events', body);
   PL.sel = d.date; const dd = parse(d.date); PL.month = new Date(dd.getFullYear(), dd.getMonth(), 1);
@@ -886,6 +904,10 @@ ACT.evDelete = async () => {
   if (one) {
     await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
     closeModal(); toast('Skipped on ' + nice(parse(ev.occurs)) + '.', { label: 'Undo', fn: async () => { await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions }); toast('Put back.'); after(); } });
+  } else if (laterOnly(ev)) {   // this one and the ones after it: the series just ends the day before
+    const was = { until: ev.until, exceptions: ev.exceptions };
+    await api('PATCH', '/api/cal/events/' + ev.id, { until: iso(addDays(parse(ev.occurs), -1)), exceptions: ev.exceptions.filter((x) => x < ev.occurs) });
+    closeModal(); toast('Deleted from ' + nice(parse(ev.occurs)) + ' on. The ones before stay.', { label: 'Undo', fn: async () => { await api('PATCH', '/api/cal/events/' + ev.id, was); toast('Put back.'); after(); } });
   } else {
     await api('DELETE', '/api/cal/events/' + ev.id);
     const keep = {}; for (const k of ['category_id', 'title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details', 'link']) keep[k] = ev[k];

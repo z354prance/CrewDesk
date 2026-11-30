@@ -61,6 +61,19 @@ module.exports = function setupInvites(x) {
       }
     });
   }
+  // a series split in two (Calendar › "This one and the ones after it"): people on both keep their answer, their own alerts and
+  // suggested status, and what they last saw (so the change still shows as a change)
+  function carryOver(oldId, newId) {
+    for (const o of q('SELECT * FROM cal_invites WHERE event_id=?').all(oldId))
+      q('UPDATE cal_invites SET answer=?, alerts=?, status_id=?, seen_sig=?, answered_at=? WHERE event_id=? AND user_id=?').run(o.answer, o.alerts, o.status_id, o.seen_sig, o.answered_at, newId, o.user_id);
+  }
+  // notes invitees took on the days from `from` on follow them to the other event's invite (a split, or its Undo)
+  function moveNotes(fromEvent, toEvent, from) {
+    tx(() => { for (const o of q('SELECT id, user_id FROM cal_invites WHERE event_id=?').all(fromEvent)) {
+      const n = q('SELECT id FROM cal_invites WHERE event_id=? AND user_id=?').get(toEvent, o.user_id);
+      if (n) q('UPDATE notes SET event_ref=? WHERE user_id=? AND event_ref=? AND event_on>=?').run('i:' + n.id, o.user_id, 'i:' + o.id, from);
+    } });
+  }
   // the owner deleted it: everyone who hadn't declined hears about it once
   function eventDeleted(owner, ev) {
     for (const r of q("SELECT user_id FROM cal_invites WHERE event_id=? AND answer<>'no'").all(ev.id)) goneNote(r.user_id, ev.title, owner);
@@ -133,5 +146,5 @@ module.exports = function setupInvites(x) {
   const sweep = () => { try { q('DELETE FROM cal_invite_gone WHERE at<?').run(now() - 30 * 86400e3); } catch {} };
   sweep(); setInterval(sweep, 6 * 3600e3).unref();
 
-  return { invitees, inviteesOf, setInvitees, eventDeleted, forViewer, davList, exists, userTz };
+  return { invitees, inviteesOf, setInvitees, carryOver, moveNotes, eventDeleted, forViewer, davList, exists, userTz };
 };
