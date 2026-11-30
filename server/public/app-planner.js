@@ -75,21 +75,22 @@ function checkAlerts() {
     });
   }
 }
-// --- the status nudge: when one of your own events (or an invite you accepted) starts, offer Away; when it ends, offer
-// Available again. Only with Team status on, only from Available, and only if you took the first offer. It never sets your
-// status by itself (agents always set their own), and it makes no sound.
+// --- the status nudge: when one of your own events (or an invite you accepted) starts, offer the status you picked for it
+// in the event ("Suggest a status"); when it ends, offer Available again, only if you took the first offer and are still on it.
+// Events with no status picked never ask. Only with Team status on, never while Offline. It never sets your status by itself
+// (agents always set their own), and it makes no sound.
 const NUDGE_WINDOW = 5 * 60e3;
 function checkNudge() {
   const me = window.CDSTATUS && window.CDSTATUS.me && window.CDSTATUS.me(); if (!S.me || !me || !me.on || !me.current) return;
-  const away = me.types.find((x) => x.base === 'away'), avail = me.types.find((x) => x.base === 'available'); if (!away || !avail) return;
+  const avail = me.types.find((x) => x.base === 'available');
   const t = nowZ().getTime();
   for (const ev of alertEvents) {
     if (!ev.start_time || !ev.end_time || ev.end_date || (ev.source && /^schedule:/.test(ev.source))) continue;   // timed, same-day, not a shift
     if (typeof ev.id !== 'number' && !(ev.invite && ev.invite.answer === 'yes')) continue;   // your own, or an invite you accepted
     const st = evStart(ev).getTime(), en = st + (tmin(ev.end_time) - tmin(ev.start_time)) * 60e3, key = 'nudge|' + ev.id + '|' + ev.occurs;
-    if (en <= st) continue;
-    if (t >= st && t - st < NUDGE_WINDOW && !fired[key] && me.current.base === 'available') { fired[key] = t; saveFired(); nudgeCard(ev, 'start', away); }
-    else if (t >= en && t - en < NUDGE_WINDOW && fired[key + '|set'] && !fired[key + '|end'] && me.current.id === away.id) { fired[key + '|end'] = t; saveFired(); nudgeCard(ev, 'end', avail); }
+    const pick = ev.status_id && me.types.find((x) => x.id === ev.status_id); if (en <= st || !pick) continue;
+    if (t >= st && t - st < NUDGE_WINDOW && !fired[key] && me.current.id !== pick.id && me.current.base !== 'offline') { fired[key] = t; saveFired(); nudgeCard(ev, 'start', pick); }
+    else if (avail && pick.id !== avail.id && t >= en && t - en < NUDGE_WINDOW && fired[key + '|set'] && !fired[key + '|end'] && me.current.id === pick.id) { fired[key + '|end'] = t; saveFired(); nudgeCard(ev, 'end', avail); }
   }
 }
 function nudgeCard(ev, when, type) {
@@ -542,6 +543,7 @@ async function wkDrop(D, s0, e0) {
   if (scope === 'one') {   // split this day off the series, like the form's "Just this one"
     await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions.concat(ev.occurs) });
     const keep = {}; for (const k of ['category_id', 'title', 'color', 'alerts', 'details', 'link']) keep[k] = ev[k];
+    keep.status = stKeep(ev);
     if (ev.invitees && ev.invitees.length) keep.invitees = ev.invitees.map((p) => p.id);
     const r = await api('POST', '/api/cal/events', { ...keep, date: day, end_date: null, ...times, repeat: 'none', interval: 1, weekdays: [], until: null });
     toast('Moved to ' + said + '.', { label: 'Undo', fn: async () => { await api('DELETE', '/api/cal/events/' + r.event.id); await api('PATCH', '/api/cal/events/' + ev.id, { exceptions: ev.exceptions }); toast('Put back.'); back(); } });
@@ -686,6 +688,15 @@ ACT.davCopy = (b) => { const el = $('#' + b.dataset.id); el.select(); try { navi
 
 // --- event form (modal) ---
 // ev: the event to change (null for a new one); at: a start time for a new event ("14:00", from an hour in the week view);
+// "Suggest a status" (Team status, for agents): the status an event offers to set when it starts. Only statuses from your
+// own team's list (never Offline). One that's no longer on the list (removed, or after a move to another team) counts as none.
+const stMine = () => { const me = window.CDSTATUS && window.CDSTATUS.me && window.CDSTATUS.me(); return me && me.on ? me.types.filter((t) => t.base !== 'offline') : null; };
+const stKeep = (e) => { const L = stMine(); return e && e.status_id && L && L.some((t) => t.id === e.status_id) ? e.status_id : null; };
+function stSuggestField(cur) {
+  const L = stMine(); if (!L) return '';
+  return '<label class="f" id="evStatF">Suggest a status<select name="status" id="evStatus"><option value="">Don’t suggest one</option>' + L.map((t) => '<option value="' + t.id + '"' + (t.id === cur ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' +
+    '<span class="fhelp">When it starts, CrewDesk asks if you want to switch to this status, and offers Available again when it ends. It never changes your status by itself. Events with a start and end time on one day.</span></label>';
+}
 // src: an event to copy into the new one (Duplicate): its title, times, category, details, link and alerts, as a one-off
 function eventForm(ev, date, at, src) {
   const P = ev || src || null;   // where the fields' values come from
@@ -693,7 +704,7 @@ function eventForm(ev, date, at, src) {
   const scopes = PL.scopes || [], forSel = scopes.length && (!ev || shared) ? '<label class="f">For<select name="forwho" data-change="evFor">' + (shared ? '' : '<option value="">Just me</option>') +
     scopes.map((s) => '<option value="' + s.scope + ':' + s.id + '"' + (shared && ev.shared === s.scope && ev.scopeId === s.id ? ' selected' : '') + '>Everyone ' + (s.scope === 'dept' ? 'in the ' + esc(s.name) + ' department' : 'on ' + esc(s.name)) + '</option>').join('') +
     '</select><span class="fhelp" id="evForHelp" hidden>It shows on each person’s calendar and Home. They can’t change it, and it has no alerts.</span></label>' : '';
-  PL.ev = { ev, alerts: P ? P.alerts.map((a) => ({ ...a })) : [{ minutes: 10, sound: PL.sound }], weekdays: ev ? ev.weekdays.slice() : [], invitees: ev && ev.invitees ? ev.invitees.map((p) => ({ ...p })) : [], category: P && P.category_id ? P.category_id : (PL.lastCat && PL.cats.some((c) => c.id === PL.lastCat) ? PL.lastCat : PL.cats[0] && PL.cats[0].id) };
+  PL.ev = { ev, status: stKeep(P), alerts: P ? P.alerts.map((a) => ({ ...a })) : [{ minutes: 10, sound: PL.sound }], weekdays: ev ? ev.weekdays.slice() : [], invitees: ev && ev.invitees ? ev.invitees.map((p) => ({ ...p })) : [], category: P && P.category_id ? P.category_id : (PL.lastCat && PL.cats.some((c) => c.id === PL.lastCat) ? PL.lastCat : PL.cats[0] && PL.cats[0].id) };
   const o = (arr, cur) => arr.map(([v, l]) => '<option value="' + v + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + l + '</option>').join('');
   modal('<h2>' + (ev ? 'Edit event' : src ? 'Duplicate “' + esc(src.title) + '”' : 'New event') + '</h2>' + (src ? '<p class="sub">Pick the date for the copy. It doesn’t repeat; change anything else you like.</p>' : '') + '<form data-form="calEvent" id="evForm">' +
     (series ? '<div class="banner info" style="font-size:13px">This event repeats. Change:<label class="radio"><input type="radio" name="scope" value="one" data-change="evScope" checked> Only ' + nice(parse(ev.occurs)) + '</label>' +
@@ -708,7 +719,7 @@ function eventForm(ev, date, at, src) {
       '<div class="muted" id="evHint" style="font-size:12px"></div></div>' +
     '<div class="row"><label class="f">Start time (optional)<input type="time" name="start_time" value="' + (P && P.start_time || at || '') + '"></label><label class="f">End time<input type="time" name="end_time" value="' + (P && P.end_time || (at && !ev ? String(Math.min(23, +at.slice(0, 2) + 1)).padStart(2, '0') + at.slice(2) : '')) + '"></label></div>' +
     '<div class="fgrp" id="evAlertsF">Alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">' + ic('plus') + ' Add alert</button>' +
-      '<span class="fhelp">All-day events alert from 9am. Alerts ring while CrewDesk is open in a browser tab.</span></div>' +
+      '<span class="fhelp">All-day events alert from 9am. Alerts ring while CrewDesk is open in a browser tab.</span></div>' + (shared || isShift(ev || {}) ? '' : stSuggestField(PL.ev.status)) +
     '<label class="f" id="evCatF">Category<span class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><span class="dot big" id="evCatDot"></span><select name="category_id" data-change="evCat" style="flex:1">' + PL.cats.map((c) => '<option value="' + c.id + '"' + (c.id === PL.ev.category ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '<option value="new">New category…</option></select></span></label>' +
     '<label class="f">Meeting link<input name="link" type="url" maxlength="500" placeholder="https://" autocomplete="off" value="' + esc(P && P.link || '') + '"><span class="fhelp">Teams, Zoom or any web link: the event and its alert get a <b>Join</b> button.</span></label>' +
     '<label class="f">Details<textarea name="details" rows="2" class="ta">' + esc(P ? P.details : '') + '</textarea><span class="fhelp" id="evDetHelp"' + (PL.ev.invitees.length ? '' : ' hidden') + '>Only you see the details. People you invite see the title, times and link.</span></label>' +
@@ -747,10 +758,10 @@ ACT.invRemove = (b) => { PL.ev.invitees.splice(+b.dataset.i, 1); renderInv(); };
 // ---------- an event you're invited to: read-only, with Accept / Decline and your own alerts ----------
 function inviteView(e) {
   const I = e.invite, when = e.end_date ? fmt(e.date) + (e.start_time ? ' ' + tfmt(e.start_time) : '') + ' – ' + fmt(e.end_date) + (e.end_time ? ' ' + tfmt(e.end_time) : '') : nice(parse(e.occurs)) + (e.start_time ? ', ' + tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : ', all day');
-  PL.ev = { ev: e, alerts: e.alerts.map((a) => ({ ...a })) };
+  PL.ev = { ev: e, status: stKeep(e), alerts: e.alerts.map((a) => ({ ...a })) };
   modal('<h2>' + esc(e.title) + (I.changed ? ' <span class="pill warn">Changed</span>' : '') + '</h2><p class="sub">' + esc(e.cal) + '</p><p style="margin:10px 0">' + when + repeatText(e) + '</p>' + joinBtn(e) +
     '<div class="invanswer" role="group" aria-label="Your answer"><span>' + (I.answer === 'yes' ? 'You’re going.' : 'Are you going?') + '</span><button type="button" class="btn' + (I.answer === 'yes' ? ' on' : ' primary') + '" data-act="invAnswer" data-v="yes">' + ic('check') + ' Accept</button><button type="button" class="btn" data-act="invAnswer" data-v="no">Decline</button></div>' +
-    '<div class="fgrp">Your alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">' + ic('plus') + ' Add alert</button><span class="fhelp">Just for you. They ring while CrewDesk is open in a browser tab.</span></div>' +
+    '<div class="fgrp">Your alerts<div id="evAlerts"></div><button type="button" class="btn sm" data-act="evAlertAdd" id="evAlertAdd" style="align-self:flex-start">' + ic('plus') + ' Add alert</button><span class="fhelp">Just for you. They ring while CrewDesk is open in a browser tab.</span></div>' + stSuggestField(PL.ev.status) +
     '<div class="acts" style="justify-content:space-between"><span>' + noteBtn(e) + '</span><span><button type="button" class="btn" data-act="closeModal">Close</button> <button type="button" class="btn primary" data-act="invAlerts">Save alerts</button></span></div>');
   renderEvAlerts();
   if (I.changed) api('POST', '/api/cal/invites/' + I.id + '/seen').then(() => { I.changed = false; renderCalGrid(); renderCalDay(); }).catch(() => {});
@@ -762,7 +773,7 @@ ACT.invAnswer = async (b) => {
   if (a === 'no') toast('Declined “' + e.title + '”. It’s off your calendar.', { label: 'Undo', fn: back }); else toast('You’re going. ' + (e.by || 'They').split(' ')[0] + ' can see that.');
   refreshAlerts(); route();
 };
-ACT.invAlerts = async () => { await api('PATCH', '/api/cal/invites/' + PL.ev.ev.invite.id, { alerts: PL.ev.alerts }); closeModal(); toast('Saved.'); refreshAlerts(); route(); };
+ACT.invAlerts = async () => { const s = $('#evStatus'); await api('PATCH', '/api/cal/invites/' + PL.ev.ev.invite.id, { alerts: PL.ev.alerts, ...(s ? { status: +s.value || null } : {}) }); closeModal(); toast('Saved.'); refreshAlerts(); route(); };
 
 // ---------- notes taken on an event: one personal note per event and day ----------
 // a meeting (an event you invited people to, or one you're invited to) starts its note with who and the usual headings;
@@ -784,7 +795,7 @@ ACT.noteToCal = () => { const k = PL.cur && PL.cur.event_on; if (!k) return; flu
 // Duplicate: the same event as a new one-off, on a date picked next
 ACT.evDup = () => { const src = PL.ev && PL.ev.ev; if (!src) return; closeModal(); eventForm(null, src.occurs || src.date, null, src); };
 // "For": a team or department event has no alerts or category of its own
-function evForUI() { const f = $('#evForm'), on = !!(f && f.elements.forwho && f.elements.forwho.value); for (const id of ['evAlertsF', 'evCatF', 'evInvF']) { const el = $('#' + id); if (el) el.hidden = on; } const h = $('#evForHelp'); if (h) h.hidden = !on; }
+function evForUI() { const f = $('#evForm'), on = !!(f && f.elements.forwho && f.elements.forwho.value); for (const id of ['evAlertsF', 'evStatF', 'evCatF', 'evInvF']) { const el = $('#' + id); if (el) el.hidden = on; } const h = $('#evForHelp'); if (h) h.hidden = !on; }
 CHANGE.evFor = () => evForUI();
 function evRepeatUI() {
   const f = $('#evForm'); if (!f) return;
@@ -847,9 +858,9 @@ FORM.calEvent = async (d) => {
   const st = PL.ev, ev = st.ev, one = ev && ev.repeat !== 'none' && d.scope === 'one';
   if (d.end_date && d.end_date < d.date) throw new Error('The event ends before it starts.');
   const body = { title: d.title, date: d.date, end_date: d.repeat === 'none' && d.end_date && d.end_date !== d.date ? d.end_date : null, start_time: d.start_time || null, end_time: d.end_time || null, repeat: d.repeat, interval: +d.interval || 1, weekdays: st.weekdays,
-    until: d.ends === 'on' && d.until ? d.until : null, details: d.details, link: d.link, category_id: st.category, alerts: st.alerts, invitees: st.invitees.map((p) => p.id) };
+    until: d.ends === 'on' && d.until ? d.until : null, details: d.details, link: d.link, category_id: st.category, alerts: st.alerts, invitees: st.invitees.map((p) => p.id), ...('status' in d ? { status: +d.status || null } : {}) };
   if (d.forwho || (ev && ev.shared)) {   // for a team or a department: kept apart from your own events
-    const [scope, scopeId] = (d.forwho || ev.shared + ':' + ev.scopeId).split(':'), tb = { ...body, scope, scopeId: +scopeId }; delete tb.category_id; delete tb.alerts; delete tb.invitees;
+    const [scope, scopeId] = (d.forwho || ev.shared + ':' + ev.scopeId).split(':'), tb = { ...body, scope, scopeId: +scopeId }; delete tb.category_id; delete tb.alerts; delete tb.invitees; delete tb.status;
     if (ev) await api('PATCH', '/api/cal/team-events/' + String(ev.id).slice(1), tb); else await api('POST', '/api/cal/team-events', tb);
     PL.sel = d.date; const dd = parse(d.date); PL.month = new Date(dd.getFullYear(), dd.getMonth(), 1);
     closeModal(); toast('Saved. It’s on everyone’s calendar now.'); refreshAlerts(); route(); return;
@@ -878,6 +889,7 @@ ACT.evDelete = async () => {
   } else {
     await api('DELETE', '/api/cal/events/' + ev.id);
     const keep = {}; for (const k of ['category_id', 'title', 'date', 'end_date', 'start_time', 'end_time', 'color', 'repeat', 'interval', 'weekdays', 'until', 'exceptions', 'alerts', 'details', 'link']) keep[k] = ev[k];
+    keep.status = stKeep(ev);
     if (ev.invitees && ev.invitees.length) keep.invitees = ev.invitees.map((p) => p.id);   // Undo invites them again
     closeModal(); toast('“' + ev.title + '” deleted.', { label: 'Undo', fn: async () => { await api('POST', '/api/cal/events', keep); toast('Put back.'); after(); } });
   }

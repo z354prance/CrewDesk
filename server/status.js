@@ -639,5 +639,7 @@ module.exports = function setupStatus(x) {
     }
     return n;
   }
-  return { mgrStatus, onBuildWork, signedIn, signedOut, current, limits, overMs, teams, exportStatus, importStatus, sweep, segments, _test: { set, curOf } };
+  // a status an agent may pick for their calendar events to suggest when they start: one of their own team's, not retired, never Offline
+  const suggestable = (user, id) => { const teamId = teamOf(user); return !!(teamId && MODS.isOn(teamId, 'status') && q("SELECT 1 FROM st_types WHERE id=? AND team_id=? AND retired=0 AND base IS NOT 'offline'").get(+id, teamId)); };
+  return { suggestable, mgrStatus, onBuildWork, signedIn, signedOut, current, limits, overMs, teams, exportStatus, importStatus, sweep, segments, _test: { set, curOf } };
 };

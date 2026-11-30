@@ -13,7 +13,7 @@
 //  - Calendar apps: invitees get theirs in a read-only "Invitations" calendar (server/dav.js), declined ones left out.
 //  - Nothing about invites goes in the audit log, and admins never see them.
 module.exports = function setupInvites(x) {
-  const { db, q, now, route, bad, deny, tx, eventOut, viewOccurrences, cleanAlerts, userTz } = x;
+  const { db, q, now, route, bad, deny, tx, eventOut, viewOccurrences, cleanAlerts, userTz, statusPick = () => null } = x;
   db.exec(`CREATE TABLE IF NOT EXISTS cal_invites(id INTEGER PRIMARY KEY,
       event_id INTEGER NOT NULL REFERENCES cal_events(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       answer TEXT NOT NULL DEFAULT 'none', alerts TEXT NOT NULL DEFAULT '[]', seen_sig TEXT, created_at INTEGER NOT NULL, answered_at INTEGER,
@@ -21,6 +21,8 @@ module.exports = function setupInvites(x) {
     CREATE INDEX IF NOT EXISTS cal_invites_user ON cal_invites(user_id);
     CREATE TABLE IF NOT EXISTS cal_invite_gone(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       title TEXT NOT NULL, by_name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'canceled', at INTEGER NOT NULL);`);   // kind: 'canceled' or 'removed'
+  // the status the invitee picked for it to suggest when it starts (their own choice; the owner's never comes along)
+  if (!q('PRAGMA table_info(cal_invites)').all().some((c) => c.name === 'status_id')) db.exec('ALTER TABLE cal_invites ADD COLUMN status_id INTEGER');
   const MAX = 50;   // people on one event
   const ANSWERS = ['none', 'yes', 'no'];
   const nameOf = (id) => (q('SELECT name FROM users WHERE id=?').get(id) || {}).name || '';
@@ -71,7 +73,7 @@ module.exports = function setupInvites(x) {
   function asEvent(inv, row) {
     const by = nameOf(row.user_id);
     return { ...eventOut({ ...row, details: '', alerts: '[]', source: null, shift_blocks: null }), id: 'i' + inv.id, ext: true, shared: 'invite', cal: by ? 'Invited by ' + by : 'Invited', by, color: '#2F5BEA',
-      category_id: null, alerts: alertsOf(inv), invite: { id: inv.id, answer: inv.answer, changed: inv.seen_sig !== sig(row) }, canEdit: false, user_id: undefined, uid: undefined, href: undefined };
+      category_id: null, alerts: alertsOf(inv), status_id: inv.status_id || null, invite: { id: inv.id, answer: inv.answer, changed: inv.seen_sig !== sig(row) }, canEdit: false, user_id: undefined, uid: undefined, href: undefined };
   }
   // their invites between two days (declined ones aren't on the calendar), in their own zone
   function forViewer(user, from, to, vz) {
@@ -107,10 +109,12 @@ module.exports = function setupInvites(x) {
     q('UPDATE cal_invites SET answer=?, answered_at=? WHERE id=?').run(a, now(), inv.id);
     return { ok: true };
   });
-  // their own alerts for it (the owner's never come along)
+  // their own alerts for it, and the status it suggests (the owner's never come along)
   route('PATCH', '/api/cal/invites/:id', ({ user, params, body }) => {
     const inv = myInvite(user, params.id);
+    const st = body && 'status' in body ? statusPick(user, body.status) : undefined;
     q('UPDATE cal_invites SET alerts=? WHERE id=?').run(cleanAlerts(body && body.alerts), inv.id);
+    if (st !== undefined) q('UPDATE cal_invites SET status_id=? WHERE id=?').run(st, inv.id);
     return { ok: true };
   });
   // opened: no longer "Changed"

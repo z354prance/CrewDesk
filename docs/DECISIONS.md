@@ -229,9 +229,14 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
     stray one).
 - Status nudge, outage calls and meeting notes (Nov 27):
   - Status nudge: when one of your own timed events, or an invite you accepted, starts (within 5 minutes), a quiet card
-    offers Away; when it ends, Available again, only if you took the first offer and are still on that Away. Only while
-    you're Available, only with Team status on, never changes status by itself, no sound. Shifts, team events and
-    several-day events are left out. Remembered per browser like alerts.
+    offers the status picked for that event; when it ends, Available again, only if you took the first offer and are
+    still on that status. Only with Team status on, never while Offline, never changes status by itself, no sound.
+    Shifts, team events and several-day events are left out. Remembered per browser like alerts.
+  - Suggest a status (Nov 30): the status is picked per event ("Suggest a status", off unless picked; events made
+    before this offer nothing). Agents only, from their own team's list, never Offline. An invitee picks their own; the
+    owner's pick never reaches them. Stored as cal_events.status_id / cal_invites.status_id, outside EV_COLS, so
+    calendar apps, imports and planner backups don't carry it (it's a team-specific id). Turned down: always offering
+    the team's first "away" status (it read as a random status).
   - "I got a call about this" (Outage board): anyone who reads the board counts a call on an outage that's going on (not
     planned maintenance that hasn't started); everyone sees the total, never who (ob_calls keeps the user only for Undo
     and the double-click guard: 5 seconds); the summary shows the total; calls go with the outage when history ages out.

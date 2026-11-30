@@ -11,7 +11,7 @@ server/dav.js          CalDAV server: people's calendar apps sync with their Cre
 server/pdftext.js      The words in a PDF for Search everything (no dependencies): fonts' ToUnicode maps, object streams, Flate/ASCII85
 server/weather.js      Weather card: the admin switch, a ZIP to a point (weather-zips.txt), the CSP's two NWS addresses
 server/weather-zips.txt  ZIP Code Tabulation Areas and a point in each (Census Bureau, public domain), for the Weather card
-server/invites.js      Calendar invites: people invited to someone's own event (cal_invites), answers, their own alerts, canceled notes
+server/invites.js      Calendar invites: people invited to someone's own event (cal_invites), answers, their own alerts and suggested status, canceled notes
 server/secretkey.js    the key CrewDesk encrypts its saved secrets with (single sign-on client secret, Nextcloud passwords): data/secret.key or CALDAV_SECRET_KEY
 server/sounds.js       the alert sounds by name (the browser makes them; its own copy is SOUND_NAMES in app-planner.js)
 server/sso.js          single sign-on with Keycloak / any OpenID Connect provider (code flow + PKCE); the admin switch that has

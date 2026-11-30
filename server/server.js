@@ -2030,14 +2030,22 @@ function updateEvent(userId, id, e) {
 }
 // times typed in the app are in the person's own zone; HOME_TZ is stored as none, like events from before zones
 const myZone = (user) => { const z = userTz(user); return z === HOME_TZ ? null : z; };
+// The status an event suggests when it starts (Team status, for agents): one of their team's statuses, or none. Kept out of
+// EV_COLS on purpose: it's a CrewDesk-only choice, so calendar apps (CalDAV), imports and backups never see or change it.
+if (!q('PRAGMA table_info(cal_events)').all().some((c) => c.name === 'status_id')) db.exec('ALTER TABLE cal_events ADD COLUMN status_id INTEGER');
+const statusPick = (user, v) => (v == null || v === '' || +v === 0 ? null : STATUS && STATUS.suggestable(user, v) ? +v : bad('Choose a status from your team\u2019s list.'));
 route('POST', '/api/cal/events', ({ user, body }) => {
+  const st = body && 'status' in body ? statusPick(user, body.status) : null;
   const id = insertEvent(user.id, { ...cleanEvent(body), tz: myZone(user) });
+  if (st) q('UPDATE cal_events SET status_id=? WHERE id=?').run(st, id);
   if (body && body.invitees) INV.setInvitees(user, id, body.invitees);   // people invited (Calendar invites)
   return { event: zoneView(eventOut(q('SELECT * FROM cal_events WHERE id=?').get(id)), userTz(user)) };
 });
 route('PATCH', '/api/cal/events/:id', ({ user, params, body }) => {
   const old = eventOut(ownEvent(user, params.id)), vz = userTz(user);   // changing it moves it into their zone, as they see it
+  const st = body && 'status' in body ? statusPick(user, body.status) : undefined;   // left alone unless it's sent
   updateEvent(user.id, old.id, { ...cleanEvent({ ...zoneView(old, vz), ...body }), tz: myZone(user) });
+  if (st !== undefined) q('UPDATE cal_events SET status_id=? WHERE id=?').run(st, old.id);
   if (body && body.invitees) INV.setInvitees(user, old.id, body.invitees);
   return { event: zoneView(eventOut(q('SELECT * FROM cal_events WHERE id=?').get(old.id)), vz) };
 });
@@ -2077,7 +2085,7 @@ function teamEventOut(r, user, post) {
     by: (q('SELECT name FROM users WHERE id=?').get(r.created_by) || {}).name || null, canEdit: canEditTeamEvent(user, r, post) };
 }
 // Calendar invites (server/invites.js): people invited to someone's own event
-const INV = require('./invites.js')({ db, q, now, route, bad, deny, tx, eventOut, viewOccurrences, cleanAlerts, userTz });
+const INV = require('./invites.js')({ db, q, now, route, bad, deny, tx, eventOut, viewOccurrences, cleanAlerts, userTz, statusPick });
 function teamEventsFor(user, from, to, vz) {
   const v = eventViewScopes(user), post = eventPostScopes(user), out = [];
   const rows = (scope, ids) => (ids.length ? q('SELECT * FROM team_events WHERE scope=? AND deleted_at IS NULL AND scope_id IN (' + ids.map(() => '?').join(',') + ')').all(scope, ...ids) : []);
