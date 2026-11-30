@@ -901,7 +901,8 @@ route('GET', '/api/people/:id', ({ user, params }) => {
   const team = a.p.team_id ? q('SELECT id, name FROM teams WHERE id=?').get(a.p.team_id) : null;
   const linked = q('SELECT id, username FROM users WHERE person_id=?').get(a.p.id);
   const home = team && q('SELECT * FROM teams WHERE id=?').get(team.id), canExtras = user.role !== 'admin' && extrasBy(user, home) && !(linked && q("SELECT 1 FROM users WHERE id=? AND role<>'agent'").get(linked.id));
-  return { person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, extraTeams: extraTeamsOf(a.p.id), canExtras, extraOptions: canExtras ? extraOptions(a.p, home) : [], username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own, canShadow: a.lvl === 'owner' && !!linked && !a.own && !!q("SELECT 1 FROM users WHERE id=? AND role='agent' AND disabled=0").get(linked.id), shadowView: a.sh || null, canMove: user.role === 'manager' && a.lvl === 'owner' && !a.own && !!home && home.owner_id === user.id && !(linked && q("SELECT 1 FROM users WHERE id=? AND role<>'agent'").get(linked.id)), canResetPassword: !!linked && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(linked.id)) },
+  const cl = contactLevel(user, a.p);   // contact details: only the team's own manager (changes them) and its director (reads them)
+  return { ...(cl ? { contact: { ...contactOf(a.p.id), canEdit: cl === 'edit' } } : {}), person: { id: a.p.id, name: a.p.name, settings: JSON.parse(a.p.settings), team, extraTeams: extraTeamsOf(a.p.id), canExtras, extraOptions: canExtras ? extraOptions(a.p, home) : [], username: linked ? linked.username : null, userId: linked ? linked.id : null, canEdit: a.edit, canManage: canManageTeam(a.lvl), own: a.own, canShadow: a.lvl === 'owner' && !!linked && !a.own && !!q("SELECT 1 FROM users WHERE id=? AND role='agent' AND disabled=0").get(linked.id), shadowView: a.sh || null, canMove: user.role === 'manager' && a.lvl === 'owner' && !a.own && !!home && home.owner_id === user.id && !(linked && q("SELECT 1 FROM users WHERE id=? AND role<>'agent'").get(linked.id)), canResetPassword: !!linked && canResetPassword(user, q('SELECT * FROM users WHERE id=?').get(linked.id)) },
     entries: entriesFor([a.p.id], sinceDate(38)) };
 });
 route('PATCH', '/api/people/:id', ({ user, params, body }) => {
@@ -915,6 +916,24 @@ route('PATCH', '/api/people/:id', ({ user, params, body }) => {
   if (body.settings) q('UPDATE people SET settings=? WHERE id=?').run(JSON.stringify(cleanSettings(body.settings)), a.p.id);
   audit(user.id, 'person.updated', { person: a.p.id, team: a.p.team_id, detail: { name: body.name, settings: body.settings ? cleanSettings(body.settings) : undefined } });
   return { ok: true };
+});
+// ---------- contact details on a record: a phone extension, a city and usual working hours. Kept by the team's own manager and
+// read by the department's director (decided Nov 29). Never the person themselves, teammates, a manager the team is shared
+// with, a shadow or an admin. Kept on the attendance record, so they move with the person like the rest of it.
+db.exec('CREATE TABLE IF NOT EXISTS person_contacts(person_id INTEGER PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, ext TEXT NOT NULL DEFAULT \'\', city TEXT NOT NULL DEFAULT \'\', hours TEXT NOT NULL DEFAULT \'\', updated_by INTEGER, updated_at INTEGER)');
+// 'edit' for the team's own manager, 'read' for its director, else null (and never for their own record)
+const contactLevel = (user, p) => { if (!p || !p.team_id || user.person_id === p.id) return null; const l = teamLevel(user, p.team_id); return l === 'owner' ? 'edit' : l === 'director' ? 'read' : null; };
+const contactOf = (personId) => { const c = q('SELECT ext, city, hours FROM person_contacts WHERE person_id=?').get(personId); return c ? { ext: c.ext, city: c.city, hours: c.hours } : { ext: '', city: '', hours: '' }; };
+route('PUT', '/api/people/:id/contact', ({ user, params, body }) => {
+  const p = q('SELECT * FROM people WHERE id=? AND deleted=0').get(+params.id); if (contactLevel(user, p) !== 'edit') deny();
+  const B = body || {}, one = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+  const ext = one(B.ext), city = one(B.city), hours = one(B.hours);
+  if (ext.length > 20 || !/^[0-9A-Za-z +()#.,*-]*$/.test(ext)) bad('Use up to 20 digits, spaces and + ( ) - # for the extension.');
+  if (city.length > 60) bad('Keep the city to 60 characters.');
+  if (hours.length > 80) bad('Keep the working hours to 80 characters.');
+  q('INSERT INTO person_contacts(person_id,ext,city,hours,updated_by,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(person_id) DO UPDATE SET ext=excluded.ext, city=excluded.city, hours=excluded.hours, updated_by=excluded.updated_by, updated_at=excluded.updated_at').run(p.id, ext, city, hours, user.id, now());
+  audit(user.id, 'contact.changed', { team: p.team_id });   // no values
+  return { contact: contactOf(p.id) };
 });
 route('DELETE', '/api/people/:id', ({ user, params }) => {
   const a = personAccess(user, +params.id); if (!a.p || !canManageTeam(a.lvl)) deny();
@@ -1545,6 +1564,26 @@ route('PUT', '/api/admin/att-lines', ({ user, body }) => {
   const before = attLines(); setSetting('att_lines', JSON.stringify(v));
   audit(user.id, 'settings.att_lines', { detail: { before, after: v } }); return { lines: v };
 });
+// ---------- paydays: one company-wide pay schedule, set by admins on the Holidays page (decided Nov 29). Every other week,
+// counted 14 days at a time from one payday the admin picks. A payday on a weekend or a holiday stays on that day.
+// Everyone sees them on their Calendar (every view); nothing else uses them.
+const paydayAnchor = () => { const v = getSetting('payday_anchor', ''); return isDate(v) ? v : null; };
+// the paydays from one date to another (YYYY-MM-DD, both included)
+function paydaysIn(from, to) {
+  const a = paydayAnchor(); if (!a) return [];
+  const A = D(a).getTime(), F = D(from).getTime(), T = D(to).getTime(), step = 14 * 86400e3, out = [];
+  for (let t = A + Math.ceil((F - A) / step) * step; t <= T; t += step) out.push(ds(new Date(t)));
+  return out;
+}
+route('GET', '/api/admin/payday', ({ user }) => { requireAdmin(user); const a = paydayAnchor(); return { anchor: a, next: a ? paydaysIn(today(), ds(new Date(D(today()).getTime() + 120 * 86400e3))).slice(0, 4) : [] }; });
+route('PUT', '/api/admin/payday', ({ user, body }) => {
+  requireAdmin(user);
+  const v = body && body.anchor ? String(body.anchor) : '';
+  if (v && !isDate(v)) bad('Pick a payday.');
+  const before = paydayAnchor(); setSetting('payday_anchor', v);
+  audit(user.id, 'settings.payday', { detail: { before, after: v || null } });
+  return { anchor: v || null };
+});
 const H_COLS = ['name', 'kind', 'month', 'day', 'nth', 'weekday', 'date', 'hours', 'shift', 'active_from', 'active_until'];
 route('POST', '/api/admin/holidays', ({ user, body }) => {
   requireAdmin(user); const h = cleanHoliday(body);
@@ -1565,7 +1604,7 @@ route('DELETE', '/api/admin/holidays/:id', ({ user, params }) => {
 // --- admin: audit & backup ---
 // what admins see in the activity log: sign-ins, accounts, teams and who's on them, settings, backups. Attendance
 // changes, team notes and 1x1s are team or personal information and stay out (extcal.* is from connected calendars, removed Nov 24, 2026).
-const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'play.%' AND a.action NOT LIKE 'pulse.%' AND a.action NOT LIKE 'commitments.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT LIKE 'shadow.%' AND a.action NOT LIKE 'crosstrain.%' AND a.action NOT LIKE 'care.%' AND a.action NOT LIKE 'bulletin.%' AND a.action NOT LIKE 'onboarding.%' AND a.action NOT LIKE 'pto.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
+const ADMIN_AUDIT = "a.action NOT LIKE 'entry.%' AND a.action NOT LIKE 'oneone.%' AND a.action NOT LIKE 'play.%' AND a.action NOT LIKE 'pulse.%' AND a.action NOT LIKE 'commitments.%' AND a.action NOT LIKE 'tasks.%' AND a.action NOT LIKE 'contact.%' AND a.action NOT LIKE 'extcal.%' AND a.action NOT LIKE 'team.notes%' AND a.action NOT LIKE 'dept.notes%' AND a.action NOT LIKE 'lead.notes%' AND a.action NOT LIKE 'snotes.%' AND a.action NOT LIKE 'files.%' AND a.action NOT LIKE 'builds.%' AND a.action NOT LIKE 'status.%' AND a.action NOT LIKE 'schedule.%' AND a.action NOT LIKE 'metrics.%' AND a.action NOT LIKE 'outage.%' AND a.action NOT LIKE 'dev.%' AND a.action NOT LIKE 'msg.%' AND a.action NOT LIKE 'cards.%' AND a.action NOT LIKE 'teamevent.%' AND a.action NOT LIKE 'shadow.%' AND a.action NOT LIKE 'crosstrain.%' AND a.action NOT LIKE 'care.%' AND a.action NOT LIKE 'bulletin.%' AND a.action NOT LIKE 'onboarding.%' AND a.action NOT LIKE 'pto.%' AND a.action NOT IN ('team.note_takers_changed','team.reminder_added','team.imported','team.data_exported','team.data_imported','person.updated')";
 route('GET', '/api/admin/audit', ({ user }) => { requireAdmin(user); return { history: historyRows(ADMIN_AUDIT, [], 300) }; });
 // the admin's Home: accounts, structure, storage and backups at a glance
 route('GET', '/api/admin/overview', ({ user }) => {
@@ -1848,7 +1887,7 @@ route('GET', '/api/cal', ({ user, url }) => {
   const absences = user.person_id ? q('SELECT id, date, hours, cat, type, note FROM entries WHERE person_id=? AND deleted=0 AND date BETWEEN ? AND ? ORDER BY date').all(user.person_id, from, to) : [];
   const dayNotes = q('SELECT id, title, body, date FROM notes WHERE user_id=? AND date BETWEEN ? AND ? ORDER BY updated_at DESC').all(user.id, from, to);
   const checklists = LISTS ? LISTS.onCalendar(user, from, to) : [];   // the person's own checklists, on the days they're for
-  return { events, absences, dayNotes, checklists, categories: cats.map(catOut), scopes: eventPostScopes(user) };
+  return { events, absences, dayNotes, checklists, paydays: paydaysIn(from, to), categories: cats.map(catOut), scopes: eventPostScopes(user) };
 });
 // download my own events (all categories, or one) as a calendar file or a spreadsheet. Only ever the signed-in person's.
 route('GET', '/api/cal/export', { raw: true }, ({ user, url, res }) => {
@@ -2333,7 +2372,8 @@ const holidaysIn = (from, to) => { const out = {}; if (!isDate(from) || !isDate(
 const XT = require('./crosstrain.js')({ homeFirst, SH, db, q, now, route, bad, deny, HttpError, audit, tx });   // Crosstrain Matrix: who's trained on what, for a department's leads
 SCHED = require('./schedules.js')({ homeFirst, homeTz: () => HOME_TZ, XT, holidaysIn, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, STATUS: () => STATUS, categories, addCategory, insertEvent, validZone, HOME_TZ, userTz });   // Schedules (a team module)
 PTO = require('./pto.js')({ db, q, now, route, bad, deny, audit, isDate, personAccess, teamLevel, MODS });   // PTO limits and the department time-off calendar
-require('./commitments.js')({ db, q, now, route, bad, deny, audit, teamLevel, MODS, SCHED: () => SCHED, OUTAGE: () => OUTAGE });   // Commitments (a team module): what each agent told a customer they'd do
+require('./commitments.js')({ db, q, now, route, bad, deny, audit, teamLevel, MODS, SCHED: () => SCHED, OUTAGE: () => OUTAGE });
+require('./tasks.js')({ db, q, now, route, bad, deny, audit, teamLevel, MODS });   // Team tasks (a team module): one-off jobs a manager gives someone on the team   // Commitments (a team module): what each agent told a customer they'd do
 PULSE = require('./pulse.js')({ db, q, now, route, bad, deny, audit, tx, teamLevel, wallZ, atZ, validZone, homeTz: () => HOME_TZ, userTz });   // Team pulse: how the team's week felt, sent by its manager; answers carry no names
 METRICS = require('./metrics.js')({ homeFirst, SH, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS });   // Agent metrics (a team module): the company's standards report, a week at a time
 require('./prep.js')({ db, q, now, route, bad, deny, audit, MODS, TNX });   // the 1x1 prep view: a manager's page of what's happened since the last 1x1
@@ -2363,8 +2403,11 @@ route('GET', '/api/org', ({ user }) => {
     const c = q('SELECT t.color FROM st_current c JOIN st_types t ON t.id=c.type_id WHERE c.user_id=?').get(id); return { name: s.name, base: s.base, color: c ? c.color : null }; };
   // a manager's own status, when they share it (it's seen across the department anyway, under Messages and on Home)
   const mgrOf = (id) => (STATUS && STATUS.mgrStatus ? STATUS.mgrStatus(id) : null);
+  // contact details: only on the teams the viewer runs (their own manager) or directs
+  const seeContact = (teamId) => ['owner', 'director'].includes(teamLevel(user, teamId));
   const teamOut = (t) => ({ id: t.id, name: t.name, manager: t.owner_id ? { id: t.owner_id, name: nm(t.owner_id), status: mgrOf(t.owner_id) || stOf(t.owner_id) } : null,
-    agents: q("SELECT u.id, u.name FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(t.id).map((a) => ({ id: a.id, name: a.name, status: stOf(a.id) })) });
+    agents: q("SELECT u.id, u.name, p.id pid FROM people p JOIN users u ON u.person_id=p.id AND u.disabled=0 AND u.role='agent' WHERE p.team_id=? AND p.deleted=0 ORDER BY u.name COLLATE NOCASE").all(t.id)
+      .map((a) => ({ id: a.id, name: a.name, status: stOf(a.id), ...(seeContact(t.id) ? { contact: contactOf(a.pid) } : {}) })) });
   return { orgs: MSG.circles(user).map((c) => {
     if (c[0] === 'd') { const d = q('SELECT id, name, director_id FROM departments WHERE id=?').get(+c.slice(1)); if (!d) return null;
       return { kind: 'department', name: d.name, director: d.director_id ? { id: d.director_id, name: nm(d.director_id) } : null, teams: q('SELECT id, name, owner_id FROM teams WHERE department_id=? ORDER BY name COLLATE NOCASE').all(d.id).map(teamOut) }; }

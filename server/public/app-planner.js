@@ -10,7 +10,7 @@ const UNIT = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
 const tfmt = (t) => { if (!t) return ''; let [h, m] = t.split(':').map(Number); const ap = h < 12 ? 'am' : 'pm'; h = h % 12 || 12; return m ? h + ':' + pad(m) + ap : h + ap; };
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-const PL = { cview: ['week', 'list'].includes(lsGet('at.calView', 'month')) ? lsGet('at.calView', 'month') : 'month', month: null, sel: null, data: null, ev: null, nq: '', notes: [], folders: [], fview: 'all', cur: null, preview: false, saveTimer: null, dayTimer: null, sound: lsGet('at.sound', 'chime') };
+const PL = { cview: ['week', 'list', 'year'].includes(lsGet('at.calView', 'month')) ? lsGet('at.calView', 'month') : 'month', month: null, sel: null, data: null, ev: null, nq: '', notes: [], folders: [], fview: 'all', cur: null, preview: false, saveTimer: null, dayTimer: null, sound: lsGet('at.sound', 'chime') };
 
 // --- sounds (made in the browser, no audio files) ---
 let actx = null;
@@ -345,19 +345,20 @@ FORM.catDel = async (d) => {
 };
 
 // --- calendar ---
-// keyboard shortcuts on the Calendar page: T today, M / W / L the view, ← → back and forward, N a new event (never while
+// keyboard shortcuts on the Calendar page: T today, M / W / L / Y the view, ← → back and forward, N a new event (never while
 // typing or with a dialog open)
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || !/^#\/calendar/.test(location.hash) || !$('#calGrid')) return;
   const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
   if ((document.getElementById('modal') && !document.getElementById('modal').hidden) || document.querySelector('.askov')) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, v = (x) => ({ dataset: { v: x } });
-  const go = { t: () => ACT.calToday(), m: () => ACT.calView(v('month')), w: () => ACT.calView(v('week')), l: () => ACT.calView(v('list')), n: () => ACT.calNew(), ArrowLeft: () => ACT.calMove(v(-1)), ArrowRight: () => ACT.calMove(v(1)) }[k];
+  const go = { t: () => ACT.calToday(), m: () => ACT.calView(v('month')), w: () => ACT.calView(v('week')), l: () => ACT.calView(v('list')), y: () => ACT.calView(v('year')), n: () => ACT.calNew(), ArrowLeft: () => ACT.calMove(v(-1)), ArrowRight: () => ACT.calMove(v(1)) }[k];
   if (go) { e.preventDefault(); go(); }
 });
 function calRange() {
   if (PL.cview === 'week') { const s = weekStart(); return [s, addDays(s, 6)]; }
   if (PL.cview === 'list') { const s = parse(PL.sel); return [s, addDays(s, LIST_DAYS - 1)]; }
+  if (PL.cview === 'year') { const y = parse(PL.sel).getFullYear(); return [new Date(y, 0, 1), new Date(y, 11, 31)]; }
   const first = PL.month, start = addDays(first, -first.getDay());
   return [start, addDays(start, 41)];
 }
@@ -379,18 +380,20 @@ async function viewCalendar() {
   const [a, b] = calRange();
   PL.data = await api('GET', '/api/cal?from=' + iso(a) + '&to=' + iso(b)); PL.cats = PL.data.categories; PL.scopes = PL.data.scopes || [];
   // Department time off (managers in a department and its director): read-only, switched on with its chip
-  PL.pto = isMgr() ? await api('GET', '/api/pto/dept?from=' + iso(a) + '&to=' + iso(b)).catch(() => null) : null;
+  const yr = PL.cview === 'year';
+  PL.pto = isMgr() && !yr ? await api('GET', '/api/pto/dept?from=' + iso(a) + '&to=' + iso(b)).catch(() => null) : null;
   // My commitments: only when the person keeps their own (the Commitments module)
-  const cm = S.nav && S.nav.commit && S.nav.commit.self ? await api('GET', '/api/commitments/mine').catch(() => null) : null;
+  const cm = !yr && S.nav && S.nav.commit && S.nav.commit.self ? await api('GET', '/api/commitments/mine').catch(() => null) : null;
   PL.cm = cm && cm.on ? cm : null; S.calCommit = PL.cm; if (PL.cm) commitAlertsSet(PL.cm);
   shell('calendar', planSwitch('calendar') + '<header class="between"><div><h1>Calendar' + helpLink('calendar') + '</h1><p class="sub">Only you can see your events and notes. Your absences and company holidays are shown for reference.' + calZoneNote() + '</p></div>' +
-    '<div class="row noprint" style="align-items:center"><div class="seg calviews" role="group" aria-label="Show"><button class="' + (PL.cview === 'month' ? 'on' : '') + '" data-act="calView" data-v="month" title="Month (M)">Month</button><button class="' + (PL.cview === 'week' ? 'on' : '') + '" data-act="calView" data-v="week" title="Week (W)">Week</button><button class="' + (PL.cview === 'list' ? 'on' : '') + '" data-act="calView" data-v="list" title="The next 30 days (L)">List</button></div>' +
-    '<button class="btn" data-act="calMove" data-v="-1" aria-label="Back" title="Back (←)">‹</button><b class="calmonth">' + (PL.cview !== 'month' ? weekLabel() : MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear()) + '</b>' +
+    '<div class="row noprint" style="align-items:center"><div class="seg calviews" role="group" aria-label="Show"><button class="' + (PL.cview === 'month' ? 'on' : '') + '" data-act="calView" data-v="month" title="Month (M)">Month</button><button class="' + (PL.cview === 'week' ? 'on' : '') + '" data-act="calView" data-v="week" title="Week (W)">Week</button><button class="' + (PL.cview === 'list' ? 'on' : '') + '" data-act="calView" data-v="list" title="The next 30 days (L)">List</button><button class="' + (yr ? 'on' : '') + '" data-act="calView" data-v="year" title="The whole year (Y)">Year</button></div>' +
+    '<button class="btn" data-act="calMove" data-v="-1" aria-label="Back" title="Back (←)">‹</button><b class="calmonth">' + (yr ? parse(PL.sel).getFullYear() : PL.cview !== 'month' ? weekLabel() : MONTHS[PL.month.getMonth()] + ' ' + PL.month.getFullYear()) + '</b>' +
     '<button class="btn" data-act="calMove" data-v="1" aria-label="Forward" title="Forward (→)">›</button><button class="btn" data-act="calToday" title="Today (T)">Today</button><button class="btn primary" data-act="calNew" title="New event (N)">' + ic('plus') + ' Event</button><button class="btn" data-act="davSetup">Connect a calendar app</button><span class="flmenu"><button class="btn" data-act="flmToggle" aria-haspopup="true">' + ic('bell') + ' Alerts ' + ic('chevdown') + '</button>' + alertSettings() + '</span></div></header>' +
     catBar() +
+    (yr ? '<section class="card pad calyearwrap"><div class="calyear" id="calGrid"></div><div class="calylegend"><span><i class="hol"></i>Company holiday</span><span><i class="off"></i>Your pre-planned time off</span><span><i class="abs"></i>Absent</span><span><i class="pay"></i>Payday</span><span class="muted">Click a day to open it in Month.</span></div></section>' :
     '<div class="calwrap"><section class="card calmain">' + (PL.cview === 'week' ? '<div class="calweek" id="calGrid"></div>' : PL.cview === 'list' ? '<div class="callist" id="calGrid"></div>' : '<div class="caldow">' + WD.map((w) => '<div>' + w.slice(0, 3) + '</div>').join('') + '</div><div class="calgrid" id="calGrid"></div>') + '</section>' +
-    '<aside class="card pad calday" id="calDay"></aside></div>');
-  renderCalGrid(); renderCalDay();
+    '<aside class="card pad calday" id="calDay"></aside></div>'));
+  renderCalGrid(); if (!yr) renderCalDay();
   if (PL.cview === 'week') calWeekScroll();
   // events someone canceled (or took you off) since you last looked: said once
   api('GET', '/api/cal/invites/canceled').then((r) => { const c = r.canceled || []; if (c.length === 1) toast(c[0].by + (c[0].removed ? ' took you off “' : ' canceled “') + c[0].title + '”.'); else if (c.length) toast(c.length + ' events you were invited to were canceled: ' + c.map((x) => '“' + x.title + '”').join(', ') + '.'); }).catch(() => {});
@@ -405,15 +408,18 @@ function dayItems(k) {
     pto: ptoDay(k),
     lists: (d.checklists || []).filter((x) => x.date === k),
     cms: cmDay(k),
+    pay: (d.paydays || []).includes(k),   // the company's payday (an admin sets the schedule on the Holidays page)
   };
 }
 function renderCalGrid() {
+  if (PL.cview === 'year') return renderCalYear();
   if (PL.cview === 'week') return renderCalWeek();
   if (PL.cview === 'list') return renderCalList();
   const [s] = calRange(), td = iso(todayD()); let h = '';
   for (let i = 0; i < 42; i++) {
     const d = addDays(s, i), k = iso(d), it = dayItems(k);
     const chips = it.hol.map((x) => '<div class="chip hol">' + esc(x.name) + '</div>')
+      .concat(it.pay ? ['<div class="chip pay">' + ic('star') + ' Payday</div>'] : [])
       .concat(it.abs.map((x) => '<div class="chip ' + x.cat + '">' + esc(x.type) + ' ' + hrs(x.hours) + 'h</div>'))
       .concat(it.pto.map((p) => '<div class="chip pto' + (p.over ? ' over' : '') + '">Time off · ' + p.x.people.length + ', ' + hrs(p.x.hours) + 'h</div>'))
       .concat(it.evs.map((e) => isShift(e) ? '<div class="chip shiftbar"' + evStyle(e) + '>' + esc(shiftText(e)) + '</div>' : '<div class="chip' + invCls(e) + '"' + evStyle(e) + '>' + (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title) + '</div>'))
@@ -453,6 +459,7 @@ function renderCalWeek() {
   const s = weekStart(), td = iso(todayD()), days = [...Array(7)].map((_, i) => { const d = addDays(s, i), k = iso(d); return { d, k, ...dayItems(k) }; });
   const [h0, h1] = weekHours(days), hours = [...Array(h1 - h0)].map((_, i) => h0 + i), hl = (h) => tfmt(String(h % 24).padStart(2, '0') + ':00');
   const chipsOf = (it) => it.hol.map((x) => '<div class="chip hol">' + esc(x.name) + '</div>')
+    .concat(it.pay ? ['<div class="chip pay">' + ic('star') + ' Payday</div>'] : [])
     .concat(it.abs.map((x) => '<div class="chip ' + x.cat + '">' + esc(x.type) + ' ' + hrs(x.hours) + 'h</div>'))
     .concat(it.pto.map((p) => '<div class="chip pto' + (p.over ? ' over' : '') + '">Time off · ' + p.x.people.length + ', ' + hrs(p.x.hours) + 'h</div>'))
     .concat(it.evs.filter((e) => !timedEv(e)).map((e) => '<button class="chip wkchip' + (isShift(e) ? ' shiftbar' : '') + '" data-act="calEdit" data-id="' + e.id + '" data-o="' + e.occurs + '"' + evStyle(e) + '>' + (isShift(e) ? esc(shiftText(e)) : (e.start_time ? tfmt(e.start_time) + ' ' : '') + esc(e.title)) + '</button>'))
@@ -553,6 +560,7 @@ function renderCalList() {
   for (let i = 0; i < LIST_DAYS; i++) {
     const d = addDays(s, i), k = iso(d), it = dayItems(k), evs = it.evs.slice().sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
     const rows = it.hol.map((x) => '<div class="lsrow"><span class="lstime">All day</span><span class="chip hol">Holiday</span><b>' + esc(x.name) + '</b></div>')
+      .concat(it.pay ? ['<div class="lsrow"><span class="lstime">All day</span><span class="chip pay">' + ic('star') + ' Payday</span><b>Payday</b></div>'] : [])
       .concat(it.abs.map((x) => '<div class="lsrow"><span class="lstime">' + hrs(x.hours) + ' hrs</span><span class="chip ' + x.cat + '">' + (x.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</span><b>' + esc(x.type) + '</b></div>'))
       .concat(it.pto.map((p) => '<div class="lsrow"><span class="lstime">All day</span><span class="chip pto' + (p.over ? ' over' : '') + '">Time off</span><b>' + p.x.people.length + ' off in the department, ' + hrs(p.x.hours) + ' hrs</b></div>'))
       .concat(evs.map((e) => '<div class="lsrow lsev"' + evStyle(e) + '><span class="lstime">' + (e.start_time ? tfmt(e.start_time) + (e.end_time ? ' – ' + tfmt(e.end_time) : '') : 'All day') + '</span><span class="dot" aria-hidden="true"></span>' +
@@ -566,13 +574,31 @@ function renderCalList() {
   }
   $('#calGrid').innerHTML = n ? h : '<div class="empty emptyc"><span class="emptyart">' + ic('calendar') + '</span>Nothing in the next ' + LIST_DAYS + ' days. <button class="linkbtn" data-act="calNew">Add an event</button></div>';
 }
+// --- the year view: twelve small months, marking company holidays, your own time off and paydays (nothing else), for
+// planning vacations. Click a day to open it in Month.
+function renderCalYear() {
+  const y = parse(PL.sel).getFullYear(), td = iso(todayD()), [a, b] = calRange(), hol = new Map(), off = new Map();
+  for (const h of holidaysBetween(a, b)) hol.set(iso(h.date), h.name);
+  for (const x of PL.data.absences) off.set(x.date, (off.get(x.date) || []).concat(x));
+  const pay = new Set(PL.data.paydays || []);
+  $('#calGrid').innerHTML = MONTHS.map((mName, m) => {
+    const first = new Date(y, m, 1), lead = first.getDay(), n = new Date(y, m + 1, 0).getDate();
+    let cells = '<span class="yblank"></span>'.repeat(lead);
+    for (let dd = 1; dd <= n; dd++) {
+      const k = iso(new Date(y, m, dd)), o = off.get(k), tip = [hol.has(k) ? hol.get(k) : '', pay.has(k) ? 'Payday' : '', o ? o.map((x) => x.type + ' ' + hrs(x.hours) + 'h').join(', ') : ''].filter(Boolean);
+      cells += '<button class="yday' + (hol.has(k) ? ' hol' : '') + (o ? ' off' + (o.some((x) => x.cat === 'absent') ? ' absent' : '') : '') + (pay.has(k) ? ' pay' : '') + (k === td ? ' today' : '') + '" data-act="calYearPick" data-d="' + k + '" aria-label="' + esc(nice(parse(k)) + (tip.length ? ': ' + tip.join(', ') : '')) + '"' + (tip.length ? ' title="' + esc(tip.join(' · ')) + '"' : '') + '>' + dd + '</button>';
+    }
+    return '<section class="ymonth"><h3>' + mName + '</h3><div class="ydow">' + WD.map((w) => '<span>' + w[0] + '</span>').join('') + '</div><div class="ydays">' + cells + '</div></section>';
+  }).join('');
+}
+ACT.calYearPick = (b) => { const d = parse(b.dataset.d); PL.sel = b.dataset.d; PL.month = new Date(d.getFullYear(), d.getMonth(), 1); PL.cview = 'month'; lsSet('at.calView', 'month'); route(); };
 // open the hours at the morning (or the week's first event), not at the top
 function calWeekScroll() { const el = $('#wkScroll'); if (!el) return; const tops = [...el.querySelectorAll('.wkev,.wkshift,.wkcm')].map((x) => x.offsetTop); el.scrollTop = tops.length ? Math.max(0, Math.min(...tops) - WK_H / 2) : 0; }
 const repeatText = (e) => (e.repeat === 'none' ? '' : ' · ' + ic('repeat') + ' ' + (e.interval > 1 ? 'every ' + e.interval + ' ' + UNIT[e.repeat] + 's' : e.repeat));
 function renderCalDay() {
   const k = PL.sel, d = parse(k), it = dayItems(k);
   $('#calDay').innerHTML = '<h2>' + WD[d.getDay()] + '</h2><p class="sub" style="margin-bottom:12px">' + MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + '</p>' +
-    (it.hol.length || it.abs.length ? '<div class="list" style="margin-bottom:8px">' + it.hol.map((x) => '<div><span class="pill">Holiday</span> ' + esc(x.name) + ' <span class="muted">· ' + hrs(x.hours) + ' hrs</span></div>').join('') +
+    (it.hol.length || it.abs.length || it.pay ? '<div class="list" style="margin-bottom:8px">' + (it.pay ? '<div><span class="pill pay">' + ic('star') + ' Payday</span></div>' : '') + it.hol.map((x) => '<div><span class="pill">Holiday</span> ' + esc(x.name) + ' <span class="muted">· ' + hrs(x.hours) + ' hrs</span></div>').join('') +
       it.abs.map((x) => '<div><span class="pill ' + x.cat + '">' + (x.cat === 'absent' ? 'Absent' : 'Pre-planned') + '</span> ' + esc(x.type) + ' <span class="muted">· ' + hrs(x.hours) + ' hrs' + (x.note ? ' · ' + esc(x.note) : '') + '</span></div>').join('') +
       (it.abs.length ? '<div style="font-size:13px"><a href="#/me">Change these on your Attendance page</a></div>' : '') + '</div>' : '') +
     ptoPanel(k) +
@@ -610,12 +636,13 @@ ACT.calPick = (b) => {
 };
 ACT.calMove = (b) => {
   flushDayNote();
+  if (PL.cview === 'year') { const d = parse(PL.sel); PL.sel = iso(new Date(d.getFullYear() + +b.dataset.v, 0, 1)); return route(); }
   if (PL.cview !== 'month') { const d = addDays(parse(PL.sel), (PL.cview === 'week' ? 7 : LIST_DAYS) * +b.dataset.v); PL.sel = iso(d); PL.month = new Date(d.getFullYear(), d.getMonth(), 1); }
   else PL.month = new Date(PL.month.getFullYear(), PL.month.getMonth() + +b.dataset.v, 1);
   route();
 };
-// Month or Week, remembered on this computer
-ACT.calView = (b) => { flushDayNote(); PL.cview = ['week', 'list'].includes(b.dataset.v) ? b.dataset.v : 'month'; lsSet('at.calView', PL.cview); if (PL.cview === 'month') { const d = parse(PL.sel); PL.month = new Date(d.getFullYear(), d.getMonth(), 1); } route(); };
+// Month, Week, List or Year, remembered on this computer
+ACT.calView = (b) => { flushDayNote(); PL.cview = ['week', 'list', 'year'].includes(b.dataset.v) ? b.dataset.v : 'month'; lsSet('at.calView', PL.cview); if (PL.cview === 'month') { const d = parse(PL.sel); PL.month = new Date(d.getFullYear(), d.getMonth(), 1); } route(); };
 // an empty hour in the week view: a new event then, an hour long
 ACT.calSlot = (b) => { flushDayNote(); PL.sel = b.dataset.d; const h = String(+b.dataset.h % 24).padStart(2, '0'); eventForm(null, b.dataset.d, h + ':00'); };
 ACT.calToday = () => { flushDayNote(); const t = todayD(); PL.month = new Date(t.getFullYear(), t.getMonth(), 1); PL.sel = iso(t); route(); };

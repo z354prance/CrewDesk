@@ -317,7 +317,7 @@ CHANGE.move = async (el) => { if (!el.value) return; const r = await api('POST',
 
 // ---------- admin: holidays ----------
 async function viewHolidays() {
-  const [{ holidays }, al] = await Promise.all([api('GET', '/api/holidays'), api('GET', '/api/admin/att-lines')]); S.holidays = holidays;
+  const [{ holidays }, al, pd] = await Promise.all([api('GET', '/api/holidays'), api('GET', '/api/admin/att-lines'), api('GET', '/api/admin/payday').catch(() => ({ anchor: null, next: [] }))]); S.holidays = holidays;
   const L = al.lines, num = (k, label) => '<label class="f">' + label + '<span class="row" style="gap:6px;align-items:center"><input name="' + k + '" type="number" min="0.01" max="50" step="0.01" value="' + L[k] + '" required style="width:90px">%</span></label>';
   const rule = (h) => h.kind === 'fixed' ? MONTHS[h.month - 1] + ' ' + h.day + ', every year' : h.kind === 'nth' ? ['', '1st', '2nd', '3rd', '4th', 'Last'][h.nth] + ' ' + WD[h.weekday] + ' of ' + MONTHS[h.month - 1] : 'Once: ' + fmt(h.date);
   const t = todayD(), prev = holidaysBetween(t, addDays(edate(t, 12), -1)), tdy = iso(t);
@@ -328,7 +328,7 @@ async function viewHolidays() {
         '<td class="right nowrap"><button class="btn sm" data-act="holidayForm" data-id="' + h.id + '">Edit</button> ' + (h.active_until ? '<button class="btn sm" data-act="unretire" data-id="' + h.id + '">Restore</button>' : '<button class="btn sm" data-act="retire" data-id="' + h.id + '">Retire</button>') + '</td></tr>'; }).join('') +
     '</tbody></table></section><aside class="aside"><section class="card pad"><h2 style="margin-bottom:4px">Attendance lines</h2><p class="sub" style="margin-bottom:12px">Company-wide. Where someone’s absent % turns at risk, passes the middle line and turns critical, everywhere in CrewDesk. You set the numbers only; you don’t see anyone’s attendance.</p>' +
       '<form data-form="attLines" class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">' + num('risk', 'At risk') + num('mid', 'Middle line') + num('crit', 'Critical') + '<button class="btn">Save</button><div class="err"></div></form>' +
-      (L.risk !== al.defaults.risk || L.mid !== al.defaults.mid || L.crit !== al.defaults.crit ? '<p class="muted" style="margin-top:8px;font-size:12px">The starting lines were ' + al.defaults.risk + '%, ' + al.defaults.mid + '% and ' + al.defaults.crit + '%.</p>' : '') + '</section><section class="card pad"><h2 style="margin-bottom:8px">Next 12 months</h2><div class="list">' + (prev.length ? prev.map((p) => '<div class="between" style="align-items:center"><span><b>' + esc(p.name) + '</b></span><span class="muted">' + nice(p.date) + ', ' + p.date.getFullYear() + ' · ' + hrs(p.hours) + ' hrs</span></div>').join('') : '<div class="muted">None.</div>') +
+      (L.risk !== al.defaults.risk || L.mid !== al.defaults.mid || L.crit !== al.defaults.crit ? '<p class="muted" style="margin-top:8px;font-size:12px">The starting lines were ' + al.defaults.risk + '%, ' + al.defaults.mid + '% and ' + al.defaults.crit + '%.</p>' : '') + '</section>' + paydayCard(pd) + '<section class="card pad"><h2 style="margin-bottom:8px">Next 12 months</h2><div class="list">' + (prev.length ? prev.map((p) => '<div class="between" style="align-items:center"><span><b>' + esc(p.name) + '</b></span><span class="muted">' + nice(p.date) + ', ' + p.date.getFullYear() + ' · ' + hrs(p.hours) + ' hrs</span></div>').join('') : '<div class="muted">None.</div>') +
       '</div><p class="sub" style="margin-top:8px;font-size:13px">Total ' + hrs(prev.reduce((a, p) => a + p.hours, 0)) + ' hrs.</p></section></aside></div>');
 }
 ACT.holidayForm = (b) => {
@@ -349,6 +349,18 @@ FORM.holiday = async (d) => {
   const body = { name: d.name, kind: d.kind, hours: +d.hours, shift: d.shift, active_from: d.active_from || '2000-01-01', active_until: d.active_until || null, month: d.kind === 'nth' ? +d.nthMonth : +d.month, day: +d.day, nth: +d.nth, weekday: +d.weekday, date: d.date };
   await api(d.id ? 'PATCH' : 'POST', d.id ? '/api/admin/holidays/' + d.id : '/api/admin/holidays', body); closeModal(); toast('Holiday saved.'); route();
 };
+// paydays: every other week, counted 14 days at a time from one payday. Everyone sees them on their Calendar.
+function paydayCard(pd) {
+  return '<section class="card pad"><h2 style="margin-bottom:4px">Paydays</h2><p class="sub" style="margin-bottom:12px">Every other week, for the whole company. Pick any one payday and CrewDesk marks every 14 days from it on everyone’s Calendar. A payday on a weekend or holiday is shown on that day.</p>' +
+    '<form data-form="payday" class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><label class="f">A payday<input type="date" name="anchor" value="' + esc(pd.anchor || '') + '"></label><button class="btn">Save</button>' + (pd.anchor ? '<button type="button" class="btn" data-act="paydayClear">Clear</button>' : '') + '<div class="err"></div></form>' +
+    (pd.next && pd.next.length ? '<p class="muted" style="margin-top:8px;font-size:12px">Next: ' + pd.next.map((d) => nice(parse(d))).join(', ') + '</p>' : '<p class="muted" style="margin-top:8px;font-size:12px">Not set: no paydays show.</p>') + '</section>';
+}
+async function paydaySet(anchor, before) {
+  await api('PUT', '/api/admin/payday', { anchor }); route();
+  toast(anchor ? 'Paydays saved. Everyone sees them on their Calendar.' : 'Paydays cleared.', { label: 'Undo', fn: async () => { await api('PUT', '/api/admin/payday', { anchor: before || '' }); route(); toast('Put back.'); } });
+}
+FORM.payday = async (d) => { if (!d.anchor) throw new Error('Pick a payday, or use Clear.'); const before = (await api('GET', '/api/admin/payday')).anchor; await paydaySet(d.anchor, before); };
+ACT.paydayClear = async () => { const before = (await api('GET', '/api/admin/payday')).anchor; await paydaySet('', before); };
 FORM.attLines = async (d) => {
   const before = (await api('GET', '/api/admin/att-lines')).lines, r = await api('PUT', '/api/admin/att-lines', { risk: +d.risk, mid: +d.mid, crit: +d.crit });
   Object.assign(TH, { risk: r.lines.risk / 100, mid: r.lines.mid / 100, crit: r.lines.crit / 100 }); route();

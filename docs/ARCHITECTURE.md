@@ -67,6 +67,8 @@ server/care-rubric.js  the Call and Email rubrics a department starts with
 server/crosstrain.js   Crosstrain Matrix (leads only): a department's skills (`xt_skills`) and each agent's level on them (`xt_levels`, with a training plan on In training); `uncovered()` for the schedule
 server/commitments.js  Commitments (a team module, needs Team status): what someone told a customer they'd do, the manager's view
                        of the team's, handing one on, managers' and directors' own lists (`commitments`); hourly sweep
+server/tasks.js        Team tasks (a team module, needs Team status): one-off jobs a team's manager gives someone on the team, with a due
+                       date (`team_tasks`); the director reads them; done ones kept 30 days (hourly sweep)
 server/recap.js        Your year in CrewDesk: each person's own look back at the year that just ended, worked out on request in
                        January and never stored; `recap_seen` marks it closed for good
 server/pulse.js        Team pulse: pulses a team's manager sends by hand or weekly (`pulses`, `pulse_settings`), who was asked and whether they answered or skipped (`pulse_asked`), and the answers with no person or time (`pulse_answers`); the director's scores
@@ -79,7 +81,7 @@ server/public/
   app-attendance.js    team dashboards, director views, monthly report, a person's record, imports
   app-account.js       Account: password, two-step, personalization, own backups, SSO link, a pointer to calendar app sync
   app-admin.js         admin pages: users, sign-in options, teams, holidays, storage & backups, Health, activity
-  app-planner.js       personal calendar (month, week and list views; keyboard shortcuts; dragging in week; shifts and My commitments layers; invites; notes for events), personal notes, alerts and their sounds
+  app-planner.js       personal calendar (month, week, list and year views, paydays; keyboard shortcuts; dragging in week; shifts and My commitments layers; invites; notes for events), personal notes, alerts and their sounds
   app-notes.js         team and department notes, 1x1s, sharing, the rich-text editor and composer
   app-home.js          Home for every role, and Last week
   app-main.js          routing, team modules, shared notes, User guide, start-up (loaded last)
@@ -99,6 +101,8 @@ server/public/
   crosstrain.js        Crosstrain Matrix: each team's agents against the department's skills, the skill form (wrapped, window.CDXT; lazy-loaded)
   commitments.js       Commitments: the Today cards (mine; the manager's team list and table column), the add/change form with
                        its alert (wrapped, window.CDCOMMIT); the Home strip is commitStrip() in app-home.js, the alert card cmRing() in app-planner.js
+  tasks.js             Team tasks: the Today cards (My tasks; the team's list for its manager, read-only for its director) and the form
+                       (wrapped, window.CDTASKS; lazy-loaded); taskPaint() in app-home.js puts them on the Today board
   weather.js           The Weather card and Home's weather warning banner: fetched by the browser straight from the National Weather Service (wrapped, window.CDWEATHER; lazy-loaded when the card is on Home or a ZIP is set)
   recap.js             Your year in CrewDesk: the card that slides up with confetti (wrapped, window.CDRECAP); recapCheck() in
                        app-main.js opens it in January
@@ -206,6 +210,8 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |
 | `recap_seen` | Your year in CrewDesk: `user_id`, `year`, `at`. Only that the person closed that year's look back; the look back itself is never stored |
 | `commitments` | Commitments: `user_id` (whose list), `kind`, `ticket`, `note`, `due_at`, `account_url` (the customer's account link, http(s) only), `wait_incident`/`wait_name`/`wait_fixed` (due an hour after that Outage board outage is fixed), `alert_min`/`alert_sound` (NULL = no alert), who added or changed it, `from_user`/`handed_at` (a hand-off and its Undo), `done_at`, soft `deleted_at` |
+| `team_tasks` | Team tasks: `team_id`, `user_id` (who it's for), `title`, `note`, `due_on` (a date), `created_by`, `done_at`/`done_by`, a soft `deleted_at` for Undo |
+| `person_contacts` | contact details on an attendance record (`person_id`): `ext`, `city`, `hours`, `updated_by`/`updated_at`. Seen only by the team's own manager and the director |
 | `ext_cals`, `ext_events` | left from connected calendars (removed Nov 24, 2026): emptied at every start, not used |
 
 Attendance math (`calc()` in `app.js`, mirrored where the server needs it): absent % = missed hours ÷ (scheduled −

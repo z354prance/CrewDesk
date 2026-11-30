@@ -40,10 +40,12 @@ module.exports = function setupModules(x) {
     { id: 'outage', name: 'Outage board', deptMod: true, about: 'A status board of the services your department tracks (Hosting, Email, Phone...). Leads and the Outage team mark a service Degraded, Down or in Maintenance with a reason and instructions; everyone in the department sees it, and a card on Home shows while something is out.' },
     // what each agent told a customer they'd do, on the Today board (server/commitments.js); needs Team status
     { id: 'commitments', name: 'Commitments', about: 'Each agent keeps what they told a customer they’d do (call back, email back, something else) with a ticket number and when it’s due. It shows in their Home greeting and on Today; you see everyone’s and can hand one to a teammate. You and your director keep your own too.' },
+    // one-off jobs the manager gives someone on the team, on the Today board (server/tasks.js); needs Team status
+    { id: 'tasks', name: 'Team tasks', about: 'Give someone on the team a one-off job for the team, like updating a how-to or testing a new phone menu, with a due date. It shows on their Today board until they mark it done; you see every open one. Your director can look but not change them.' },
     { id: 'builds', name: 'Website builds', about: 'Track the websites the team builds: timed builds, a library of finished ones, and a dashboard.', gate: true }];
   const KNOWN = new Set(MODULES.map((m) => m.id));
   // Website builds keeps its zips in the team's Files, so a team with builds on has Files on too, and Files stays on while builds is
-  const NEEDS = { builds: 'files', schedules: 'status', commitments: 'status' };
+  const NEEDS = { builds: 'files', schedules: 'status', commitments: 'status', tasks: 'status' };
   const turnOn = (teamId, id, userId) => { q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, id, userId, now()); if (NEEDS[id]) q('INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) VALUES(?,?,?,?)').run(teamId, NEEDS[id], userId, now()); };
   const neededBy = (teamId, id) => Object.keys(NEEDS).find((k) => NEEDS[k] === id && !!q('SELECT 1 FROM team_modules WHERE team_id=? AND module=?').get(teamId, k));
   q("INSERT OR IGNORE INTO team_modules(team_id,module,on_by,on_at) SELECT team_id,'files',on_by,on_at FROM team_modules WHERE module='builds'").run();

@@ -60,7 +60,9 @@ async function viewOrg() {
   const me = (p) => (p.id === S.me.id ? ' <span class="muted">(you)</span>' : '');
   // their Team status as a ring around the picture (teams that use Team status), with its name on hover
   const pic = (p, size) => (p.status && p.status.color ? '<span class="orgav on" style="--st:' + esc(p.status.color) + '" title="' + esc(p.name + ': ' + p.status.name) + '">' : '<span class="orgav">') + av(p.name, size, p.id) + '</span>';
-  const who = (p, role) => '<div class="orgp' + (p.id === S.me.id ? ' me' : '') + '">' + pic(p, 'sm') + '<span class="orgn"><b>' + esc(p.name) + me(p) + '</b>' + (role ? '<small class="muted">' + role + '</small>' : '') + '</span></div>';
+  // contact details: only sent for the teams the viewer runs or directs
+  const ct = (p) => { const c = p.contact; const v = c ? [c.ext && 'Ext ' + c.ext, c.city, c.hours].filter(Boolean) : []; return v.length ? '<small class="muted orgct">' + esc(v.join(' · ')) + '</small>' : ''; };
+  const who = (p, role) => '<div class="orgp' + (p.id === S.me.id ? ' me' : '') + '">' + pic(p, 'sm') + '<span class="orgn"><b>' + esc(p.name) + me(p) + '</b>' + (role ? '<small class="muted">' + role + '</small>' : '') + ct(p) + '</span></div>';
   const n = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
   // the director at the top, a line down into the department's frame, and in each team the manager with a line down to the agents
   const body = d.orgs.length ? d.orgs.map((o) => {
@@ -362,7 +364,7 @@ const GUIDE = () => window.CREWDESK_GUIDE || { areas: [], topics: [], news: [] }
 const helpLink = (id) => '<a class="helpq noprint" href="#/guide/' + id + '" title="Help with this page" aria-label="Help with this page">?</a>';
 const gMd = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((#\/guide\/[a-z0-9-]+)\)/g, '<a href="$2">$1</a>');
 function guideFits(x, role) {
-  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length), 'module:builds': !!(S.nav.builds && S.nav.builds.length), 'module:metrics': !!(S.nav.metrics && S.nav.metrics.length), 'module:mymetrics': !!(S.nav.mymx && S.nav.mymx.length), 'module:games': !!(S.nav.games && S.nav.games.length), 'module:status': !!(S.nav.status && S.nav.status.length), 'module:schedules': !!(S.nav.schedules && S.nav.schedules.length), 'module:messages': !!S.nav.msg, 'module:outage': !!(S.nav.outage && S.nav.outage.length), 'module:commitments': !!(S.nav.commit && (S.nav.commit.self || S.nav.commit.teams.length)), feedback: !!S.me.feedback };
+  const have = { dept: !!(S.nav.depts && S.nav.depts.length) || role === 'director', sso: !!S.sso, signup: !!S.signup, 'module:sharednotes': !!(S.nav.snotes && S.nav.snotes.length), 'module:builds': !!(S.nav.builds && S.nav.builds.length), 'module:metrics': !!(S.nav.metrics && S.nav.metrics.length), 'module:mymetrics': !!(S.nav.mymx && S.nav.mymx.length), 'module:games': !!(S.nav.games && S.nav.games.length), 'module:status': !!(S.nav.status && S.nav.status.length), 'module:schedules': !!(S.nav.schedules && S.nav.schedules.length), 'module:messages': !!S.nav.msg, 'module:outage': !!(S.nav.outage && S.nav.outage.length), 'module:commitments': !!(S.nav.commit && (S.nav.commit.self || S.nav.commit.teams.length)), 'module:tasks': !!(S.nav.tasks && (S.nav.tasks.self || S.nav.tasks.teams.length)), feedback: !!S.me.feedback };
   return x.roles.includes(role) && (x.needs || []).every((n) => have[n]);
 }
 const guideRole = () => (S.guideAs && isMgr() ? 'agent' : S.me.role);
@@ -475,6 +477,7 @@ async function boot() {
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use
 lazyHandlers('care', { ACT: ['careSelf', 'careShow', 'careStart', 'careEdit', 'careRemove', 'careFollow', 'careStep', 'careLevel', 'careKind', 'careNext', 'careBack', 'careDraft', 'careDone', 'careOpenAll', 'careTab', 'careLetter', 'careLineAdd', 'careLineDel', 'careSave'], CHANGE: ['careDept'] });   // CARE reviews and rubrics: loaded when first used
+lazyHandlers('tasks', { ACT: ['tkAdd', 'tkEdit', 'tkDone', 'tkDel'] });   // Team tasks: loaded when first used
 lazyHandlers('commitments', { ACT: ['cmAdd', 'cmEdit', 'cmDone', 'cmDel', 'cmKind', 'cmQuick', 'cmWait', 'cmPlay'], CHANGE: ['cmHand', 'cmSound', 'cmDueIn'] });   // Commitments: loaded when first used
 lazyHandlers('pulse', { ACT: ['puAnswer', 'puSkip', 'puOpen', 'puSendNow'], CHANGE: ['puSched'] });   // Team pulse: loaded when first used
 lazyHandlers('crosstrain', { ACT: ['xtAdd', 'xtSkill', 'xtRetire', 'xtMove', 'xtBack'], CHANGE: ['xtLevel', 'xtDept'] });   // the Crosstrain Matrix: loaded when first used

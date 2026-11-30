@@ -642,7 +642,8 @@ async function viewToday(tid, wall, tab) {
     shell('today', '<div class="tdwall"><header class="between"><div><h1>' + esc(team.name) + ' · Today</h1><p class="sub">' + nice(day) + ' · updated ' + clock + '</p></div><button class="btn" data-act="tdWallOff">Exit wallboard</button></header>' + body + '</div>');
   } else {
     document.body.classList.remove('wall');
-    shell('today', head(nice(day) + ' for <b>' + esc(team.name) + '</b>: who’s on what, against the plan. Updates every minute.') + tabs + body + '<div id="cmHost"></div>');
+    shell('today', head(nice(day) + ' for <b>' + esc(team.name) + '</b>: who’s on what, against the plan. Updates every minute.') + tabs + body + '<div id="tkHost"></div><div id="cmHost"></div>');
+    taskPaint(team.id, true);   // Team tasks: the team's, for its own manager (and read-only for its director)
     commitPaint(team.id, true);   // Commitments: the team's (its own manager) and my own
   }
   clearInterval(TODAY_T); const h = location.hash;

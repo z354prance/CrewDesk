@@ -349,6 +349,23 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   passwords and the copied events, all copies of calendars that live elsewhere) is cleared at start. The encryption key
   (`data/secret.key`, `CALDAV_SECRET_KEY`) stays for single sign-on and Nextcloud.
 
+- Team tasks (Nov 29): a team module (needs Team status, because tasks live on the Today board). Only the team's own
+  manager gives a task, to one agent on the team, with a due date and an optional note; the person sees their own under
+  My tasks and marks them done. The department's director reads the team's tasks; a manager the team is shared with, a
+  shadow and admins never see them, and agents see only their own. No repeating tasks, one person per task, done ones
+  kept 30 days. A task belongs to the team, so it stays behind when someone moves, for the manager to give to someone
+  else. Not in team backups (like Commitments). Turned down: a shadow or agents giving tasks.
+- Contact details on a record (Nov 29): a phone extension, a city and usual working hours, kept on the attendance record so
+  they move with the person. Only the team's own manager fills them in; only that manager and the department's director
+  see them (on the record and on My department). Never the person themselves, teammates, a manager the team is shared
+  with, a shadow or an admin, and not in the person's own export. Turned down: the person filling in their own; a shared
+  manager seeing them.
+- A year view and paydays on the Calendar (Nov 29): Year shows twelve small months with company holidays, your own time
+  off and paydays only (turned down: your events, shifts or Department time off there); click a day to open it in Month.
+  Paydays are one company-wide schedule an admin sets on the Holidays page: every other week, every 14 days from one
+  payday they pick. A payday on a weekend or a holiday stays on that day (turned down: moving it). Paydays show in every
+  Calendar view for everyone; they don't sync to calendar apps.
+
 ## Parked (designed or discussed, not built)
 
 - **Messages on Zulip:** the Messages page as a front for the company's existing Zulip server. Parked because that
@@ -409,5 +426,11 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   training sessions on the schedule, an admin page of what's being used (the whole app is supported, not just parts),
   raising a hand for a lead (a help queue on the Today board), CARE calibration sessions for leads, a welcome tour on
   first sign-in, moving several agents at once. A switch for Holiday touches (see above).
+- **Ideas offered Nov 29, not picked:** replying to a specific message in Messages, "remind me about this" on a message,
+  note or post, comparing two versions of a note, a notice when an account signs in from a new browser, questions on a
+  Bulletin announcement, a department glossary, an equipment log per agent, closing a team instead of deleting it,
+  quizzes for new agents, an IT summary page for admins, an end date on an account, review dates on an agent, a check-in
+  reminder after an unplanned absence, adding many people at once, a sign-up sheet in Bulletin, and Outage board
+  maintenance on everyone's Calendar.
 - **Other:** team events in CalDAV, printing a received card as a PDF, web-page import improvements, the Crosstrain
   Matrix as a sidebar item, Outage board as a shadow part.

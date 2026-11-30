@@ -680,6 +680,7 @@ async function loadNav() {
     S.nav.games = isAdmin() ? [] : (await api('GET', '/api/play').catch(() => ({ teams: [] }))).teams;   // Games: the teams it's on for
     S.nav.commit = isAdmin() ? { teams: [], self: false } : await api('GET', '/api/commitments/teams').catch(() => ({ teams: [], self: false }));   // Commitments: teams where I see them, and whether I keep my own
     commitAlertsLoad();   // and their alerts (app-planner.js)
+    S.nav.tasks = isAdmin() ? { teams: [], self: false } : await api('GET', '/api/tasks/teams').catch(() => ({ teams: [], self: false }));   // Team tasks: teams whose tasks I see, and whether I get my own
     S.nav.outage = isAdmin() ? [] : (await api('GET', '/api/outage').catch(() => ({ boards: [] }))).boards;   // Outage board: the departments where it's on for me, what's out, and reports waiting
     S.nav.msg = window.CDMSG ? await window.CDMSG.load() : false;
     S.nav.cards = window.CDCARDS && !isAdmin() ? await window.CDCARDS.load() : false;

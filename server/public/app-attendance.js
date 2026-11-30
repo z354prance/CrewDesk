@@ -402,7 +402,7 @@ function recMore(person) {
     (person.canResetPassword ? h('Account') + it('tmpPw', 'Temporary password', ' data-id="' + person.userId + '" data-name="' + esc(person.name) + '"') : ''));
 }
 async function viewPerson(id) {
-  const [{ person, entries }, hist] = await Promise.all([api('GET', '/api/people/' + id), api('GET', '/api/people/' + id + '/history')]);
+  const [{ person, entries, contact }, hist] = await Promise.all([api('GET', '/api/people/' + id), api('GET', '/api/people/' + id + '/history')]);
   const c = calc(person.settings, entries), v = S.showTrue ? c.tv : c.rv, own = person.own && !isMgr();
   const ss = iso(c.start), inWin = entries.filter((e) => e.date >= ss), old = entries.filter((e) => e.date < ss);
   const col = (cat, title) => { const list = inWin.filter((e) => e.cat === cat); return '<section class="card"><div class="cardhead"><h2>' + title + '</h2><span class="muted">' + hrs(list.reduce((a, e) => a + e.hours, 0)) + ' hrs</span></div>' +
@@ -423,6 +423,7 @@ async function viewPerson(id) {
       '<label class="f">Through (optional)<input name="through" type="date"></label>' +
       '<label class="f">Type<select name="type">' + typeOpts + '</select></label><label class="f note">Note (optional)<input name="note" maxlength="200"></label><button class="btn primary" type="submit">Add entry</button><div class="err" style="grid-column:1/-1"></div><div class="whatif" id="whatif" aria-live="polite"></div><div class="ptodays" id="ptoDays"></div></form>' : '') +
     '<section class="card pad"><div class="between" style="align-items:baseline;margin-bottom:8px"><h2>6-month trend</h2><span class="muted" style="font-size:12px">Absent at the end of each month</span></div>' + trendChart(trendPoints(person.settings, entries)) + outlook(person.settings, entries, own) + '</section>' +
+    (contact ? contactCard(person, contact) : '') +
     (isMgr() && !person.own ? extraTeamsCard(person) : '') +
     (isMgr() && !person.own && person.userId ? '<section class="card pad noprint" id="p1x1" hidden></section>' : '') +
     ((isMgr() || shMod('checklist')) && !person.own && person.userId && window.CDBULLETIN ? '<section class="card pad noprint" id="pOnb" hidden></section>' : '') +
@@ -438,6 +439,28 @@ async function viewPerson(id) {
   if ($('#pOnb')) window.CDBULLETIN.personPaint(person);
   if ($('#pShadow')) window.CDSHADOW.personPaint(person);
 }
+// contact details (a phone extension, a city and usual working hours): the team's own manager keeps them and the director
+// reads them; the person never sees them (the server only sends them to those two)
+function contactCard(person, c) {
+  const has = c.ext || c.city || c.hours, line = (l, v) => '<div class="between" style="align-items:baseline"><span class="muted">' + l + '</span><b>' + (v ? esc(v) : '<span class="muted" style="font-weight:400">Not set</span>') + '</b></div>';
+  return '<section class="card pad noprint ctcard"><div class="between" style="align-items:baseline"><h2>Contact details</h2>' + (c.canEdit ? '<button class="btn sm" data-act="contactEdit">' + (has ? 'Edit' : ic('plus') + ' Add') + '</button>' : '') + '</div>' +
+    '<p class="sub" style="font-size:13px;margin:4px 0 10px">Only ' + (c.canEdit ? 'you and your director see these' : 'the team’s manager and you see these') + '. ' + esc(person.name.split(' ')[0]) + ' doesn’t.</p>' +
+    '<div class="list">' + line('Extension', c.ext) + line('City', c.city) + line('Working hours', c.hours) + '</div></section>';
+}
+ACT.contactEdit = async () => {
+  const P = S.person && S.person.person; if (!P) return;
+  const c = (await api('GET', '/api/people/' + P.id)).contact || {};
+  modal('<h2>Contact details</h2><p class="sub">For ' + esc(P.name) + '. Only you and your director see them; ' + esc(P.name.split(' ')[0]) + ' doesn’t.</p><form data-form="contactSave"><input type="hidden" name="id" value="' + P.id + '">' +
+    '<label class="f">Phone extension<input name="ext" maxlength="20" value="' + esc(c.ext || '') + '" autocomplete="off" placeholder="4417"></label>' +
+    '<label class="f">City<input name="city" maxlength="60" value="' + esc(c.city || '') + '" autocomplete="off" placeholder="Boise"></label>' +
+    '<label class="f">Working hours<input name="hours" maxlength="80" value="' + esc(c.hours || '') + '" autocomplete="off" placeholder="Mon–Fri 8am–5pm"></label>' +
+    '<div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Save</button></div></form>');
+};
+FORM.contactSave = async (d) => {
+  const before = (await api('GET', '/api/people/' + d.id)).contact;
+  await api('PUT', '/api/people/' + d.id + '/contact', { ext: d.ext, city: d.city, hours: d.hours }); closeModal(); route();
+  toast('Contact details saved.', { label: 'Undo', fn: async () => { await api('PUT', '/api/people/' + d.id + '/contact', { ext: before.ext, city: before.city, hours: before.hours }); route(); } });
+};
 // agents whose extra team this is: names and home teams only (their attendance stays with their home team); a director adds and removes
 function alsoOnCard(team, extras, cands, canRemove) {
   if (!extras.length && !cands) return '';

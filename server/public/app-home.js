@@ -44,6 +44,11 @@ function commitPaint(teamId, lead) {
   const N = S.nav.commit || {}; if (!N.self && !(lead && (N.teams || []).some((t) => t.id === +teamId))) return;
   needJs('commitments').then(() => window.CDCOMMIT.paint(teamId, lead)).catch(() => {});
 }
+// Team tasks on the Today board (status.js for agents, schedules.js for leads): the cards load with tasks.js
+function taskPaint(teamId, lead) {
+  const N = S.nav.tasks || {}; if (!(lead ? (N.teams || []).some((t) => t.id === +teamId) : N.self)) return;
+  needJs('tasks').then(() => window.CDTASKS.paint(teamId, lead)).catch(() => {});
+}
 // Commitments (server/commitments.js): what's open on my own list, under the greeting; its buttons load commitments.js
 const commitStrip = (r) => { if (!r || !r.on || !r.open.length) return '';
   const late = r.open.filter((c) => c.late), next = r.open.find((c) => !c.late && c.due != null), K = { call: 'Call back', email: 'Email back', other: 'Follow up' }, what = (c) => K[c.kind] + (c.ticket ? ' · ticket ' + esc(c.ticket) : '');
