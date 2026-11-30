@@ -26,7 +26,8 @@ status, files, chat, and a personal calendar for everyone. One Node.js process a
 
 **Attendance** (a tracker, not a request/approval system), on a rolling six-month window:
 - Absent % = hours missed ÷ (hours scheduled − pre-planned); the "true" number (missed ÷ scheduled) is one click away.
-  Only entries up to today count; time off dated ahead shows in a separate **Projected** % until its day comes.
+  Only entries up to today count. An agent also sees a **Projected** % on their own record: where it will stand on the
+  last day with time logged ahead, with the window as it will be then (managers and directors don't see it).
   Levels: under 4% green, 4% yellow, 5% orange, 6% critical (the company's admins can move these lines).
 - A person's record with history and restore, a six-month trend, "when you'll be back under 6% / 4%", what-if,
   bulk entry, and the company's Time Off Requests file imported per agent or per team.

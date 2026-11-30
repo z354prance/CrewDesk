@@ -369,9 +369,12 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
 - Entries dated ahead and the Absent % (Nov 29): the Absent % counts only entries up to today. Time off logged for a day
   ahead (a vacation five months out) used to count the moment it was logged (a per-record "count future-dated entries"
   setting, on by default), which changed someone's percentage for time they hadn't taken. Now an entry counts from its own
-  day, and a second number, **Projected**, adds every entry dated ahead in the same window (on the record, in "How this is
-  calculated" and as a Team overview column). The per-record setting is gone; old saved values are ignored. The fall-off
-  projection ("when will it drop below a line") counts entries dated ahead from their own day.
+  day, and a second number, **Projected**, shows where the % will stand on the last day with time logged ahead, with the
+  window as it will be that day (older entries dropped off). Only the agent sees it, on their own attendance record (a tile and a
+  section in "How this is calculated"); never their manager or director, and not on Team overview, Home or reports
+  (owner, Nov 29). The
+  per-record setting is gone; old saved values are ignored. The fall-off projection ("when will it drop below a line")
+  counts entries dated ahead from their own day.
 
 ## Parked (designed or discussed, not built)
 
