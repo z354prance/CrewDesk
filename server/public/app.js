@@ -139,7 +139,7 @@ const nowZ = () => zd(Date.now());
 const todayD = () => { const n = nowZ(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
 const edate = (d, m) => { const last = new Date(d.getFullYear(), d.getMonth() + m + 1, 0).getDate(); return new Date(d.getFullYear(), d.getMonth() + m, Math.min(d.getDate(), last)); };
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-const DEFAULTS = { weeks: 26, days: 5, hours: 8, months: 6, includeFuture: true };
+const DEFAULTS = { weeks: 26, days: 5, hours: 8, months: 6 };
 function holidayDate(h, y) {
   let d;
   if (h.kind === 'fixed') d = new Date(y, h.month - 1, h.day);
@@ -161,22 +161,27 @@ function holidaysBetween(a, b, list) {
   });
   return out.sort((x, y) => x.date - y.date);
 }
-function calc(settings, entries, asOf, keepFuture) {
+// The attendance numbers for one record, as of a day (today unless asOf is given). The Absent % (rv) counts only entries
+// from the window's start up to that day: an entry dated ahead (a vacation booked for next spring) never changes it until
+// its day comes. "Projected" (prv, ptv) is the same sum with the entries dated ahead added in, so a manager and the agent
+// can see where it's heading. tv / ptv are the "true" figures (pre-planned time stays in the hours divided by).
+function calc(settings, entries, asOf) {
   const s = Object.assign({}, DEFAULTS, settings || {}), t = asOf || todayD(), start = edate(t, -s.months);
   const hol = holidaysBetween(start, t), holHrs = hol.reduce((a, h) => a + h.hours, 0);
   const scheduled = s.weeks * s.days * s.hours - holHrs, ts = iso(t), ss = iso(start);
-  const active = entries.filter((e) => e.date >= ss && (e.date <= ts || (s.includeFuture && (!asOf || keepFuture))));
-  const sum = (c) => active.filter((e) => e.cat === c).reduce((a, e) => a + e.hours, 0);
-  const missed = sum('absent'), pto = sum('planned');
-  const rv = scheduled - pto > 0 ? missed / (scheduled - pto) : 0, tv = scheduled > 0 ? missed / scheduled : 0;
+  const active = entries.filter((e) => e.date >= ss && e.date <= ts), future = entries.filter((e) => e.date > ts);
+  const sum = (list, c) => list.filter((e) => e.cat === c).reduce((a, e) => a + e.hours, 0);
+  const missed = sum(active, 'absent'), pto = sum(active, 'planned'), fmissed = sum(future, 'absent'), fpto = sum(future, 'planned');
+  const rate = (m, p) => (scheduled - p > 0 ? m / (scheduled - p) : 0), whole = (m) => (scheduled > 0 ? m / scheduled : 0);
+  const rv = rate(missed, pto), tv = whole(missed), prv = rate(missed + fmissed, pto + fpto), ptv = whole(missed + fmissed);
   let next = null;
   active.forEach((e) => { const f = fallOff(e.date, s.months); if (f > t && (!next || f < next)) next = f; });
-  return { s, start, end: t, hol, holHrs, scheduled, missed, pto, rv, tv, next, active };
+  return { s, start, end: t, hol, holHrs, scheduled, missed, pto, rv, tv, next, active, future, fmissed, fpto, prv, ptv };
 }
-// When will the % drop below each threshold if no more time is missed?
+// When will the % drop below each threshold if no more time is missed? (Entries dated ahead count from their own day.)
 function projection(settings, entries, maxDays) {
   const key = S.showTrue ? 'tv' : 'rv', t = todayD(), now = calc(settings, entries), ths = [TH.crit, TH.mid, TH.risk].filter((x) => now[key] >= x), out = [];
-  for (let i = 1; i <= (maxDays || 760) && ths.length; i++) { const d = addDays(t, i), v = calc(settings, entries, d, true)[key]; while (ths.length && v < ths[0]) out.push({ th: ths.shift(), date: d, v }); }
+  for (let i = 1; i <= (maxDays || 760) && ths.length; i++) { const d = addDays(t, i), v = calc(settings, entries, d)[key]; while (ths.length && v < ths[0]) out.push({ th: ths.shift(), date: d, v }); }
   return { v: now[key], next: now.next, out };
 }
 // The company's attendance lines: at risk, the middle line, critical. An admin sets them for everyone (Admin › Company

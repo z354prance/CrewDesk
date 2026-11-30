@@ -440,7 +440,7 @@ async function viewDashboard() {
     const nxt = pr.out.find((o) => o.th === TH.risk) || pr.out[0], base = S.showTrue ? c.scheduled : c.scheduled - c.pto, room = TH.risk * base - c.missed;
     // good news: back under a line today, or an entry falls off tomorrow
     let nudge = '';
-    const vy = (S.showTrue ? 'tv' : 'rv'), yv = calc(p.settings, R.mine.entries, addDays(t, -1))[vy], tv2 = calc(p.settings, R.mine.entries, addDays(t, 1), true)[vy];
+    const vy = (S.showTrue ? 'tv' : 'rv'), yv = calc(p.settings, R.mine.entries, addDays(t, -1))[vy], tv2 = calc(p.settings, R.mine.entries, addDays(t, 1))[vy];
     const crossed = [TH.crit, TH.mid, TH.risk].find((th) => yv >= th && v < th);
     if (crossed) nudge = ic('sparkle') + ' You’re back under ' + Math.round(crossed * 100) + '% as of today.';
     else { const drops = R.mine.entries.filter((e) => e.cat === 'absent' && iso(fallOff(e.date, c.s.months)) === iso(addDays(t, 1))); if (drops.length && tv2 < v) nudge = ic('sparkle') + ' Your ' + nice(parse(drops[0].date)) + ' absence drops off tomorrow, which puts you at ' + pct(tv2) + '.'; }

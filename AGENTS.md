@@ -315,6 +315,9 @@ list of rules.
   the fix, worked out from the outage on every read; Undo on the fix makes it wait again; after the Undo window it settles
   (`wait_fixed`). Its alert rings when the outage is fixed. The alert rings for whoever's list
   it's on, in the browser only (no push), and goes along when handed on. Done ones go after 7 days. Not in team backups.
+- **Attendance math** (`calc()` in app.js; decided Nov 29): the Absent % (`rv`, true `tv`) counts only entries from the
+  window's start up to the as-of day. Entries dated after it are `future` and count only in **Projected** (`prv`, `ptv`).
+  There is no setting to count them early (the old `includeFuture` is ignored and no longer saved).
 - **Team tasks** (`server/tasks.js`, front end `public/tasks.js` lazy as `window.CDTASKS`, `taskPaint()` in app-home.js; decided
   Nov 29): a team module that needs Team status. Only the team's own manager (`teamLevel` 'owner') gives, changes and removes
   tasks (Undo), to agents whose home team it is; the person sees their own on Today (My tasks) and marks them done (Undo).

@@ -3558,3 +3558,6 @@ a.lsrow:hover b{color:var(--accent)}
 /* paydays in Month, Week, List and the day panel */
 .chip.pay{--ev:var(--amber)}.pill.pay{background:var(--warn-bg);color:var(--warn-fg)}
 .chip.pay .ico,.pill.pay .ico{width:12px;height:12px;vertical-align:-2px}
+/* Attendance: Projected, the Absent % with entries dated ahead added in (the record's tile and the breakdown) */
+.cbproj{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.cbproj h3{font-size:15px;margin:0 0 4px;display:flex;gap:8px;align-items:center}

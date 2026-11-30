@@ -366,6 +366,13 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   payday they pick. A payday on a weekend or a holiday stays on that day (turned down: moving it). Paydays show in every
   Calendar view for everyone; they don't sync to calendar apps.
 
+- Entries dated ahead and the Absent % (Nov 29): the Absent % counts only entries up to today. Time off logged for a day
+  ahead (a vacation five months out) used to count the moment it was logged (a per-record "count future-dated entries"
+  setting, on by default), which changed someone's percentage for time they hadn't taken. Now an entry counts from its own
+  day, and a second number, **Projected**, adds every entry dated ahead in the same window (on the record, in "How this is
+  calculated" and as a Team overview column). The per-record setting is gone; old saved values are ignored. The fall-off
+  projection ("when will it drop below a line") counts entries dated ahead from their own day.
+
 ## Parked (designed or discussed, not built)
 
 - **Messages on Zulip:** the Messages page as a front for the company's existing Zulip server. Parked because that

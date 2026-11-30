@@ -308,7 +308,7 @@ const SETTING_KEYS = { weeks: [1, 104], days: [1, 7], hours: [0.25, 24], months:
 function cleanSettings(s) {
   const out = {};
   for (const k of Object.keys(SETTING_KEYS)) if (s && s[k] != null) { const v = +s[k]; if (v >= SETTING_KEYS[k][0] && v <= SETTING_KEYS[k][1]) out[k] = v; }
-  if (s && typeof s.includeFuture === 'boolean') out.includeFuture = s.includeFuture;
+  // (an old "count future-dated entries" switch is no longer kept: the Absent % never counts entries dated ahead)
   return out;
 }
 function pwProblem(pw) { if (typeof pw !== 'string' || pw.length < 10) return 'Use at least 10 characters.'; if (pw.length > 200) return 'That password is too long.'; return ''; }
