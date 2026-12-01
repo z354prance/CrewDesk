@@ -438,9 +438,11 @@ function backupNow(dir) {
   if (FILES) FILES.backupInto(path.join(dir, 'files'));   // Files: hard links, so an unchanged file costs no extra space
   return dir;
 }
-const backupDate = (name) => (name.match(/^(?:absence-)?(\d{4}-\d{2}-\d{2})(?:\.db)?$/) || [])[1];   // dated folders, plus the older absence-YYYY-MM-DD.db files
+// dated folders (YYYY-MM-DD each night, YYYY-MM-DD-HHMM for one an admin made with Back up now), plus the older absence-YYYY-MM-DD.db files
+const backupDate = (name) => (name.match(/^(?:absence-)?(\d{4}-\d{2}-\d{2})(?:-\d{4})?(?:\.db)?$/) || [])[1];
+const isManual = (name) => /^\d{4}-\d{2}-\d{2}-\d{4}$/.test(name);   // made with Back up now: kept until an admin removes it
 function listBackups() {
-  return fs.readdirSync(BACKUP_DIR).map((name) => ({ name, date: backupDate(name), full: path.join(BACKUP_DIR, name) })).filter((b) => b.date).sort((x, y) => y.date.localeCompare(x.date) || y.name.localeCompare(x.name));
+  return fs.readdirSync(BACKUP_DIR).map((name) => ({ name, date: backupDate(name), manual: isManual(name), full: path.join(BACKUP_DIR, name) })).filter((b) => b.date).sort((x, y) => y.date.localeCompare(x.date) || y.name.localeCompare(x.name));
 }
 // which backups to keep, by the 7 days / 4 weeks / 6 months rule: items are [{ name, date }], newest first
 function keepSet(all) {
@@ -453,10 +455,12 @@ function keepSet(all) {
   for (const b of all) { const m = b.date.slice(0, 7); if (!months.has(m) && months.size < KEEP.monthly) { months.add(m); keep.add(b.name); } }
   return keep;
 }
+// the keep rule covers the nightly backups only: hand-made ones (Back up now) stay until an admin removes them
 function pruneBackups() {
-  const all = listBackups(), keep = keepSet(all), t = new Date(today() + 'T12:00:00');
+  const all = listBackups().filter((b) => !b.manual), keep = keepSet(all), t = new Date(today() + 'T12:00:00');
   const ago = (d) => Math.round((t - new Date(d + 'T12:00:00')) / 86400e3);
   for (const b of all) if (!keep.has(b.name)) fs.rmSync(b.full, { recursive: true, force: true });
+  purgeRemoved(0);
   for (const f of fs.readdirSync(BACKUP_DIR)) if (/^absence-.*-download\.db$/.test(f) || /^\.download-/.test(f)) fs.rmSync(path.join(BACKUP_DIR, f), { recursive: true, force: true });   // leftovers from downloads
   for (const f of fs.readdirSync(BACKUP_DIR)) { const m = f.match(/^before-update-(\d{4}-\d{2}-\d{2})/); if (m && ago(m[1]) > 30) fs.rmSync(path.join(BACKUP_DIR, f), { force: true }); }   // safety copies made by the install script
 }
@@ -1659,9 +1663,43 @@ route('GET', '/api/admin/storage', ({ user }) => {
   requireAdmin(user);
   const dbBytes = ['crewdesk.db', 'crewdesk.db-wal', 'crewdesk.db-shm'].reduce((n, f) => { try { return n + fs.statSync(path.join(DATA_DIR, f)).size; } catch { return n; } }, 0);
   const live = new Set(); for (const f of fs.readdirSync(TNX.IMG_DIR)) { try { live.add(fs.statSync(path.join(TNX.IMG_DIR, f)).ino); } catch {} }
-  const seen = new Set(live), backups = listBackups().map((b) => { const st = fs.statSync(b.full); return { name: b.name, date: b.date, extra: st.isDirectory() ? dirSize(b.full, seen) : st.size, old: !st.isDirectory() }; });
+  const seen = new Set(live), backups = listBackups().map((b) => { const st = fs.statSync(b.full); return { name: b.name, date: b.date, manual: b.manual, extra: st.isDirectory() ? dirSize(b.full, seen) : st.size, old: !st.isDirectory() }; });
   let disk = null; try { const f = fs.statfsSync(DATA_DIR); disk = { total: f.blocks * f.bsize, free: f.bavail * f.bsize }; } catch {}
   return { db: dbBytes, pictures: TNX.imageStats(), backups, keep: KEEP, disk, nightly: '2:15 AM' };
+});
+// Back up now: the same backup as the nightly one, made on the spot (before a move or an update), in its own folder named
+// for the day and time (server time), so tonight's backup doesn't replace it. It's kept until an admin removes it.
+route('POST', '/api/admin/backup/now', ({ user }) => {
+  requireAdmin(user);
+  const hm = new Intl.DateTimeFormat('en-GB', { timeZone: HOME_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now()).replace(':', '');
+  let dir;
+  try { dir = backupNow(path.join(BACKUP_DIR, today() + '-' + hm)); } catch (e) { if (HEALTH) HEALTH.backupFailed(e); throw new HttpError(500, 'The backup didn’t work: ' + String((e && e.message) || e).slice(0, 200)); }
+  if (HEALTH) HEALTH.backupDone(dir);
+  audit(user.id, 'admin.backup_made', { detail: { name: path.basename(dir) } });
+  return { name: path.basename(dir) };
+});
+// Removing a hand-made backup: its folder is set aside as .removed-<when>-<name> so Undo can put it back, and is deleted for
+// good after 15 minutes (checked on the next removal and every night). Nightly backups can't be removed here.
+const REMOVED = /^\.removed-(\d+)-(.+)$/;
+function purgeRemoved(minAge) {
+  for (const f of fs.readdirSync(BACKUP_DIR)) { const m = REMOVED.exec(f); if (m && now() - +m[1] >= minAge) fs.rmSync(path.join(BACKUP_DIR, f), { recursive: true, force: true }); }
+}
+const manualName = (v) => (isManual(String(v || '')) ? String(v) : bad('Only a backup made with Back up now can be removed.'));
+route('POST', '/api/admin/backup/remove', ({ user, body }) => {
+  requireAdmin(user); const name = manualName(body && body.name), from = path.join(BACKUP_DIR, name);
+  if (!fs.existsSync(from)) throw new HttpError(404, 'That backup is already gone.');
+  purgeRemoved(15 * 60e3);
+  const aside = '.removed-' + now() + '-' + name; fs.renameSync(from, path.join(BACKUP_DIR, aside));
+  audit(user.id, 'admin.backup_removed', { detail: { name } });
+  return { undo: aside };
+});
+route('POST', '/api/admin/backup/restore-removed', ({ user, body }) => {
+  requireAdmin(user); const m = REMOVED.exec(String((body && body.undo) || '')); if (!m || !isManual(m[2])) bad('Nothing to put back.');
+  const aside = path.join(BACKUP_DIR, m[0]), to = path.join(BACKUP_DIR, m[2]);
+  if (!fs.existsSync(aside)) throw new HttpError(404, 'That backup is already gone for good.');
+  if (fs.existsSync(to)) bad('A backup with that name is already there.');
+  fs.renameSync(aside, to); audit(user.id, 'admin.backup_put_back', { detail: { name: m[2] } });
+  return { name: m[2] };
 });
 route('POST', '/api/admin/storage/cleanup', ({ user }) => {
   requireAdmin(user);

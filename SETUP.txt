@@ -30,7 +30,9 @@ Where things live on the server
   Database: /srv/apps/crewdesk/data/crewdesk.db
   Pictures: /srv/apps/crewdesk/data/images     (pictures in notes and 1x1s)
   Files:    /srv/apps/crewdesk/data/files      (the Files feature, one copy of each file)
-  Backups:  /srv/apps/crewdesk/data/backups    (every night at 2:15 AM: 7 days, 4 weekly, 6 monthly)
+  Backups:  /srv/apps/crewdesk/data/backups    (every night at 2:15 AM: 7 days, 4 weekly, 6 monthly;
+            Admin > Storage & backups > Back up now makes one on the spot,
+            kept until you remove it there)
   Key:      /srv/apps/crewdesk/keys            (the encryption key, if Encryption is on; keep a copy
                                                 somewhere else, or encrypted data can't be read)
   Port:     127.0.0.1:8087 (only the server itself can reach it)

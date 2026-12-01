@@ -65,6 +65,12 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
 **Data and storage**
 - Nightly backups (7 days, 4 weeks, 6 months) with a weekly check that the newest one really restores. Pictures and
   Files' contents are stored once and hard-linked into backups.
+- Back up now (Dec 1): an admin makes the nightly backup on the spot (before a move or an update), into
+  `backups/YYYY-MM-DD-HHMM/` so that night's backup doesn't replace it. Same contents. Listed with its time and "made by
+  hand"; in the activity log. The off-site copy stays nightly (it skips hand-made ones).
+  - Kept until removed (Dec 1, owner: "I want it to be able to be removed by hand"): the keep rule covers nightly backups
+    only. An admin removes a hand-made one with the bin button; it's set aside as `.removed-<when>-<name>` for Undo and
+    deleted 15 minutes later (on the next removal or that night). Nightly backups can't be removed from the app.
 - Encryption at rest is optional; the key lives outside the data folder (`keys/`) so a copy of the data alone can't
   be read. Keep the key, or the recovery key, somewhere other than the data's backups.
 - The database upgrades in place on every start (add-column checks, `CREATE ... IF NOT EXISTS`); user data is never

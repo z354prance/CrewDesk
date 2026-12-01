@@ -532,9 +532,9 @@ async function viewStorage(tab) {
     (on('backups') ? '<div class="sgrid">' + '<section class="card pad dash"><h2>Move or hand over</h2><p class="dsent"><b>Download a backup</b> gives you one file with everything: accounts, teams, attendance, notes, 1x1s, calendars and pictures. On the new CrewDesk, create an admin account, then import the file here.</p>' +
         '<div class="stask"><div><b>Import from a backup</b><p>Replaces all data here with a backup’s. You stay an admin and signed in; everyone else signs in again. The current data is kept on the server.</p></div><button class="btn danger" data-act="restoreOpen">Import…</button></div></section>' +
       // full width, its list in columns: a full set (17 with the default keep) no longer leaves a tall card beside two empty columns
-      '<section class="card pad dash sbkcard"><h2>Backups</h2><div class="sbig">' + bk.length + '<span> backup' + (bk.length === 1 ? '' : 's') + ', ' + bytesTxt(bkExtra) + ' of extra space</span></div>' +
-        '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
-        '<div class="sbklist">' + bk.slice(0, 20).map((b) => '<div class="sbkr"><span>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + (b.old ? ' <span class="pill">older format</span>' : '') + '</span><span class="num">' + bytesTxt(b.extra) + '</span></div>').join('') + '</div>' +
+      '<section class="card pad dash sbkcard"><div class="between"><h2>Backups</h2><button class="btn" data-act="bkNow">' + ic('archive') + ' Back up now</button></div><div class="sbig">' + bk.length + '<span> backup' + (bk.length === 1 ? '' : 's') + ', ' + bytesTxt(bkExtra) + ' of extra space</span></div>' +
+        '<p class="dsent">Saved every night at ' + esc(st.nightly) + '. Kept: the last ' + st.keep.daily + ' days, one a week for ' + st.keep.weekly + ' weeks, and one a month for ' + st.keep.monthly + ' months. Ones made with <b>Back up now</b> stay until you remove them. Pictures in backups are shared with the live copy, so they take no extra space.</p>' +
+        '<div class="sbklist">' + bk.filter((b, i) => i < 20 || b.manual).map((b) => '<div class="sbkr"><span>' + nice(parse(b.date)) + ', ' + b.date.slice(0, 4) + bkMade(b.name) + (b.old ? ' <span class="pill">older format</span>' : '') + '</span><span class="num">' + bytesTxt(b.extra) + (b.manual ? ' <button class="ibtn del" data-act="bkRemove" data-n="' + esc(b.name) + '" title="Remove this backup" aria-label="Remove this backup">' + ic('trash') + '</button>' : '') + '</span></div>').join('') + '</div>' +
         (bk.some((b) => b.old) ? '<p class="muted" style="font-size:12px;margin:6px 0 0">Older-format backups hold a full copy of everything, pictures included. They age out on the new schedule.</p>' : '') + '</section>' +
     '</div><section class="card pad" id="offsiteAdmin"></section>' : '') +
     (on('files') ? '<section class="card pad" id="filesAdmin"></section><section class="card pad" id="filesStore"></section><section class="card pad" id="filesScan"></section><section class="card pad" id="snapAdmin"></section>' : '') +
@@ -695,6 +695,19 @@ FORM.filesAdmin = async (v) => { const G = 1024 ** 3; await api('PATCH', '/api/a
 ACT.filesBlockedReset = () => { const t = document.querySelector('#filesAdmin textarea[name=blocked]'); if (t && S.filesStd) t.value = S.filesStd.join(', '); };
 ACT.filesQuota = (el) => modal('<h2>Change this limit</h2><form data-form="filesQuota" data-id="' + el.dataset.id + '"><label class="f">Limit (GB)<input name="gb" type="number" min="0.01" step="0.01" value="' + el.dataset.gb + '"></label><label class="nicb"><input type="checkbox" name="std"' + (el.dataset.custom ? '' : ' checked') + '> Use the standard limit</label><div class="err"></div><div class="acts"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary">Save</button></div></form>');
 FORM.filesQuota = async (v, f) => { await api('PATCH', '/api/admin/files/space/' + f.dataset.id, { quota: v.std ? null : Math.round(+v.gb * 1024 ** 3) }); closeModal(); filesAdminPaint(); };
+// a backup an admin made with Back up now is named YYYY-MM-DD-HHMM: shown with its time and a "Made by hand" tag
+const bkMade = (name) => { const m = /^\d{4}-\d{2}-\d{2}-(\d{2})(\d{2})$/.exec(name || ''); if (!m) return ''; const h = +m[1]; return ', ' + ((h % 12) || 12) + (m[2] === '00' ? '' : ':' + m[2]) + (h < 12 ? 'am' : 'pm') + ' <span class="pill">made by hand</span>'; };
+ACT.bkNow = async (b) => {
+  b.disabled = true; b.textContent = 'Backing up…';
+  try { await api('POST', '/api/admin/backup/now'); toast('Backed up. It’s at the top of the list, and it stays until you remove it.'); } catch (e) { toast(e.message); }
+  route();
+};
+// a hand-made backup goes at once, with Undo (it's deleted for good 15 minutes later)
+ACT.bkRemove = async (b) => {
+  const r = await api('POST', '/api/admin/backup/remove', { name: b.dataset.n });
+  toast('Backup removed.', { label: 'Undo', fn: async () => { await api('POST', '/api/admin/backup/restore-removed', { undo: r.undo }); toast('Put back.'); route(); } });
+  route();
+};
 ACT.stClean = async (b) => {
   b.disabled = true; b.textContent = 'Cleaning up…';
   try { const r = await api('POST', '/api/admin/storage/cleanup'); toast('Removed ' + r.pictures + ' unused picture' + (r.pictures === 1 ? '' : 's') + ', freeing ' + bytesTxt(r.bytes) + '.'); } catch (e) { toast(e.message); }

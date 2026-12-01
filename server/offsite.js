@@ -86,7 +86,7 @@ module.exports = function setupOffsite(x) {
       try {
         // encryption on but its key missing: nothing goes up, rather than going up plain
         if (C && C.on() && !C.active()) throw new Error('Encryption is on, but CrewDesk can’t find its key, so nothing was copied');
-        const b = listBackups().find((y) => fs.statSync(y.full).isDirectory()); if (!b) throw new Error('There’s no nightly backup to copy yet.');
+        const b = listBackups().find((y) => !y.manual && fs.statSync(y.full).isDirectory()); if (!b) throw new Error('There’s no nightly backup to copy yet.');
         const imgList = fs.existsSync(path.join(b.full, 'images')) ? fs.readdirSync(path.join(b.full, 'images')) : [];
         // pictures still encrypted here while encryption is being turned off: the copy that goes up is encrypted too (it needs the key anyway)
         const key = C ? (C.active() || (imgList.some((f) => f.endsWith('.enc')) ? C.keyFor() : null)) : null; st.encrypted = !!key;

@@ -854,6 +854,9 @@ function describe(h) {
     case 'user.signed_up': return 'created their own account (' + esc(d.username) + ')';
     case 'person.assigned': return 'added ' + esc(d.name || h.person) + ' to ' + esc(d.team);
     case 'user.created': return 'created the account ' + esc(d.username) + ' (' + esc(d.role) + ')';
+    case 'admin.backup_made': return 'made a backup (Back up now)';
+    case 'admin.backup_removed': return 'removed a backup made with Back up now';
+    case 'admin.backup_put_back': return 'put back a removed backup';
     case 'admin.backup_checked': return 'checked that the newest backup restores' + (d.ok === false ? ' (it found a problem)' : '');
     case 'feedback.sent': return 'sent feedback' + (d.shot ? ' with a screenshot' : '');
     case 'feedback.done': return 'marked feedback done';
