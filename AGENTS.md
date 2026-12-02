@@ -106,8 +106,9 @@ list of rules.
 - **Team modules and Shared notes** (`server/modules.js`): a team's manager or its director turns a module on
   (`/api/teams/:id/modules`), and so can an admin, one team at a time in Teams & access (`/api/admin/teams/:id/modules`; never
   Department files); an admin can also turn a module off for everyone, and sees counts, never contents. Shared
-  notes are read by the team's agents, its manager, its director (read-only) and managers it's shared with; written by
-  the manager, agents they choose and full-cover shares. Off means hidden, never deleted. Audit entries `snotes.*`
+  notes are read by the team's agents, its manager, its director (read-only) and managers it's shared with. Any agent on
+  the team starts notes and changes or deletes their own (Undo puts their own back); the manager, agents they choose
+  ("Who can write") and full-cover shares change any note, pin, keep templates, arrange folders, import and use the bin. Off means hidden, never deleted. Audit entries `snotes.*`
   hold no titles or text and are hidden from the admin's log. Route parameters are numbers only (`route()`), so module ids go in the body.
 - **Files** (`server/files.js`, a module; front end `public/files.js`): Team files are on while the team's `files` module is;
   Department files always exist for the director, and each of the department's teams sees them while the director has

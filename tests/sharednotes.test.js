@@ -29,7 +29,24 @@ test('team modules and shared notes', async (t) => {
     nid = (await W.tay.post(base, { title: 'Refund steps', body: '# Refunds\n- check the order', folderId: fid })).json.id;
     for (const c of [W.lani, W.jake, W.dina]) { const r = await c.get(base); assert.strictEqual(r.status, 200); assert.strictEqual(r.json.notes[0].title, 'Refund steps'); assert.strictEqual(r.json.notes[0].folderId, fid); }
     for (const [who, c] of [['olive', W.olive], ['max', W.max], ['admin', W.admin]]) assert.strictEqual((await c.get(base)).status, 403, who);
-    for (const [who, c] of [['lani', W.lani], ['dina', W.dina]]) assert.strictEqual((await c.post(base, { title: 'x', body: 'x' })).status, 403, who + ' can’t write');
+    assert.strictEqual((await W.dina.post(base, { title: 'x', body: 'x' })).status, 403, 'the director only reads');
+    // anyone on the team starts notes, and changes or deletes only the ones they started
+    const own = (await W.lani.post(base, { title: 'My tips', body: 'x', folderId: fid })).json.id;
+    let d = (await W.lani.get(base)).json; assert.strictEqual(d.canCreate, true); assert.strictEqual(d.canWrite, false);
+    assert.deepStrictEqual(d.notes.map((n) => [n.title, n.canEdit]).sort(), [['My tips', true], ['Refund steps', false]]);
+    assert.strictEqual((await W.lani.patch(base + '/' + nid, { body: 'x' })).status, 403, 'not someone else’s');
+    assert.strictEqual((await W.lani.del(base + '/' + nid)).status, 403);
+    assert.strictEqual((await W.lani.patch(base + '/' + own, { body: 'better', pinned: true, template: true })).status, 200);
+    d = (await W.lani.get(base)).json; const mine = d.notes.find((n) => n.id === own);
+    assert.deepStrictEqual([mine.body, mine.pinned, mine.template], ['better', false, false], 'pins and templates are for the writers');
+    assert.strictEqual((await W.jake.patch(base + '/' + own, { body: 'y' })).status, 403, 'a teammate can’t change it');
+    assert.strictEqual((await W.lani.post(base + '/folders', { name: 'Mine' })).status, 403, 'folders are for the writers');
+    assert.strictEqual((await W.lani.get(base + '/bin')).status, 403, 'and the recycle bin');
+    const gone = (await W.lani.del(base + '/' + own)).json;
+    assert.strictEqual((await W.jake.post(base + '/bin/' + gone.bin + '/restore', {})).status, 403, 'only the one who deleted it puts it back');
+    assert.strictEqual((await W.lani.post(base + '/bin/' + gone.bin + '/restore', {})).status, 200, 'Undo');
+    assert.strictEqual((await W.tay.patch(base + '/' + own, { body: 'fixed' })).status, 200, 'the manager changes any note');
+    assert.strictEqual((await W.tay.del(base + '/' + own)).status, 200);
     assert.deepStrictEqual((await W.lani.get('/api/shared-notes')).json.teams.map((x) => x.name), ['Team A']);
     assert.ok(!('agents' in (await W.lani.get(base)).json), 'agents don’t get the writer list');
   });

@@ -68,7 +68,8 @@ test('notes: folders, moving, pictures', async (t) => {
     assert.strictEqual((await W.tay.post(base + '/move', { moves: [{ id: n, folderId: sub }] })).json.moved, 1);
     assert.deepStrictEqual((await W.lani.get(base)).json.folders.map((f) => [f.name, f.parent]), [['Billing', top], ['Procedures', null]]);
     const url = (await W.tay.post(base + '/images', { data: PNG })).json.url; assert.match(url, /\/shared-notes\/images\/\d+$/);
-    assert.strictEqual((await W.lani.post(base + '/images', { data: PNG })).status, 403, 'readers don’t add pictures');
+    assert.strictEqual((await W.lani.post(base + '/images', { data: PNG })).status, 200, 'anyone on the team adds pictures to their own notes');
+    assert.strictEqual((await W.dina.post(base + '/images', { data: PNG })).status, 403, 'readers don’t add pictures');
     await W.tay.patch(base + '/' + n, { body: 'See ![picture](' + url + ')' });
     for (const c of [W.lani, W.jake, W.tay, W.dina]) assert.strictEqual((await c.req('GET', url)).status, 200);
     for (const c of [W.olive, W.max, W.admin]) assert.strictEqual((await c.req('GET', url)).status, 403);

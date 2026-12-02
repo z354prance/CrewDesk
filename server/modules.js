@@ -131,9 +131,13 @@ module.exports = function setupModules(x) {
     const lvl = teamLevel(user, team.id);   // null for admins
     const member = user.role === 'agent' && !!user.person_id && personTeams(user.person_id).includes(team.id);   // home or extra team
     const writer = member && !!q('SELECT 1 FROM snote_writers WHERE team_id=? AND user_id=?').get(team.id, user.id);
-    const owner = lvl === 'owner';
-    return { team, read: !!lvl || member, write: owner || lvl === 'edit' || writer, manage: owner, writer, director: lvl === 'director' };
+    const owner = lvl === 'owner', write = owner || lvl === 'edit' || writer;
+    // write: change any note, folders, order, import (the manager, full-cover shares, agents the manager picks);
+    // create: start notes and change or delete your own (anyone on the team: every agent on it, plus the writers)
+    return { team, read: !!lvl || member, write, create: write || member, manage: owner, writer, director: lvl === 'director' };
   }
+  // this note can be changed by this person: writers change any; anyone else on the team only the notes they started
+  const canEdit = (a, n, user) => !!(a.write || (a.create && n.created_by === user.id));
   function need(user, teamId, what) {
     const a = snAccess(user, teamId);
     if (a.off) throw new HttpError(403, 'Shared notes are turned off for this team.');
@@ -143,7 +147,7 @@ module.exports = function setupModules(x) {
   function snTeams(user) {
     if (user.role === 'admin' || !allowed('sharednotes')) return [];
     const ids = q("SELECT team_id FROM team_modules WHERE module='sharednotes'").all().map((r) => r.team_id);
-    return homeFirst(user, ids.map((id) => { const a = snAccess(user, id); return a.read ? { id, name: a.team.name, canWrite: a.write } : null; }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)));
+    return homeFirst(user, ids.map((id) => { const a = snAccess(user, id); return a.read ? { id, name: a.team.name, canWrite: a.write, canCreate: a.create } : null; }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)));
   }
   route('GET', '/api/shared-notes', ({ user }) => ({ teams: snTeams(user) }));
 
@@ -162,9 +166,9 @@ module.exports = function setupModules(x) {
     const notes = q('SELECT * FROM snotes WHERE team_id=? ORDER BY ' + FK.ORDER).all(t.id);
     const uids = [...new Set(notes.flatMap((n) => [n.created_by, n.updated_by]).filter(Boolean))];
     const names = new Map(uids.length ? q(`SELECT id, name FROM users WHERE id IN (${uids.map(() => '?').join(',')})`).all(...uids).map((u) => [u.id, u.name]) : []);
-    const out = { team: { id: t.id, name: t.name }, canWrite: a.write, canManage: a.manage,
+    const out = { team: { id: t.id, name: t.name }, canWrite: a.write, canCreate: a.create, canManage: a.manage,
       folders: FK.list(t.id), arranged: notes.some((n) => n.pos != null),
-      notes: notes.map((n) => noteOut(n, names)), bin: a.write ? NB().count({ kind: 's', team_id: t.id }) : 0 };
+      notes: notes.map((n) => ({ ...noteOut(n, names), canEdit: canEdit(a, n, user) })), bin: a.write ? NB().count({ kind: 's', team_id: t.id }) : 0 };
     if (a.manage) {
       out.agents = q("SELECT u.id, u.name FROM team_people tp JOIN users u ON u.person_id=tp.person_id AND u.disabled=0 AND u.role='agent' WHERE tp.team_id=? ORDER BY u.name").all(t.id);
       out.writers = q('SELECT user_id FROM snote_writers WHERE team_id=?').all(t.id).map((r) => r.user_id);
@@ -172,27 +176,28 @@ module.exports = function setupModules(x) {
     return out;
   });
   route('POST', '/api/teams/:id/shared-notes', ({ user, params, body }) => {
-    const a = need(user, params.id, 'write'), t = a.team, c = clean(body || {}, { title: '', body: '' }), fid = folderOf(t.id, body && body.folderId);
+    const a = need(user, params.id, 'create'), t = a.team, c = clean(body || {}, { title: '', body: '' }), fid = folderOf(t.id, body && body.folderId);
     const id = q('INSERT INTO snotes(team_id,folder_id,title,body,created_by,created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(t.id, fid, c.title, c.body, user.id, now(), user.id, now()).lastInsertRowid;
     audit(user.id, 'snotes.added', { team: t.id });   // never the title or text
     return { id };
   });
   route('PATCH', '/api/teams/:id/shared-notes/:nid', ({ user, params, body }) => {
-    const a = need(user, params.id, 'write'), t = a.team, b = body || {};
-    const n = q('SELECT * FROM snotes WHERE id=? AND team_id=?').get(+params.nid, t.id); if (!n) deny();
-    const c = clean(b, n), fid = b.folderId !== undefined ? folderOf(t.id, b.folderId) : n.folder_id, pinned = b.pinned !== undefined ? (b.pinned ? 1 : 0) : n.pinned;
-    const tpl = b.template !== undefined ? (b.template ? 1 : 0) : n.template || 0;   // the team's templates: writers start new shared notes from them
+    const a = need(user, params.id, 'create'), t = a.team, b = body || {};
+    const n = q('SELECT * FROM snotes WHERE id=? AND team_id=?').get(+params.nid, t.id); if (!n || !canEdit(a, n, user)) deny();
+    const c = clean(b, n), fid = b.folderId !== undefined ? folderOf(t.id, b.folderId) : n.folder_id;
+    // pinning and templates are for the whole team's list, so only writers change them
+    const pinned = a.write && b.pinned !== undefined ? (b.pinned ? 1 : 0) : n.pinned, tpl = a.write && b.template !== undefined ? (b.template ? 1 : 0) : n.template || 0;   // the team's templates: writers start new shared notes from them
     if (c.title !== n.title || c.body !== n.body) VERS.keep('shared', n, user.id, !!b.restore);   // what it said before, for Earlier versions
     q('UPDATE snotes SET title=?, body=?, folder_id=?, pinned=?, template=?, updated_by=?, updated_at=? WHERE id=?').run(c.title, c.body, fid, pinned, tpl, user.id, now(), n.id);
     return { ok: true };
   });
   route('GET', '/api/teams/:id/shared-notes/:nid/history', ({ user, params }) => {   // earlier versions: whoever reads the team's shared notes
-    const a = need(user, params.id, 'read'), n = q('SELECT id FROM snotes WHERE id=? AND team_id=?').get(+params.nid, a.team.id); if (!n) deny();
-    return { versions: VERS.list('shared', n.id), canRestore: !!a.write };
+    const a = need(user, params.id, 'read'), n = q('SELECT id, created_by FROM snotes WHERE id=? AND team_id=?').get(+params.nid, a.team.id); if (!n) deny();
+    return { versions: VERS.list('shared', n.id), canRestore: canEdit(a, n, user) };
   });
   route('DELETE', '/api/teams/:id/shared-notes/:nid', ({ user, params }) => {
-    const a = need(user, params.id, 'write'), t = a.team;
-    const n = q('SELECT * FROM snotes WHERE id=? AND team_id=?').get(+params.nid, t.id); if (!n) deny();
+    const a = need(user, params.id, 'create'), t = a.team;
+    const n = q('SELECT * FROM snotes WHERE id=? AND team_id=?').get(+params.nid, t.id); if (!n || !canEdit(a, n, user)) deny();
     let bin = 0; tx(() => { bin = NB().keep({ kind: 's', team_id: t.id }, n, user.id); q('DELETE FROM snotes WHERE id=?').run(n.id); });   // into the team's recycle bin for 30 days
     audit(user.id, 'snotes.deleted', { team: t.id });
     return { ok: true, bin: Number(bin) };
@@ -200,7 +205,13 @@ module.exports = function setupModules(x) {
   // the team's recycle bin: writers see it and put notes back; the manager deletes for good
   route('GET', '/api/teams/:id/shared-notes/bin', ({ user, params }) => { const a = need(user, params.id, 'write'); return { ...NB().list({ kind: 's', team_id: a.team.id }), canEmpty: a.manage }; });
   route('POST', '/api/teams/:id/shared-notes/bin/:bid/restore', ({ user, params }) => {
-    const a = need(user, params.id, 'write'), r = NB().restore({ kind: 's', team_id: a.team.id }, params.bid);
+    const a = need(user, params.id, 'create');
+    if (!a.write) {   // anyone else: only Undo on a note of their own they just deleted
+      const b = q("SELECT data, deleted_by FROM note_bin WHERE id=? AND kind='s' AND team_id=? AND item='n'").get(+params.bid, a.team.id);
+      let mine = false; try { mine = !!b && b.deleted_by === user.id && JSON.parse(b.data).created_by === user.id; } catch { mine = false; }
+      if (!mine) deny();
+    }
+    const r = NB().restore({ kind: 's', team_id: a.team.id }, params.bid);
     audit(user.id, 'snotes.restored', { team: a.team.id }); return r;
   });
   route('DELETE', '/api/teams/:id/shared-notes/bin/:bid', ({ user, params }) => {
@@ -232,7 +243,7 @@ module.exports = function setupModules(x) {
   });
   // pictures: kept like team notes' pictures (note_images, data/images), shown to whoever reads the team's shared notes
   route('POST', '/api/teams/:id/shared-notes/images', ({ user, params, body }) => {
-    const t = need(user, params.id, 'write').team, I = x.TNX(), { buf, mime } = I.imgIn(body || {});
+    const t = need(user, params.id, 'create').team, I = x.TNX(), { buf, mime } = I.imgIn(body || {});
     return { url: '/api/teams/' + t.id + '/shared-notes/images/' + I.saveImg('snote', t.id, buf, mime, user.id) };
   });
   route('GET', '/api/teams/:id/shared-notes/images/:iid', { raw: true }, ({ user, params, res }) => {

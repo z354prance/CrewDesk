@@ -399,6 +399,10 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   a daily Word ladder (four-letter words; the server checks each step against its own word list, so an unusual real word
   may be refused) and a One-minute breather (nothing stored). Scores stay private like the other game cards. Turned down
   the same day: Picture squares (a daily nonogram).
+- Shared notes (owner, Dec 2): anyone on the team can start a note, not just the manager and the agents the manager
+  picks. Agents who weren't picked change or delete only notes they started (picked owner: "only change their own").
+  Pinning, templates, folders, order, import and the recycle bin stay with the manager, picked agents and full-cover
+  shares. The director still only reads. Turned down: every agent changing any note.
 - The Desk pet (owner, Dec 1): one pet each, from twelve original doodles in the theme's ink (the owner picked the doodle
   style over plain cartoon, chibi and pixel-art versions; the raccoon replaced a turtle and lights tiny campfires as its
   idle trick). Only its person ever sees it. Time passes only while they have CrewDesk open (browser check-ins once a

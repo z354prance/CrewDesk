@@ -88,10 +88,10 @@ async function viewSharedNotes(tid, nid) {
   SN.d = await api('GET', '/api/teams/' + team.id + '/shared-notes');
   if (nid) SN.cur = +nid;
   if (SN.cur && !SN.d.notes.some((n) => n.id === SN.cur)) SN.cur = null;
-  const W = SN.d.canWrite;
-  shell('snotes', notesKind('shared') + '<header class="between"><div><h1>Shared notes' + helpLink(W ? 'shared-notes-write' : 'shared-notes-read') + '</h1><p class="sub">Saved notes for <b>' + esc(team.name) + '</b>, kept by month and in folders. ' + (W ? 'Everyone on the team can read them.' : 'Your manager keeps them for the team.') + '</p></div>' +
+  const W = SN.d.canWrite, C = SN.d.canCreate;
+  shell('snotes', notesKind('shared') + '<header class="between"><div><h1>Shared notes' + helpLink(C ? 'shared-notes-write' : 'shared-notes-read') + '</h1><p class="sub">Saved notes for <b>' + esc(team.name) + '</b>, kept by month and in folders. ' + (W ? 'Everyone on the team can read them and start their own.' : C ? 'Anyone on the team can start a note. You can change the ones you started.' : 'The team keeps them.') + '</p></div>' +
     '<div class="row">' + (ts.length > 1 ? '<select data-change="snTeam" aria-label="Team" style="height:40px">' + ts.map((t) => '<option value="' + t.id + '"' + (t.id === team.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>' : '') +
-      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button>' + nbinBtn('/api/teams/' + team.id + '/shared-notes', SN.d.bin) + '<button class="btn primary" data-act="snNew">' + ic('plus') + ' New note</button>' : '') + '</div></header>' +
+      (SN.d.canManage ? '<button class="btn" data-act="snWriters">Who can write</button>' : '') + (W ? '<button class="btn" data-act="snImport" data-team="' + team.id + '" data-folders="' + esc(JSON.stringify(SN.d.folders)) + '">Import notes</button>' + nbinBtn('/api/teams/' + team.id + '/shared-notes', SN.d.bin) : '') + (C ? '<button class="btn primary" data-act="snNew">' + ic('plus') + ' New note</button>' : '') + '</div></header>' +
     '<div class="notesgrid withfp' + (SN.cur ? ' editing' : '') + '" id="snGrid"><section class="card fpane" id="snfpane" aria-label="Folders"></section><section class="card nlist"><div class="nsearch"><input id="snq" type="search" placeholder="Search shared notes" aria-label="Search shared notes" value="' + esc(SN.q) + '"></div>' +
       '<div id="snselbar"></div><div id="snItems"></div></section>' +
     '<section class="card neditor" id="snEditor"></section></div>');
@@ -122,7 +122,7 @@ function snList() {
   const item = (n) => '<div class="nitemw' + (A.selecting ? ' sel' : '') + '"' + fpItemAttrs(A, n.id) + '>' + fpItemTick(A, n.id) + '<button class="nitem' + (SN.cur === n.id ? ' on' : '') + '" data-act="' + (A.selecting ? 'fpTickRow' : 'snOpen') + '" data-id="' + n.id + '"><b>' + (n.pinned ? ic('pin') + ' ' : '') + esc(noteTitle(n)) + '</b><span class="muted">' + esc(notePlain(n.body).replace(/- \[[ x]\] |[#*>`]|^\s*\d+\. /gm, '').replace(/\s+/g, ' ').trim().slice(0, 110)) + '</span>' +
     '<span class="muted" style="font-size:11px">' + (n.folderId ? ic('folder') + ' ' + esc(fname.get(n.folderId) || '') + ' · ' : '') + 'edited ' + when(n.updatedAt) + '</span></button></div>';
   let html = '';
-  if (!list.length) html = emptyBlock('snotes', SN.q ? 'No shared notes match.' : d.notes.length ? 'Nothing here.' : SN.d.canWrite ? 'No shared notes yet. Click <b>New note</b> to start one.' : 'No shared notes yet.');
+  if (!list.length) html = emptyBlock('snotes', SN.q ? 'No shared notes match.' : d.notes.length ? 'Nothing here.' : SN.d.canCreate ? 'No shared notes yet. Click <b>New note</b> to start one.' : 'No shared notes yet.');
   else if (SN.view === 'all' && !SN.q) {   // pinned first, then month by month (or in the order someone arranged them)
     const pins = list.filter((n) => n.pinned), rest = list.filter((n) => !n.pinned);
     if (pins.length) html += '<p class="snhead">Pinned</p>' + pins.map(item).join('');
@@ -132,14 +132,14 @@ function snList() {
   $('#snItems').innerHTML = html;
 }
 function snEditor() {
-  const box = $('#snEditor'), n = SN.d.notes.find((x) => x.id === SN.cur), W = SN.d.canWrite;
-  if (!n) { box.innerHTML = emptyBlock('snotes', SN.d.notes.length ? 'Pick a note to read it.' : W ? 'Start the first note with <b>New note</b>.' : 'Nothing here yet.'); return; }
+  const box = $('#snEditor'), n = SN.d.notes.find((x) => x.id === SN.cur), T = SN.d.canWrite, W = !!(n && n.canEdit);   // T: the team's writers (pins, templates); W: can change this note
+  if (!n) { box.innerHTML = emptyBlock('snotes', SN.d.notes.length ? 'Pick a note to read it.' : SN.d.canCreate ? 'Start the first note with <b>New note</b>.' : 'Nothing here yet.'); return; }
   const hist = n.history ? ' · <button class="linkbtn" data-act="histOpen" data-kind="shared" data-url="/api/teams/' + SN.team + '/shared-notes/' + n.id + '/history">Earlier versions</button>' : '';
   const meta = '<p class="muted snmeta">' + (n.by ? 'By ' + esc(n.by) + ' · ' : '') + 'started ' + MON[new Date(n.createdAt).getMonth()] + ' ' + new Date(n.createdAt).getDate() + ', ' + new Date(n.createdAt).getFullYear() + (n.editedBy && n.updatedAt > n.createdAt + 60e3 ? ' · last edited by ' + esc(n.editedBy) + ' ' + when(n.updatedAt) : '') + hist + '</p>';
-  if (!W) { box.innerHTML = '<div class="nbar snro"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button></div><h2 class="snread">' + esc(noteTitle(n)) + '</h2>' + meta + '<div class="nprev">' + md(n.body) + '</div>'; return; }
+  if (!W) { box.innerHTML = '<div class="nbar snro"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button>' + (n.template && SN.d.canCreate ? '<button class="btn sm primary" data-act="snFromTpl">' + ic('copy') + ' Use this template</button>' : '') + '</div><h2 class="snread">' + esc(noteTitle(n)) + '</h2>' + meta + '<div class="nprev">' + md(n.body) + '</div>'; return; }
   const edit = !SN.preview;
-  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button>' + (n.template ? '<button class="btn sm primary" data-act="snFromTpl">' + ic('copy') + ' Use this template</button>' : '<button class="btn sm" data-act="snPin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>') +
-    '<button class="btn sm" data-act="snTpl">' + (n.template ? 'Not a template' : 'Save as template') + '</button>' +
+  box.innerHTML = '<div class="nbar"><button class="btn sm nback" data-act="snBack">‹ Shared notes</button>' + (n.template ? '<button class="btn sm primary" data-act="snFromTpl">' + ic('copy') + ' Use this template</button>' : T ? '<button class="btn sm" data-act="snPin">' + (n.pinned ? 'Unpin' : ic('pin') + ' Pin') + '</button>' : '') +
+    (T ? '<button class="btn sm" data-act="snTpl">' + (n.template ? 'Not a template' : 'Save as template') + '</button>' : '') +
     '<button class="btn sm" data-act="snPreview">' + (edit ? 'Done' : 'Edit') + '</button>' + (edit ? '<button class="btn sm" data-act="snPic" title="Add a picture (or paste one into the note)">' + ic('image') + ' Picture</button>' : '') + '<span class="muted" id="snState" style="font-size:12px;margin-left:auto"></span><button class="btn sm danger" data-act="snDelete">Delete</button></div>' +
     (edit ? '<input id="snTitle" class="ntitle" placeholder="Title" aria-label="Title" value="' + esc(n.title) + '">' : '<h2 class="snread">' + esc(noteTitle(n)) + '</h2>') +
     '<div class="row" style="padding:0 20px;align-items:center;font-size:13px"><span class="muted">Folder</span><select data-change="snFolder" style="height:32px" aria-label="Folder"><option value="">No folder</option>' + fpOptions(SN.d.folders, n.folderId) + '</select></div>' + meta +
@@ -191,13 +191,13 @@ const snReload = async () => { SN.d = await api('GET', '/api/teams/' + SN.team +
 // the manager chooses which agents can write
 ACT.snWriters = () => {
   const d = SN.d, on = new Set(d.writers || []);
-  modal('<h2>Who can write</h2><p class="sub" style="font-size:13px;margin-top:-4px">You can always write shared notes. Choose agents who can add and change them too. Everyone on the team can read them.</p>' +
+  modal('<h2>Who can write</h2><p class="sub" style="font-size:13px;margin-top:-4px">Everyone on the team can read shared notes, start their own and change the ones they started. Choose agents who can also change everyone’s notes, pin them, keep templates, arrange folders and use the recycle bin.</p>' +
     '<form data-form="snWritersSave">' + (d.agents.length ? '<div class="checklist">' + d.agents.map((a) => '<label><input type="checkbox" name="u" value="' + a.id + '"' + (on.has(a.id) ? ' checked' : '') + '> ' + esc(a.name) + '</label>').join('') + '</div>' : '<p class="sub">No agents with a sign-in are on this team yet.</p>') +
     '<div class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn" data-act="closeModal">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
 };
 FORM.snWritersSave = async (d, f) => {
   const ids = [...f.querySelectorAll('input[name=u]:checked')].map((x) => +x.value);
-  const r = await api('PUT', '/api/teams/' + SN.team + '/shared-notes/writers', { userIds: ids }); SN.d.writers = r.writers; closeModal(); toast(ids.length ? ids.length + (ids.length === 1 ? ' agent can' : ' agents can') + ' write shared notes.' : 'Only you can write shared notes.');
+  const r = await api('PUT', '/api/teams/' + SN.team + '/shared-notes/writers', { userIds: ids }); SN.d.writers = r.writers; closeModal(); toast(ids.length ? ids.length + (ids.length === 1 ? ' agent can' : ' agents can') + ' change all shared notes.' : 'Only you can change everyone’s shared notes.');
 };
 // pinned files at the top of Team notes and department notes (Files module); filled in once the page is drawn
 function pinsSlot() {
