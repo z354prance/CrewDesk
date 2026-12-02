@@ -389,6 +389,7 @@ window.CREWDESK_GUIDE = {
   ],
   // newest first; each line only shows to the roles it names
   news: [
+    { date: '2026-12-02', roles: ['agent', 'manager', 'director'], text: 'Desk pet: new tricks. The dog digs up a bone, the bunny nibbles a carrot, the fox dives into a snow pile, the owl reads a tiny book, the penguin catches a fish and the blob blows a bubble. [How](#/guide/home-fun)' },
     { date: '2026-12-01', roles: ['agent', 'manager', 'director'], text: 'Four new break cards: **Solitaire**, **Merge tiles**, a daily **Word ladder** and a **One-minute breather**. Add them from **Edit layout** › **Add a card** › **Just for fun**. [How](#/guide/home-fun)' },
     { date: '2026-12-01', roles: ['agent', 'manager', 'director'], text: 'New break card: **Desk pet**. Adopt one of twelve doodle pets, look after it, and watch it wander around your pages. Only you see it. Add it from **Edit layout** › **Add a card** › **Just for fun**. [How](#/guide/home-fun)' },
     { date: '2026-12-01', roles: ['agent', 'manager', 'director'], text: 'The **Sudoku** break card is now a classic 9×9 grid with 3×3 boxes (it was a 6×6 mini). Still one a day, the same for everyone. [How](#/guide/home-fun)' },

@@ -3596,16 +3596,6 @@ a.lsrow:hover b{color:var(--accent)}
 .pgs.gag.pgag-pounce .pb{animation:pgpounce 1.6s ease-in-out}.pgs.gag.pgag-pounce .pg-yarn{animation:pgyarn 1.6s ease-in-out}
 @keyframes pgpounce{20%{transform:scale(1.06,.9)}45%{transform:translate(-14px,-22px) rotate(-8deg)}70%{transform:translate(-18px,0) scale(1.05,.95)}100%{transform:none}}
 @keyframes pgyarn{0%{opacity:0;transform:translateX(-30px)}15%{opacity:1}60%{opacity:1;transform:translateX(0)}100%{opacity:0;transform:translateX(-40px)}}
-.pgs.gag.pgag-zoom .pb{animation:pgzoom 1.8s ease-in-out}
-@keyframes pgzoom{15%{transform:translateX(-16px) rotate(-6deg)}35%{transform:translateX(16px) rotate(6deg)}55%{transform:translateX(-12px) rotate(-6deg)}75%{transform:translateX(10px) rotate(4deg)}100%{transform:none}}
-.pgs.gag.pgag-hop .pb{animation:pghop 1.6s ease-in-out}
-@keyframes pghop{15%,50%,85%{transform:scale(1.05,.92)}30%,65%{transform:translateY(-22px)}100%{transform:none}}
-.pgs.gag.pgag-tilt .pb{animation:pgtilt 2s ease-in-out}
-@keyframes pgtilt{20%,40%{transform:rotate(-14deg)}60%,80%{transform:rotate(12deg)}100%{transform:none}}
-.pgs.gag.pgag-slide .pb{animation:pgslide 2.2s ease-in-out}
-@keyframes pgslide{20%{transform:rotate(80deg) translate(0,0)}60%{transform:rotate(80deg) translateY(-28px)}80%{transform:rotate(0)}100%{transform:none}}
-.pgs.gag.pgag-jiggle .pb{animation:pgjig 1.4s ease-in-out}
-@keyframes pgjig{15%{transform:scale(1.15,.85)}30%{transform:scale(.9,1.12)}45%{transform:scale(1.08,.94)}60%{transform:scale(.96,1.04)}100%{transform:none}}
 .pgs.gag.pgag-sway .pg-leaves{animation:pgsway 2.4s ease-in-out}.pgs .pg-leaves{transform-box:fill-box;transform-origin:50% 100%}
 .pgs.gag.pgag-sway .pg-bloom{animation:pgspin 2.4s linear}.pgs .pg-bloom{transform-box:fill-box;transform-origin:50% 50%}
 @keyframes pgsway{25%{transform:rotate(-9deg)}75%{transform:rotate(9deg)}100%{transform:none}}
@@ -3619,6 +3609,48 @@ a.lsrow:hover b{color:var(--accent)}
 .pgs.gag.pgag-tongue .pg-fly{animation:pgfly 1.8s ease-in-out}.pgs.gag.pgag-tongue .pg-tongue{animation:pgtongue 1.8s ease-in-out}
 @keyframes pgfly{0%{opacity:0;transform:translate(10px,-10px)}15%{opacity:1}55%{opacity:1;transform:translate(-4px,4px)}60%,100%{opacity:0}}
 @keyframes pgtongue{0%,52%{opacity:0}55%,66%{opacity:1}70%,100%{opacity:0}}
+/* the dog digs up a bone */
+.pgs.gag.pgag-bone .pb{animation:pgdig 3.6s ease-in-out}.pgs.gag.pgag-bone .pg-dirt{animation:pgshow 3.6s linear}.pgs.gag.pgag-bone .pg-bone{animation:pgbone 3.6s ease-out}
+.pgs.gag.pgag-bone .pg-bit{animation:pgbit 3.6s ease-out}.pgs.gag.pgag-bone .pg-bit2{animation-delay:.15s}.pgs.gag.pgag-bone .pg-bit3{animation-delay:.3s}
+.pgs.gag.pgag-bone .pg-eo{animation:pgeo3 3.6s linear}.pgs.gag.pgag-bone .pg-eh{animation:pgeh3 3.6s linear}
+.pgs .pg-bone{transform-box:fill-box;transform-origin:50% 50%}
+@keyframes pgdig{8%,16%,24%,32%,40%,48%{transform:rotate(-9deg) translateX(-3px)}12%,20%,28%,36%,44%{transform:rotate(-4deg)}56%{transform:none}64%{transform:translateY(-8px)}72%,100%{transform:none}}
+@keyframes pgshow{0%{opacity:0}6%,88%{opacity:1}100%{opacity:0}}
+@keyframes pgbit{0%,8%{opacity:0;transform:none}14%{opacity:1}30%{opacity:0;transform:translate(-6px,-16px)}31%,100%{opacity:0}}
+@keyframes pgbone{0%,52%{opacity:0;transform:translateY(12px)}60%{opacity:1;transform:translateY(-14px) rotate(-20deg)}70%,88%{opacity:1;transform:translateY(-2px) rotate(8deg)}100%{opacity:0}}
+@keyframes pgeo3{0%,58%{opacity:1}60%,90%{opacity:0}92%,100%{opacity:1}}
+@keyframes pgeh3{0%,58%{opacity:0}60%,90%{opacity:1}92%,100%{opacity:0}}
+/* the bunny nibbles a carrot */
+.pgs.gag.pgag-carrot .pb{animation:pgchew 3.6s ease-in-out}.pgs.gag.pgag-carrot .pg-carrot{animation:pgcarrot 3.6s steps(1,end)}.pgs.gag.pgag-carrot .pg-crumbs{animation:pgcrumbs 3.6s ease-out}
+.pgs.gag.pgag-carrot .pg-eo{animation:pgeo3 3.6s linear}.pgs.gag.pgag-carrot .pg-eh{animation:pgeh3 3.6s linear}
+.pgs .pg-carrot{transform-box:fill-box;transform-origin:100% 50%}
+@keyframes pgchew{10%,30%,50%,70%{transform:scale(1,.97)}20%,40%,60%,80%{transform:none}}
+@keyframes pgcarrot{0%{opacity:1;transform:none}20%{opacity:1;transform:scaleX(.82)}40%{opacity:1;transform:scaleX(.64)}60%{opacity:1;transform:scaleX(.46)}80%{opacity:1;transform:scaleX(.3)}92%,100%{opacity:0}}
+@keyframes pgcrumbs{0%,15%{opacity:0;transform:none}25%,80%{opacity:1}100%{opacity:0;transform:translateY(16px)}}
+/* the fox dives into a snow pile and pops back out */
+.pgs.gag.pgag-snow .pb{animation:pgdive 3.4s ease-in-out}.pgs.gag.pgag-snow .pg-snow{animation:pgshow 3.4s linear}.pgs.gag.pgag-snow .pg-puff{animation:pgpuff 3.4s ease-out}
+@keyframes pgdive{12%{transform:scale(1.05,.9)}30%{transform:translate(-22px,-30px) rotate(-25deg)}44%{transform:translate(-34px,6px) rotate(-55deg) scale(.8);opacity:1}46%,66%{opacity:0;transform:translate(-34px,10px) scale(.7)}72%{opacity:1;transform:translate(-30px,-14px)}86%{transform:translate(-10px,0)}100%{transform:none}}
+@keyframes pgpuff{0%,44%{opacity:0;transform:none}48%{opacity:1}64%{opacity:0;transform:translateY(-12px)}66%,68%{opacity:0;transform:none}72%{opacity:1}90%,100%{opacity:0;transform:translateY(-14px)}}
+/* the owl reads a tiny book and turns a page */
+.pgs.gag.pgag-book .pb{animation:pgread 4.4s ease-in-out}.pgs.gag.pgag-book .pg-book{animation:pgshow 4.4s linear}.pgs.gag.pgag-book .pg-page{animation:pgpage 4.4s ease-in-out}
+.pgs .pg-page{transform-box:fill-box;transform-origin:0 50%}
+@keyframes pgread{10%,90%{transform:rotate(4deg) translateY(2px)}100%{transform:none}}
+@keyframes pgpage{0%,40%{transform:none}55%,100%{transform:scaleX(-1)}}
+/* the penguin catches a fish */
+.pgs.gag.pgag-fish .pb{animation:pgcatch 3s ease-in-out}.pgs.gag.pgag-fish .pg-fish{animation:pgfishy 3s ease-in-out}.pgs.gag.pgag-fish .pg-splash{animation:pgsplash 3s ease-out}
+.pgs.gag.pgag-fish .pg-eo{animation:pgeo4 3s linear}.pgs.gag.pgag-fish .pg-eh{animation:pgeh4 3s linear}
+.pgs .pg-fish{transform-box:fill-box;transform-origin:50% 50%}
+@keyframes pgfishy{0%,8%{opacity:0;transform:translate(36px,42px) rotate(-60deg)}14%{opacity:1}30%{transform:translate(30px,-26px) rotate(-10deg)}48%{opacity:1;transform:translate(4px,-10px) rotate(30deg)}56%{opacity:1;transform:translate(0,-8px) rotate(80deg) scale(.6)}60%,100%{opacity:0;transform:translate(0,-8px) scale(.3)}}
+@keyframes pgsplash{0%,6%{opacity:0}10%,22%{opacity:1}30%,100%{opacity:0}}
+@keyframes pgcatch{40%{transform:rotate(-5deg)}52%{transform:rotate(3deg) translateY(-6px)}62%{transform:scale(1.04,.96)}70%,100%{transform:none}}
+@keyframes pgeo4{0%,56%{opacity:1}58%,92%{opacity:0}94%,100%{opacity:1}}
+@keyframes pgeh4{0%,56%{opacity:0}58%,92%{opacity:1}94%,100%{opacity:0}}
+/* the blob blows a bubble until it pops */
+.pgs.gag.pgag-bubble .pb{animation:pgpuffup 3.4s ease-in-out}.pgs.gag.pgag-bubble .pg-bubble{animation:pgbub 3.4s ease-in-out}.pgs.gag.pgag-bubble .pg-pop{animation:pgpop 3.4s ease-out}
+.pgs .pg-bubble,.pgs .pg-pop{transform-box:fill-box;transform-origin:50% 0}
+@keyframes pgbub{0%,8%{opacity:0;transform:scale(.1)}12%{opacity:1}70%{opacity:1;transform:scale(1.15)}72%,100%{opacity:0;transform:scale(1.2)}}
+@keyframes pgpop{0%,70%{opacity:0;transform:scale(.8)}73%{opacity:1}86%,100%{opacity:0;transform:scale(1.3)}}
+@keyframes pgpuffup{10%,68%{transform:scale(1.04,.97)}74%{transform:scale(.96,1.05)}84%,100%{transform:none}}
 /* the raccoon: strikes a match, lights a tiny campfire, looks very pleased, and it puffs out */
 .pgs.gag.pgag-fire .pg-match{animation:pgmatch 6.2s linear}.pgs.gag.pgag-fire .pg-fire{animation:pgfire 6.2s linear}.pgs.gag.pgag-fire .pg-smoke{animation:pgsmoke 6.2s linear}
 .pgs.gag.pgag-fire .pg-eo{animation:pgeo 6.2s linear}.pgs.gag.pgag-fire .pg-eh{animation:pgeh 6.2s linear}
