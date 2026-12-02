@@ -31,7 +31,7 @@ const PETS = {
     gx: '<g class="pgx pg-dust"><path d="M-40 52 L-48 48 M-38 48 L-44 42 M40 52 L48 48 M38 48 L44 42" stroke-width="1.6"/></g>' },
 };
 const GAG_MS = { fire: 6200, pounce: 1600, zoom: 1800, hop: 1600, tilt: 2000, tongue: 1800, slide: 2200, jiggle: 1400, sneeze: 1600, sway: 2400, stomp: 1600 };
-const SCALE = { Baby: 0.7, Young: 0.85, Grown: 1 };
+const SCALE = { Baby: 0.8, Young: 0.9, Grown: 1 };
 const NEED = (k) => (k === 'plant' ? ['Water', 'Sun', 'Rest'] : ['Food', 'Fun', 'Energy']);
 const DO = (k) => (k === 'plant' ? ['Water', 'Sun'] : ['Feed', 'Play']);
 
@@ -56,7 +56,8 @@ function bubble(pet) {
 function sprite(pet, size, cls) {
   const p = PETS[pet.kind] || PETS.cat, mood = pet.mood || 'happy';
   return '<svg class="pgs ' + (cls || '') + ' pgag-' + p.gag + (mood === 'asleep' ? ' pg-asleep' : '') + '" width="' + size + '" height="' + size + '" viewBox="-64 -82 128 140" aria-hidden="true" focusable="false">' +
-    '<g class="pg-ink" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><g class="pb">' + p.art + eyes(p, mood) + '</g>' + (p.gx || '') +
+    '<g class="pg-ink" fill="none" stroke="var(--ink)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><ellipse class="pg-shadow" cx="0" cy="54" rx="28" ry="4.5"/>' +
+    '<g class="pb"><g class="pg-halo">' + p.art + '</g>' + p.art + eyes(p, mood) + '</g>' + (p.gx || '') +   // the halo: a thick outline in the page's own color, so it stands out over anything
     (pet.name ? bubble(pet) : '') + '<g class="pg-hearts"><path d="M-22 -50 C-28 -56 -25 -61 -22 -57 C-19 -61 -16 -56 -22 -50 Z"/><path d="M20 -58 C14 -64 17 -69 20 -65 C23 -69 26 -64 20 -58 Z"/></g></g></svg>';
 }
 
@@ -150,7 +151,7 @@ function roamOff() { cancelAnimationFrame(RM.raf); RM.raf = 0; if (RM.el) RM.el.
 function syncRoam() {
   const want = !!(S.me && PT.pet && PT.pet.roam && onHome());
   if (!want) return roamOff();
-  RM.size = Math.round(88 * (SCALE[PT.pet.stage] || 1));
+  RM.size = Math.round(140 * (SCALE[PT.pet.stage] || 1));
   const html = sprite(PT.pet, RM.size, (RM.st === 'walk' ? 'walk' : 'idle') + (RM.dir < 0 ? ' flip' : ''));
   if (!RM.el) {
     RM.el = document.createElement('div'); RM.el.className = 'ptroam noprint'; document.body.appendChild(RM.el);
@@ -219,6 +220,7 @@ function frame(t) {
     }
   }
   setClass(RM.st);
+  RM.el.classList.toggle('onside', RM.x + RM.size / 2 < sideRight());   // over the dark sidebar it draws in the sidebar's light colors
   RM.el.style.transform = 'translate(' + Math.round(RM.x) + 'px,' + Math.round(RM.y - RM.size) + 'px)';
   RM.raf = requestAnimationFrame(frame);
 }

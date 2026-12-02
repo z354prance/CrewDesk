@@ -404,7 +404,9 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   idle trick). Only its person ever sees it. Time passes only while they have CrewDesk open (browser check-ins once a
   minute; a gap over 150 seconds is time away and isn't counted), so it pauses when they're signed out or away; it never
   dies or runs away. Nothing about breaks or status affects it, only their own clicks. It roams every page from the start
-  ("Call it home" keeps it in its card) and never blocks a click on the page. No sounds. Turned down: more than one pet,
+  ("Call it home" keeps it in its card) and never blocks a click on the page. No sounds. To stand out (owner: "the pet is
+  hard to see", Dec 1) it's drawn bigger, filled and outlined in the page's own color, and over the dark sidebar it
+  switches to the sidebar's light ink. Turned down: more than one pet,
   teammates seeing pets, tying its mood to breaks, sounds.
 - The Sudoku break card is a classic 9×9 with 3×3 boxes (owner, Dec 1; it was a 6×6 mini with 2×3 boxes). Still one grid
   a day made from the date, exactly one solution, 32 numbers given (a friendly level for a break). A 6×6 grid someone
