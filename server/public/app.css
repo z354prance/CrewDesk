@@ -3024,12 +3024,12 @@ button.fnlk{cursor:pointer}button.fnlk:hover{border-color:var(--accent)}.fnlk.wi
 .careedlv{display:flex;flex-direction:column;gap:10px}.careedlvrow{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 /* mini sudoku (a break card on Home) */
 .fnsdwrap{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
-.fnsd{display:grid;grid-template-columns:repeat(6,36px);grid-auto-rows:36px;border:2px solid var(--ink);border-radius:var(--r-sm);overflow:hidden;flex:none}
+.fnsd{display:grid;grid-template-columns:repeat(9,32px);grid-auto-rows:32px;border:2px solid var(--ink);border-radius:var(--r-sm);overflow:hidden;flex:none}
 .fnsdc{display:flex;align-items:center;justify-content:center;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--panel);color:var(--accent-deep);font:inherit;font-size:16px;font-weight:600;padding:0}
 button.fnsdc{cursor:pointer}button.fnsdc:hover{background:var(--line2)}
 .fnsdc.gv{background:var(--panel2);color:var(--ink);font-weight:700}.fnsdc.br{border-right:2px solid var(--ink)}.fnsdc.bb{border-bottom:2px solid var(--ink)}
 .fnsdc.on{background:var(--accent-soft);box-shadow:inset 0 0 0 2px var(--accent)}.fnsdc.bad{color:var(--bad-fg);background:var(--bad-bg)}
-.fnsdside{display:flex;flex-direction:column;gap:8px;min-width:150px;flex:1}.fnsdpad{display:grid;grid-template-columns:repeat(4,40px);gap:6px}.fnsdpad .btn{padding:0;justify-content:center;display:inline-flex;align-items:center}.fnsdpad .ico{width:14px;height:14px}
+.fnsdside{display:flex;flex-direction:column;gap:8px;min-width:150px;flex:1}.fnsdpad{display:grid;grid-template-columns:repeat(3,40px);gap:6px}.fnsdpad .btn{padding:0;justify-content:center;display:inline-flex;align-items:center}.fnsdpad .ico{width:14px;height:14px}
 /* quick game cards on Home: lights out, minesweeper, sliding tiles, make the number, typing sprint, memory match */
 .fngwrap{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}.fngside{display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-width:150px;flex:1}.fngside p{margin:0}
 .fngstat .ico{width:13px;height:13px;vertical-align:-2px}
@@ -3562,3 +3562,93 @@ a.lsrow:hover b{color:var(--accent)}
 /* Attendance: Projected, the Absent % with entries dated ahead added in (the record's tile and the breakdown) */
 .cbproj{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
 .cbproj h3{font-size:15px;margin:0 0 4px;display:flex;gap:8px;align-items:center}
+
+/* ---------- the desk pet (pet.js): a doodle in the theme's ink, in its Home card and roaming the page ---------- */
+.ptcard .ptwrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.ptstage{border:0;background:none;padding:0;cursor:pointer;flex:none;display:flex;align-items:flex-end;justify-content:center;min-width:150px;min-height:150px}
+.ptside{flex:1;min-width:180px;display:flex;flex-direction:column;gap:6px}.ptmood{margin:0 0 2px;font-weight:600}
+.ptm{display:grid;grid-template-columns:52px 1fr 28px;gap:8px;align-items:center;font-size:13px;color:var(--muted)}.ptm .num{text-align:right}
+.ptbar{height:8px;border-radius:var(--r-pill);background:var(--line2);overflow:hidden}.ptbar i{display:block;height:100%;background:var(--green);border-radius:inherit}.ptbar.low i{background:var(--amber)}
+.ptacts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.ptfoot{display:flex;gap:16px;margin-top:10px;font-size:13px}
+.ptaway{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:130px;max-width:170px;text-align:center}.ptaway p{margin:0}.pgs.ghost{opacity:.35}
+.ptpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;margin:8px 0 10px}
+.ptpk{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+.ptpk:hover{background:var(--line2)}.ptpk.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
+.ptadopt{display:flex;gap:8px}.ptadopt input{flex:1;min-width:0}
+.ptroam{position:fixed;left:0;top:0;z-index:45;pointer-events:none;will-change:transform}.ptroam .pgs{pointer-events:auto;cursor:pointer;display:block}
+/* the drawing: eyes, mood bubble, hearts and its trick */
+.pgs{overflow:visible}.pgs .pg-eh,.pgs .pgx,.pgs .pg-hearts{opacity:0}
+.pgs .pg-z{font-size:14px;font-weight:600;fill:var(--ink);stroke:none;animation:pgz 2.4s ease-in-out infinite}.pgs .pg-z2{animation-delay:.8s}
+.pgs .pg-flame{fill:var(--amber);stroke:var(--red)}
+.pgs.flip .pg-ink{transform:scaleX(-1)}.pgs .pg-ink,.pgs .pb{transform-box:fill-box;transform-origin:50% 100%}
+.pgs.idle .pb{animation:pgbob 2.6s ease-in-out infinite}.pgs.walk .pb{animation:pgwalk .38s ease-in-out infinite alternate}
+.pgs.pg-asleep .pb{animation:pgbreathe 3.4s ease-in-out infinite}
+.pgs.loved .pg-hearts{animation:pgheart 1.5s ease-out}.pgs.loved .pg-hearts path{fill:var(--red);stroke:none}.pgs.loved .pg-eo{opacity:0}.pgs.loved .pg-eh{opacity:1}
+.pgs .pg-bub{animation:pgbob 3s ease-in-out infinite}
+@keyframes pgbob{50%{transform:translateY(-2px)}}
+@keyframes pgwalk{from{transform:rotate(-5deg) translateY(0)}to{transform:rotate(5deg) translateY(-2px)}}
+@keyframes pgbreathe{50%{transform:scale(1.03,.97)}}
+@keyframes pgz{0%{opacity:0;transform:translateY(4px)}40%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
+@keyframes pgheart{0%{opacity:0;transform:translateY(6px)}30%{opacity:1}100%{opacity:0;transform:translateY(-14px)}}
+/* tricks: each pet's own, played now and then (class .gag for a moment) */
+.pgs.gag .pb{animation:none}
+.pgs.gag.pgag-pounce .pb{animation:pgpounce 1.6s ease-in-out}.pgs.gag.pgag-pounce .pg-yarn{animation:pgyarn 1.6s ease-in-out}
+@keyframes pgpounce{20%{transform:scale(1.06,.9)}45%{transform:translate(-14px,-22px) rotate(-8deg)}70%{transform:translate(-18px,0) scale(1.05,.95)}100%{transform:none}}
+@keyframes pgyarn{0%{opacity:0;transform:translateX(-30px)}15%{opacity:1}60%{opacity:1;transform:translateX(0)}100%{opacity:0;transform:translateX(-40px)}}
+.pgs.gag.pgag-zoom .pb{animation:pgzoom 1.8s ease-in-out}
+@keyframes pgzoom{15%{transform:translateX(-16px) rotate(-6deg)}35%{transform:translateX(16px) rotate(6deg)}55%{transform:translateX(-12px) rotate(-6deg)}75%{transform:translateX(10px) rotate(4deg)}100%{transform:none}}
+.pgs.gag.pgag-hop .pb{animation:pghop 1.6s ease-in-out}
+@keyframes pghop{15%,50%,85%{transform:scale(1.05,.92)}30%,65%{transform:translateY(-22px)}100%{transform:none}}
+.pgs.gag.pgag-tilt .pb{animation:pgtilt 2s ease-in-out}
+@keyframes pgtilt{20%,40%{transform:rotate(-14deg)}60%,80%{transform:rotate(12deg)}100%{transform:none}}
+.pgs.gag.pgag-slide .pb{animation:pgslide 2.2s ease-in-out}
+@keyframes pgslide{20%{transform:rotate(80deg) translate(0,0)}60%{transform:rotate(80deg) translateY(-28px)}80%{transform:rotate(0)}100%{transform:none}}
+.pgs.gag.pgag-jiggle .pb{animation:pgjig 1.4s ease-in-out}
+@keyframes pgjig{15%{transform:scale(1.15,.85)}30%{transform:scale(.9,1.12)}45%{transform:scale(1.08,.94)}60%{transform:scale(.96,1.04)}100%{transform:none}}
+.pgs.gag.pgag-sway .pg-leaves{animation:pgsway 2.4s ease-in-out}.pgs .pg-leaves{transform-box:fill-box;transform-origin:50% 100%}
+.pgs.gag.pgag-sway .pg-bloom{animation:pgspin 2.4s linear}.pgs .pg-bloom{transform-box:fill-box;transform-origin:50% 50%}
+@keyframes pgsway{25%{transform:rotate(-9deg)}75%{transform:rotate(9deg)}100%{transform:none}}
+@keyframes pgspin{to{transform:rotate(360deg)}}
+.pgs.gag.pgag-stomp .pb{animation:pgstomp 1.6s ease-in-out}.pgs.gag.pgag-stomp .pg-dust{animation:pgdust 1.6s ease-out}
+@keyframes pgstomp{20%,60%{transform:translateY(-12px)}35%,75%{transform:scale(1.04,.95)}100%{transform:none}}
+@keyframes pgdust{30%,40%,70%,80%{opacity:1}0%,55%,100%{opacity:0}}
+.pgs.gag.pgag-sneeze .pb{animation:pgsneeze 1.6s ease-in-out}.pgs.gag.pgag-sneeze .pg-spark{animation:pgspark 1.6s ease-out}.pgs .pg-spark{transform-box:fill-box;transform-origin:0 50%}
+@keyframes pgsneeze{30%{transform:rotate(-8deg)}45%{transform:rotate(6deg) translateX(-3px)}100%{transform:none}}
+@keyframes pgspark{0%,40%{opacity:0;transform:scale(.3)}50%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.3) translateX(6px)}}
+.pgs.gag.pgag-tongue .pg-fly{animation:pgfly 1.8s ease-in-out}.pgs.gag.pgag-tongue .pg-tongue{animation:pgtongue 1.8s ease-in-out}
+@keyframes pgfly{0%{opacity:0;transform:translate(10px,-10px)}15%{opacity:1}55%{opacity:1;transform:translate(-4px,4px)}60%,100%{opacity:0}}
+@keyframes pgtongue{0%,52%{opacity:0}55%,66%{opacity:1}70%,100%{opacity:0}}
+/* the raccoon: strikes a match, lights a tiny campfire, looks very pleased, and it puffs out */
+.pgs.gag.pgag-fire .pg-match{animation:pgmatch 6.2s linear}.pgs.gag.pgag-fire .pg-fire{animation:pgfire 6.2s linear}.pgs.gag.pgag-fire .pg-smoke{animation:pgsmoke 6.2s linear}
+.pgs.gag.pgag-fire .pg-eo{animation:pgeo 6.2s linear}.pgs.gag.pgag-fire .pg-eh{animation:pgeh 6.2s linear}
+.pgs .pg-flick{transform-box:fill-box;transform-origin:50% 100%;animation:pgflick .7s ease-in-out infinite}
+@keyframes pgmatch{0%,8%{opacity:0}10%,34%{opacity:1}36%,100%{opacity:0}}
+@keyframes pgfire{0%,30%{opacity:0}33%,80%{opacity:1}83%,100%{opacity:0}}
+@keyframes pgsmoke{0%,80%{opacity:0;transform:none}85%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
+@keyframes pgeo{0%,32%{opacity:1}33%,80%{opacity:0}81%,100%{opacity:1}}
+@keyframes pgeh{0%,32%{opacity:0}33%,80%{opacity:1}81%,100%{opacity:0}}
+@keyframes pgflick{25%{transform:scale(.88,1.12)}50%{transform:scale(1.08,.92)}75%{transform:scale(.95,1.06)}}
+@media print{.ptroam{display:none}}
+
+/* ---------- Solitaire, Merge tiles, Word ladder and the One-minute breather (fun.js) ---------- */
+.slcard .sltop,.slcard .sltab{display:flex;gap:6px}.slcard .sltop{margin-bottom:10px}.slgap{flex:1;max-width:44px}
+.sltab{align-items:flex-start;min-height:180px}.slcol{display:flex;flex-direction:column;width:46px;cursor:pointer}.slcol>*+*{margin-top:-46px}.slcol>.slc.back+.slc.back,.slcol>.slc.back+.slbtn{margin-top:-58px}
+.slbtn{border:0;background:none;padding:0;font:inherit;cursor:pointer;display:block;border-radius:6px}.slbtn.sel .slc{box-shadow:0 0 0 2px var(--accent);background:var(--accent-soft)}
+.slc{display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;width:46px;height:64px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);padding:3px 5px;box-sizing:border-box;font-size:13px;line-height:1.1}
+.slc b{font-weight:700}.slc i{font-style:normal;font-size:15px}.slc.red{color:var(--red)}
+.slc.back{background:repeating-linear-gradient(45deg,var(--accent-soft2),var(--accent-soft2) 4px,var(--accent-soft) 4px,var(--accent-soft) 8px);border-color:var(--accent-line)}
+.slc.slot{background:var(--line2);border-style:dashed;align-items:center;justify-content:center}.slc.slot .ico{width:16px;height:16px}
+button.slc{cursor:pointer;font:inherit}
+.slfoot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}.slfoot p{margin:0}.slacts{display:flex;gap:6px;flex-wrap:wrap}
+.mgb{display:grid;grid-template-columns:repeat(4,48px);grid-auto-rows:48px;gap:5px;padding:5px;border-radius:var(--r-md);background:var(--line);cursor:pointer;flex:none}.mgb.on{box-shadow:0 0 0 2px var(--accent)}
+.mgc{display:flex;align-items:center;justify-content:center;border-radius:6px;background:var(--panel);font-weight:700;font-size:16px;color:var(--ink)}
+.mgc.v2,.mgc.v4{background:var(--line2)}.mgc.v8,.mgc.v16{background:var(--accent-soft)}.mgc.v32,.mgc.v64{background:var(--accent-soft2)}.mgc.v128,.mgc.v256,.mgc.v512{background:var(--accent-line)}
+.mgc.v1024,.mgc.v2048,.mgc.v4096{background:var(--accent);color:var(--accent-ink)}
+.mgpad{display:grid;grid-template-columns:repeat(3,36px);grid-template-areas:". u ." "l d r";gap:4px}.mgpad .btn{padding:0;justify-content:center;display:inline-flex}.mgup{grid-area:u}.mgleft{grid-area:l}.mgdown{grid-area:d}.mgright{grid-area:r}
+.fnlad{list-style:none;padding:0;margin:10px 0;display:flex;flex-direction:column;gap:4px}.fnlad li{font-weight:700;letter-spacing:.18em;font-size:16px;padding:4px 10px;border-radius:var(--r-sm);background:var(--line2);width:max-content}
+.fnlad li.from{background:var(--accent-soft)}.fnlad li.to{background:var(--accent);color:var(--accent-ink)}.fnlad li.goal{background:none;border:1px dashed var(--line);color:var(--muted)}
+.brwrap{display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 0}.brsay{margin:0;font-weight:600}
+.brc{width:110px;height:110px;border-radius:50%;background:var(--accent-soft2);border:2px solid var(--accent);transform:scale(.55);transition:transform 4s ease-in-out}
+.brc.rest{transform:scale(.7);transition:none}.brc.in{transform:scale(1)}.brc.hold{transform:scale(1);transition:none}.brc.out{transform:scale(.55);transition-duration:6s}
+.brbtn{display:flex;justify-content:center}

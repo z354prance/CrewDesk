@@ -616,21 +616,26 @@ const HOME_CARDS = {
   stretch: ['agent manager director', 'fun', 'A short stretch or eye rest that changes every hour', 'stretch'],
   trivia: ['agent manager director', 'fun', 'One question a day, with a score for this month across your department (only people with this card are counted)', 'trophy'],
   puzzle: ['agent manager director', 'fun', 'Guess the day’s five-letter word in six tries', 'puzzle'],
-  sudoku: ['agent manager director', 'fun', 'Fill the 6×6 grid so every row, column and box has 1 to 6', 'grid'],
+  sudoku: ['agent manager director', 'fun', 'A classic 9×9 sudoku: every row, column and 3×3 box has 1 to 9', 'grid'],
   lights: ['agent manager director', 'fun', 'Lights out: turn off all 25 lights. One board a day', 'power'],
   mines: ['agent manager director', 'fun', 'Mini minesweeper: a 6×6 board with six mines. One board a day', 'alert'],
   tiles: ['agent manager director', 'fun', 'Sliding tiles: put 1 to 8 back in order. One board a day', 'grid'],
   number: ['agent manager director', 'fun', 'Make the number: reach the target with six numbers and + − × ÷. One a day', 'plus'],
   typing: ['agent manager director', 'fun', 'Typing sprint: 30 seconds, words per minute and accuracy. Play as often as you like', 'pencil'],
   memory: ['agent manager director', 'fun', 'Memory match: find the eight pairs in as few turns as you can', 'copy'],
+  solitaire: ['agent manager director', 'fun', 'Classic solitaire: build each suit from ace to king. Deal as many games as you like', 'grid'],
+  merge: ['agent manager director', 'fun', 'Merge tiles: slide the tiles, two the same join and double. Play as often as you like', 'grid'],
+  ladder: ['agent manager director', 'fun', 'Word ladder: change one letter at a time to get from one word to another. One a day', 'pencil'],
+  breathe: ['agent manager director', 'fun', 'A one-minute breathing break: a circle to breathe along with', 'sparkle'],
+  pet: ['agent manager director', 'fun', 'A little doodle pet to look after. It roams your pages and only grows while you’re signed in. Only you see it', 'heart'],
   badges: ['agent manager director', 'fun', 'Small badges for trivia, puzzles, notes and showing up. Only you see yours', 'medal'],
   weather: ['agent manager director', 'you', 'Now, the next hours and days, warnings and the radar for your ZIP code, from the National Weather Service', 'wpartly'],
 };
 // the break cards and This month live in fun.js (lazy-loaded): their keys and names, for Add a card before it loads
-const FUN_KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'badges', 'month'];
-const FUN_LABEL = { word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', sudoku: 'Mini sudoku', lights: 'Lights out', mines: 'Mini minesweeper', tiles: 'Sliding tiles', number: 'Make the number', typing: 'Typing sprint', memory: 'Memory match', puzzle: 'Daily puzzle', badges: 'Badges', month: 'This month' };
+const FUN_KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'solitaire', 'merge', 'ladder', 'breathe', 'pet', 'badges', 'month'];
+const FUN_LABEL = { solitaire: 'Solitaire', merge: 'Merge tiles', ladder: 'Word ladder', breathe: 'One-minute breather', pet: 'Desk pet', word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', sudoku: 'Sudoku', lights: 'Lights out', mines: 'Mini minesweeper', tiles: 'Sliding tiles', number: 'Make the number', typing: 'Typing sprint', memory: 'Memory match', puzzle: 'Daily puzzle', badges: 'Badges', month: 'This month' };
 const cardAllowed = (k, role) => !!HOME_CARDS[k] && HOME_CARDS[k][0].split(' ').includes(role);
-const HOME_OFF = new Set(['weather', 'weekahead', 'upnext', 'catchup', 'timers', 'word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'badges', 'month']);   // in Add a card, not on Home until someone adds it
+const HOME_OFF = new Set(['weather', 'weekahead', 'upnext', 'catchup', 'timers', 'word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'solitaire', 'merge', 'ladder', 'breathe', 'pet', 'badges', 'month']);   // in Add a card, not on Home until someone adds it
 const HOME_FULL = new Set(['weather', 'outage', 'setup', 'reminders', 'managers', 'coverage', 'teamcards', 'teamtoday']);   // full width unless someone makes them half
 const HOME_OLD = { team: ['coverage', 'teamcards', 'timeoff'], me: ['myatt', 'timehol', 'myshout', 'pins'], admin: ['accounts', 'adteams', 'adstorage', 'adactivity'] };   // cards that used to be one
 const HOME_GONE = { links: 'bulletin' };   // cards folded into another: their place in the order passes on; hiding, sizes and folds don't
@@ -647,7 +652,7 @@ function homeLayout() {
 // boxes; folded = 1 row), else the card's own starting size.
 const HOME_ROW = 150, HOME_MAXH = 4;
 const homeMinH = (k) => (k === 'reminders' ? 1 : 2);   // one row only fits the reminders strip; everything else needs at least two
-const HOME_H = { weather: 3, reminders: 1, teamtoday: 3, status: 3, trivia: 3, puzzle: 3, sudoku: 3, lights: 3, mines: 3, tiles: 3, number: 3, typing: 2, memory: 3 };   // starting heights in rows (2 when not listed)
+const HOME_H = { weather: 3, reminders: 1, teamtoday: 3, status: 3, trivia: 3, puzzle: 3, sudoku: 3, lights: 3, mines: 3, tiles: 3, number: 3, typing: 2, memory: 3, pet: 3, solitaire: 4, merge: 3, ladder: 3 };   // starting heights in rows (2 when not listed)
 const HOME_SMALL = { director: new Set(['timeoff', 'pins', 'timehol']) };   // directors' Home runs long: these start at their smallest
 function homeSize(L, k, wideHint) {
   const s = L.size[k], lo = homeMinH(k); if (s && s.length === 2) return [Math.min(2, Math.max(1, s[0] | 0)), Math.min(HOME_MAXH, Math.max(lo, s[1] | 0))];

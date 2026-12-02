@@ -51,8 +51,10 @@ server/transfer.js     moving an agent to another team or department: what follo
 server/pto.js          PTO limits and the Department time off calendar: Pre-planned hours only; a heads-up, never a block
 server/bulletin.js     Bulletin: announcements with "read by" (or must read, with an optional knowledge check), polls, quick links, posts that go up later, the archive (team or department), and a new agent's onboarding checklist
 server/checklists.js   Checklists: each person's own lists with a schedule (owner-only planner data), shown on their own Calendar
-server/games.js        quick game cards: lights out, minesweeper, sliding tiles, make the number (daily boards), typing sprint, memory match; private scores
-server/sudoku.js       the mini sudoku's daily 6×6 grid, made from the date (one solution, same for everyone)
+server/games.js        quick game cards: lights out, minesweeper, sliding tiles, make the number, word ladder (daily boards), typing sprint, memory match, solitaire, merge tiles; private scores
+server/ladder.js       the word ladder's four-letter word list, and the day's start and end words (4 or 5 steps apart)
+server/sudoku.js       the sudoku card's daily 9×9 grid, made from the date (one solution, same for everyone)
+server/pet.js          the Desk pet break card: one pet per person, only ever theirs; time passes only while they have CrewDesk open
 server/fun.js          Home break cards: daily trivia (department board, card holders only), the daily word puzzle, private badges
 server/fundata.js      Their built-in trivia questions and puzzle words, and which one goes with a day
 server/feedback.js     the Feedback button (an admin turns it on): description + screenshot, read by admins on Home
@@ -96,6 +98,7 @@ server/public/
   play.js              Games: the page, a room and its games, the drawing board, a finished story or sketch chain as a picture (wrapped, window.CDPLAY; lazy-loaded)
   metrics.js           Agent metrics page, import preview and Who's who, the department view and Home card; My metrics page and Home card (wrapped, window.CDMETRICS; lazy-loaded)
   fun.js, fun-data.js  Home break cards and This month (agents), with the built-in words, history, riddles, facts and stretches (wrapped, window.CDFUN; lazy-loaded only when one is on Home)
+  pet.js               the Desk pet: its doodles and tricks, the Home card, and the pet roaming every page (wrapped, window.CDPET; lazy-loaded at sign-in and on Home when the card is on Home)
   shadow.js            Manager shadow: the setup on an agent's record, Shadow activity, reviewing drafts, the Shadow tasks card, 1x1 grants and Practice 1x1s (wrapped, window.CDSHADOW)
   care.js              CARE reviews: the guide through the rubric (also the agent's self-score mode), the call or email field, the rubric to read, the rubric editor (wrapped, window.CDCARE; lazy-loaded). The review card is careBlock()/careCompare()/careMedia() in app-notes.js
   crosstrain.js        Crosstrain Matrix: each team's agents against the department's skills, the skill form (wrapped, window.CDXT; lazy-loaded)
@@ -201,6 +204,7 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `st_day_notes` | notes on a day of someone's status history (`team_id`, `user_id`, `day`, text, soft `deleted_at` for Undo) |
 | `mx_weeks`, `mx_rows`, `mx_std`, `mx_names`, `mx_undo` | Agent metrics: a team's imported weeks (`kind` is `agents`; `standards` weeks and `mx_std` are from before Nov 11, when the Standards tab was dropped, and are no longer read or written); one row per agent per week (`rkey` `p<person_id>` or `avg` for the report average, numbers as JSON by the export's column names); remembered Who's who choices; 10-minute Undo snapshots |
 | `fun_trivia`, `fun_puzzle`, `fun_badges` | Home break cards: each person’s daily trivia answer and puzzle guesses, and the badges they’ve earned (kept once earned; only the person ever sees them) |
+| `fun_pet` | the Desk pet: one row per person (`kind`, `name`, `food`/`fun`/`energy` 0–100, `asleep`, `roam`, `active_ms` of time looked after, `last_tick`, `born_at`; `released_at` set by Start over until a new pet is adopted, for Undo); only the person ever sees it |
 | `shadow`, `shadow_mod`, `shadow_drafts`, `shadow_marks`, `shadow_log` | Manager shadow: who shadows on which (home) team until when; each module's level (`read`/`write`) and `drafts`; drafts waiting for the manager (`kind` tnote/dnote/bulletin/schedule, soft `removed_at`); what a shadow wrote (`kind` tnote/dnote/bl/entry/oo + row id), for the label; the manager's activity list (no text) |
 | `oneone_grants`, `oneone_asks`, `practice_1x1`, `practice_care` | an agent letting a shadow into their 1x1 thread until `ends_at` (or `stopped_at`); the manager's request for that (`state` open/yes/no/withdrawn); a shadow's practice 1x1s, `submitted_at` for the manager's feedback; a practice 1x1's practice CARE review |
 | `note_bin` | the notes recycle bin: `kind` p (personal, `user_id`) or s (shared, `team_id`), the note as JSON in `data`, `title`/`snippet` for the list, `deleted_by`, `deleted_at`; capped at 500 per bin; cascades with the user or team |

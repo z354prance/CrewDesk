@@ -9,6 +9,7 @@ const seed = (d, salt) => rng(dayNum(d) * 2654435761 + salt);
 const cache = new Map();
 const daily = (name, d, make) => { const k = name + d; if (!cache.has(k)) { if (cache.size > 40) cache.clear(); cache.set(k, make(d)); } return cache.get(k); };
 const isCell = (i, n) => Number.isInteger(i) && i >= 0 && i < n;
+const LADDER = require('./ladder.js');
 
 // ---------- Lights out: 5×5; pressing a light flips it and the ones beside it; turn them all off ----------
 const lightsPress = (s, i) => { const a = [...s], r = Math.floor(i / 5), c = i % 5;
@@ -116,6 +117,44 @@ module.exports = function setupGames(x) {
       view(user, d) { const r = rowOf(user, 'typing', d); return { day: d, words: typeWords(), seconds: 30, today: r ? { best: r.score, acc: r.state.acc, plays: r.plays } : null, stats: stats(user, 'typing', d, true) }; },
       act(user, d, b) { const wpm = Number(b.wpm), acc = Number(b.acc); if (!Number.isInteger(wpm) || wpm < 0 || wpm > 220 || !Number.isInteger(acc) || acc < 0 || acc > 100) bad('That score doesn’t look right.');
         const r = rowOf(user, 'typing', d), better = !r || wpm > r.score; save(user, 'typing', d, { acc: better ? acc : r.state.acc }, 1, better ? wpm : r.score, (r ? r.plays : 0) + 1); },
+    },
+    // Solitaire (Klondike, dealt in the browser): a game counts when it's won or given up; wins and the fewest moves to win
+    solitaire: {
+      view(user, d) { const r = rowOf(user, 'solitaire', d);
+        const total = q("SELECT COALESCE(SUM(json_extract(state,'$.wins')),0) n FROM fun_games WHERE user_id=? AND game='solitaire'").get(user.id).n;
+        return { day: d, today: r ? { wins: r.state.wins || 0, games: r.state.games || 0, best: r.score } : null, total, stats: stats(user, 'solitaire', d) }; },
+      act(user, d, b) { const won = b.won === true, moves = Number(b.moves);
+        if (won && (!Number.isInteger(moves) || moves < 52 || moves > 5000)) bad('That score doesn’t look right.');
+        const r = rowOf(user, 'solitaire', d), st = r ? r.state : {}, wins = (st.wins || 0) + (won ? 1 : 0), best = won ? (r && r.score != null ? Math.min(r.score, moves) : moves) : (r ? r.score : null);
+        save(user, 'solitaire', d, { wins, games: (st.games || 0) + 1 }, wins > 0, best, (r ? r.plays : 0) + 1); },
+    },
+    // Merge tiles (4×4, played in the browser): the day's best score and biggest tile
+    merge: {
+      high: true,
+      view(user, d) { const r = rowOf(user, 'merge', d); return { day: d, today: r ? { best: r.score, top: r.state.top, plays: r.plays } : null, stats: stats(user, 'merge', d, true) }; },
+      act(user, d, b) { const score = Number(b.score), top = Number(b.top);
+        if (!Number.isInteger(score) || score < 0 || score > 5e6 || !Number.isInteger(top) || top < 2 || top > 131072 || (top & (top - 1))) bad('That score doesn’t look right.');
+        const r = rowOf(user, 'merge', d), better = !r || score > r.score;
+        save(user, 'merge', d, { top: Math.max(top, r ? r.state.top || 0 : 0) }, 1, better ? score : r.score, (r ? r.plays : 0) + 1); },
+    },
+    // Word ladder: one a day; each step changes one letter and must be a word on the list; fewest steps is best
+    ladder: {
+      view(user, d) { const L = LADDER.ofDay(d), r = rowOf(user, 'ladder', d), chain = r ? r.state.chain : [L.from], done = !!(r && r.done);
+        return { day: d, from: L.from, to: L.to, chain, done, par: L.best.length - 1, best: done ? L.best : null, stats: stats(user, 'ladder', d) }; },
+      act(user, d, b) { const L = LADDER.ofDay(d), r = rowOf(user, 'ladder', d); locked(r);
+        let chain = r ? r.state.chain.slice() : [L.from];
+        if (b.reset) chain = [L.from];
+        else if (b.undo) { if (chain.length > 1) chain.pop(); }
+        else {
+          const w = String(b.word || '').trim().toLowerCase();
+          if (!/^[a-z]{4}$/.test(w)) bad('Type a four-letter word.');
+          if (!LADDER.oneApart(chain[chain.length - 1], w)) bad('Change just one letter from ' + chain[chain.length - 1].toUpperCase() + '.');
+          if (chain.includes(w)) bad('You’ve already used ' + w.toUpperCase() + '.');
+          if (!LADDER.WORDS4.has(w)) bad('“' + w.toUpperCase() + '” isn’t on the word list. Try another.');
+          chain.push(w);
+        }
+        const done = chain[chain.length - 1] === L.to;
+        save(user, 'ladder', d, { chain }, done, done ? chain.length - 1 : null, 0); },
     },
     memory: {
       view(user, d) { const r = rowOf(user, 'memory', d); return { day: d, pairs: 8, today: r ? { best: r.score, plays: r.plays } : null, stats: stats(user, 'memory', d) }; },

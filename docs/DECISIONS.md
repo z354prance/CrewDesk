@@ -395,6 +395,21 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   per-record setting is gone; old saved values are ignored. The fall-off projection ("when will it drop below a line")
   counts entries dated ahead from their own day.
 
+- More break cards (owner, Dec 1): Solitaire (Klondike, draw one), Merge tiles (4×4; not called by the game it's like),
+  a daily Word ladder (four-letter words; the server checks each step against its own word list, so an unusual real word
+  may be refused) and a One-minute breather (nothing stored). Scores stay private like the other game cards. Turned down
+  the same day: Picture squares (a daily nonogram).
+- The Desk pet (owner, Dec 1): one pet each, from twelve original doodles in the theme's ink (the owner picked the doodle
+  style over plain cartoon, chibi and pixel-art versions; the raccoon replaced a turtle and lights tiny campfires as its
+  idle trick). Only its person ever sees it. Time passes only while they have CrewDesk open (browser check-ins once a
+  minute; a gap over 150 seconds is time away and isn't counted), so it pauses when they're signed out or away; it never
+  dies or runs away. Nothing about breaks or status affects it, only their own clicks. It roams every page from the start
+  ("Call it home" keeps it in its card) and never blocks a click on the page. No sounds. Turned down: more than one pet,
+  teammates seeing pets, tying its mood to breaks, sounds.
+- The Sudoku break card is a classic 9×9 with 3×3 boxes (owner, Dec 1; it was a 6×6 mini with 2×3 boxes). Still one grid
+  a day made from the date, exactly one solution, 32 numbers given (a friendly level for a break). A 6×6 grid someone
+  saved on the day of the change is set aside, so they start the 9×9 fresh; earlier days' solves still count for streaks.
+
 ## Parked (designed or discussed, not built)
 
 - **Messages on Zulip:** the Messages page as a front for the company's existing Zulip server. Parked because that

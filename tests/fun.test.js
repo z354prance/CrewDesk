@@ -106,14 +106,14 @@ test('fun: Home keeps all the new cards in the layout', async (t) => {
   assert.deepEqual(home.order, keys, 'more than 30 cards fit'); assert.deepEqual(home.added, keys);
 });
 
-test('fun: the mini sudoku', async (t) => {
+test('fun: the daily sudoku (9×9)', async (t) => {
   const srv = await startServer(); t.after(() => srv.stop());
   const s = await seed(srv.url);
   const S = require(require('node:path').join(__dirname, '..', 'server', 'sudoku.js'));
   const a = (await s.lani.get('/api/fun/sudoku')).json;
-  assert.equal(a.given.length, 36); assert.equal(a.grid, a.given); assert.equal(a.solved, false);
+  assert.equal(a.given.length, 81); assert.equal(a.grid, a.given); assert.equal(a.solved, false);
   assert.equal((await s.jake.get('/api/fun/sudoku')).json.given, a.given, 'the same grid for everyone that day');
-  assert.equal([...a.given].filter((c) => c !== '0').length, 14);
+  assert.equal([...a.given].filter((c) => c !== '0').length, 32);
   const P = S.ofDay(a.day); assert.equal(P.given, a.given);
   assert.equal(S._test.count([...P.given].map(Number), 3), 1, 'one answer only');
   assert.notEqual(S.ofDay('2026-01-05').given, S.ofDay('2026-01-06').given, 'a new grid each day');
@@ -121,14 +121,19 @@ test('fun: the mini sudoku', async (t) => {
   const first = a.given.indexOf('0'), half = a.given.slice(0, first) + P.solution[first] + a.given.slice(first + 1);
   assert.equal((await s.lani.put('/api/fun/sudoku', { grid: half })).json.grid, half);
   assert.equal((await s.lani.get('/api/fun/sudoku')).json.grid, half); assert.equal((await s.jake.get('/api/fun/sudoku')).json.grid, a.given, 'only yours');
-  const g1 = a.given.indexOf(a.given.match(/[1-6]/)[0]), broke = (a.given[g1] === '1' ? '2' : '1') + a.given.slice(1);
-  if (g1 === 0) assert.equal((await s.lani.put('/api/fun/sudoku', { grid: broke })).status, 400, 'a given cell can’t be changed');
-  for (const bad of ['123', a.given.replace(/0/, '7'), null, P.solution + '1']) assert.equal((await s.lani.put('/api/fun/sudoku', { grid: bad })).status, 400);
+  const g1 = a.given.search(/[1-9]/), broke = a.given.slice(0, g1) + (a.given[g1] === '1' ? '2' : '1') + a.given.slice(g1 + 1);
+  assert.equal((await s.lani.put('/api/fun/sudoku', { grid: broke })).status, 400, 'a given cell can’t be changed');
+  for (const bad of ['123', a.given.replace(/0/, 'x'), null, P.solution + '1', P.solution.slice(0, 36)]) assert.equal((await s.lani.put('/api/fun/sudoku', { grid: bad })).status, 400);
   const wrong = P.solution.slice(0, first) + (P.solution[first] === '1' ? '2' : '1') + P.solution.slice(first + 1);
   assert.equal((await s.lani.put('/api/fun/sudoku', { grid: wrong })).json.solved, false, 'full but not right');
   const done = await s.lani.put('/api/fun/sudoku', { grid: P.solution }); assert.equal(done.json.solved, true);
   assert.equal((await s.lani.put('/api/fun/sudoku', { grid: a.given })).status, 400, 'done for today');
   assert.equal((await s.admin.get('/api/fun/sudoku')).status, 403); assert.equal((await s.admin.put('/api/fun/sudoku', { grid: P.solution })).status, 403);
+  // a 6×6 grid saved before the card became 9×9 (even a solved one) is set aside: they start today's 9×9 fresh
+  const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(require('node:path').join(srv.dir, 'crewdesk.db'));
+  db.prepare("INSERT INTO fun_sudoku(user_id,day,grid,solved,at) VALUES(?,?,?,1,0)").run(s.ids.jake, a.day, '1'.repeat(36)); db.close();
+  const j = (await s.jake.get('/api/fun/sudoku')).json; assert.equal(j.grid, a.given); assert.equal(j.solved, false);
+  assert.equal((await s.jake.put('/api/fun/sudoku', { grid: P.solution })).json.solved, true);
 });
 
 test('fun: the quick game cards', async (t) => {
@@ -190,4 +195,39 @@ test('fun: the quick game cards', async (t) => {
     assert.deepEqual(r.today, { best: 11, plays: 3 }); assert.equal(r.stats.best, 11);
     assert.equal((await s.jake.get('/api/fun/memory')).json.today, null); assert.equal((await s.jake.get('/api/fun/typing')).json.stats.best, null);
   });
+});
+
+test('fun: solitaire, merge tiles and the word ladder', async (t) => {
+  const srv = await startServer(); t.after(() => srv.stop());
+  const s = await seed(srv.url);
+  const L = require(require('node:path').join(__dirname, '..', 'server', 'ladder.js'));
+  for (const g of ['solitaire', 'merge', 'ladder']) { assert.equal((await s.admin.get('/api/fun/' + g)).status, 403, g); assert.equal((await s.admin.post('/api/fun/' + g, {})).status, 403, g); }
+
+  // solitaire: wins and games are counted; the fewest moves to win is kept
+  assert.equal((await s.lani.post('/api/fun/solitaire', { won: true, moves: 10 })).status, 400, 'can’t win in fewer than 52 moves');
+  let r = (await s.lani.post('/api/fun/solitaire', { won: false })).json; assert.deepEqual([r.today.wins, r.today.games], [0, 1]);
+  r = (await s.lani.post('/api/fun/solitaire', { won: true, moves: 140 })).json; r = (await s.lani.post('/api/fun/solitaire', { won: true, moves: 120 })).json;
+  assert.deepEqual([r.today.wins, r.today.games, r.today.best, r.total, r.stats.best], [2, 3, 120, 2, 120]);
+  assert.equal((await s.jake.get('/api/fun/solitaire')).json.today, null, 'only yours');
+
+  // merge tiles: the day's best score and biggest tile
+  for (const bad of [{ score: -1, top: 8 }, { score: 100, top: 12 }, { score: 1.5, top: 8 }]) assert.equal((await s.lani.post('/api/fun/merge', bad)).status, 400);
+  await s.lani.post('/api/fun/merge', { score: 900, top: 128 }); r = (await s.lani.post('/api/fun/merge', { score: 400, top: 64 })).json;
+  assert.deepEqual([r.today.best, r.today.top, r.today.plays, r.stats.best], [900, 128, 2, 900]);
+
+  // word ladder: one a day for everyone; one letter at a time, words on the list, no repeats
+  const a = (await s.lani.get('/api/fun/ladder')).json, D = L.ofDay(a.day);
+  assert.deepEqual([a.from, a.to, a.chain, a.par, a.best], [D.from, D.to, [D.from], D.best.length - 1, null], 'the best way stays hidden until it’s done');
+  assert.ok(a.par >= 4 && a.par <= 5); assert.equal((await s.jake.get('/api/fun/ladder')).json.to, a.to, 'the same for everyone');
+  const step = (w) => s.lani.post('/api/fun/ladder', { word: w });
+  assert.equal((await step('ab')).status, 400, 'four letters');
+  const far = [...L.WORDS4].find((w) => [...w].filter((ch, i) => ch !== D.from[i]).length === 2); assert.equal((await step(far)).status, 400, 'only one letter');
+  const fake = 'q' + D.from.slice(1); if (!L.WORDS4.has(fake)) assert.equal((await step(fake)).status, 400, 'must be on the list');
+  r = (await step(D.best[1])).json; assert.deepEqual(r.chain, [D.from, D.best[1]]);
+  assert.equal((await step(D.from)).status, 400, 'no going back to a word already used');
+  r = (await s.lani.post('/api/fun/ladder', { undo: true })).json; assert.deepEqual(r.chain, [D.from]);
+  for (const w of D.best.slice(1)) r = (await step(w)).json;
+  assert.deepEqual([r.done, r.chain.length - 1, r.best], [true, a.par, D.best]);
+  assert.equal((await step('test')).status, 400, 'done for today');
+  assert.equal(L.shortest(D.from, D.to).length - 1, a.par);
 });
