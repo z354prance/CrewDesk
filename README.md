@@ -37,7 +37,7 @@ status, files, chat, and a personal calendar for everyone. One Node.js process a
 - Team notes: one rich page per team per day (tables, charts, pictures, @mentions, reactions, Seen by, reminders,
   search, print, import from Word, Save as draft). Department notes and Leadership notes work the same way.
 - 1x1s: private notes between a manager and one agent, with follow-ups, CARE reviews (a department rubric; the
-  call or email attached, and the agent can be asked to score it first) and a 1x1 prep view for the manager. The director reads them; nobody else does.
+  call, email, chat, ticket or website attached, and the agent can be asked to score it first) and a 1x1 prep view for the manager. The director reads them; nobody else does.
 - Every kind of note keeps earlier versions (restore with Undo) and can hold to-do lists; 1x1s have a rhythm
   (every week, two weeks or month) that drives what's due.
 - Manager shadow: a manager lets an agent help with chosen parts of the job; everything a shadow writes is labeled.

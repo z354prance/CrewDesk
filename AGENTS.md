@@ -254,13 +254,13 @@ list of rules.
   `pruneDrafts()` drops it on the next page load of those notes and in an hourly sweep. 1x1s don't have it.
 - **CARE reviews** (`server/care.js`, set up from `teamnotes.js` because it uses the 1x1 access helpers; starting rubrics in
   `server/care-rubric.js`; front end `public/care.js` (lazy, `window.CDCARE`) plus `careBlock()` in `app-notes.js`; tables
-  `care_rubrics`/`care_reviews`; decided Nov 17): a scored review of one call or email inside a day of an **agent's** 1x1 (never a
+  `care_rubrics`/`care_reviews`; decided Nov 17): a scored review of one call, email, chat, ticket or website build inside a day of an **agent's** 1x1 (never a
   director's 1x1 with a manager), one per day. Four letters (C, A, R, E) scored 0 to 3; the final score is their average. It is
   written from the **CARE** button in the 1x1 editor, which opens a guide through the rubric. **Privacy is the 1x1 rule,
   unchanged:** `threadFor`/`canWriteDay` decide everything, so the two people in the thread, the director (read-only) and a
   shadow the agent let in (their reviews stay labeled, `by_shadow`); never admins. A draft shows only to who can write it.
   What a review says never goes in the audit log (`oneone.care_saved`/`oneone.care_removed` carry a date only). Rubrics are per
-  department (Call and Email), edited by its director and the managers who own a team in it; every change is a new version and a
+  department (Call, Email, Chat, ATSR for support tickets, and Website for builds; `KINDS` in care.js), edited by its director and the managers who own a team in it; every change is a new version and a
   review keeps the wording it was scored with (ticked lines are stored as text). A team outside a department uses the starting
   rubric and can't edit it. `GET /api/teams/:id/care` gives each agent's average final score for the **current month** for the
   Team overview column (off until ticked under Columns): only the team's own manager and its director, never a share, an agent

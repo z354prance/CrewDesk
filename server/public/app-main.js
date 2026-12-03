@@ -438,8 +438,8 @@ async function route() {
     else if ((r = m(/^#\/bulletin(?:\/(polls|links|archive))?$/)) && !isAdmin() && window.CDBULLETIN) await window.CDBULLETIN.view(r[1] || 'news');
     else if ((r = m(/^#\/pulse\/(\d+)$/)) && isMgr()) { await needJs('pulse'); await window.CDPULSE.view(r[1]); }   // Team pulse (the team's own manager)
     else if ((r = m(/^#\/crosstrain(?:\/(\d+))?$/)) && (isMgr() || shMod('crosstrain'))) { await needJs('crosstrain'); await window.CDXT.view(r[1]); }   // Crosstrain Matrix (leads, and a shadow given that part)
-    else if ((r = m(/^#\/care\/rubric\/(\d+)\/(\d{4}-\d{2}-\d{2})(?:\/(call|email))?$/)) && !isAdmin()) { await needJs('care'); await window.CDCARE.viewRubric(r[1], r[2], r[3]); }   // the CARE rubric to read, from a review in a 1x1
-    else if ((r = m(/^#\/care\/rubrics(?:\/(\d+))?(?:\/(call|email))?$/)) && isMgr()) { await needJs('care'); await window.CDCARE.viewEdit(r[1], r[2]); }   // a department's leads edit its CARE rubrics
+    else if ((r = m(/^#\/care\/rubric\/(\d+)\/(\d{4}-\d{2}-\d{2})(?:\/(call|email|chat|atsr|website))?$/)) && !isAdmin()) { await needJs('care'); await window.CDCARE.viewRubric(r[1], r[2], r[3]); }   // the CARE rubric to read, from a review in a 1x1
+    else if ((r = m(/^#\/care\/rubrics(?:\/(\d+))?(?:\/(call|email|chat|atsr|website))?$/)) && isMgr()) { await needJs('care'); await window.CDCARE.viewEdit(r[1], r[2]); }   // a department's leads edit its CARE rubrics
     else if ((r = m(/^#\/outage(?:\/(\d+))?$/)) && !isAdmin()) { await needJs('outage'); await window.CDOUTAGE.view(r[1]); }   // Outage board (department module)
     else if ((r = m(/^#\/metrics(?:\/(\d+|dept))?(?:\/(\d{4}-\d{2}-\d{2}))?$/))) { await needJs('metrics'); await window.CDMETRICS.viewMetrics(r[1], r[2]); }
     else if ((r = m(/^#\/games(?:\/(\d+))?$/))) { await needJs('play'); await (r[1] ? window.CDPLAY.viewRoom(r[1]) : window.CDPLAY.viewGames()); }   // Games: the page, or one room (a visitor arrives by its link)

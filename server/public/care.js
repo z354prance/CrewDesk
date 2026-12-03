@@ -1,5 +1,5 @@
 'use strict';
-// CARE reviews: a scored review of one call or email, inside a day of an agent's 1x1. This file has the guide that walks
+// CARE reviews: a scored review of one call, email, chat, ticket (ATSR) or website build, inside a day of an agent's 1x1. This file has the guide that walks
 // through the rubric (opened from the CARE button in the 1x1 editor), the small block the editor shows once a day has a
 // review, the rubric as a page to read (from a review's "See the whole rubric" link), and the page where a department's
 // leads edit their rubrics. The review itself is drawn by careBlock() in app-notes.js. The same guide is how an agent scores
@@ -7,7 +7,9 @@
 // (needJs('care')); the server (server/care.js) decides who sees and writes what.
 (() => {
 const { ACT, CHANGE, OO, $, modal, closeModal, toast, api, esc, route, shell, S, helpLink } = window.CD;
-const KIND = { call: 'Call', email: 'Email' }, KEYS = ['c', 'a', 'r', 'e'];
+// the kinds of review, each with its own rubric: its name, and what one of it is called in a sentence ("this chat")
+const KIND = { call: 'Call', email: 'Email', chat: 'Chat', atsr: 'ATSR', website: 'Website' }, KINDS = Object.keys(KIND), KEYS = ['c', 'a', 'r', 'e'];
+const NOUN = { call: 'call', email: 'email', chat: 'chat', atsr: 'ticket', website: 'website' }, HAS_TEXT = { email: 1, chat: 1, atsr: 1 };
 const isPr = (id) => String(id)[0] === 'p';   // 'p<id>': the practice CARE review of a practice 1x1 (Manager shadow)
 const base = (id) => (isPr(id) ? '/api/practice/' + String(id).slice(1) + '/care' : '/api/oneones/' + id + '/care');
 const leads = () => isMgr() && S.nav.leads && S.nav.leads.length;
@@ -38,7 +40,7 @@ async function openGuide(thread, date, kind) {
   const c = r.review, m = (c && c.media) || {};
   if (c && c.self && c.self.done) return toast(c.self.agent.split(' ')[0] + ' has scored this one too, so it can’t be changed now.');
   Object.assign(G, { self: false, thread: isPr(thread) ? String(thread) : +thread, date, rubrics: r.rubrics, kind: c ? c.kind : kind || 'call', account: c ? c.account : '', noted: c ? c.noted : '', letters: blank(), step: 0, had: !!c, dirty: false, saving: false,
-    // the call or email: a link, a recording (call), pasted text and screenshots (email)
+    // what's reviewed: a link, a recording (call), pasted text (email, chat, ticket) and screenshots (all but a call)
     media: { link: m.link || '', audio: m.audio && m.audio.url ? m.audio.url : '', audioName: '', text: m.text || '', shots: (m.shots || []).slice() }, callHow: m.audio && m.audio.url ? 'file' : 'link',
     canAsk: !!r.canAsk && !isPr(thread), agent: r.agent || '', ask: !!(c && c.self && c.self.open) });
   if (c) c.letters.forEach((l, i) => { const items = l.level == null ? [] : rub().letters[i].items[l.level] || [];
@@ -71,7 +73,7 @@ const average = () => (KEYS.every((k) => G.letters[k].level != null) ? KEYS.redu
 const stepName = (n) => (n === 0 ? (G.self ? 'The ' : 'Which ') + G.kind : n === 5 ? 'Look it over' : rub().letters[n - 1].name);
 function paintGuide() {
   const root = $('#careG'); if (!root) return;
-  const R = rub(), n = G.step, L = n >= 1 && n <= 4 ? R.letters[n - 1] : null, mine = L ? G.letters[L.key] : null, what = G.kind === 'call' ? 'call' : 'email';
+  const R = rub(), n = G.step, L = n >= 1 && n <= 4 ? R.letters[n - 1] : null, mine = L ? G.letters[L.key] : null, what = NOUN[G.kind];
   const side = '<nav class="caregside" aria-label="Steps"><div class="caregk">' + (G.self ? 'Your score · ' : 'CARE review · ') + KIND[G.kind] + '</div>' +
     (n > 0 && (G.noted || G.account) ? '<div class="caregcall">' + (G.noted ? '<span class="muted">Note left on</span><b>' + niceY(G.noted) + '</b>' : '') + (G.account ? '<a href="' + esc(G.account) + '" target="_blank" rel="noopener noreferrer">Open the account</a>' : '') + '</div>' : '') +
     [0, 1, 2, 3, 4, 5].map((i) => { const k = i >= 1 && i <= 4 ? KEYS[i - 1] : null, done = k ? G.letters[k].level != null : i === 0 && n > 0;
@@ -81,11 +83,11 @@ function paintGuide() {
   if (n === 0) {
     if (G.self) {   // the agent: which call or email it was, to listen to or read before scoring
       head = '<h2>Score this ' + what + ' yourself</h2><p class="sub">' + esc(G.manager.split(' ')[0]) + ' reviewed this ' + what + ' and asked you to score it first, with the same rubric. As soon as you finish, you’ll see ' + esc(G.manager.split(' ')[0]) + '’s review next to yours. Once you finish, your scores can’t be changed.</p>';
-      body = '<div class="caregf"><span class="caregl">The ' + what + '</span>' + (careMedia(G.media, G.kind, true) || '<p class="sub">No ' + (G.kind === 'call' ? 'recording' : 'copy of the email') + ' was added. Use the account link to find it.</p>') + '</div>' +
+      body = '<div class="caregf"><span class="caregl">The ' + what + '</span>' + (careMedia(G.media, G.kind, true) || '<p class="sub">No ' + (G.kind === 'call' ? 'recording' : 'copy of the ' + what) + ' was added. Use the account link to find it.</p>') + '</div>' +
         (G.account || G.noted ? '<div class="caregf"><span class="caregl">In the account</span><p class="sub">' + [G.noted ? 'Note left on ' + niceY(G.noted) : '', G.account ? '<a href="' + esc(G.account) + '" target="_blank" rel="noopener noreferrer">Open the account</a>' : ''].filter(Boolean).join(' · ') + '</p></div>' : '');
     } else {
     head = '<h2>Which ' + what + ' are you reviewing?</h2><p class="sub">This goes at the top of the review' + (isPr(G.thread) ? '.' : ' in the 1x1.') + '</p>';
-    body = '<div class="caregf"><span class="caregl">Kind of review</span><div class="seg">' + ['call', 'email'].map((k) => '<button type="button" data-act="careKind" data-v="' + k + '"' + (k === G.kind ? ' class="on"' : '') + '>' + KIND[k] + '</button>').join('') + '</div></div>' +
+    body = '<div class="caregf"><span class="caregl">Kind of review</span><div class="seg">' + KINDS.map((k) => '<button type="button" data-act="careKind" data-v="' + k + '"' + (k === G.kind ? ' class="on"' : '') + '>' + KIND[k] + '</button>').join('') + '</div></div>' +
       (isPr(G.thread) ? '' : mediaField()) +
       '<div class="caregf"><label class="caregl" for="careAcct">Account link</label><input id="careAcct" type="url" maxlength="500" placeholder="https://" value="' + esc(G.account) + '" autocomplete="off"><span class="muted">Paste the link to the client’s account. It shows as “Open the account” in the review.</span></div>' +
       '<div class="caregf"><label class="caregl" for="careNoted">Note left on</label><input id="careNoted" type="date" value="' + esc(G.noted) + '" style="width:200px"><span class="muted">The date of the ' + what + ' note in the account, so the agent can find it.</span></div>' +
@@ -126,7 +128,7 @@ async function save(done) {
     const letters = Object.fromEntries(KEYS.map((k) => [k, { level: G.letters[k].level, picked: [...G.letters[k].picked], comment: G.letters[k].comment }]));
     const r = G.self ? await api('PUT', '/api/oneones/' + G.thread + '/care/self', { date: G.date, done, letters })
       : await api('PUT', base(G.thread), { date: G.date, kind: G.kind, account: G.account, noted: G.noted, done, letters, ask: G.canAsk && G.ask,
-        media: isPr(G.thread) ? undefined : { link: G.media.link, audio: G.kind === 'call' && G.callHow === 'file' ? G.media.audio : '', text: G.kind === 'email' ? G.media.text : '', shots: G.kind === 'email' ? G.media.shots : [] } });
+        media: isPr(G.thread) ? undefined : { link: G.media.link, audio: G.kind === 'call' && G.callHow === 'file' ? G.media.audio : '', text: HAS_TEXT[G.kind] ? G.media.text : '', shots: G.kind !== 'call' ? G.media.shots : [] } });
     // a finished review counts as a change to that day's notes (so it shows as new): the open editor keeps in step
     if (r.entryVersion != null && CP.scope && CP.scope.care === G.thread && CP.date === G.date && CP.version != null) CP.version = r.entryVersion;
     G.dirty = false; G.had = true; return true;
@@ -138,7 +140,7 @@ ACT.careDone = async () => {
   if (await save(true)) { G.open = false; closeModal(); toast(G.self ? 'Done. Your scores are next to ' + G.manager.split(' ')[0] + '’s.' : isPr(G.thread) ? 'Practice CARE review saved.' : G.canAsk && G.ask ? 'CARE review saved. It waits for ' + G.agent.split(' ')[0] + '’s own score.' : 'CARE review saved. It’s in the 1x1.'); refresh(); } };
 CHANGE.careAsk = (el) => { G.ask = el.checked; G.dirty = true; };
 
-// ---------- the call or email, on the guide's first step (not in practice 1x1s) ----------
+// ---------- what's reviewed (the call, email, chat, ticket or website), on the guide's first step (not in practice 1x1s) ----------
 function mediaField() {
   const M = G.media;
   if (G.kind === 'call') {
@@ -148,13 +150,14 @@ function mediaField() {
       (G.callHow === 'link' ? '<input id="careMLink" type="url" maxlength="500" placeholder="https://" value="' + esc(M.link) + '" autocomplete="off" aria-label="Link to the recording"><span class="muted">Paste the link to the call recording.</span>'
         : file + '<input type="file" id="careMAudioFile" accept="audio/*,.mp3,.m4a,.wav,.ogg" data-change="careMAudioFile" hidden><span class="muted">MP3, M4A, WAV or OGG, up to 50 MB. Only people who can read this 1x1 can play it, and it’s deleted 90 days after it’s added, like recordings in 1x1 notes.</span>') + '</div></div>';
   }
-  return '<div class="caregf"><span class="caregl">The email</span><div class="cgcall">' +
-    '<input id="careMLink" type="url" maxlength="500" placeholder="Link to the email: https://" value="' + esc(M.link) + '" autocomplete="off" aria-label="Link to the email">' +
-    '<textarea id="careMText" rows="5" maxlength="20000" placeholder="Or paste the email here" aria-label="The email’s text">' + esc(M.text) + '</textarea>' +
+  const w = NOUN[G.kind];
+  return '<div class="caregf"><span class="caregl">The ' + w + '</span><div class="cgcall">' +
+    '<input id="careMLink" type="url" maxlength="500" placeholder="Link to the ' + w + ': https://" value="' + esc(M.link) + '" autocomplete="off" aria-label="Link to the ' + w + '">' +
+    (HAS_TEXT[G.kind] ? '<textarea id="careMText" rows="5" maxlength="20000" placeholder="Or paste the ' + w + ' here" aria-label="The ' + w + '’s text">' + esc(M.text) + '</textarea>' : '') +
     '<div class="cgshots">' + M.shots.map((u, i) => '<span class="cgshot"><img src="' + esc(u) + '" alt="Screenshot ' + (i + 1) + '"><button type="button" class="ibtn del" data-act="careMShotDel" data-i="' + i + '" aria-label="Remove screenshot ' + (i + 1) + '">' + ic('close') + '</button></span>').join('') +
       (M.shots.length < 10 ? '<button type="button" class="cgadd" data-act="careMShot">' + ic('image') + '<span>Add a screenshot</span></button>' : '') + '</div>' +
     '<input type="file" id="careMShotFile" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-change="careMShotFile" hidden>' +
-    '<span class="muted">Use any of these: a link, the pasted text, screenshots (paste one with Ctrl+V). Only people who can read this 1x1 see them.</span></div></div>';
+    '<span class="muted">Use any of these: a link, ' + (HAS_TEXT[G.kind] ? 'the pasted text, ' : '') + 'screenshots (paste one with Ctrl+V). Only people who can read this 1x1 see them.</span></div></div>';
 }
 ACT.careCallHow = (b) => { collect(); G.callHow = b.dataset.v; G.dirty = true; paintGuide(); };
 ACT.careMAudio = () => { const f = $('#careMAudioFile'); if (f) f.click(); };
@@ -180,9 +183,9 @@ ACT.careMShot = () => { const f = $('#careMShotFile'); if (f) f.click(); };
 CHANGE.careMShotFile = (el) => { const files = [...el.files]; el.value = ''; addShots(files); };
 ACT.careMShotDel = (b) => { collect(); const i = +b.dataset.i, was = G.media.shots[i]; G.media.shots.splice(i, 1); G.dirty = true; paintGuide();
   toast('Screenshot removed.', { label: 'Undo', fn: () => { if (!G.open) return; collect(); G.media.shots.splice(i, 0, was); paintGuide(); } }); };
-// a screenshot pasted anywhere in the email step
+// a screenshot pasted anywhere on the first step (all but a call)
 document.addEventListener('paste', (e) => {
-  if (!G.open || G.self || G.step !== 0 || G.kind !== 'email' || isPr(G.thread) || !$('#careG')) return;
+  if (!G.open || G.self || G.step !== 0 || G.kind === 'call' || isPr(G.thread) || !$('#careG')) return;
   const files = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type)); if (!files.length) return;
   e.preventDefault(); addShots(files);
 });
@@ -217,9 +220,9 @@ async function viewRubric(thread, date, kind) {
   catch { return shell('oneones', '<a href="#/oneones" style="font-size:13px;text-decoration:none" class="noprint">← 1x1s</a><header><h1>CARE rubric</h1></header><div class="card pad">' + emptyBlock('care', 'That review isn’t there any more, or it isn’t yours to read.') + '</div>'); }
   const k = kind && r.rubrics[kind] ? kind : r.kind, own = k === r.kind, rb = r.rubrics[k], B = rb.body, here = '#/care/rubric/' + thread + '/' + date, whose = r.mine ? 'your' : esc(r.name) + '’s';
   shell('oneones', '<a href="' + (r.mine ? '#/oneones' : '#/oneones/' + thread) + '" style="font-size:13px;text-decoration:none" class="noprint">← Back to ' + (r.mine ? 'your 1x1s' : 'the 1x1') + '</a>' +
-    '<header class="between"><div><h1>CARE rubric · ' + KIND[k] + helpLink('care') + '</h1><p class="sub">What each score means. ' + (own ? 'This is the version ' + whose + ' ' + niceY(r.date) + ' review was scored with.' + (rb.newer ? ' The rubric has changed since then.' : '') : 'This is the ' + KIND[k] + ' rubric as it is now; that review was a ' + KIND[r.kind].toLowerCase() + ' review.') + '</p></div>' +
-    '<span class="row noprint" style="gap:8px;align-items:center"><span class="seg">' + ['call', 'email'].map((x) => '<a href="' + here + '/' + x + '"' + (x === k ? ' class="on"' : '') + '>' + KIND[x] + '</a>').join('') + '</span><button class="btn" data-act="careOpenAll">Open all</button>' + (leads() ? '<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/care/rubrics">Edit the rubric</a>' : '') + '</span></header>' +
-    (B.tips && B.tips.length ? '<section class="caretips"><b>Tips to do on every ' + (k === 'call' ? 'call' : 'email') + '</b><ul>' + B.tips.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul></section>' : '') +
+    '<header class="between"><div><h1>CARE rubric · ' + KIND[k] + helpLink('care') + '</h1><p class="sub">What each score means. ' + (own ? 'This is the version ' + whose + ' ' + niceY(r.date) + ' review was scored with.' + (rb.newer ? ' The rubric has changed since then.' : '') : 'This is the ' + KIND[k] + ' rubric as it is now; that review was ' + (r.kind === 'atsr' ? 'an ATSR' : 'a ' + KIND[r.kind].toLowerCase()) + ' review.') + '</p></div>' +
+    '<span class="row noprint" style="gap:8px;align-items:center"><span class="seg">' + KINDS.map((x) => '<a href="' + here + '/' + x + '"' + (x === k ? ' class="on"' : '') + '>' + KIND[x] + '</a>').join('') + '</span><button class="btn" data-act="careOpenAll">Open all</button>' + (leads() ? '<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="#/care/rubrics">Edit the rubric</a>' : '') + '</span></header>' +
+    (B.tips && B.tips.length ? '<section class="caretips"><b>Tips to do on every ' + NOUN[k] + '</b><ul>' + B.tips.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul></section>' : '') +
     B.letters.map((l, i) => { const sc = own ? r.scores[l.key] : null;
       return '<details class="card carerub"' + (i === 0 ? ' open' : '') + '><summary><span class="careltr big ck-' + l.key + '">' + l.key.toUpperCase() + '</span><span class="carerubn"><b>' + esc(l.name) + '</b>' + (l.question ? '<span class="muted">' + esc(l.question) + '</span>' : '') + '</span>' +
         (sc != null ? '<span class="muted carerubs">' + (r.mine ? 'You scored' : 'Scored') + ' <b>' + sc + '</b> on this review</span>' : '') + '<span class="carerubc" aria-hidden="true">' + ic('chevdown') + '</span></summary>' +
@@ -236,8 +239,8 @@ async function viewEdit(deptId, kind) {
   const back = '<a href="#/oneones" style="font-size:13px;text-decoration:none" class="noprint">← 1x1s</a>';
   if (!d.depts.length) return shell('oneones', back + '<header><h1>CARE rubric' + helpLink('care') + '</h1></header><div class="card pad">' + emptyBlock('care', 'A department’s director and the managers who own a team in it edit its CARE rubric. For a team that isn’t in a department, its manager does.') + '</div>');
   const D = (deptId && d.depts.find((x) => x.id === +deptId)) || (E.dept && d.depts.find((x) => x.id === E.dept)) || d.depts[0];
-  if (E.dept !== D.id || !E.work) { E.work = { call: structuredClone(D.call.body), email: structuredClone(D.email.body) }; E.tab = 0; }
-  Object.assign(E, { depts: d.depts, dept: D.id, saved: { call: D.call, email: D.email }, kind: kind || E.kind || 'call' });
+  if (E.dept !== D.id || !E.work) { E.work = Object.fromEntries(KINDS.map((k) => [k, structuredClone(D[k].body)])); E.tab = 0; }
+  Object.assign(E, { depts: d.depts, dept: D.id, saved: Object.fromEntries(KINDS.map((k) => [k, D[k]])), kind: kind || E.kind || 'call' });
   shell('oneones', back + '<div id="careEd"></div>'); paintEdit();
 }
 function collectEdit() {
@@ -257,12 +260,12 @@ function paintEdit() {
   root.innerHTML = '<header class="between"><div><h1>CARE rubric' + helpLink('care') + '</h1><p class="sub">' + (E.depts.length > 1 ? '' : esc(D.name) + '. ') + 'Changes apply to new reviews. Earlier reviews keep the wording they were scored with.</p></div>' +
     '<span class="row noprint" style="gap:8px;align-items:center">' + (E.depts.length > 1 ? '<select data-change="careDept" aria-label="Department" style="height:40px">' + E.depts.map((x) => '<option value="' + x.id + '"' + (x.id === E.dept ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select>' : '') +
     '<button class="btn primary" data-act="careSave">Save</button></span></header>' +
-    '<div class="row" style="gap:12px;align-items:center;flex-wrap:wrap"><span class="seg">' + ['call', 'email'].map((k) => '<button type="button" data-act="careTab" data-v="' + k + '"' + (k === E.kind ? ' class="on"' : '') + '>' + KIND[k] + '</button>').join('') + '</span><span class="muted" style="font-size:13px">Version ' + E.saved[E.kind].version + '</span></div>' +
+    '<div class="row" style="gap:12px;align-items:center;flex-wrap:wrap"><span class="seg">' + KINDS.map((k) => '<button type="button" data-act="careTab" data-v="' + k + '"' + (k === E.kind ? ' class="on"' : '') + '>' + KIND[k] + '</button>').join('') + '</span><span class="muted" style="font-size:13px">Version ' + E.saved[E.kind].version + '</span></div>' +
     '<section class="card pad careedlv"><b>What the scores are called</b><div class="careedlvrow">' + W.levels.map((nm, i) => '<label class="f">' + i + '<input maxlength="30" value="' + esc(nm) + '" aria-label="Name of score ' + i + '"></label>').join('') + '</div></section>' +
     '<section class="card careed"><div class="careedtabs" role="tablist">' + TABS.map((t, i) => '<button type="button" role="tab" aria-selected="' + (i === E.tab) + '" class="' + (i === E.tab ? 'on' : '') + '" data-act="careLetter" data-n="' + i + '">' + (i < 4 ? t + ' · ' + esc(W.letters[i].name) : 'Tips') + '</button>').join('') + '</div><div class="careedbody">' +
     (L ? '<div class="careedtop"><label class="f">Name<input id="careEdName" maxlength="60" value="' + esc(L.name) + '"></label><label class="f">Question we ask to score<input id="careEdQ" maxlength="200" value="' + esc(L.question) + '"></label></div>' +
       '<div class="careedgrid">' + [0, 1, 2, 3].map((n) => lines(n, L.items[n], n + ' · ' + esc(W.levels[n]))).join('') + '</div>'
-      : '<p class="sub" style="margin:0 0 12px">Shown at the top of the ' + KIND[E.kind] + ' rubric when someone reads it.</p>' + lines('tips', W.tips || [], 'Tips to do on every ' + (E.kind === 'call' ? 'call' : 'email'))) + '</div></section>';
+      : '<p class="sub" style="margin:0 0 12px">Shown at the top of the ' + KIND[E.kind] + ' rubric when someone reads it.</p>' + lines('tips', W.tips || [], 'Tips to do on every ' + NOUN[E.kind])) + '</div></section>';
 }
 ACT.careTab = (b) => { collectEdit(); E.kind = b.dataset.v; paintEdit(); };
 ACT.careLetter = (b) => { collectEdit(); E.tab = +b.dataset.n; paintEdit(); };
@@ -277,7 +280,7 @@ async function putBoth(bodies) {
     const D = E.depts.find((x) => x.id === E.dept); if (D) D[k] = r.rubric; }
 }
 ACT.careSave = async () => {
-  collectEdit(); const kinds = ['call', 'email'].filter(changed); if (!kinds.length) return toast('Nothing has changed.');
+  collectEdit(); const kinds = KINDS.filter(changed); if (!kinds.length) return toast('Nothing has changed.');
   const before = Object.fromEntries(kinds.map((k) => [k, E.saved[k].body])), dept = E.dept;
   try { await putBoth(Object.fromEntries(kinds.map((k) => [k, tidy(E.work[k])]))); paintEdit();
     toast('Rubric saved. New reviews use it.', { label: 'Undo', fn: async () => { if (E.dept !== dept) return; try { await putBoth(before); paintEdit(); toast('Put back.'); } catch (e) { toast(e.message); } } });

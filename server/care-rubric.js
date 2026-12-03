@@ -1,5 +1,5 @@
 'use strict';
-// The CARE rubrics a department starts with (Call and Email), as the crew wrote them. A department's leads edit their own copy
+// The CARE rubrics a department starts with (Call, Email, Chat, ATSR tickets and Website builds), as the crew wrote them. A department's leads edit their own copy
 // in the app (CARE rubric); this file is only the starting point. levels: the names of scores 0 to 3. items: one list of
 // descriptors per level, per letter. tips: shown at the top of the readable rubric.
 module.exports = {
@@ -329,6 +329,302 @@ module.exports = {
       "Client was verified",
       "Going above & beyond in email flow - just knocked it outta the park with empathy & personal human touch",
       "Noted important information (possibly pinned) so next CSR has all needed information available for the best possible continuation of service."
+     ]
+    ]
+   }
+  ]
+ },
+ "chat": {
+  "levels": [
+   "Not at all",
+   "Almost",
+   "Yes",
+   "Definitely"
+  ],
+  "tips": [
+   "Not at all means not good, Almost is transactional, Yes is personable and hit all the points, Definitely is memorable and left a really positive impression.",
+   "Were we rude (0), transactional (1), personable (2) or full effort (3)?"
+  ],
+  "letters": [
+   {
+    "key": "c",
+    "name": "Care about helping the client",
+    "question": "Did we resolve the reason you contacted us?",
+    "items": [
+     [
+      "No attempt to greet the client, and did not introduce themselves."
+     ],
+     [
+      "Polite, but no real energy put into making the client feel heard. Didn’t pick up on key words or phrases in the client’s text (confused? frustrated? urgent? escalated?).",
+      "Didn’t start the chat with a friendly welcome, who they are, and asking how we can help or restating the client’s question so they know we understand what they need help with."
+     ],
+     [
+      "Friendly tone in the choice of words, respectful. The tone matches the client’s mood. Understands the client’s needs and reasons for reaching out.",
+      "Started the chat with a friendly welcome, who you are, and asking how we can help or restating the client’s question so they know we understand what they need help with."
+     ],
+     [
+      "Dug deeper, with an empathetic tone, like a friend writing to another friend who reached out for help. Picked up on key words or phrases the client wrote and made a stronger effort to turn it into a stronger interaction.",
+      "Started the chat with a friendly welcome, who they are, and asking how we can help or restating the client’s question so they know we understand what they need help with."
+     ]
+    ]
+   },
+   {
+    "key": "a",
+    "name": "Addressed the reason for chatting",
+    "question": "Did we resolve the reason you contacted us?",
+    "items": [
+     [
+      "Did not try to answer the client’s questions (“don’t know, don’t care”). Simply saying “Contact GoDaddy, good luck, bye” doesn’t show any attempt to help the client."
+     ],
+     [
+      "Gave links as answers instead of explanations, or missed some questions (links should be added for more context when they apply)."
+     ],
+     [
+      "Full understanding of what’s being asked; complete answers to all questions, with links, timelines, pricing and so on."
+     ],
+     [
+      "Gave information on all reasonable ways to solve their problem (not just “here’s how to hire us”).",
+      "Offered a call back if they need more help; generally went above and beyond to give the client the information they need.",
+      "Also spoke to the benefit and value of hiring us and using our services."
+     ]
+    ]
+   },
+   {
+    "key": "r",
+    "name": "Responded proactively",
+    "question": "Did we help prepare you and your business for the future?",
+    "items": [
+     [
+      "No attempt to think ahead for the client; ignored what may be needed next, a significant upcoming renewal or an already past-due product."
+     ],
+     [
+      "Left out information, missed the chance to warn the client of upcoming renewals, or gave a one-line warning with no explanation or connection to the client’s questions (wedged in, no context)."
+     ],
+     [
+      "Good context and information on what the client should expect next; spoke to the client’s immediate future needs. Gave links, timelines and pricing for services. Solved the issue the client came to chat about."
+     ],
+     [
+      "Gave clear next steps without overwhelming the client. In line with our “one contact resolution” goal: the client knows what to expect now and in the near future, with extra information to avoid obstacles.",
+      "Suggested helpful services we offer, which adds value."
+     ]
+    ]
+   },
+   {
+    "key": "e",
+    "name": "Everything else",
+    "question": "",
+    "items": [
+     [
+      "No notes made on the account; the account review missed crucial details or updates that needed to be addressed.",
+      "No account validation done, or done incorrectly.",
+      "The domain is not in the account notes."
+     ],
+     [
+      "Incomplete account review; pending things in the account not addressed (for example, expired products).",
+      "Took longer than 30 seconds to 1 minute to respond to the customer, and didn’t check in with the customer when waits were longer."
+     ],
+     [
+      "Followed through on all interdepartmental commitments made, and followed up with the customer if needed.",
+      "Responded to the customer within 30 seconds to 1 minute, and checked in if they needed more time. The customer should never wait more than 5 minutes.",
+      "Validated the account properly using our process.",
+      "Left the chat ID and domain name in the account notes. If there isn’t a chat ID, ask your lead for it.",
+      "Hosting and email upgrade conversations took place when they applied."
+     ],
+     [
+      "Followed through on all interdepartmental commitments made, and followed up with the customer if needed.",
+      "The account review helped head off future issues for the client.",
+      "Responded to the customer in under 30 seconds to 1 minute, and checked in if they needed more time.",
+      "Validated the account properly using our process."
+     ]
+    ]
+   }
+  ]
+ },
+ "atsr": {
+  "levels": [
+   "Not at all",
+   "Needs improvement",
+   "Acceptable",
+   "Excellent"
+  ],
+  "tips": [],
+  "letters": [
+   {
+    "key": "c",
+    "name": "Communication",
+    "question": "How clearly and effectively the technician communicates with the requester.",
+    "items": [
+     [
+      "Poor or unprofessional communication.",
+      "No meaningful updates or explanations.",
+      "Contributes to user confusion or frustration."
+     ],
+     [
+      "Responses are vague, overly technical or incomplete.",
+      "Little to no explanation of what was done or why.",
+      "The user likely needs clarification."
+     ],
+     [
+      "Communication is polite and understandable.",
+      "Some explanation given, but it could be clearer or more complete.",
+      "Next steps or confirmation of the resolution may be brief."
+     ],
+     [
+      "Clear, professional and friendly tone.",
+      "Explains next steps and expectations.",
+      "When it applies, clearly explains what the issue was in plain language.",
+      "Confirms the resolution and asks if further help is needed, when it applies."
+     ]
+    ]
+   },
+   {
+    "key": "a",
+    "name": "Accuracy",
+    "question": "How correct and effective the technical solution is.",
+    "items": [
+     [
+      "Incorrect solution.",
+      "Introduces new issues or fails to address the problem."
+     ],
+     [
+      "Partial resolution or a workaround.",
+      "The ticket needs reopening or more work because of technical gaps."
+     ],
+     [
+      "Issue resolved, but needed a minor correction or clarification.",
+      "The solution works, but the execution could be cleaner."
+     ],
+     [
+      "Correct diagnosis and resolution.",
+      "The fix fully resolves the issue.",
+      "No rework or follow-up needed.",
+      "The technical steps taken are accurate and appropriate."
+     ]
+    ]
+   },
+   {
+    "key": "r",
+    "name": "Resolution & ticket completion",
+    "question": "How well the ticket is handled from start to close.",
+    "items": [
+     [
+      "Missed SLA without explanation.",
+      "The ticket is incomplete, closed improperly, or lacks documentation when it applies."
+     ],
+     [
+      "Close to or over SLA without strong justification.",
+      "Ticket completion is inconsistent or missing key details."
+     ],
+     [
+      "Resolved within SLA.",
+      "The ticket is mostly complete, with minor details missing.",
+      "The resolution is documented, but could be clearer."
+     ],
+     [
+      "Resolved within SLA, or justified if it went over.",
+      "Proper troubleshooting steps followed.",
+      "The ticket is completed correctly (status, fields, notes, resolution).",
+      "Escalation used appropriately when needed."
+     ]
+    ]
+   },
+   {
+    "key": "e",
+    "name": "Everything else",
+    "question": "How well the technician completes all required closing actions.",
+    "items": [
+     [
+      "No meaningful notes left in the account.",
+      "Ticket left in an incomplete or messy state.",
+      "The required next steps were not communicated to the rep.",
+      "Notes were hard to understand and caused more confusion for the rep.",
+      "Did not unpin ticket notes."
+     ],
+     [
+      "Notes are minimal, vague or missing important context.",
+      "Ticket cleanup is inconsistent.",
+      "Next steps are unclear or assumed."
+     ],
+     [
+      "Notes are there, but could be more detailed or clearer.",
+      "Minor cleanup issues (for example, pinned notes left behind).",
+      "Next steps communicated, but could be clearer."
+     ],
+     [
+      "Clear and complete notes left in the account.",
+      "Ticket notes are unpinned or unflagged when the work is complete.",
+      "The ticket is fully and correctly closed (all required fields).",
+      "Next steps are clearly communicated to the rep when it applies.",
+      "No follow-up needed because of missing information."
+     ]
+    ]
+   }
+  ]
+ },
+ "website": {
+  "levels": [
+   "Not at all",
+   "Needs improvement",
+   "Acceptable",
+   "Excellent"
+  ],
+  "tips": [
+   "Check the site against the client’s original questionnaire before scoring."
+  ],
+  "letters": [
+   {
+    "key": "c",
+    "name": "Connect",
+    "question": "Does the site show we understood the client’s goals and preferences?",
+    "items": [
+     [],
+     [],
+     [],
+     [
+      "Understanding of client goals: the site reflects a clear understanding of the client’s vision and business, with personalization based on the goals in their questionnaire.",
+      "Client preferences addressed: clarification was sought before building the site. If the questionnaire left vague answers, we reached out for more details or approval. If the password was changed, we called to ask to reset it."
+     ]
+    ]
+   },
+   {
+    "key": "a",
+    "name": "Answer",
+    "question": "Were all of the client’s requests fulfilled?",
+    "items": [
+     [],
+     [],
+     [],
+     [
+      "All client requests fulfilled: checked the original questionnaire and made sure all questions and special requests were addressed (no missing text, images or other media that were requested)."
+     ]
+    ]
+   },
+   {
+    "key": "r",
+    "name": "Respond",
+    "question": "Did we keep the client up to date and follow up?",
+    "items": [
+     [],
+     [],
+     [],
+     [
+      "Quick response times: we let the client know the website was complete within 30 minutes of the build.",
+      "Follow up: any additional requests that needed a follow-up or another email were done."
+     ]
+    ]
+   },
+   {
+    "key": "e",
+    "name": "Everything else",
+    "question": "Does the site work, look right and read well?",
+    "items": [
+     [],
+     [],
+     [],
+     [
+      "Site functionality: all elements work correctly (links, forms, buttons and so on). Social icons are fine without links if none were provided.",
+      "Aesthetic and visual appeal: the site looks polished and professional, and the fonts, colors and images match the client’s branding and style preferences.",
+      "Error-checking: no spelling, grammar or formatting issues."
      ]
     ]
    }

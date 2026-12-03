@@ -356,6 +356,11 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   is kept as long as the 1x1, and screenshots follow the 1x1 picture rule (the owner's call: "pasted emails are fine to
   keep as long as the 1x1 is retained for. the image should follow the image retention"). A 90-day limit on emails and
   screenshots was turned down.
+- Five CARE rubrics (Dec 3): Chat, ATSR (support tickets) and Website (builds) join Call and Email, each its own
+  versioned rubric per department, edited in the same place. Their starting text is the crew's own rubrics; the internal
+  wiki link and a person's name in the Chat rubric were left out (it says to ask your lead). The Website rubric came with
+  criteria only, no wording per score, so its criteria sit under score 3 and the other scores start empty for the leads to
+  fill in. A chat or ticket review can carry a link, pasted text and screenshots; a website review a link and screenshots.
 - CARE self-review (Nov 24): the manager, after finishing their own review, can ask the agent to score the same call or
   email first; the agent sees the comparison as soon as they finish. The agent's score is final; once it's in, the
   manager's review can't be changed or removed either. The manager can show their review any time instead. The agent is

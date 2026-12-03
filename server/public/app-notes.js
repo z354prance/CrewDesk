@@ -45,7 +45,7 @@ function editorHtml(id, opts) {
       menu('emoji', ic('smile'), 'Emoji', '<span class="emgrid">' + EMOJI.map((e) => '<button type="button" data-act="edEmoji" data-ed="' + id + '" data-v="' + e + '">' + e + '</button>').join('') + '</span>') +
       (opts.members && opts.members.length ? menu('mention', '@', 'Mention someone', opts.members.map((m) => '<button type="button" class="mlist" data-act="edMention" data-ed="' + id + '" data-id="' + m.id + '" data-u="' + esc(m.username) + '">' + esc(m.name) + ' <span class="muted">@' + esc(m.username) + '</span></button>').join('')) : '') +
       b('removeFormat', ic('close'), 'Clear formatting') + (opts.help === false ? '' : b('help', '?', 'How to format')) +
-      (opts.care ? '<span class="tsep"></span>' + menu('care', ic('care') + ' CARE', 'CARE review', '<button type="button" class="mlist" data-act="careStart" data-v="call">Call review</button><button type="button" class="mlist" data-act="careStart" data-v="email">Email review</button>' + (opts.care.rubric ? '<span class="tpopsep"></span><a class="mlist muted" href="#/care/rubrics">Edit the rubric</a>' : '')) +
+      (opts.care ? '<span class="tsep"></span>' + menu('care', ic('care') + ' CARE', 'CARE review', '<button type="button" class="mlist" data-act="careStart" data-v="call">Call review</button><button type="button" class="mlist" data-act="careStart" data-v="email">Email review</button><button type="button" class="mlist" data-act="careStart" data-v="chat">Chat review</button><button type="button" class="mlist" data-act="careStart" data-v="atsr">ATSR review</button><button type="button" class="mlist" data-act="careStart" data-v="website">Website review</button>' + (opts.care.rubric ? '<span class="tpopsep"></span><a class="mlist muted" href="#/care/rubrics">Edit the rubric</a>' : '')) +
         '' : '') +
       (opts.audio ? '<button type="button" class="tbtn" data-act="edAudioPick" data-ed="' + id + '" title="Attach a call recording (kept 90 days)" aria-label="Attach a call recording">' + ic('play') + ' Recording</button><input type="file" class="edaudio" accept="audio/*,.mp3,.m4a,.wav,.ogg" data-change="edAudio" data-ed="' + id + '" hidden>' : '') +
       (opts.nums ? '<span class="tmenu" id="' + (id === 'cpEd' ? 'cpNumbers' : id + 'Numbers') + '" hidden><button type="button" class="tbtn" data-act="edMenu" data-ed="' + id + '" data-menu="nums" title="Insert a week from Agent metrics" aria-label="Insert a week from Agent metrics" aria-haspopup="true">' + ic('chart') + ' Week’s numbers</button><span class="tpop" data-pop="nums" hidden></span></span>' : '') + '</div>' +
@@ -1232,7 +1232,7 @@ function ooMgrNotes(t, e, other) {
 }
 // A day's CARE review, under that day's notes: the call or email, the four letter scores, the final score (their average), and
 // for each letter the descriptors that applied and the comment. write: the manager, or a shadow the agent let in.
-const CARE_KIND = { call: 'Call', email: 'Email' };
+const CARE_KIND = { call: 'Call', email: 'Email', chat: 'Chat', atsr: 'ATSR', website: 'Website' }, CARE_NOUN = { call: 'call', email: 'email', chat: 'chat', atsr: 'ticket', website: 'website' };
 // this month's CARE reviews in a 1x1: the average final score and how many
 const careMonth = (m, from) => (m ? '<p class="caremonth">' + ic('care') + ' CARE this month' + (from ? ' with ' + esc(from) : '') + ': <b>' + m.avg.toFixed(1) + '</b> average · ' + m.n + (m.n === 1 ? ' review' : ' reviews') + '</p>' : '');
 // The call or email a review is about: a link, a recording (gone after 90 days), the pasted email and its screenshots.
@@ -1242,10 +1242,10 @@ function careMedia(m, kind, open) {
   const parts = [];
   if (m.audio && m.audio.url) parts.push('<div class="careaud">' + ic('music') + '<audio controls controlslist="nodownload" preload="none" src="' + esc(m.audio.url) + '"></audio><small>Kept until ' + monDay(zd(m.audio.until)) + '</small></div>');
   else if (m.audio && m.audio.gone) parts.push('<p class="caresub">' + ic('music') + ' Call recording removed after 90 days.</p>');
-  if (m.link) parts.push('<a class="carelink" href="' + esc(m.link) + '" target="_blank" rel="noopener noreferrer">' + ic('link') + ' Open the ' + (kind === 'call' ? 'call recording' : 'email') + '</a>');
-  if (kind === 'email' && (m.text || (m.shots && m.shots.length))) {
+  if (m.link) parts.push('<a class="carelink" href="' + esc(m.link) + '" target="_blank" rel="noopener noreferrer">' + ic('link') + ' Open the ' + (kind === 'call' ? 'call recording' : CARE_NOUN[kind] || 'email') + '</a>');
+  if (kind !== 'call' && (m.text || (m.shots && m.shots.length))) {
     const what = [m.text ? 'Pasted text' : '', m.shots && m.shots.length ? m.shots.length + ' screenshot' + (m.shots.length === 1 ? '' : 's') : ''].filter(Boolean).join(' and ');
-    parts.push('<details class="caremail" open><summary>' + ic('mail') + ' The email<small>' + what + '</small></summary>' + (m.text ? '<div class="caremtxt">' + esc(m.text) + '</div>' : '') +
+    parts.push('<details class="caremail" open><summary>' + ic(kind === 'website' ? 'image' : 'mail') + ' The ' + (CARE_NOUN[kind] || 'email') + '<small>' + what + '</small></summary>' + (m.text ? '<div class="caremtxt">' + esc(m.text) + '</div>' : '') +
       (m.shots && m.shots.length ? '<div class="cgshots">' + m.shots.map((u, i) => '<a class="cgshot" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer"><img src="' + esc(u) + '" alt="Screenshot ' + (i + 1) + '" loading="lazy"></a>').join('') + '</div>' : '') + '</details>');
   }
   return parts.length ? '<div class="caremedia">' + parts.join('') + '</div>' : '';
@@ -1270,7 +1270,7 @@ function careBlock(c, threadId, write, from) {
   if (!c) return '';
   const pr = String(threadId)[0] === 'p';   // a practice 1x1's review (Manager shadow): no rubric page, no follow-ups
   const at = ' data-id="' + threadId + '" data-date="' + c.date + '"', fin = c.final == null ? '–' : c.final.toFixed(1);
-  const what = c.kind === 'call' ? 'call' : 'email';
+  const what = CARE_NOUN[c.kind] || 'call';
   // the agent, asked to score it first: which call or email it was, and the button to score it (none of the writer's scores)
   if (c.pending) {
     const mgr = esc(String(c.self.manager || 'Your manager').split(' ')[0]), started = (c.self.letters || []).some((l) => l.level != null);
@@ -1320,7 +1320,7 @@ async function ooPrepOpen(id) {
     .concat(P.followups.done.map((f) => item('Follow-up done: ' + f.text, '<s>' + esc(f.text) + '</s> <span class="muted">done ' + mdate(f.at) + '</span>'))));
   sec('trophy', 'Goals', P.goals.map((g) => item('Goal: ' + g.title + (g.due ? ' (due ' + dshort(g.due) + ')' : '') + (g.note ? '. Latest: ' + g.note.text : ''),
     '<b>' + esc(g.title) + '</b>' + (g.due ? ' <span class="pill' + (g.late ? ' bad' : g.soon ? ' warn' : '') + '">' + (g.late ? 'Past its date, ' : 'Due ') + dshort(g.due) + '</span>' : '') + (g.note ? '<small class="muted prepsub">Latest: ' + esc(g.note.text) + ' · ' + mdate(g.note.at) + '</small>' : '<small class="muted prepsub">No progress notes yet</small>'))));
-  sec('care', 'CARE reviews', P.care.map((r) => { const k = r.kind === 'email' ? 'Email' : 'Call', f = r.final != null ? (+r.final).toFixed(2) : '—';
+  sec('care', 'CARE reviews', P.care.map((r) => { const k = CARE_KIND[r.kind] || 'Call', f = r.final != null ? (+r.final).toFixed(2) : '—';
     return item('CARE ' + k.toLowerCase() + ' review on ' + dshort(r.date) + ': ' + f + (r.low ? ' (lowest: ' + r.low.key + (r.low.name ? ', ' + r.low.name : '') + ')' : ''), k + ' review · ' + dshort(r.date) + ' · <b>' + f + '</b>' + (r.low ? ' <span class="muted">lowest ' + esc(r.low.key) + (r.low.name ? ', ' + esc(r.low.name) : '') + '</span>' : '')); }),
     P.careMonth ? 'This month: ' + P.careMonth.avg.toFixed(1) + ' over ' + P.careMonth.n + (P.careMonth.n === 1 ? ' review' : ' reviews') : '');
   sec('learn', 'Crosstrain', P.crosstrain.map((x) => item('Crosstrain: ' + x.skill + ' is now ' + x.level, esc(x.skill) + ' → <b>' + esc(x.level) + '</b> <span class="muted">' + mdate(x.at) + '</span>')));

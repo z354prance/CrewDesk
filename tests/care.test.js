@@ -1,5 +1,5 @@
 'use strict';
-// CARE reviews: a scored call or email review inside an agent's 1x1. The 1x1 rule decides who sees one (the two people,
+// CARE reviews: a scored call, email, chat, ticket or website review inside an agent's 1x1. The 1x1 rule decides who sees one (the two people,
 // the director read-only, a shadow the agent let in; never admins); the department's leads edit the rubrics.
 const test = require('node:test'), assert = require('node:assert/strict');
 const path = require('node:path');
@@ -22,6 +22,30 @@ test('CARE reviews', async (t) => {
     assert.deepEqual(g.rubrics.email.body.levels, ['Not at all', 'Almost', 'Yes', 'Definitely']);
     assert.equal(g.rubrics.call.body.letters[0].items.length, 4); assert.equal(g.rubrics.call.version, 1);
     assert.equal(g.rubrics.call.body.tips.length, 4);
+    // five rubrics: Call, Email, Chat, ATSR (tickets) and Website (builds)
+    assert.deepEqual(Object.keys(g.rubrics).sort(), ['atsr', 'call', 'chat', 'email', 'website']);
+    assert.deepEqual(g.rubrics.atsr.body.letters.map((l) => l.name), ['Communication', 'Accuracy', 'Resolution & ticket completion', 'Everything else']);
+    assert.deepEqual(g.rubrics.atsr.body.levels, ['Not at all', 'Needs improvement', 'Acceptable', 'Excellent']);
+    assert.equal(g.rubrics.chat.body.letters[0].name, 'Care about helping the client');
+    assert.deepEqual(g.rubrics.website.body.letters.map((l) => l.name), ['Connect', 'Answer', 'Respond', 'Everything else']);
+    for (const k of ['chat', 'atsr', 'website']) assert.equal(g.rubrics[k].version, 1);
+    // the rubric page lists them all too
+    const all5 = (await W.dina.get('/api/care/rubrics')).json;
+    assert.ok(JSON.stringify(all5).includes('Resolution & ticket completion'));
+  });
+
+  await t.test('a chat, ticket or website review: its own rubric; pasted text for a chat or ticket, never a website', async () => {
+    const d = day(-10);
+    for (const kind of ['chat', 'atsr', 'website']) {
+      const r = await W.tay.put(base, { ...all([2, 3, 2, 3]), date: d, kind, media: { link: 'https://tickets.example.com/' + kind, text: 'Hello there' } });
+      assert.equal(r.status, 200, r.text); assert.equal(r.json.review.kind, kind); assert.equal(r.json.review.final, 2.5);
+      assert.equal(r.json.review.media.link, 'https://tickets.example.com/' + kind);
+      assert.equal(r.json.review.media.text, kind === 'website' ? undefined : 'Hello there');
+      assert.equal((await thread(W.jake)).entries.find((e) => e.date === d).care.kind, kind, 'the agent reads it in the 1x1');
+    }
+    assert.equal((await W.tay.put(base, { ...all([2, 3, 2, 3]), date: d, kind: 'fax' })).status, 400);
+    assert.equal((await W.admin.get(base + '?date=' + d)).status, 403, 'never admins');
+    assert.equal((await W.tay.del(base + '?date=' + d)).status, 200);
   });
 
   await t.test('a draft can miss letters; finishing needs all four; the final score is the average', async () => {
@@ -30,7 +54,7 @@ test('CARE reviews', async (t) => {
     assert.match((await W.tay.put(base, all([3, null, 2, null]))).json.error, /Still to do: A, E/);
     assert.equal((await W.tay.put(base, all([3, 4, 2, 3]))).status, 400);
     assert.equal((await W.tay.put(base, all([3, 3, 2, 3], { account: 'javascript:alert(1)' }))).status, 400);
-    assert.equal((await W.tay.put(base, all([3, 3, 2, 3], { kind: 'chat' }))).status, 400);
+    assert.equal((await W.tay.put(base, all([3, 3, 2, 3], { kind: 'fax' }))).status, 400);
     assert.equal((await W.tay.put(base, all([3, 3, 2, 3], { noted: 'last week' }))).status, 400);
     assert.equal((await thread(W.jake)).entries.length, 0, 'the agent doesn’t see a draft');
     assert.equal((await thread(W.tay)).entries[0].care.draft, true, 'the writer does');

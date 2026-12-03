@@ -1,12 +1,12 @@
 'use strict';
-// CARE reviews (decided Nov 17): a scored review of one call or email, kept inside a 1x1.
+// CARE reviews (decided Nov 17): a scored review of one call, email, chat, ticket or website build, kept inside a 1x1.
 //
-//  - A department keeps two rubrics, Call and Email. Each has four letters (C, A, R, E); a letter is scored 0 to 3 and every
+//  - A department keeps five rubrics: Call, Email, Chat, ATSR (support tickets) and Website (builds). Each has four letters (C, A, R, E); a letter is scored 0 to 3 and every
 //    score has a list of descriptors. The department's director and the managers who own a team in it edit them; every change
 //    is a new version, and a review keeps the wording it was scored with. A team outside a department has its own copy,
 //    edited by its manager (kept under minus the team's id). Everyone starts from care-rubric.js.
 //  - One review per 1x1 day, only in an agent's 1x1 (never a director's 1x1 with a manager). Whoever writes that day writes
-//    the review: the manager, or a shadow the agent let in (labeled). It holds the kind (call or email), a link to the
+//    the review: the manager, or a shadow the agent let in (labeled). It holds the kind (call, email, chat, atsr or website), a link to the
 //    account, the date of the note, and per letter the score, the descriptors that applied and a comment. The final score is
 //    the average of the four letters. A draft is only shown to the people who can write it.
 //  - Privacy is the 1x1 rule: the two people in the thread, the agent's director (read-only), a shadow the agent let in; never
@@ -14,7 +14,7 @@
 //  - Team overview shows each agent's average final score for the current month, only to someone who can read that 1x1
 //    (their manager; the director). Never a shared manager, an agent or an admin.
 //  - The call or email itself (decided Nov 24): a review can carry a link (to the recording or the email), an uploaded call
-//    recording (a 1x1 recording: kept 90 days, see pruneAudio in teamnotes.js), and for an email its pasted text and
+//    recording (a 1x1 recording: kept 90 days, see pruneAudio in teamnotes.js), and for an email, chat or ticket its pasted text and
 //    screenshots (1x1 pictures). It's all in `media`, so the picture clean-up sees what's in use and a move rewrites the links.
 //    The pasted text is part of the review: kept as long as the review, in the manager's team backup with it.
 //  - Self-review (decided Nov 24): finishing a review, the writer can ask the agent to score the same call or email first
@@ -37,7 +37,12 @@ module.exports = function setupCare(x) {
   // the call or email (media, JSON) and the agent's own score (self_*): see the notes at the top
   for (const [col, def] of [['media', "TEXT NOT NULL DEFAULT '{}'"], ['self_ask', 'INTEGER NOT NULL DEFAULT 0'], ['self_data', 'TEXT'], ['self_final', 'REAL'], ['self_state', 'TEXT'], ['self_at', 'INTEGER']])
     if (!q('PRAGMA table_info(care_reviews)').all().some((c) => c.name === col)) db.exec('ALTER TABLE care_reviews ADD COLUMN ' + col + ' ' + def);
-  const KINDS = ['call', 'email'], KEYS = ['c', 'a', 'r', 'e'], MAX_LINES = 15, MAX_LINE = 400, MAX_COMMENT = 2000, MAX_EMAIL = 20000, MAX_SHOTS = 10, AUDIO_DAYS = 90;
+  // the kinds of review, each with its own rubric. A call can carry a recording; an email, chat or ticket its pasted text;
+  // everything but a call can carry screenshots
+  const KINDS = ['call', 'email', 'chat', 'atsr', 'website'], TEXT_KINDS = ['email', 'chat', 'atsr'];
+  const NOUN = { call: 'recording', email: 'email', chat: 'chat', atsr: 'ticket', website: 'website' };
+  const allKinds = (fn) => Object.fromEntries(KINDS.map((k) => [k, fn(k)]));
+  const KEYS = ['c', 'a', 'r', 'e'], MAX_LINES = 15, MAX_LINE = 400, MAX_COMMENT = 2000, MAX_EMAIL = 20000, MAX_SHOTS = 10, AUDIO_DAYS = 90;
   const line = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
 
   // ---------- rubrics ----------
@@ -70,10 +75,10 @@ module.exports = function setupCare(x) {
     });
     return out;
   }
-  route('GET', '/api/care/rubrics', ({ user }) => ({ depts: leadDepts(user).map((d) => ({ id: d.id, name: d.name, ...(d.team ? { team: true } : {}), call: rubricOut(rubricNow(d.id, 'call')), email: rubricOut(rubricNow(d.id, 'email')) })) }));
+  route('GET', '/api/care/rubrics', ({ user }) => ({ depts: leadDepts(user).map((d) => ({ id: d.id, name: d.name, ...(d.team ? { team: true } : {}), ...allKinds((k) => rubricOut(rubricNow(d.id, k))) })) }));
   route('PUT', '/api/care/rubrics', ({ user, body }) => {   // { dept, kind, body }: saved as a new version when something changed
     const dept = +(body && body.dept); if (!Number.isInteger(dept) || !leads(user, dept)) deny();
-    const kind = body && body.kind; if (!KINDS.includes(kind)) bad('Choose Call or Email.');
+    const kind = body && body.kind; if (!KINDS.includes(kind)) bad('Choose which rubric.');
     const cur = rubricNow(dept, kind), next = JSON.stringify(cleanBody(body.body, json(cur.body, DEFAULTS[kind])));
     if (next !== cur.body) { q('INSERT INTO care_rubrics(department_id,kind,version,body,created_by,created_at) VALUES(?,?,?,?,?,?)').run(dept, kind, cur.version + 1, next, user.id, now());
       audit(user.id, 'care.rubric_changed', { detail: { department: dept, kind } }); }
@@ -113,13 +118,14 @@ module.exports = function setupCare(x) {
   function cleanMedia(t, kind, M) {
     M = M && typeof M === 'object' ? M : {}; const out = {};
     const link = String(M.link == null ? '' : M.link).trim();
-    if (link) { if (link.length > 500 || !/^https?:\/\/[^\s<>"']+$/i.test(link)) bad('The link to the ' + (kind === 'call' ? 'recording' : 'email') + ' should be a web address that starts with http:// or https://.'); out.link = link; }
+    if (link) { if (link.length > 500 || !/^https?:\/\/[^\s<>"']+$/i.test(link)) bad('The link to the ' + NOUN[kind] + ' should be a web address that starts with http:// or https://.'); out.link = link; }
     const own = (url, what) => { const m = new RegExp('^/api/oneones/' + t.id + '/' + what + '/(\\d+)$').exec(String(url || '')); if (!m) return null;
       return q("SELECT id FROM note_images WHERE id=? AND scope='oneone' AND scope_id=? AND mime " + (what === 'audio' ? "LIKE 'audio/%'" : "NOT LIKE 'audio/%'")).get(+m[1], t.id) ? url : null; };
     if (kind === 'call' && M.audio) { const a = own(M.audio, 'audio'); if (!a) bad('That recording isn’t in this 1x1. Upload it again.'); out.audio = a; }
-    if (kind === 'email') {
-      const text = String(M.text == null ? '' : M.text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
-      if (text.length > MAX_EMAIL) bad('The pasted email is too long. Keep it under ' + MAX_EMAIL.toLocaleString('en-US') + ' characters, or add screenshots instead.');
+    if (kind !== 'call') {
+      // pasted text only for an email, chat or ticket (a website is shown with screenshots): anything else is dropped, as for a call
+      const text = !TEXT_KINDS.includes(kind) ? '' : String(M.text == null ? '' : M.text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
+      if (text.length > MAX_EMAIL) bad('The pasted ' + NOUN[kind] + ' is too long. Keep it under ' + MAX_EMAIL.toLocaleString('en-US') + ' characters, or add screenshots instead.');
       if (text) out.text = text;
       const shots = (Array.isArray(M.shots) ? M.shots : []).map((u) => own(u, 'images'));
       if (shots.some((u) => !u)) bad('A screenshot isn’t in this 1x1. Add it again.');
@@ -138,7 +144,7 @@ module.exports = function setupCare(x) {
   route('GET', '/api/oneones/:id/care', ({ user, params, url }) => {
     const t = careThread(user, params.id, true), d = url.searchParams.get('date'); if (!isDate(d)) bad('Choose a date.');
     const cur = liveFor(t.id, d), dept = deptOfThread(t);
-    return { review: cur ? reviewOut(cur, { t, user }) : null, rubrics: { call: rubricOut(rubricFor(t, 'call', cur)), email: rubricOut(rubricFor(t, 'email', cur)) }, canRubric: leads(user, dept),
+    return { review: cur ? reviewOut(cur, { t, user }) : null, rubrics: allKinds((k) => rubricOut(rubricFor(t, k, cur))), canRubric: leads(user, dept),
       canAsk: !isArchive(t) && !t.held_dept, agent: nameOf(t.agent_id) };
   });
   // { date, kind, account, noted, letters: { c: { level, picked: [index], comment } }, done }
@@ -165,7 +171,7 @@ module.exports = function setupCare(x) {
   });
   // what was sent for a review, checked and scored against the rubric (pick(kind) gives the rubric to use)
   function scored(B, pick) {
-    if (!KINDS.includes(B.kind)) bad('Choose Call or Email.');
+    if (!KINDS.includes(B.kind)) bad('Choose the kind of review.');
     const account = String(B.account == null ? '' : B.account).trim();
     if (account && (account.length > 500 || !/^https?:\/\/[^\s<>"']+$/i.test(account))) bad('The account link should be a web address that starts with http:// or https://.');
     const noted = String(B.noted == null ? '' : B.noted).trim(); if (noted && !isDate(noted)) bad('Choose the date the note was left.');
@@ -235,10 +241,10 @@ module.exports = function setupCare(x) {
   route('GET', '/api/oneones/:id/care/rubric', ({ user, params, url }) => {
     const t = careThread(user, params.id, false), cur = liveFor(t.id, url.searchParams.get('date'));
     if (!cur || (cur.state !== 'done' && !canWriteDay(user, t))) deny();
-    const other = cur.kind === 'call' ? 'email' : 'call', own = rubricFor(t, cur.kind, cur), now2 = rubricNow(deptOfThread(t), cur.kind);
+    const own = rubricFor(t, cur.kind, cur), now2 = rubricNow(deptOfThread(t), cur.kind);
     return { thread: t.id, date: cur.date, kind: cur.kind, noted: cur.noted_on, mine: t.agent_id === user.id, name: nameOf(t.agent_id),
       scores: waiting(cur, t) && t.agent_id === user.id ? {} : Object.fromEntries((json(cur.data, {}).letters || []).map((l) => [l.key, l.level])),   // never the manager's scores before the agent has scored
-      rubrics: { [cur.kind]: { ...rubricOut(own), newer: now2.version > own.version }, [other]: rubricOut(rubricNow(deptOfThread(t), other)) } };
+      rubrics: allKinds((k) => (k === cur.kind ? { ...rubricOut(own), newer: now2.version > own.version } : rubricOut(rubricNow(deptOfThread(t), k)))) };
   });
 
   // ---------- Team overview: each agent's average this month ----------
@@ -302,8 +308,8 @@ module.exports = function setupCare(x) {
       // the call or email: links and text as they were; screenshots only when teamdata.js put them back in this 1x1
       const M = r.media && typeof r.media === 'object' ? r.media : {}, media = {};
       if (/^https?:\/\/[^\s<>"']+$/i.test(String(M.link || '')) && String(M.link).length <= 500) media.link = String(M.link);
-      if (r.kind === 'email' && typeof M.text === 'string' && M.text.trim()) media.text = M.text.trim().slice(0, MAX_EMAIL);
-      const shots = r.kind === 'email' && Array.isArray(M.shots) ? M.shots.filter((u) => new RegExp('^/api/oneones/' + threadId + '/images/\\d+$').test(String(u))).slice(0, MAX_SHOTS) : []; if (shots.length) media.shots = shots;
+      if (TEXT_KINDS.includes(r.kind) && typeof M.text === 'string' && M.text.trim()) media.text = M.text.trim().slice(0, MAX_EMAIL);
+      const shots = r.kind !== 'call' && Array.isArray(M.shots) ? M.shots.filter((u) => new RegExp('^/api/oneones/' + threadId + '/images/\\d+$').test(String(u))).slice(0, MAX_SHOTS) : []; if (shots.length) media.shots = shots;
       const S = r.self && Array.isArray(r.self.letters) ? lettersIn(r.self.letters) : null, sFinal = S ? average(S) : null;
       q('INSERT INTO care_reviews(thread_id,date,kind,account_link,noted_on,data,final,rubric_id,state,by_shadow,created_by,created_at,updated_by,updated_at,media,self_ask,self_data,self_final,self_state,self_at) VALUES(?,?,?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(threadId, r.date, r.kind, account, isDate(r.noted) ? r.noted : '', JSON.stringify({ letters }), final, 'done', r.shadow ? 1 : 0, userId, +r.created_at > 0 ? +r.created_at : now(), userId, now(),
@@ -321,7 +327,7 @@ module.exports = function setupCare(x) {
     row: (pid) => { const r = q('SELECT * FROM practice_care WHERE practice_id=?').get(pid); return r && !r.removed_at ? r : null; },
     rubric(teamId, kind, cur) { const own = cur && cur.kind === kind && cur.rubric_id ? q('SELECT * FROM care_rubrics WHERE id=?').get(cur.rubric_id) : null; return own || rubricNow(deptOfTeam(teamId) || (teamId ? -teamId : 0), kind); },
     out(pid, mine) { const r = practice.row(pid); return r && (mine || r.state === 'done') ? reviewOut({ ...r, id: pid, date: '' }) : null; },
-    get(p) { const cur = practice.row(p.id); return { review: cur ? reviewOut({ ...cur, id: p.id, date: '' }) : null, rubrics: { call: rubricOut(practice.rubric(p.team_id, 'call', cur)), email: rubricOut(practice.rubric(p.team_id, 'email', cur)) }, canRubric: false }; },
+    get(p) { const cur = practice.row(p.id); return { review: cur ? reviewOut({ ...cur, id: p.id, date: '' }) : null, rubrics: allKinds((k) => rubricOut(practice.rubric(p.team_id, k, cur))), canRubric: false }; },
     put(p, user, B) { const cur = practice.row(p.id), { account, noted, letters, rub } = scored(B, (kind) => practice.rubric(p.team_id, kind, cur));
       q(`INSERT INTO practice_care(practice_id,kind,account_link,noted_on,data,final,rubric_id,state,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(practice_id) DO UPDATE SET kind=excluded.kind, account_link=excluded.account_link, noted_on=excluded.noted_on, data=excluded.data, final=excluded.final, rubric_id=excluded.rubric_id, state=excluded.state, updated_by=excluded.updated_by, updated_at=excluded.updated_at, removed_at=NULL`)
