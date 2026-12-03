@@ -361,6 +361,13 @@ body.fpdragging .fprow[data-fdrop]{box-shadow:inset 0 0 0 1px color-mix(in srgb,
 :root[data-theme=dark] .new-flag{color:var(--x-new-flag-dk-fg)}
 .tn-post{padding:14px 20px;display:flex;flex-direction:column;gap:8px}
 .tn-post.unseen{box-shadow:inset 4px 0 0 var(--accent)}
+/* the agent's own words in a 1x1: set apart from the manager's notes */
+.ooag{padding:12px 20px;display:flex;flex-direction:column;gap:6px;margin-top:8px;border-left:3px solid var(--accent-soft2);border-radius:0 var(--r-md) var(--r-md) 0}
+.ooag.unseen{border-left-color:var(--accent)}
+.ooagtx{max-width:78ch;white-space:normal}
+.ooagask{margin:8px 0 0}
+.ooagform{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}.ooagform textarea{width:100%;resize:vertical}
+.ooagnext{margin-bottom:12px}.ooagnext .ooag{margin-top:0}
 .tn-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--faint);flex-wrap:wrap}
 .tn-meta b{color:var(--ink);font-size:13px}
 .reacts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -3511,6 +3518,10 @@ a.lsrow:hover b{color:var(--accent)}
 .wxset .row input,.wxset .row select{height:36px}
 .wxbigradar{display:block;max-width:100%;margin:10px auto;border-radius:var(--r-md)}
 .wxbanner{display:flex;align-items:center;gap:10px;margin:0 0 14px}.wxbanner svg{width:18px;height:18px;flex:none}.wxbanner .linkbtn{margin-left:auto}
+/* severe weather Warnings for leads (Today board): until someone says Got it */
+.wxleads{margin:0 0 14px;border-color:var(--amber)}.wxleads h2{display:flex;align-items:center;gap:8px;font-size:15px;margin:0 0 8px}.wxleads h2 svg{color:var(--amber)}
+.wxlead{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.wxlead:first-of-type{border-top:0}.wxlead>svg{width:18px;height:18px;flex:none;color:var(--amber)}
+.wxlead>span{flex:1;min-width:0}.wxleadsub{display:block;font-size:12px}.wxlead.seen>svg{color:var(--faint)}
 
 /* Outage board: "I got a call about this" */
 .obcall{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0 4px}.obcall .btn svg{width:16px;height:16px}
@@ -3685,3 +3696,15 @@ button.slc{cursor:pointer;font:inherit}
 .brc.rest{transform:scale(.7);transition:none}.brc.in{transform:scale(1)}.brc.hold{transform:scale(1);transition:none}.brc.out{transform:scale(.55);transition-duration:6s}
 .brbtn{display:flex;justify-content:center}
 .ptpk .pg-halo{display:none}
+/* Glitter bombs (glitter.js): the card, and the overlay that never takes a click except Sweep up */
+.glcard .glrow{display:flex;gap:12px;align-items:center}.glcard .glrow p{margin:0}
+.glbomb{width:110px;height:120px;overflow:visible;transform-origin:50% 60%}.glbomb.glmini{width:46px;height:50px;flex:none}
+.glbomb .glfuse{fill:none;stroke:var(--amber);stroke-width:4;stroke-linecap:round}.glbomb .glspark{fill:var(--amber);opacity:0}.glov .glbomb .glspark{opacity:1}
+.glbomb .glcap{fill:var(--muted)}.glbomb .glbody{fill:var(--ink)}.glbomb .glshine{fill:var(--panel);opacity:.35}.glbomb .glspk{fill:var(--accent)}
+.glsend{display:flex;gap:8px;margin:10px 0 4px}.glsend select{flex:1;min-width:0;height:32px}
+.glopt{display:flex;gap:8px;align-items:center;font-size:13px;margin-top:8px;color:var(--muted)}
+.glov{position:fixed;inset:0;z-index:9000;pointer-events:none}.glov canvas{position:absolute;inset:0;width:100%;height:100%}
+.glstage{position:absolute;top:50%;transform:translate(-50%,-62%);display:flex;flex-direction:column;align-items:center;gap:10px;transition:transform .2s,opacity .2s}
+.glstage.boom{transform:translate(-50%,-62%) scale(1.6);opacity:0}
+.glwho{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-pill);padding:6px 14px;font-size:13px;font-weight:600;white-space:nowrap}
+.glsweep{position:absolute;right:24px;bottom:24px;pointer-events:auto}

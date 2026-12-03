@@ -4,8 +4,8 @@
 (function () {
 'use strict';
 const D = window.CDFUNDATA;
-const KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'solitaire', 'merge', 'ladder', 'breathe', 'pet', 'badges', 'month'];
-const LABEL = { solitaire: 'Solitaire', merge: 'Merge tiles', ladder: 'Word ladder', breathe: 'One-minute breather', pet: 'Desk pet', word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', puzzle: 'Daily puzzle', sudoku: 'Sudoku', lights: 'Lights out', mines: 'Mini minesweeper', tiles: 'Sliding tiles', number: 'Make the number', typing: 'Typing sprint', memory: 'Memory match', badges: 'Badges', month: 'This month' };
+const KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'solitaire', 'merge', 'ladder', 'breathe', 'pet', 'glitter', 'badges', 'month'];
+const LABEL = { solitaire: 'Solitaire', merge: 'Merge tiles', ladder: 'Word ladder', breathe: 'One-minute breather', pet: 'Desk pet', glitter: 'Glitter bomb', word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', puzzle: 'Daily puzzle', sudoku: 'Sudoku', lights: 'Lights out', mines: 'Mini minesweeper', tiles: 'Sliding tiles', number: 'Make the number', typing: 'Typing sprint', memory: 'Memory match', badges: 'Badges', month: 'This month' };
 const F = { stretchAdd: 0, riddleOpen: '', data: {} };
 const todayStr = () => iso(nowZ());
 const dayNum = (s) => Math.floor(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5);
@@ -400,13 +400,14 @@ function monthCard(C) {
     '<p class="fnlegend"><span><i class="fndot hol"></i>Holiday</span><span><i class="fndot pto"></i>Time off</span><span><i class="fndot ev"></i>Team event</span></p>', 'dfun');
 }
 
-const RENDER = { solitaire: () => solitaireCard(F.data.solitaire), merge: () => mergeCard(F.data.merge), ladder: () => ladderCard(F.data.ladder), breathe: breatheCard, pet: () => (window.CDPET ? window.CDPET.card() : card('Desk pet', '', '<p class="sub">Loading…</p>', 'dfun')), word: wordCard, history: historyCard, riddle: riddleCard, funfact: factCard, stretch: stretchCard, trivia: () => triviaCard(F.data.trivia), puzzle: () => puzzleCard(F.data.puzzle), sudoku: () => sudokuCard(F.data.sudoku), lights: () => lightsCard(F.data.lights), mines: () => minesCard(F.data.mines), tiles: () => tilesCard(F.data.tiles), number: () => numberCard(F.data.number), typing: () => typingCard(F.data.typing), memory: () => memoryCard(F.data.memory), badges: () => badgesCard(F.data.badges), month: () => monthCard(F.data.month) };
+const RENDER = { solitaire: () => solitaireCard(F.data.solitaire), merge: () => mergeCard(F.data.merge), ladder: () => ladderCard(F.data.ladder), breathe: breatheCard, pet: () => (window.CDPET ? window.CDPET.card() : card('Desk pet', '', '<p class="sub">Loading…</p>', 'dfun')), glitter: () => (window.CDGLITTER ? window.CDGLITTER.card() : card('Glitter bomb', '', '<p class="sub">Loading…</p>', 'dfun')), word: wordCard, history: historyCard, riddle: riddleCard, funfact: factCard, stretch: stretchCard, trivia: () => triviaCard(F.data.trivia), puzzle: () => puzzleCard(F.data.puzzle), sudoku: () => sudokuCard(F.data.sudoku), lights: () => lightsCard(F.data.lights), mines: () => minesCard(F.data.mines), tiles: () => tilesCard(F.data.tiles), number: () => numberCard(F.data.number), typing: () => typingCard(F.data.typing), memory: () => memoryCard(F.data.memory), badges: () => badgesCard(F.data.badges), month: () => monthCard(F.data.month) };
 // fetch what the cards that are on Home need
 async function homeData(on) {
   const t = nowZ(), get = (k, p) => (on.includes(k) ? api('GET', p).catch(() => null) : null);
   const [trivia, puzzle, badges, sudoku, month] = await Promise.all([get('trivia', '/api/fun/trivia'), get('puzzle', '/api/fun/puzzle'), get('badges', '/api/fun/badges'), get('sudoku', '/api/fun/sudoku'),
     get('month', '/api/cal?from=' + iso(new Date(t.getFullYear(), t.getMonth(), 1)) + '&to=' + iso(new Date(t.getFullYear(), t.getMonth() + 1, 0)))]);
   Object.assign(F.data, { trivia, puzzle, badges, sudoku, month });
+  if (on.includes('glitter')) await needJs('glitter').then(() => window.CDGLITTER.load()).catch(() => null);   // glitter bombs (glitter.js)
   if (on.includes('pet')) await needJs('pet').then(() => window.CDPET.load()).then(() => window.CDPET.boot()).catch(() => null);   // the desk pet (pet.js)
   const gs = await Promise.all(GK.map((k) => get(k, '/api/fun/' + k))); GK.forEach((k, i) => { if (k === 'typing' && TY.start && F.data.typing) return; F.data[k] = gs[i]; });   // a sprint under way keeps its words
   if (badges && badges.fresh && badges.fresh.length) setTimeout(() => badgePop(badges.fresh), 600);

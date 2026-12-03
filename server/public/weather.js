@@ -120,5 +120,34 @@
   document.addEventListener('mouseover', (e) => { const i = e.target.closest && e.target.closest('.wxradar img'); if (i && !i.dataset.still) { i.dataset.still = i.src; i.src = i.dataset.loop; } });
   document.addEventListener('mouseout', (e) => { const i = e.target.closest && e.target.closest('.wxradar img'); if (i && i.dataset.still && !i.contains(e.relatedTarget)) { i.src = i.dataset.still; delete i.dataset.still; } });
   document.addEventListener('error', (e) => { if (e.target && e.target.closest && e.target.closest('.wxradar') && !e.target.dataset.failed) { e.target.dataset.failed = '1'; e.target.closest('.wxradar').innerHTML = '<span class="muted">The radar picture isn’t available right now.</span>'; } }, true);
-  window.CDWEATHER = { homeData, homeTile, banner, card, daysOf, wicon };
+  // ---------- Warnings for leads ----------
+  // An agent's browser checks the National Weather Service for Warnings at their Weather ZIP every 10 minutes while they're
+  // signed in, and sends CrewDesk only each warning's name and end time. The ZIP and the point stay here.
+  let WATCH = 0;
+  async function watchTick() {
+    const w = wx(); if (!w || !S.me || S.me.role !== 'agent' || !S.me.weather) return;
+    let al; try { al = await get(API + '/alerts/active?point=' + w.lat + ',' + w.lon); } catch { return; }
+    const ws = (al.features || []).map((a) => a.properties).filter((a) => a && /\bwarning\b/i.test(a.event || '')).map((a) => ({ event: a.event, ends: Date.parse(a.ends || a.expires) || null }));
+    const sig = JSON.stringify(ws), k = 'cd.wx.sent.' + S.me.id; let last = null; try { last = sessionStorage.getItem(k); } catch {}
+    if (sig === last || (!ws.length && last == null)) return;
+    try { await api('POST', '/api/weather/warnings', { warnings: ws }); try { sessionStorage.setItem(k, sig); } catch {} } catch {}
+  }
+  function watch() { if (WATCH) return; WATCH = setInterval(watchTick, 10 * 60e3); watchTick(); }
+  // what a lead sees: the warnings for their agents, each until someone acknowledges it
+  function leadRows(list) {
+    return list.map((a) => '<div class="wxlead' + (a.ack ? ' seen' : '') + '">' + ic('alert') + '<span><b>' + esc(a.name) + '</b>: ' + esc(a.event) + (a.over ? ' <span class="muted">(ended)</span>' : a.ends ? ' until ' + whenEnds(a.ends) : '') +
+      '<span class="muted wxleadsub">' + (a.ack ? 'Seen by ' + esc(a.ack.by) + ' · ' + when(a.ack.at) : 'Reported ' + when(a.at).replace(/^(Today|Yesterday)/, (x) => x.toLowerCase())) + ' · ' + esc(a.team.name) + '</span></span>' +
+      (a.ack ? '' : '<button type="button" class="btn sm" data-act="wxAck" data-id="' + a.id + '">Got it</button>') + '</div>').join('');
+  }
+  async function leadsBox(el, teamId) {
+    if (!el) return; let r; try { r = await api('GET', '/api/weather/leads?team=' + teamId); } catch { return; }
+    el.innerHTML = r.alerts.length ? '<section class="card pad wxleads"><h2>' + ic('alert') + ' Severe weather</h2>' + leadRows(r.alerts) + '</section>' : '';
+  }
+  ACT.wxAck = async (b) => {
+    const id = b.dataset.id; b.disabled = true;
+    try { await api('POST', '/api/weather/leads/' + id + '/ack', {}); } catch (e) { b.disabled = false; return toast(e.message); }
+    toast('Marked as seen for everyone.', { label: 'Undo', fn: async () => { try { await api('POST', '/api/weather/leads/' + id + '/ack', { undo: true }); } catch (e) { toast(e.message); } route(); } });
+    route();
+  };
+  window.CDWEATHER = { homeData, homeTile, banner, card, daysOf, wicon, watch, leadRows, leadsBox };
 })();

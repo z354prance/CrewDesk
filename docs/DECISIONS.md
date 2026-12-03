@@ -361,6 +361,19 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   wiki link and a person's name in the Chat rubric were left out (it says to ask your lead). The Website rubric came with
   criteria only, no wording per score, so its criteria sit under score 3 and the other scores start empty for the leads to
   fill in. A chat or ticket review can carry a link, pasted text and screenshots; a website review a link and screenshots.
+- The agent's own words in a 1x1 (Dec 3): one entry per 1x1 day, either "things I want to talk about" written before the
+  1x1 (it waits at the top and joins the next day the manager adds notes) or a response after, plus one response per CARE
+  review. It can't be changed once posted (Undo for a moment). The 1x1 rule for who reads it is unchanged. Turned down:
+  editing a response later, and a back-and-forth thread where the manager replies too.
+- Severe weather for leads (Dec 3): the agent's own browser reports NWS Warnings (not Watches or Advisories) at their
+  Weather ZIP while they're signed in: the warning's name and end time only, never the ZIP. The manager, director and a
+  shadow given the Today board see it on Today (or Needs your attention without Today) until one of them clicks Got it,
+  which clears it for all. Agents can't turn it off. Turned down: the server checking the NWS for every agent's ZIP (it
+  would keep ZIPs on the server and need a new outside address, though it would work while the agent is signed out).
+- Glitter bombs (Dec 3): a break card; anyone can send anyone one, anonymously and with no note (so it can't carry
+  anonymous messages), 3 a day; anyone can turn them off. It goes off right away (live), otherwise at the next sign-in: a
+  fuse, then glitter over the whole screen that fades after a minute or is swept up. Turned down: a note with it, and
+  confetti, hearts or holiday styles.
 - CARE self-review (Nov 24): the manager, after finishing their own review, can ask the agent to score the same call or
   email first; the agent sees the comparison as soon as they finish. The agent's score is final; once it's in, the
   manager's review can't be changed or removed either. The manager can show their review any time instead. The agent is

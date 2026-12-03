@@ -252,6 +252,13 @@ list of rules.
   writers of those notes, the team, a director, a shadow's manager or an admin, and never the audit log or a team's data
   export. Posting (or a shadow's Drafts first send) removes it. It lasts only while its author can still write those notes:
   `pruneDrafts()` drops it on the next page load of those notes and in an hourly sweep. 1x1s don't have it.
+- **The agent's own words in a 1x1** (`server/oneone-agent.js`, table `oneone_agent`; decided Dec 3): only the agent in the
+  thread writes (`POST /api/oneones/:id/agent`): topics for the next 1x1 (date NULL until the manager next adds notes on or
+  after the day they were written, then that day's entry), one entry per day (a response to that day's notes), and one
+  response per finished CARE review. Nothing can be changed once posted; the agent can take it back for 2 minutes (Undo).
+  Readers are the 1x1 rule unchanged (`threadFor`). New to the manager until seen (`seen_at`, part of their unread count).
+  Moves follow `ooHandover`: dated entries become read-only history; waiting topics go to the new manager but never into the
+  agent's own Earlier 1x1s. In team backups. Only the date goes in the audit log. Never in a director's 1x1 with a manager.
 - **CARE reviews** (`server/care.js`, set up from `teamnotes.js` because it uses the 1x1 access helpers; starting rubrics in
   `server/care-rubric.js`; front end `public/care.js` (lazy, `window.CDCARE`) plus `careBlock()` in `app-notes.js`; tables
   `care_rubrics`/`care_reviews`; decided Nov 17): a scored review of one call, email, chat, ticket or website build inside a day of an **agent's** 1x1 (never a
@@ -472,6 +479,16 @@ list of rules.
   Service itself. The CSP adds exactly `connect-src https://api.weather.gov` and `img-src https://radar.weather.gov`, and
   only while the admin switch (`app_settings.weather`, on to start) is on; scripts stay `'self'`. The server only maps a
   ZIP to a point from `server/weather-zips.txt` (no calls out) and keeps it in the person's own prefs (`prefs.wx`).
+- **Severe weather for leads** (`server/wxalerts.js`, `watch()`/`leadsBox()` in `public/weather.js`; decided Dec 3): an
+  agent's browser checks for NWS **Warnings** at their Weather ZIP every 10 minutes while signed in and posts only each
+  warning's name and end time (`POST /api/weather/warnings`). The ZIP never leaves the browser and the server still makes no
+  outside call. Their home team's manager, its director and a manager's shadow given the Today board see it (on Today, or in
+  Needs your attention for a team without Team status) until one of them acknowledges it for all (with Undo). Never other
+  agents, other teams' leads or admins; nothing while Weather is off; not audited; agents can't opt out.
+- **Glitter bombs** (`server/glitter.js`, `public/glitter.js`; decided Dec 3): a break card. Anyone sends anyone (never
+  admins) an anonymous bomb with no note, 3 a day. The server never stores who sent one (`fun_glitter` is only `to_id`;
+  `fun_glitter_sent` is a count per sender per day). It's pushed on the live connection (`glitter` event) and handed over
+  once by `POST /api/fun/glitter/open`, which deletes it. Anyone can turn receiving off (`fun_glitter_off`). Not audited.
 - **Calendar invites** (`cal_invites`, `server/invites.js`): set with `invitees` on `POST`/`PATCH /api/cal/events` (owner only); invitees answer
   (`/api/cal/invites/:id/answer`), set their own alerts and clear "Changed" (`seen_sig`). Removing someone or deleting the event leaves a
   one-time note (`cal_invite_gone`, `/api/cal/invites/canceled`). CalDAV serves them read-only as `invitations/`.

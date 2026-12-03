@@ -94,6 +94,7 @@ module.exports = function setupFun(x) {
   });
 
   require('./pet.js')(x);   // the desk pet: one per person, only ever theirs
+  require('./glitter.js')(x);   // glitter bombs: anonymous, a few a day, off for anyone who'd rather not
   const GAMES = require('./games.js')(x);   // the quick game cards: lights out, minesweeper, sliding tiles, make the number, typing sprint, memory match
 
   // ---------- badges (only ever the person's own) ----------
@@ -123,7 +124,7 @@ module.exports = function setupFun(x) {
   function triviaRun(uid) { let run = 0, best = 0, prev = null;
     for (const r of q('SELECT day, correct FROM fun_trivia WHERE user_id=? ORDER BY day').all(uid)) { run = r.correct ? (prev && plusDays(prev, 1) === r.day ? run + 1 : 1) : 0; best = Math.max(best, run); prev = r.correct ? r.day : null; }
     return best; }
-  const FUN_CARDS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', ...GAMES.names, 'breathe', 'pet', 'badges'];
+  const FUN_CARDS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', ...GAMES.names, 'breathe', 'pet', 'glitter', 'badges'];
   // how far along someone is on each thing badges count
   function stats(user) {
     const uid = user.id, solved = q('SELECT day, guesses FROM fun_puzzle WHERE user_id=? AND solved=1 ORDER BY day').all(uid).map((r) => ({ day: r.day, n: JSON.parse(r.guesses).length }));

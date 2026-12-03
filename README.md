@@ -36,7 +36,7 @@ status, files, chat, and a personal calendar for everyone. One Node.js process a
 **Notes and 1x1s**
 - Team notes: one rich page per team per day (tables, charts, pictures, @mentions, reactions, Seen by, reminders,
   search, print, import from Word, Save as draft). Department notes and Leadership notes work the same way.
-- 1x1s: private notes between a manager and one agent, with follow-ups, CARE reviews (a department rubric; the
+- 1x1s: private notes between a manager and one agent (the agent adds what they want to talk about and a response to each 1x1), with follow-ups, CARE reviews (a department rubric; the
   call, email, chat, ticket or website attached, and the agent can be asked to score it first) and a 1x1 prep view for the manager. The director reads them; nobody else does.
 - Every kind of note keeps earlier versions (restore with Undo) and can hold to-do lists; 1x1s have a rhythm
   (every week, two weeks or month) that drives what's due.
@@ -49,7 +49,7 @@ Matrix (for a department's leads), Team pulse (a manager asks how the team's wee
 and the Outage board (a department module).
 
 **Personal:** a private calendar (month, week, list and year views, company paydays, meeting links, drag to move, your shifts and commitments shown on it, invites, notes for events) and notes planner with recurring events and alerts, Checklists, two-way CalDAV sync
-with calendar apps, break cards (including a desk pet that roams your pages) and an optional Weather card (the National Weather Service, fetched by each browser) on Home, and a backup of your own things. Around
+with calendar apps, break cards (including a desk pet that roams your pages and anonymous glitter bombs) and an optional Weather card (the National Weather Service, fetched by each browser; a warning where an agent is shows on their leads' Today board) on Home, and a backup of your own things. Around
 major holidays, small Holiday touches (a hat on the logo, a little decoration in the sidebar and on Home) follow the
 holidays of each person's time zone.
 

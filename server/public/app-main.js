@@ -8,8 +8,13 @@ async function recordDeviceZone() { let z = null; try { z = Intl.DateTimeFormat(
 let signOutTimer = null;
 function signOutWarn(ms) { clearTimeout(signOutTimer); if (!(ms > 0)) return; const at = Date.now() + ms;
   signOutTimer = setTimeout(() => { if (S.me) toast('You’ll be signed out at ' + timeOf(zd(at)) + ', 12 hours after you signed in. Save anything you’re writing, then sign in again.'); }, Math.max(0, ms - 10 * 60e3)); }
-async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; if (r.lines) Object.assign(TH, r.lines); signOutWarn(r.signOutIn); applyLook(); await recordDeviceZone(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); recapCheck(); petCheck(); } }
+async function loadMe() { const r = await api('GET', '/api/me'); S.me = r.user; if (r.lines) Object.assign(TH, r.lines); signOutWarn(r.signOutIn); applyLook(); await recordDeviceZone(); if (!S.me.mustChange) { const h = await api('GET', '/api/holidays'); S.holidays = h.holidays; startAlerts(); refreshAlerts(); await loadNav(); recapCheck(); petCheck(); wxCheck(); glitterCheck(); } }
 // The desk pet roams every page, so its script loads at sign-in for anyone with the Desk pet card on Home (pet.js)
+// An agent with a Weather ZIP: their browser watches for National Weather Service Warnings and tells their leads (weather.js)
+function wxCheck() { if (S.me.role === 'agent' && S.me.weather && S.me.prefs && S.me.prefs.wx) needJs('weather').then(() => window.CDWEATHER.watch()).catch(() => {}); }
+// Glitter bombs waiting for me: set off at sign-in, and when the live connection says one just arrived (glitter.js)
+function glitterCheck() { if (S.me && S.me.role !== 'admin' && !S.me.mustChange) api('POST', '/api/fun/glitter/open').then((r) => { if (r && r.n) needJs('glitter').then(() => window.CDGLITTER.play(r.n)); }).catch(() => {}); }
+document.addEventListener('cd:glitter', () => glitterCheck());
 function petCheck() { if (S.me.role !== 'admin' && homeOn(homeLayout(), 'pet')) needJs('pet').then(() => window.CDPET.boot()).catch(() => {}); }
 // Your year in CrewDesk (recap.js, server/recap.js): in January, the person's own look back slides up once; the server decides
 function recapCheck() {
@@ -335,6 +340,7 @@ function liveConnect() {
   if (LIVE || !S.me || S.me.mustChange || msgOn || typeof EventSource === 'undefined') return;
   const es = LIVE = new EventSource('/api/live');
   es.addEventListener('feedback', () => fbLive());
+  es.addEventListener('glitter', () => glitterCheck());   // someone sent me a glitter bomb
   es.addEventListener('pwreq', (e) => { let d = {}; try { d = JSON.parse(e.data); } catch {} document.dispatchEvent(new CustomEvent('cd:pwreq', { detail: d })); });   // a password request came in or was handled
   es.addEventListener('hello', () => { if (es.hadHello) fbLive(); es.hadHello = true; });   // back after a drop: catch up
   es.onerror = () => { if (!S.me && LIVE === es) { es.close(); LIVE = null; } };
@@ -478,6 +484,7 @@ async function boot() {
 }
 window.addEventListener('hashchange', () => { if (location.hash === '#/login' && !S.me) viewLogin(); });
 // the few helpers that add-on files (noteimport.js) use
+lazyHandlers('weather', { ACT: ['wxAck'] });   // a lead's Got it on a severe weather Warning (Home or the Today board)
 lazyHandlers('care', { ACT: ['careSelf', 'careShow', 'careStart', 'careEdit', 'careRemove', 'careFollow', 'careStep', 'careLevel', 'careKind', 'careNext', 'careBack', 'careDraft', 'careDone', 'careOpenAll', 'careTab', 'careLetter', 'careLineAdd', 'careLineDel', 'careSave'], CHANGE: ['careDept'] });   // CARE reviews and rubrics: loaded when first used
 lazyHandlers('tasks', { ACT: ['tkAdd', 'tkEdit', 'tkDone', 'tkDel'] });   // Team tasks: loaded when first used
 lazyHandlers('commitments', { ACT: ['cmAdd', 'cmEdit', 'cmDone', 'cmDel', 'cmKind', 'cmQuick', 'cmWait', 'cmPlay'], CHANGE: ['cmHand', 'cmSound', 'cmDueIn'] });   // Commitments: loaded when first used

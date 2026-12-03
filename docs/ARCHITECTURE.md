@@ -10,6 +10,7 @@ server/teamnotes.js    team notes (one rich page per team per day, with private 
 server/dav.js          CalDAV server: people's calendar apps sync with their CrewDesk planner (app passwords); invitations read-only
 server/pdftext.js      The words in a PDF for Search everything (no dependencies): fonts' ToUnicode maps, object streams, Flate/ASCII85
 server/weather.js      Weather card: the admin switch, a ZIP to a point (weather-zips.txt), the CSP's two NWS addresses
+server/wxalerts.js     severe weather Warnings an agent's browser reports (name and end time only) for their leads, until Got it
 server/weather-zips.txt  ZIP Code Tabulation Areas and a point in each (Census Bureau, public domain), for the Weather card
 server/invites.js      Calendar invites: people invited to someone's own event (cal_invites), answers, their own alerts and suggested status, carried over when a series splits, canceled notes
 server/secretkey.js    the key CrewDesk encrypts its saved secrets with (single sign-on client secret, Nextcloud passwords): data/secret.key or CALDAV_SECRET_KEY
@@ -54,6 +55,7 @@ server/checklists.js   Checklists: each person's own lists with a schedule (owne
 server/games.js        quick game cards: lights out, minesweeper, sliding tiles, make the number, word ladder (daily boards), typing sprint, memory match, solitaire, merge tiles; private scores
 server/ladder.js       the word ladder's four-letter word list, and the day's start and end words (4 or 5 steps apart)
 server/sudoku.js       the sudoku card's daily 9×9 grid, made from the date (one solution, same for everyone)
+server/glitter.js      Glitter bomb break card: anonymous bombs (who sent one is never kept), 3 a day, anyone can turn them off
 server/pet.js          the Desk pet break card: one pet per person, only ever theirs; time passes only while they have CrewDesk open
 server/fun.js          Home break cards: daily trivia (department board, card holders only), the daily word puzzle, private badges
 server/fundata.js      Their built-in trivia questions and puzzle words, and which one goes with a day
@@ -64,6 +66,7 @@ server/devdemo.js      the dev environment (admins): a made-up demo department, 
 server/messages.js     Messages (site-wide, an admin can turn it off; not a team module): chats, members, pins, messages sent later (`msg_later`), 30-day sweep, server-sent event stream (/api/messages/stream)
 server/shadow.js       Manager shadow: per-agent module levels set by the team's manager, drafts the manager publishes, labels, Shadow activity
 server/notebin.js      Notes recycle bin (Personal notes and Shared notes): `note_bin` holds a deleted note's whole row as JSON for 30 days; restore re-inserts it (same id when free, folder only if it still exists); deleted folders are kept too (`item='f'`, restored by `folderKit.revive`); nightly `prune()`. Not in backups
+server/oneone-agent.js the agent's own words in a 1x1: topics for the next one, one entry per day, one response per CARE review
 server/care.js         CARE reviews in 1x1s: department rubrics (`care_rubrics`, versioned), reviews (`care_reviews`) with what was reviewed (`media`) and the agent's own score (`self_*`), the month's average for Team overview
 server/care-rubric.js  the Call, Email, Chat, ATSR and Website rubrics a department starts with
 server/crosstrain.js   Crosstrain Matrix (leads only): a department's skills (`xt_skills`) and each agent's level on them (`xt_levels`, with a training plan on In training); `uncovered()` for the schedule
@@ -98,6 +101,7 @@ server/public/
   play.js              Games: the page, a room and its games, the drawing board, a finished story or sketch chain as a picture (wrapped, window.CDPLAY; lazy-loaded)
   metrics.js           Agent metrics page, import preview and Who's who, the department view and Home card; My metrics page and Home card (wrapped, window.CDMETRICS; lazy-loaded)
   fun.js, fun-data.js  Home break cards and This month (agents), with the built-in words, history, riddles, facts and stretches (wrapped, window.CDFUN; lazy-loaded only when one is on Home)
+  glitter.js           Glitter bombs: the Home card and the bomb going off over the page (wrapped, window.CDGLITTER; lazy-loaded)
   pet.js               the Desk pet: its doodles and tricks, the Home card, and the pet roaming every page (wrapped, window.CDPET; lazy-loaded at sign-in and on Home when the card is on Home)
   shadow.js            Manager shadow: the setup on an agent's record, Shadow activity, reviewing drafts, the Shadow tasks card, 1x1 grants and Practice 1x1s (wrapped, window.CDSHADOW)
   care.js              CARE reviews: the guide through the rubric (also the agent's self-score mode), the field for what's reviewed (recording, text, screenshots), the rubric to read, the rubric editor (wrapped, window.CDCARE; lazy-loaded). The review card is careBlock()/careCompare()/careMedia() in app-notes.js
@@ -106,7 +110,7 @@ server/public/
                        its alert (wrapped, window.CDCOMMIT); the Home strip is commitStrip() in app-home.js, the alert card cmRing() in app-planner.js
   tasks.js             Team tasks: the Today cards (My tasks; the team's list for its manager, read-only for its director) and the form
                        (wrapped, window.CDTASKS; lazy-loaded); taskPaint() in app-home.js puts them on the Today board
-  weather.js           The Weather card and Home's weather warning banner: fetched by the browser straight from the National Weather Service (wrapped, window.CDWEATHER; lazy-loaded when the card is on Home or a ZIP is set)
+  weather.js           The Weather card, Home's weather warning banner, an agent's browser watching for Warnings, and the leads' Severe weather list: fetched by the browser straight from the National Weather Service (wrapped, window.CDWEATHER; lazy-loaded when the card is on Home or a ZIP is set)
   recap.js             Your year in CrewDesk: the card that slides up with confetti (wrapped, window.CDRECAP); recapCheck() in
                        app-main.js opens it in January
   pulse.js             Team pulse: the answer form (the Home strip is pulseStrip() in app-home.js), the manager's page, the director's card on Teams overview (wrapped, window.CDPULSE; lazy-loaded)
@@ -205,10 +209,13 @@ All team access goes through `teamLevel(user, teamId)` in `server.js`:
 | `mx_weeks`, `mx_rows`, `mx_std`, `mx_names`, `mx_undo` | Agent metrics: a team's imported weeks (`kind` is `agents`; `standards` weeks and `mx_std` are from before Nov 11, when the Standards tab was dropped, and are no longer read or written); one row per agent per week (`rkey` `p<person_id>` or `avg` for the report average, numbers as JSON by the export's column names); remembered Who's who choices; 10-minute Undo snapshots |
 | `fun_trivia`, `fun_puzzle`, `fun_badges` | Home break cards: each person’s daily trivia answer and puzzle guesses, and the badges they’ve earned (kept once earned; only the person ever sees them) |
 | `fun_pet` | the Desk pet: one row per person (`kind`, `name`, `food`/`fun`/`energy` 0–100, `asleep`, `roam`, `active_ms` of time looked after, `last_tick`, `born_at`; `released_at` set by Start over until a new pet is adopted, for Undo); only the person ever sees it |
+| `fun_glitter`, `fun_glitter_sent`, `fun_glitter_off` | Glitter bombs: one row per bomb waiting for someone (`to_id`, never who sent it; deleted once shown), each sender's count for today, and who turned them off |
+| `wx_alerts` | severe weather Warnings an agent's browser reported (`event`, `ends`; never the place), until a lead acknowledges (`ack_by`, `ack_at`); deleted a week after they end |
 | `shadow`, `shadow_mod`, `shadow_drafts`, `shadow_marks`, `shadow_log` | Manager shadow: who shadows on which (home) team until when; each module's level (`read`/`write`) and `drafts`; drafts waiting for the manager (`kind` tnote/dnote/bulletin/schedule, soft `removed_at`); what a shadow wrote (`kind` tnote/dnote/bl/entry/oo + row id), for the label; the manager's activity list (no text) |
 | `oneone_grants`, `oneone_asks`, `practice_1x1`, `practice_care` | an agent letting a shadow into their 1x1 thread until `ends_at` (or `stopped_at`); the manager's request for that (`state` open/yes/no/withdrawn); a shadow's practice 1x1s, `submitted_at` for the manager's feedback; a practice 1x1's practice CARE review |
 | `note_bin` | the notes recycle bin: `kind` p (personal, `user_id`) or s (shared, `team_id`), the note as JSON in `data`, `title`/`snippet` for the list, `deleted_by`, `deleted_at`; capped at 500 per bin; cascades with the user or team |
 | `care_rubrics`, `care_reviews` | CARE: a department's Call, Email, Chat, ATSR and Website rubrics, one row per version (`department_id` 0 = teams outside a department); one review per 1x1 day (`thread_id`, `date`), with the letters' scores, ticked lines and comments as JSON in `data`, `final` (average), `state` draft/done, `by_shadow`, `removed_at` for Undo; `media` (JSON: a link, a 1x1 recording URL, an email's pasted text and screenshot URLs; scanned by the picture clean-up); `self_ask`, `self_data`, `self_final`, `self_state`, `self_at` (the agent's own score when asked to score it first) |
+| `oneone_agent` | the agent's own words in their 1x1: `date` NULL while topics wait for the next 1x1, `kind` day or care, `before` (written ahead), `seen_at` (the manager has read it), `handed_at` (from before a move) |
 | `xt_skills`, `xt_levels` | Crosstrain Matrix: a department's skills (`cover` = needs someone every day, `retired_at`), and a person's level (1 In training, 2 Trained, 3 Can train others) with `set_at` |
 | `ob_dept`, `ob_crew`, `ob_crew_teams`, `ob_services`, `ob_incidents`, `ob_updates`, `ob_reports` | Outage board: a department's switch, Report-an-issue toggle and `keep_days`; the Outage team (hand-picked people and whole teams); services (soft `removed_at`, `sort`, icon); incidents (outage or maintenance, one open per service, planned `starts_at`/`ends_at`, auto-ended by `sweep()`); the update timeline; reports from agents (grouped by service, seen/dismissed/made an outage) |
 | `feedback` | what people sent with the Feedback button: text, page, browser, an optional screenshot (BLOB), `done_at`, a soft `deleted_at` for Undo |

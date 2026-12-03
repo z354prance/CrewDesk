@@ -216,6 +216,7 @@ async function viewDashboard() {
     un: isMgr() ? api('GET', '/api/unassigned').catch(() => null) : null,
     mgrs: window.CDSTATUS && window.CDSTATUS.homeManagers ? window.CDSTATUS.homeManagers().catch(() => '') : null,   // managers who share their status
     timers: api('GET', '/api/me/timers').catch(() => null),
+    wxl: S.me.weather && !isAdmin() && (isMgr() || S.me.shadow) ? api('GET', '/api/weather/leads').catch(() => null) : null,   // severe weather Warnings for your agents (teams without the Today board)
     // Weather: this browser fetches from the National Weather Service itself (weather.js), when the card is on Home or a ZIP is set (for the warning banner)
     wx: S.me.weather && !isAdmin() && (S.me.prefs.wx || homeOn(homeLayout(), 'weather')) ? needJs('weather').then(() => window.CDWEATHER.homeData()).catch(() => null) : null,
     fun: (() => { const L = homeLayout(), on = FUN_KEYS.filter((k) => homeOn(L, k) && cardAllowed(k, S.me.role));   // the break cards: their script loads only when one is on Home
@@ -289,6 +290,9 @@ async function viewDashboard() {
     if (fuN) arow(aic('checkc'), '<b>' + fuN + ' open 1x1 follow-up' + (fuN === 1 ? '' : 's') + '</b>: ' + fu.slice(0, 4).map((x) => '<a href="#/oneones/' + x.id + '">' + esc(x.with.name.split(' ')[0]) + '</a> (' + x.followups + ')').join(', ') + (fu.length > 4 ? ' and ' + (fu.length - 4) + ' more' : ''), '');
     if (mine.length - later.length) ooFoot = '<p class="afoot">1x1s this week: ' + done.length + ' of ' + (mine.length - skipped.length - later.length) + ' done' + (skipped.length ? ' · skipped: ' + skipped.map((x) => esc(x.with.name.split(' ')[0]) + ' <button class="linkbtn" data-act="ooSkip" data-id="' + x.id + '" data-skip="0">Undo</button>').join(', ') : '') + '</p>';
   }
+  // a severe weather Warning where an agent is, on a team without the Today board (the board shows the rest); until someone acknowledges it
+  for (const a of ((R.wxl && R.wxl.alerts) || []).filter((x) => !x.board && !x.ack)) arow(aic('alert'), '<b>' + esc(a.name) + '</b>: ' + esc(a.event) + (a.over ? ' (ended)' : '') + '<span class="aprep">Reported ' + timeOf(zd(a.at)) + '</span>',
+    '<button class="btn sm" data-act="wxAck" data-id="' + a.id + '">Got it</button>', a.team.name);
   if (R.nt && R.nt.can) arow(aic('teams'), '<b>You don’t run a team yet.</b> Name one and start adding your agents', '<a class="btn sm" href="#/attendance">Start your team</a>');
   if (isAdmin() && S.me.admin && S.me.admin.recoveryLeft <= 2) arow(aic('key'), S.me.admin.recoveryLeft ? 'Only <b>' + S.me.admin.recoveryLeft + ' recovery code' + (S.me.admin.recoveryLeft === 1 ? '' : 's') + '</b> left for your admin account' : '<b>Make recovery codes</b> for your admin account, so you can get back in if you forget your password', '<a class="btn sm" href="#/account/security">Account</a>');
   if (R.admin) {
@@ -627,15 +631,16 @@ const HOME_CARDS = {
   merge: ['agent manager director', 'fun', 'Merge tiles: slide the tiles, two the same join and double. Play as often as you like', 'grid'],
   ladder: ['agent manager director', 'fun', 'Word ladder: change one letter at a time to get from one word to another. One a day', 'pencil'],
   breathe: ['agent manager director', 'fun', 'A one-minute breathing break: a circle to breathe along with', 'sparkle'],
+  glitter: ['agent manager director', 'fun', 'Send someone an anonymous glitter bomb that goes off on their screen', 'sparkle'],
   pet: ['agent manager director', 'fun', 'A little doodle pet to look after. It roams your pages and only grows while you’re signed in. Only you see it', 'heart'],
   badges: ['agent manager director', 'fun', 'Small badges for trivia, puzzles, notes and showing up. Only you see yours', 'medal'],
   weather: ['agent manager director', 'you', 'Now, the next hours and days, warnings and the radar for your ZIP code, from the National Weather Service', 'wpartly'],
 };
 // the break cards and This month live in fun.js (lazy-loaded): their keys and names, for Add a card before it loads
-const FUN_KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'solitaire', 'merge', 'ladder', 'breathe', 'pet', 'badges', 'month'];
-const FUN_LABEL = { solitaire: 'Solitaire', merge: 'Merge tiles', ladder: 'Word ladder', breathe: 'One-minute breather', pet: 'Desk pet', word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', sudoku: 'Sudoku', lights: 'Lights out', mines: 'Mini minesweeper', tiles: 'Sliding tiles', number: 'Make the number', typing: 'Typing sprint', memory: 'Memory match', puzzle: 'Daily puzzle', badges: 'Badges', month: 'This month' };
+const FUN_KEYS = ['word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'solitaire', 'merge', 'ladder', 'breathe', 'pet', 'glitter', 'badges', 'month'];
+const FUN_LABEL = { solitaire: 'Solitaire', merge: 'Merge tiles', ladder: 'Word ladder', breathe: 'One-minute breather', pet: 'Desk pet', glitter: 'Glitter bomb', word: 'Word of the day', history: 'This day in history', riddle: 'Riddle of the day', funfact: 'Fun fact', stretch: 'Stretch break', trivia: 'Daily trivia', sudoku: 'Sudoku', lights: 'Lights out', mines: 'Mini minesweeper', tiles: 'Sliding tiles', number: 'Make the number', typing: 'Typing sprint', memory: 'Memory match', puzzle: 'Daily puzzle', badges: 'Badges', month: 'This month' };
 const cardAllowed = (k, role) => !!HOME_CARDS[k] && HOME_CARDS[k][0].split(' ').includes(role);
-const HOME_OFF = new Set(['weather', 'weekahead', 'upnext', 'catchup', 'timers', 'word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'solitaire', 'merge', 'ladder', 'breathe', 'pet', 'badges', 'month']);   // in Add a card, not on Home until someone adds it
+const HOME_OFF = new Set(['weather', 'weekahead', 'upnext', 'catchup', 'timers', 'word', 'history', 'riddle', 'funfact', 'stretch', 'trivia', 'puzzle', 'sudoku', 'lights', 'mines', 'tiles', 'number', 'typing', 'memory', 'solitaire', 'merge', 'ladder', 'breathe', 'pet', 'glitter', 'badges', 'month']);   // in Add a card, not on Home until someone adds it
 const HOME_FULL = new Set(['weather', 'outage', 'setup', 'reminders', 'managers', 'coverage', 'teamcards', 'teamtoday']);   // full width unless someone makes them half
 const HOME_OLD = { team: ['coverage', 'teamcards', 'timeoff'], me: ['myatt', 'timehol', 'myshout', 'pins'], admin: ['accounts', 'adteams', 'adstorage', 'adactivity'] };   // cards that used to be one
 const HOME_GONE = { links: 'bulletin' };   // cards folded into another: their place in the order passes on; hiding, sizes and folds don't

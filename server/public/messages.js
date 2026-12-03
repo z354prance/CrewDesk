@@ -486,6 +486,7 @@ function connect() {
   const es = new EventSource('/api/messages/stream'); M.es = es;
   es.addEventListener('hello', () => { if (M.es !== es) return; paintConnection('live'); if (M.hello) { refreshList(); syncOpen(); } M.hello = true; });   // a reconnect: catch up on what happened meanwhile
   es.addEventListener('msg', onMsg); es.addEventListener('conv', onConv);
+  es.addEventListener('glitter', () => document.dispatchEvent(new CustomEvent('cd:glitter')));   // a glitter bomb for me: app-main.js sets it off
   es.addEventListener('feedback', () => document.dispatchEvent(new CustomEvent('cd:feedback')));   // Feedback changed: app-main.js refreshes what's open
   es.addEventListener('status', () => { if (window.CDSTATUS && window.CDSTATUS.live) window.CDSTATUS.live(); });   // Team status: someone's status changed
   es.addEventListener('pwreq', (e) => { let d = {}; try { d = JSON.parse(e.data); } catch {} document.dispatchEvent(new CustomEvent('cd:pwreq', { detail: d })); });   // a locked-out password request came in or was handled

@@ -2438,6 +2438,7 @@ OFFSITE = HX.OFFSITE = require('./offsite.js')({ db, q, now, route, requireAdmin
 SNAP = require('./snapshot.js')({ route, bad, HttpError, getSetting, setSetting, requireAdmin, audit, rateLimit, SIDE, MODS });   // the website snapshot helper (Website builds)
 BUILDS = require('./builds.js')({ homeFirst, SH, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, FILES, SNAP, rateLimit, STATUS: () => STATUS, SCHED: () => SCHED });   // Website builds (a team module)
 STATUS = require('./status.js')({ homeFirst, SH, MSG: () => MSG, personTeams, db, q, now, route, bad, deny, HttpError, audit, teamLevel, tx, MODS, BUILDS: () => BUILDS, SCHED: () => SCHED });   // Team status (a team module)
+require('./wxalerts.js')({ db, q, now, route, bad, deny, WX, MODS, SH });   // severe weather Warnings an agent's browser reports, for their leads
 // company holidays between two days (inclusive): { 'YYYY-MM-DD': name }, by the same rules as the Calendar
 const holidaysIn = (from, to) => { const out = {}; if (!isDate(from) || !isDate(to)) return out;
   for (const h of q('SELECT * FROM holidays ORDER BY id').all()) for (let y = +from.slice(0, 4) - 1; y <= +to.slice(0, 4) + 1; y++) { const d = dav.holidayDate(h, y); if (d && d >= from && d <= to && d >= h.active_from && !(h.active_until && d > h.active_until) && !out[d]) out[d] = h.name; }
