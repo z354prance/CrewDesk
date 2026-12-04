@@ -75,6 +75,9 @@ module.exports = function setupBuilds(x) {
     if (!b || !sees(user, t.role, b, t.sh)) deny();
     return { ...t, b, mine: t.role === 'agent' && b.agent_id === user.id && b.status === 'active' };
   }
+  // who can add a file to a build: the agent working on it, the manager, and the agent who finished it, even once it's
+  // done, so a forgotten zip can go on without reopening the build
+  const canAttach = (t, user) => t.mine || t.role === 'manager' || (t.role === 'agent' && t.b.status === 'done' && (t.b.completed_by === user.id || t.b.agent_id === user.id));
   const managerOnly = (t) => { if (t.role !== 'manager') throw new HttpError(403, 'Only the team’s manager can do that.'); };
 
   // ---------- types and working hours ----------
@@ -266,7 +269,7 @@ module.exports = function setupBuilds(x) {
         edited: e.orig_at ? { from: e.orig_at, by: nameOf(e.edited_by), at: e.edited_at } : null })),
       can: {
         work: t.mine, edit: t.mine || (M && b.status === 'active') || (M && b.status === 'done'), handoff: t.mine, reassign: (M || SW) && b.status === 'active', timeline: M,
-        attach: (t.mine || M) && FILES.teamOn(t.team.id), complete: t.mine, reopen: b.status === 'done' && (t.role === 'agent' || M), del: M || t.mine,
+        attach: canAttach({ ...t, b }, user) && FILES.teamOn(t.team.id), complete: t.mine, reopen: b.status === 'done' && (t.role === 'agent' || M), del: M || t.mine,
         snapshot: b.status === 'done' && !b.snap_sha && b.snap_state !== 'taking' && (M || b.completed_by === user.id),   // a finished build's picture never changes; only a missing one can be added
       },
       agents: t.mine || M || SW ? agentsOf(t.team.id).filter((a) => a.id !== b.agent_id) : [],
@@ -419,7 +422,7 @@ module.exports = function setupBuilds(x) {
   });
   // ---------- zips: saved in the team's Files, downloaded from the build ----------
   route('POST', '/api/teams/:id/builds/:bid/files', { stream: true }, async ({ user, params, req, url }) => {
-    const t = buildNeed(user, params.id, params.bid); if (!(t.mine || t.role === 'manager')) throw new HttpError(403, 'Only the agent working on this build (or the manager) adds files to it.');
+    const t = buildNeed(user, params.id, params.bid); if (!canAttach(t, user)) throw new HttpError(403, 'Only the agent working on this build (or who finished it), or the manager, adds files to it.');
     const name = String(url.searchParams.get('name') || '').trim(); if (!name) bad('Choose a file.');
     const f = await FILES.saveForBuild(user, t.team.id, ['Website builds', t.b.site_key.replace(/\//g, ' ').slice(0, 120)], name, req);
     q('INSERT OR IGNORE INTO wb_files(build_id,node_id,by_id,at) VALUES(?,?,?,?)').run(t.b.id, f.id, user.id, now()); touch(t.b.id);

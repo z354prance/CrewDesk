@@ -161,6 +161,11 @@ test('website builds', async (t) => {
     const d = (await W.jake.get(base + '/' + b1)).json; fileId = d.files[0].id;
     assert.strictEqual((await W.jake.get(base + '/' + b1 + '/files/' + fileId)).text, 'PK zip bytes v2', 'download only, once complete');
     assert.strictEqual(d.can.edit, false);
+    // a forgotten zip: whoever finished the build attaches it without reopening; the build stays done
+    assert.strictEqual((await W.lani.get(base + '/' + b1)).json.can.attach, true); assert.strictEqual(d.can.attach, false, 'not another agent');
+    assert.strictEqual((await W.jake.req('POST', base + '/' + b1 + '/files?name=late.zip', Buffer.from('PK'), { 'Content-Type': 'application/octet-stream' })).status, 403);
+    assert.strictEqual((await W.lani.req('POST', base + '/' + b1 + '/files?name=late.zip', Buffer.from('PK late'), { 'Content-Type': 'application/octet-stream' })).status, 200);
+    const late = (await W.lani.get(base + '/' + b1)).json; assert.strictEqual(late.status, 'done'); assert.ok(late.files.some((f) => f.name === 'late.zip'));
     assert.strictEqual((await W.lani.post(base + '/' + b1 + '/pause')).status, 403);
     assert.strictEqual((await W.olive.get(base + '/' + b1)).status, 403);
     assert.strictEqual((await W.admin.get(base + '/' + b1 + '/snapshot')).status, 403);

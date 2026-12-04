@@ -370,6 +370,9 @@ and the ideas that were looked at and turned down, so they aren't rebuilt by acc
   shadow given the Today board see it on Today (or Needs your attention without Today) until one of them clicks Got it,
   which clears it for all. Agents can't turn it off. Turned down: the server checking the NWS for every agent's ZIP (it
   would keep ZIPs on the server and need a new outside address, though it would work while the agent is signed out).
+- A file on a completed website build (Dec 4): the agent who finished it (or worked it) and the manager can attach a file
+  to a completed build without reopening it, so a forgotten zip doesn't reopen the build or change its times. Other agents
+  still can't.
 - Glitter bombs (Dec 3): a break card; anyone can send anyone one, anonymously and with no note (so it can't carry
   anonymous messages), 3 a day; anyone can turn them off. It goes off right away (live), otherwise at the next sign-in: a
   fuse, then glitter over the whole screen that fades after a minute or is swept up. Turned down: a note with it, and
