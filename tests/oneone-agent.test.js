@@ -76,6 +76,11 @@ test('the agent’s entries in a 1x1', async (t) => {
     const g = (await W.max.get('/api/oneones/' + nt.id)).json;
     assert.equal(g.agentNext.text, 'Schedule for January'); assert.equal(g.entries.find((x) => x.date === day(-4)).agent.handed, true);
     assert.equal((await W.tay.get(base)).status, 403, 'the old manager no longer reads it');
+    // the days from before the move keep their writer (the old manager), for the agent and the new manager alike
+    const tayName = (await W.tay.get('/api/me')).json.user.name;
+    const mine = (await W.jake.get('/api/oneones/mine')).json.entries.find((x) => x.date === day(-4));
+    assert.equal(mine.contributors[0], tayName); assert.equal(mine.handed, true);
+    assert.equal(g.entries.find((x) => x.date === day(-4)).contributors[0], tayName);
     assert.equal((await W.jake.post('/api/oneones/' + nt.id + '/agent', { kind: 'care', date: day(-2), text: 'x' })).status, 400, 'history can’t get a response now');
   });
 });
